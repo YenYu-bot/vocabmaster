@@ -7,7 +7,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
 (async () => {
   const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
-  const problems = [];
+  const problems = []; process.on('exit', c => { if (c && problems.length) console.log('PAGE PROBLEMS:\n' + problems.join('\n')); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|auth\/invalid-credential/.test(m.text())) problems.push('console: ' + m.text()); });
   let nextPrompt = null;
@@ -37,6 +37,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const S = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]']);
   const login = async (id, pw) => { await page.fill('#login-id', id); await page.fill('#login-pw', pw); await page.click('#s-login button.btn-p'); };
   const waitScreen = id => page.waitForFunction(i => document.querySelector('.screen.active')?.id === i, id, { timeout: 5000 });
+  const go = tab => page.evaluate(x => window.adminTab(x), tab);
   const step = async (name, fn) => { await fn(); console.log('  ✓ ' + name); };
 
   await page.goto('https://vm.test/');
@@ -55,6 +56,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await page.textContent('#admin-role-tag'), '主管');
   });
   await step('舊專案的匯入功能與設定已移除', async () => {
+    await go('accounts');
     assert.equal(await page.locator('button:has-text("開始匯入")').count(), 0);
     assert.ok(!(await page.content()).includes('english-vocabu'));
   });
@@ -102,7 +104,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await step('每日任務可以開始背誦', async () => {
     await page.click('#s-student .tab:has-text("主頁")');
-    await page.click('#daily-tasks-container button'); 
+    await page.click('#daily-tasks-container button');
+
     await page.waitForFunction(() => /word\d+/.test(document.getElementById('study-en')?.textContent || ''));
   });
   await step('學生改密碼：舊密碼錯誤被擋，正確後生效', async () => {
@@ -130,8 +133,24 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('老師登入：看不到帳號管理，可看學生進度', async () => {
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     assert.equal(await page.textContent('#admin-role-tag'), '老師');
-    assert.equal(await page.evaluate(() => getComputedStyle([...document.querySelectorAll('#admin-tab-bar .tab')].find(t => t.textContent.trim() === '帳號管理')).display), 'none');
-    await page.click('#admin-tab-bar .tab:has-text("學生進度")');
+    // 一進來就是「今日」，班級選單只有自己負責的班
+    await page.waitForFunction(() => document.getElementById('at-today').textContent.includes('王 小明'));
+    assert.match(await page.textContent('#at-today'), /0\s*\/ 1 人完成/);
+    assert.deepEqual(await page.$$eval('#admin-class-select option', o => o.map(x => x.value)), ['國中-國一']);
+    // 設定底下沒有「帳號」，硬切也進不去
+    await page.click('#admin-tab-bar .tab[data-group="manage"]');
+    assert.deepEqual(await page.$$eval('#admin-sub-bar .seg', s => s.map(x => x.textContent)), ['每日任務', '班級']);
+    await go('accounts');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('at-accounts')).display), 'none');
+    await go('classes');
+    await page.waitForFunction(() => document.getElementById('class-list').textContent.includes('國一'));
+    assert.ok(!(await page.textContent('#class-list')).includes('高二'));
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('repair-box')).display), 'none');
+    // 從「今日」點學生 → 直接看到這位學生的進度，標題是姓名
+    await go('today');
+    await page.click('.today-row');
+    await page.waitForFunction(() => document.getElementById('stu-panel-title').textContent.includes('王 小明'));
+    await page.click('#stu-back-btn');
     await page.waitForFunction(() => document.getElementById('student-list-view').textContent.includes('王 小明'));
     assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
   });
@@ -140,7 +159,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('老師改單字後版本更新，學生下次登入拿到新內容', async () => {
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     const v0 = (await S()).vm_bundles._index.w.c1;
-    await page.click('#admin-tab-bar .tab:has-text("匯入單字")');
+    await go('import');
     await page.waitForSelector('#import-course option[value="c1"]', { state: 'attached' });
     await page.selectOption('#import-course', 'c1'); await page.fill('#import-text', 'zebra | 斑馬 | n.');
     await page.click('button:has-text("匯入單字")');
@@ -161,7 +180,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const id = Object.entries(window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words).find(([, w]) => w.en === 'zebra')[0];
       window.__zebra = id;
     });
-    await page.click('#admin-tab-bar .tab:has-text("單字管理")');
+    await go('words');
     await page.evaluate(() => window.editWord(window.__zebra));
     await page.fill('#edit-zh', '斑馬（改）'); await page.click('button[onclick^="saveEditWord"]');
     await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words[window.__zebra]?.zh === '斑馬（改）');
@@ -170,7 +189,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => !(window.__zebra in window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words));
     s = await S(); assert.equal(Object.keys(s.vm_bundles.w_c1.words).length, 12); assert.ok(!s.vm_words || !Object.keys(s.vm_words).length);
     // 新增一個課程再刪掉：課程清單與索引都要乾淨
-    await page.click('#admin-tab-bar .tab:has-text("課程管理")');
+    await go('courses');
     await page.evaluate(() => { document.getElementById('nc2-name').value = '暫時課程'; return window.addCourse('nc2-name'); });
     await page.waitForFunction(() => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items).some(c => c.name === '暫時課程'));
     const tmp = await page.evaluate(() => Object.entries(window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items).find(([, c]) => c.name === '暫時課程')[0]);
