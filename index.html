@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -3425,14 +3425,6 @@ async function renderAccountList(){
     }
     list.appendChild(adminListDiv);
 
-    // 從舊系統（english-vocabu 專案）匯入教材
-    const importDiv=document.createElement('div');importDiv.className='card mt12';
-    importDiv.style.cssText='border-left:3px solid var(--brand)';
-    importDiv.innerHTML=`<div class="bold text-sm mb8">📦 從舊系統匯入教材</div>
-      <div class="text-muted mb12" style="font-size:13px">把舊版 VocabMaster 的班級、課程、單字、文法題庫和班級設定複製過來。<b>不會</b>帶入舊的學生帳號和學習紀錄。<b>重新匯入會以舊系統的內容覆蓋</b>這裡的課程與單字（之後在這裡新增或修改的會消失），只在剛搬家時使用。</div>
-      <button class="btn btn-p" style="width:100%" onclick="importLegacyContent(this)">開始匯入</button>
-      <div id="legacy-import-msg" style="margin-top:8px;font-size:13px;white-space:pre-line"></div>`;
-    list.appendChild(importDiv);
   }
 
   // ── 學期升降級工具 ──────────────────────────────────────────
@@ -3510,58 +3502,6 @@ async function provisionStudent(id,pass,accountData,oldUid){
   window._cachedAccounts=null;
   return uid;
 }
-
-// ── 從舊專案匯入教材（只讀舊專案、只寫 vm_ 集合）────────────────
-const LEGACY_CONFIG = {
-  apiKey: "AIzaSyAhpeTFPvBKEUmYMgtQsb7416rhdk_eXqA",
-  authDomain: "english-vocabu.firebaseapp.com",
-  projectId: "english-vocabu",
-  appId: "1:295043141086:web:094bd1c955ce4dcc63a14f"
-};
-const LEGACY_CONTENT = [['classes','班級'],['custom_classes','自訂班級'],['grammar_sets','文法題組'],['grammar_questions','文法題目'],['class_settings','班級設定']];
-window.importLegacyContent=async function(btn){
-  if(!isSuper()) return;
-  if(!confirm('從舊系統匯入班級、課程、單字、文法題庫和班級設定？\n不會匯入學生帳號與學習紀錄。')) return;
-  const msg=document.getElementById('legacy-import-msg');
-  btn.disabled=true; msg.style.color='var(--muted)'; msg.textContent='讀取舊系統資料中...';
-  const lines=[]; const say=extra=>{msg.textContent=[...lines,extra].filter(Boolean).join('\n');};
-  const inBatches=async(list,size,label,fn)=>{
-    for(let i=0;i<list.length;i+=size){
-      const batch=writeBatch(db); list.slice(i,i+size).forEach(x=>fn(batch,x)); await batch.commit();
-      say(`${label}：${Math.min(i+size,list.length)} / ${list.length}`);
-    }
-  };
-  try{
-    const lApp=getApps().some(a=>a.name==='legacy')?getApp('legacy'):initializeApp(LEGACY_CONFIG,'legacy');
-    const ldb=getFirestore(lApp);
-    for(const [col,label] of LEGACY_CONTENT){
-      const snap=await getDocs(collection(ldb,col));
-      await inBatches(snap.docs,400,label,(b,d)=>b.set(doc(db,C(col),d.id),d.data()));
-      lines.push(`✓ ${label}：${snap.docs.length} 筆`); say();
-    }
-    // 課程與單字：打包寫入（一個課程一份文件）
-    const [cSnap,wSnap]=await Promise.all([getDocs(collection(ldb,'courses')),getDocs(collection(ldb,'words'))]);
-    const ver=Date.now(), items={}, byCourse={}; let orphans=0;
-    cSnap.docs.forEach(d=>{const {id:_i,...c}=d.data(); items[d.id]=c; byCourse[d.id]={};});
-    wSnap.docs.forEach(d=>{const {id:_i,...w}=d.data(); if(byCourse[w.cid]) byCourse[w.cid][d.id]=w; else orphans++;});
-    const cids=Object.keys(byCourse);
-    await inBatches(cids,40,'單字（依課程打包）',(b,cid)=>b.set(bundleRef('w_'+cid),{cid,ver,words:byCourse[cid]}));
-    await setDoc(bundleRef('courses'),{ver,items});
-    await setDoc(bundleRef('_index'),{c:ver,w:Object.fromEntries(cids.map(cid=>[cid,ver]))});
-    lines.push(`✓ 課程：${cids.length} 筆`,`✓ 單字：${wSnap.docs.length-orphans} 筆，打包成 ${cids.length} 份文件`+(orphans?`（另有 ${orphans} 個單字的課程已不存在，未匯入）`:'')); say();
-    // 清掉先前「一個單字一份文件」的舊格式副本（文件 id 與舊系統相同，不需要先讀）
-    await inBatches(wSnap.docs,400,'清除舊格式單字',(b,d)=>b.delete(doc(db,C('words'),d.id)));
-    await inBatches(cSnap.docs,400,'清除舊格式課程',(b,d)=>b.delete(doc(db,C('courses'),d.id)));
-    await deleteDoc(doc(db,C('class_settings'),'_content')).catch(()=>{});
-    lines.push('✓ 舊格式副本已清除');
-    msg.style.color='var(--success)'; say('匯入完成。');
-    resetBundles();
-    ALL_CLASSES=await getAll('classes'); await loadAllForAdmin();
-  }catch(e){
-    console.error(e);
-    msg.style.color='var(--danger)'; say('匯入中斷：'+authErrMsg(e));
-  }finally{ btn.disabled=false; }
-};
 
 // ── manage admin class assignment ─────────────────────────────
 window.editAccountName=async function(id){
