@@ -1,0 +1,83 @@
+// In-memory Firestore with a JS mirror of the vm_ security rules (default app only; the legacy app is open).
+const F = window.__FAKE;
+const clone = o => JSON.parse(JSON.stringify(o));
+const denied = (op, col, id) => { F.denied.push(`${op} ${col}/${id ?? '*'}`); return Object.assign(new Error('permission-denied'), { code: 'permission-denied' }); };
+const store = db => (F.stores[db.name] ??= {});
+const CONTENT = ['vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions','vm_class_settings','vm_daily_plan'];
+function allowed(op, col, id, nw, old) {
+  const u = F.auths['[DEFAULT]']?.currentUser, S = store({ name: '[DEFAULT]' });
+  const g = (c, i) => S[c]?.[i];
+  const signedIn = !!u;
+  const isAdmin = signedIn && (u.email === 'admin@bhcs.local' || !!g('admins', u.uid));
+  const isTeacher = signedIn && !!g('teachers', u.uid);
+  const isStaff = isAdmin || isTeacher;
+  const isVm = signedIn && !!g('vm_uids', u.uid);
+  const me = isVm ? g('vm_uids', u.uid).accountId : null;
+  const isVmUser = isStaff || isVm;
+  const read = op === 'get' || op === 'list';
+  const changed = () => [...new Set([...Object.keys(nw || {}), ...Object.keys(old || {})])].filter(k => JSON.stringify((nw || {})[k]) !== JSON.stringify((old || {})[k]));
+  if (col === 'logins') return op === 'get' || (!read && isAdmin);
+  if (col === 'admins') return (op === 'get' && signedIn && u.uid === id) || isAdmin;
+  if (col === 'teachers') return read ? isStaff : isAdmin;
+  if (col === 'vm_uids') return (op === 'get' && signedIn && u.uid === id) || isAdmin;
+  if (col === 'vm_accounts') {
+    if (op === 'get') return isStaff || (isVm && me === id);
+    if (op === 'list') return isStaff;
+    if (op === 'create' || op === 'delete') return isAdmin;
+    return isAdmin || (isTeacher && old.role === 'student' && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
+  }
+  if (col === 'vm_users') {
+    if (op === 'get') return isStaff || (isVm && me === id);
+    if (op === 'list' || op === 'delete') return isStaff;
+    return isStaff || (isVm && me === id);
+  }
+  if (col === 'vm_rank') {
+    if (read) return isVmUser;
+    if (op === 'delete') return isStaff;
+    const acct = g('vm_accounts', id) || {};
+    const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt'].includes(k))
+      && typeof nw.score === 'number' && [acct.name ?? '', id].includes(nw.name) && JSON.stringify(nw.classes) === JSON.stringify(acct.classes ?? []);
+    return own || (op === 'update' && isStaff);
+  }
+  if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
+  if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
+  if (col === 'vm_settings') return read ? isStaff : isAdmin;
+  if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
+  return false;
+}
+const guard = (db, op, col, id, nw, old) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old)) throw denied(op, col, id); };
+export function getFirestore(app) { return { name: app.name }; }
+export function collection(db, col) { return { db, col }; }
+export function doc(db, col, id) { return { db, col, id }; }
+export async function getDoc(r) {
+  guard(r.db, 'get', r.col, r.id);
+  const d = store(r.db)[r.col]?.[r.id];
+  return { id: r.id, exists: () => d !== undefined, data: () => d === undefined ? undefined : clone(d) };
+}
+export async function getDocs(r) {
+  guard(r.db, 'list', r.col);
+  const c = store(r.db)[r.col] || {};
+  return { docs: Object.keys(c).sort().map(id => ({ id, data: () => clone(c[id]) })) };
+}
+export async function setDoc(r, data, opts) {
+  const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
+  const nw = clone(opts?.merge && old ? { ...old, ...data } : data);
+  guard(r.db, old === undefined ? 'create' : 'update', r.col, r.id, nw, old);
+  c[r.id] = nw;
+}
+export async function updateDoc(r, data) {
+  const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
+  if (old === undefined) { guard(r.db, 'update', r.col, r.id, data, {}); throw Object.assign(new Error('not-found'), { code: 'not-found' }); }
+  const nw = clone({ ...old, ...data });
+  guard(r.db, 'update', r.col, r.id, nw, old);
+  c[r.id] = nw;
+}
+export async function deleteDoc(r) {
+  const c = (store(r.db)[r.col] ??= {});
+  guard(r.db, 'delete', r.col, r.id, null, c[r.id]);
+  delete c[r.id];
+}
+export function writeBatch(db) {
+  const ops = [];
+  return { set(r, d) { ops.push([r, d]); }, async commit() { for (const [r, d] of ops) await setDoc(r, d); } };
+}

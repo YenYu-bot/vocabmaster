@@ -1,0 +1,169 @@
+// VocabMaster 帳號與權限的瀏覽器回歸測試。Firebase 換成記憶體版（test/fake-*.js），
+// 其中 fake-firestore.js 用 JS 重寫了一份 vm_ 規則；真正的規則測試在 bhcs-system repo 的 test/vocab-rules.cjs。
+// 執行：npm i -D playwright && node test/auth.e2e.cjs   （可用 CHROME_PATH 指定瀏覽器）
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
+(async () => {
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const problems = [];
+  page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|auth\/invalid-credential/.test(m.text())) problems.push('console: ' + m.text()); });
+  let nextPrompt = null;
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(nextPrompt ?? '') : d.accept());
+  await page.addInitScript(() => {
+    const legacy = {
+      classes: { '國中-國一': { id: '國中-國一', level: '國中', grade: '國一', createdAt: 1 } },
+      courses: { c1: { id: 'c1', name: 'Unit 1', classId: '國中-國一', classIds: ['國中-國一'], createdAt: 1 } },
+      words: Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['w' + i, { id: 'w' + i, cid: 'c1', en: 'word' + i, zh: '字' + i, pos: 'n.', createdAt: i }])),
+      class_settings: { '國中-國一': { newWordsPerDay: 5, dailyLimit: 5, startDate: '2026-01-01', reviewCap: 20 } },
+      accounts: { bhcs00001: { password: 'LEGACY-SECRET', role: 'student', name: '舊生' } },
+    };
+    window.__FAKE = { apps: {}, auths: {}, seq: 100, denied: [],
+      users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
+      stores: { '[DEFAULT]': { teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } }, legacy } };
+  });
+  await page.route('**/*', route => {
+    const u = route.request().url();
+    const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
+    if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
+    if (u.includes('firebase-app.js')) return js('fake-app.js');
+    if (u.includes('firebase-auth.js')) return js('fake-auth.js');
+    if (u.includes('firebase-firestore.js')) return js('fake-firestore.js');
+    if (u.includes('mammoth')) return route.fulfill({ contentType: 'application/javascript', body: '' });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const active = () => page.evaluate(() => document.querySelector('.screen.active')?.id);
+  const S = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]']);
+  const login = async (id, pw) => { await page.fill('#login-id', id); await page.fill('#login-pw', pw); await page.click('#s-login button.btn-p'); };
+  const waitScreen = id => page.waitForFunction(i => document.querySelector('.screen.active')?.id === i, id, { timeout: 5000 });
+  const step = async (name, fn) => { await fn(); console.log('  ✓ ' + name); };
+
+  await page.goto('https://vm.test/');
+  await step('未登入停在登入頁', async () => assert.equal(await active(), 's-login'));
+  await step('錯誤密碼顯示訊息且不進入', async () => {
+    await login('admin', 'wrong');
+    await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+    assert.equal(await active(), 's-login');
+  });
+  await step('不存在的帳號顯示同一句訊息', async () => {
+    await login('bhcs09999', 'whatever');
+    await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+  });
+  await step('主管登入進入管理畫面', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    assert.equal(await page.textContent('#admin-role-tag'), '主管');
+  });
+  await step('匯入舊教材（不含帳號與密碼）', async () => {
+    await page.waitForSelector('button:has-text("開始匯入")');
+    await page.click('button:has-text("開始匯入")');
+    await page.waitForFunction(() => document.getElementById('legacy-import-msg')?.textContent.includes('匯入完成'));
+    const s = await S();
+    assert.equal(Object.keys(s.vm_words).length, 12); assert.equal(Object.keys(s.vm_courses).length, 1);
+    assert.ok(s.vm_classes['國中-國一']); assert.ok(!s.vm_accounts); assert.ok(!JSON.stringify(s).includes('LEGACY-SECRET'));
+  });
+  await step('建立學生帳號：太短的密碼被擋', async () => {
+    await page.click('#admin-tab-bar .tab:has-text("帳號管理")');
+    await page.waitForSelector('#new-stu-name');
+    await page.fill('#new-stu-name', '王 小明'); await page.selectOption('#new-stu-class', '國中-國一'); await page.fill('#new-stu-pass', '123');
+    await page.click('button:has-text("建立帳號")');
+    await page.waitForFunction(() => document.getElementById('create-stu-msg').textContent.includes('至少'));
+    assert.ok(!(await S()).vm_accounts);
+  });
+  await step('建立學生帳號：資料庫不存密碼', async () => {
+    await page.fill('#new-stu-pass', 'abc123'); await page.click('button:has-text("建立帳號")');
+    await page.waitForFunction(() => document.getElementById('create-stu-msg')?.textContent.includes('bhcs00001'));
+    const s = await S(), a = s.vm_accounts.bhcs00001;
+    assert.equal(a.role, 'student'); assert.equal(a.nameKey, '王小明'); assert.deepEqual(a.classes, ['國中-國一']);
+    assert.ok(!('password' in a)); assert.ok(!JSON.stringify(s).includes('abc123'));
+    assert.equal(s.logins.bhcs00001.authEmail, 'bhcs00001@stu.bhcs.local'); assert.equal(s.vm_uids[a.uid].accountId, 'bhcs00001');
+    assert.equal(await active(), 's-admin');   // 建帳號沒有把主管踢掉
+  });
+  await step('分派老師負責班級', async () => {
+    await page.evaluate(() => window.manageAdminClass('bhcst0002'));
+    await page.check('input[data-cid="國中-國一"]'); await page.click('button[onclick^="saveAdminClasses"]');
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_accounts?.bhcst0002?.assignedClasses?.length === 1);
+  });
+  await step('登出回到登入頁', async () => { await page.evaluate(() => window.logout()); await waitScreen('s-login'); });
+
+  await step('學生登入看到主頁與今日任務', async () => {
+    await login('bhcs00001', 'abc123'); await waitScreen('s-student');
+    assert.equal(await page.textContent('#stu-name'), '王 小明');
+    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '#1');
+    await page.waitForFunction(() => document.getElementById('daily-tasks-container').textContent.includes('5 個單字'));
+    assert.ok((await S()).vm_rank.bhcs00001);
+  });
+  await step('自由考核答對一題：積分與排名摘要同步', async () => {
+    await page.click('#s-student .tab:has-text("考核")'); await page.click('button:has-text("開始考核")');
+    const en = await page.textContent('#q-word');
+    const zh = await page.evaluate(e => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_words).find(w => w.en === e).zh, en);
+    await page.click(`.quiz-opt:text-is("${zh}")`);
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001.score === 10);
+    const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10); assert.equal(s.vm_rank.bhcs00001.learned, 1);
+  });
+  await step('排名頁只用摘要資料', async () => {
+    await page.click('#s-student .tab:has-text("排名")');
+    await page.waitForFunction(() => document.getElementById('rank-list').textContent.includes('王 小明') && document.getElementById('rank-list').textContent.includes('10 分'));
+  });
+  await step('每日任務可以開始背誦', async () => {
+    await page.click('#s-student .tab:has-text("主頁")');
+    await page.click('#daily-tasks-container button'); 
+    await page.waitForFunction(() => /word\d+/.test(document.getElementById('study-en')?.textContent || ''));
+  });
+  await step('學生改密碼：舊密碼錯誤被擋，正確後生效', async () => {
+    await page.click('button:has-text("改密碼")');
+    await page.fill('#cp-old', 'nope'); await page.fill('#cp-new', 'newpass1'); await page.fill('#cp-new2', 'newpass1'); await page.click('#cp-save');
+    await page.waitForFunction(() => document.getElementById('cp-msg').textContent.includes('目前的密碼不正確'));
+    await page.fill('#cp-old', 'abc123'); await page.click('#cp-save');
+    await page.waitForFunction(() => !document.getElementById('cp-save'));
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'abc123'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+    await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
+  });
+  await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
+  await page.evaluate(() => window.logout()); await waitScreen('s-login');
+
+  await step('老師登入：看不到帳號管理，可看學生進度', async () => {
+    await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
+    assert.equal(await page.textContent('#admin-role-tag'), '老師');
+    assert.equal(await page.evaluate(() => getComputedStyle([...document.querySelectorAll('#admin-tab-bar .tab')].find(t => t.textContent.trim() === '帳號管理')).display), 'none');
+    await page.click('#admin-tab-bar .tab:has-text("學生進度")');
+    await page.waitForFunction(() => document.getElementById('student-list-view').textContent.includes('王 小明'));
+    assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
+  });
+  await page.evaluate(() => window.logout()); await waitScreen('s-login');
+
+  await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    nextPrompt = 'reset999';
+    await page.evaluate(() => window.resetPassword('bhcs00001'));
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].logins.bhcs00001.authEmail !== 'bhcs00001@stu.bhcs.local');
+    const s = await S(); assert.equal(Object.values(s.vm_uids).filter(x => x.accountId === 'bhcs00001').length, 1);
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'newpass1'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+    await login('bhcs00001', 'reset999'); await waitScreen('s-student');
+    assert.equal(await page.textContent('#stu-score'), '10');
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
+  await step('被重設前的舊登入對不回帳號', async () => {
+    // 直接用舊 Auth 使用者登入（模擬還開著的舊分頁）
+    await page.evaluate(async () => { const a = window.__FAKE.auths['[DEFAULT]']; a.currentUser = { uid: 'uid101', email: 'bhcs00001@stu.bhcs.local' }; a.listeners.forEach(l => l(a.currentUser)); });
+    await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('無法使用'));
+    assert.equal(await active(), 's-login');
+    await page.evaluate(() => { window.__FAKE.denied.length = 0; });
+  });
+  await step('主管刪除學生：登入對應與資料一併清掉', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(() => window.deleteAccount('bhcs00001'));
+    await page.waitForFunction(() => !window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcs00001);
+    const s = await S();
+    assert.ok(!s.logins.bhcs00001 && !s.vm_users.bhcs00001 && !s.vm_rank?.bhcs00001);
+    assert.equal(Object.values(s.vm_uids).filter(x => x.accountId === 'bhcs00001').length, 0);
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+  });
+  await browser.close();
+  if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exit(1); }
+  console.log('ALL PASS');
+})().catch(e => { console.error('FAIL:', e.message.split('\n').slice(0, 6).join('\n')); process.exit(1); });
