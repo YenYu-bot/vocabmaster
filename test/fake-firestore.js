@@ -1,9 +1,21 @@
 // In-memory Firestore with a JS mirror of the vm_ security rules (default app only; the legacy app is open).
 const F = window.__FAKE;
 const clone = o => JSON.parse(JSON.stringify(o));
+const DEL = { __del: true };
+export function deleteField() { return DEL; }
+// setDoc(..., {merge:true}) 的行為：巢狀 map 逐層合併，deleteField() 移除該欄位
+function deepMerge(old, data) {
+  const out = { ...(old || {}) };
+  for (const [k, v] of Object.entries(data)) {
+    if (v === DEL) delete out[k];
+    else if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = deepMerge(out[k] && typeof out[k] === 'object' && !Array.isArray(out[k]) ? out[k] : {}, v);
+    else out[k] = v;
+  }
+  return out;
+}
 const denied = (op, col, id) => { F.denied.push(`${op} ${col}/${id ?? '*'}`); return Object.assign(new Error('permission-denied'), { code: 'permission-denied' }); };
 const store = db => (F.stores[db.name] ??= {});
-const CONTENT = ['vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions','vm_class_settings','vm_daily_plan'];
+const CONTENT = ['vm_bundles','vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions','vm_class_settings','vm_daily_plan'];
 function allowed(op, col, id, nw, old) {
   const u = F.auths['[DEFAULT]']?.currentUser, S = store({ name: '[DEFAULT]' });
   const g = (c, i) => S[c]?.[i];
@@ -51,6 +63,7 @@ export function collection(db, col) { return { db, col }; }
 export function doc(db, col, id) { return { db, col, id }; }
 export async function getDoc(r) {
   guard(r.db, 'get', r.col, r.id);
+  if (r.db.name === '[DEFAULT]') (F.gets ??= []).push(r.col + '/' + r.id);
   const d = store(r.db)[r.col]?.[r.id];
   return { id: r.id, exists: () => d !== undefined, data: () => d === undefined ? undefined : clone(d) };
 }
@@ -62,7 +75,7 @@ export async function getDocs(r) {
 }
 export async function setDoc(r, data, opts) {
   const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
-  const nw = clone(opts?.merge && old ? { ...old, ...data } : data);
+  const nw = clone(opts?.merge ? deepMerge(old, data) : data);
   guard(r.db, old === undefined ? 'create' : 'update', r.col, r.id, nw, old);
   c[r.id] = nw;
 }
@@ -80,5 +93,6 @@ export async function deleteDoc(r) {
 }
 export function writeBatch(db) {
   const ops = [];
-  return { set(r, d) { ops.push([r, d]); }, async commit() { for (const [r, d] of ops) await setDoc(r, d); } };
+  return { set(r, d) { ops.push(['s', r, d]); }, delete(r) { ops.push(['d', r]); },
+    async commit() { (F.batches ??= []).push(ops.length); for (const [k, r, d] of ops) k === 's' ? await setDoc(r, d) : await deleteDoc(r); } };
 }

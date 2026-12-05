@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -28,7 +28,8 @@ const auth = getAuth(app);
 // VocabMaster 的集合一律加 vm_ 前綴，避免和教室日誌的 classes 等集合撞名。
 const C = name => 'vm_' + name;
 async function getAll(col) {
-  if (CACHED_CONTENT.includes(col)) return getContent(col);
+  if (col === 'courses') return bundledCourses();
+  if (col === 'words') return bundledWords();
   const snap = await getDocs(collection(db, C(col)));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
@@ -37,34 +38,40 @@ async function getOne(col, id) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 async function setOne(col, id, data) {
+  if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   await setDoc(doc(db, C(col), id), data);
-  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function updateOne(col, id, data) {
+  if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   await updateDoc(doc(db, C(col), id), data);
-  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function delOne(col, id) {
+  if (BUNDLED.includes(col)) return bundleWrite(col, id, null);
   await deleteDoc(doc(db, C(col), id));
-  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users') deleteDoc(doc(db, C('rank'), id)).catch(() => {});
 }
 
-// ── 教材快取 ──────────────────────────────────────────────────
-// 單字與課程有好幾千筆，每次登入整包重抓會很快用完 Firestore 免費額度（每天 5 萬次讀取，
-// 而且和教室日誌共用）。所以整包存在瀏覽器的 IndexedDB，只讀一份「版本戳」比對：
-//   vm_class_settings/_content = { ver }   ← 職員每次改動單字／課程就更新
-// 版本相同就用本機那份（1 次讀取），不同才重抓。快取內容只有教材，沒有個資。
-const CACHED_CONTENT = ['words', 'courses'];
-const CONTENT_VER_DOC = '_content';
-let _contentVer = null, _contentVerAt = 0, _bumpTimer = null, _pendingBump = false;
-const _contentMem = {};
+// ── 教材儲存：課程與單字打包成少數幾份文件 ───────────────────
+// 一個單字一份文件的話，全校有好幾千份，登入一次就是好幾千次讀取；bhcs-system 是免費方案
+// （每天 5 萬次，且和教室日誌共用），所以改成：
+//   vm_bundles/_index   = { c: 課程版本, w: { 課程id: 單字版本 } }   ← 登入只讀這一份
+//   vm_bundles/courses  = { ver, items: { 課程id: 課程資料 } }       ← 全部課程一份
+//   vm_bundles/w_{課程id} = { cid, ver, words: { 單字id: 單字資料 } } ← 一個課程一份
+// 瀏覽器用 IndexedDB 存一份，版本相同就不重抓。學生只抓自己班級的課程。
+// 程式其他地方照舊呼叫 getAll／setOne／updateOne／delOne('words'|'courses')，由這一層轉換。
+const BUNDLED = ['words', 'courses'];
+const bundleRef = id => doc(db, C('bundles'), id);
+const B = { idx: null, idxAt: 0, idxLoading: null,
+            courses: null, coursesVer: null,        // Map 課程id → 資料
+            words: {}, wordVer: {}, wordCid: new Map(),   // words[cid] = Map 單字id → 資料
+            q: null };
+function resetBundles() { B.idx = null; B.idxAt = 0; B.courses = null; B.coursesVer = null; B.words = {}; B.wordVer = {}; B.wordCid = new Map(); }
 function idb() {
   return new Promise((res, rej) => {
-    const rq = indexedDB.open('vocabmaster-cache', 1);
-    rq.onupgradeneeded = () => rq.result.createObjectStore('content');
+    const rq = indexedDB.open('vocabmaster-cache', 2);
+    rq.onupgradeneeded = () => { const d = rq.result; if (d.objectStoreNames.contains('content')) d.deleteObjectStore('content'); d.createObjectStore('content'); };
     rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
   });
 }
@@ -76,35 +83,126 @@ async function idbSet(key, val) {
   try { const d = await idb(); await new Promise(res => { const t = d.transaction('content', 'readwrite'); t.objectStore('content').put(val, key); t.oncomplete = res; t.onerror = res; t.onabort = res; }); }
   catch { /* 無痕模式等存不進去就算了，下次重抓 */ }
 }
-async function contentVersion() {
-  if (_contentVer && Date.now() - _contentVerAt < 60000) return _contentVer;
-  const snap = await getDoc(doc(db, C('class_settings'), CONTENT_VER_DOC));
-  _contentVer = snap.exists() ? (snap.data().ver || null) : null; _contentVerAt = Date.now();
-  if (!_contentVer && CU?.role === 'admin') await writeContentVersion();   // 還沒有版本戳：職員登入時補上
-  return _contentVer;
+async function bundleIndex() {
+  if (B.idx && Date.now() - B.idxAt < 60000) return B.idx;
+  if (!B.idxLoading) B.idxLoading = getDoc(bundleRef('_index')).then(snap => {
+    const d = snap.exists() ? snap.data() : {};
+    B.idx = { c: d.c || 0, w: d.w || {} }; B.idxAt = Date.now();
+    return B.idx;
+  }).finally(() => { B.idxLoading = null; });
+  return B.idxLoading;
 }
-async function writeContentVersion() {
-  const ver = Date.now();
-  await setDoc(doc(db, C('class_settings'), CONTENT_VER_DOC), { ver });
-  _contentVer = ver; _contentVerAt = Date.now(); _pendingBump = false;
+async function loadCourses() {
+  const idx = await bundleIndex();
+  if (B.courses && B.coursesVer === idx.c) return B.courses;
+  let items = null;
+  const hit = idx.c ? await idbGet('courses') : null;
+  if (hit && hit.ver === idx.c) items = hit.items;
+  else if (idx.c) {
+    const snap = await getDoc(bundleRef('courses'));
+    items = snap.exists() ? (snap.data().items || {}) : {};
+    idbSet('courses', { ver: idx.c, items });
+  }
+  B.courses = new Map(Object.entries(items || {})); B.coursesVer = idx.c;
+  return B.courses;
 }
-// 職員改了單字或課程：稍後更新版本戳，讓所有人下次登入重抓
-function bumpContent() {
-  CACHED_CONTENT.forEach(k => delete _contentMem[k]);
-  _pendingBump = true;                       // 版本戳寫入前一律直接讀伺服器，避免拿到改動前的快取
-  clearTimeout(_bumpTimer);
-  _bumpTimer = setTimeout(() => writeContentVersion().catch(e => console.warn('content version', e)), 1500);
+function courseInClass(c, classId) {
+  if (Array.isArray(c.classIds)) return c.classIds.includes(classId);
+  return c.classIds === undefined ? c.classId === classId : false;
 }
-async function getContent(col) {
-  const ver = _pendingBump ? null : await contentVersion().catch(() => null);
-  const copy = docs => docs.map(d => ({ ...d }));
-  if (ver && _contentMem[col]?.ver === ver) return copy(_contentMem[col].docs);
-  const hit = ver ? await idbGet(col) : null;
-  if (hit && hit.ver === ver) { _contentMem[col] = hit; return copy(hit.docs); }
-  const snap = await getDocs(collection(db, C(col)));
-  const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  if (ver) { _contentMem[col] = { ver, docs }; idbSet(col, { ver, docs }); }
-  return copy(docs);
+async function loadWordBundle(cid, idx) {
+  const ver = idx.w[cid] || 0;
+  if (B.words[cid] && B.wordVer[cid] === ver) return;
+  let words = {};
+  if (ver) {
+    const hit = await idbGet('w_' + cid);
+    if (hit && hit.ver === ver) words = hit.words;
+    else {
+      const snap = await getDoc(bundleRef('w_' + cid));
+      words = snap.exists() ? (snap.data().words || {}) : {};
+      idbSet('w_' + cid, { ver, words });
+    }
+  }
+  B.words[cid] = new Map(Object.entries(words)); B.wordVer[cid] = ver;
+  for (const wid of B.words[cid].keys()) B.wordCid.set(wid, cid);
+}
+async function loadWords() {
+  const idx = await bundleIndex(), courses = await loadCourses();
+  // 學生只需要自己班級的課程；職員要管理全部
+  const wanted = [...courses.entries()]
+    .filter(([, c]) => CU?.role !== 'student' || (CU.classes || []).some(cl => courseInClass(c, cl)))
+    .map(([cid]) => cid);
+  await Promise.all(wanted.map(cid => loadWordBundle(cid, idx)));
+  return wanted;
+}
+async function bundledCourses() {
+  const m = await loadCourses();
+  return [...m.entries()].map(([id, c]) => ({ ...c, id }));
+}
+async function bundledWords() {
+  const cids = await loadWords(), out = [];
+  for (const cid of cids) for (const [id, w] of B.words[cid] || []) out.push({ ...w, id });
+  return out;
+}
+// 寫入：把同一瞬間的多筆改動合併成每份文件一次寫入（匯入一批單字、拖曳排序都會一次送出
+// 幾十到幾百筆）。data 為 null 表示刪除。回傳的 Promise 在寫入完成、記憶體也更新後才結束。
+async function bundleWrite(col, id, data) {
+  if (CU?.role !== 'admin') throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' });
+  const { id: _i, ...clean } = data || {};
+  let cid = null;
+  if (col === 'words') {
+    cid = clean.cid || B.wordCid.get(id);
+    if (!cid) { await loadWords(); cid = B.wordCid.get(id); }
+    if (!cid) throw new Error('找不到這個單字所屬的課程');
+  }
+  const q = (B.q ??= { words: {}, courses: {}, dropped: new Set(), waiters: [], timer: null });
+  if (col === 'courses') {
+    if (data === null) { q.dropped.add(id); delete q.courses[id]; delete q.words[id]; }
+    else { q.courses[id] = { ...(q.courses[id] || {}), ...clean }; q.dropped.delete(id); }
+  } else if (!q.dropped.has(cid)) {
+    const ops = (q.words[cid] ??= {});
+    ops[id] = data === null ? null : { ...(ops[id] || {}), ...clean };
+  }
+  return new Promise((res, rej) => { q.waiters.push([res, rej]); q.timer ??= setTimeout(() => { B.chain = (B.chain || Promise.resolve()).then(flushBundles); }, 40); });
+}
+async function flushBundles() {
+  const q = B.q; B.q = null;
+  if (!q) return;
+  try {
+    // 先確定手上有這些文件的最新內容，改動才能正確疊上去
+    const idx = await bundleIndex(); await loadCourses();
+    const touched = Object.keys(q.words).filter(cid => !q.dropped.has(cid));
+    await Promise.all(touched.map(cid => loadWordBundle(cid, idx)));
+    const ver = Date.now(), idxPatch = {}, jobs = [];
+    for (const cid of touched) {
+      const m = B.words[cid], words = {};
+      for (const [wid, d] of Object.entries(q.words[cid])) {
+        if (d === null) { words[wid] = deleteField(); m.delete(wid); B.wordCid.delete(wid); }
+        else { words[wid] = d; m.set(wid, { ...(m.get(wid) || {}), ...d }); B.wordCid.set(wid, cid); }
+      }
+      jobs.push(setDoc(bundleRef('w_' + cid), { cid, ver, words }, { merge: true }));
+      (idxPatch.w ??= {})[cid] = ver;
+    }
+    const items = {};
+    for (const [cid, d] of Object.entries(q.courses)) { items[cid] = d; B.courses.set(cid, { ...(B.courses.get(cid) || {}), ...d }); }
+    for (const cid of q.dropped) {
+      items[cid] = deleteField(); B.courses.delete(cid);
+      for (const wid of (B.words[cid] || new Map()).keys()) B.wordCid.delete(wid);
+      delete B.words[cid]; delete B.wordVer[cid];
+      jobs.push(deleteDoc(bundleRef('w_' + cid))); (idxPatch.w ??= {})[cid] = deleteField();
+    }
+    if (Object.keys(items).length) { jobs.push(setDoc(bundleRef('courses'), { ver, items }, { merge: true })); idxPatch.c = ver; }
+    await Promise.all(jobs);
+    await setDoc(bundleRef('_index'), idxPatch, { merge: true });
+    // 記憶體裡已經是寫入後的內容：把版本與本機快取對齊，就不用再重抓
+    if (idxPatch.c) { B.idx.c = ver; B.coursesVer = ver; idbSet('courses', { ver, items: Object.fromEntries(B.courses) }); }
+    for (const cid of touched) { B.idx.w[cid] = ver; B.wordVer[cid] = ver; idbSet('w_' + cid, { ver, words: Object.fromEntries(B.words[cid]) }); }
+    for (const cid of q.dropped) delete B.idx.w[cid];
+    q.waiters.forEach(([res]) => res());
+  } catch (e) {
+    resetBundles();                      // 寫入失敗：丟掉記憶體裡的改動，下次讀取重新對齊
+    q.waiters.forEach(([, rej]) => rej(e));
+  }
 }
 
 // ── 排名摘要 ──────────────────────────────────────────────────
@@ -477,7 +575,7 @@ window.logout = async function() {
   resetSession();
 };
 function resetSession() {
-  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null;
+  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null; resetBundles();
   showScreen('s-login');
 }
 // 學生自己改密碼：先用目前密碼重新驗證，再換新密碼
@@ -3331,7 +3429,7 @@ async function renderAccountList(){
     const importDiv=document.createElement('div');importDiv.className='card mt12';
     importDiv.style.cssText='border-left:3px solid var(--brand)';
     importDiv.innerHTML=`<div class="bold text-sm mb8">📦 從舊系統匯入教材</div>
-      <div class="text-muted mb12" style="font-size:13px">把舊版 VocabMaster 的班級、課程、單字、文法題庫和班級設定複製過來。<b>不會</b>帶入舊的學生帳號和學習紀錄。同一筆資料重複匯入只會覆蓋，不會變成兩份。</div>
+      <div class="text-muted mb12" style="font-size:13px">把舊版 VocabMaster 的班級、課程、單字、文法題庫和班級設定複製過來。<b>不會</b>帶入舊的學生帳號和學習紀錄。<b>重新匯入會以舊系統的內容覆蓋</b>這裡的課程與單字（之後在這裡新增或修改的會消失），只在剛搬家時使用。</div>
       <button class="btn btn-p" style="width:100%" onclick="importLegacyContent(this)">開始匯入</button>
       <div id="legacy-import-msg" style="margin-top:8px;font-size:13px;white-space:pre-line"></div>`;
     list.appendChild(importDiv);
@@ -3420,35 +3518,48 @@ const LEGACY_CONFIG = {
   projectId: "english-vocabu",
   appId: "1:295043141086:web:094bd1c955ce4dcc63a14f"
 };
-const LEGACY_CONTENT = [['classes','班級'],['custom_classes','自訂班級'],['courses','課程'],['words','單字'],['grammar_sets','文法題組'],['grammar_questions','文法題目'],['class_settings','班級設定']];
+const LEGACY_CONTENT = [['classes','班級'],['custom_classes','自訂班級'],['grammar_sets','文法題組'],['grammar_questions','文法題目'],['class_settings','班級設定']];
 window.importLegacyContent=async function(btn){
   if(!isSuper()) return;
   if(!confirm('從舊系統匯入班級、課程、單字、文法題庫和班級設定？\n不會匯入學生帳號與學習紀錄。')) return;
   const msg=document.getElementById('legacy-import-msg');
   btn.disabled=true; msg.style.color='var(--muted)'; msg.textContent='讀取舊系統資料中...';
-  const lines=[];
+  const lines=[]; const say=extra=>{msg.textContent=[...lines,extra].filter(Boolean).join('\n');};
+  const inBatches=async(list,size,label,fn)=>{
+    for(let i=0;i<list.length;i+=size){
+      const batch=writeBatch(db); list.slice(i,i+size).forEach(x=>fn(batch,x)); await batch.commit();
+      say(`${label}：${Math.min(i+size,list.length)} / ${list.length}`);
+    }
+  };
   try{
     const lApp=getApps().some(a=>a.name==='legacy')?getApp('legacy'):initializeApp(LEGACY_CONFIG,'legacy');
     const ldb=getFirestore(lApp);
     for(const [col,label] of LEGACY_CONTENT){
       const snap=await getDocs(collection(ldb,col));
-      for(let i=0;i<snap.docs.length;i+=400){
-        const batch=writeBatch(db);
-        snap.docs.slice(i,i+400).forEach(d=>batch.set(doc(db,C(col),d.id),d.data()));
-        await batch.commit();
-        msg.textContent=[...lines,`${label}：${Math.min(i+400,snap.docs.length)} / ${snap.docs.length}`].join('\n');
-      }
-      lines.push(`✓ ${label}：${snap.docs.length} 筆`);
-      msg.textContent=lines.join('\n');
+      await inBatches(snap.docs,400,label,(b,d)=>b.set(doc(db,C(col),d.id),d.data()));
+      lines.push(`✓ ${label}：${snap.docs.length} 筆`); say();
     }
-    msg.style.color='var(--success)';
-    msg.textContent=lines.join('\n')+'\n匯入完成，重新整理後即可看到。';
-    CACHED_CONTENT.forEach(k=>delete _contentMem[k]); await writeContentVersion();
+    // 課程與單字：打包寫入（一個課程一份文件）
+    const [cSnap,wSnap]=await Promise.all([getDocs(collection(ldb,'courses')),getDocs(collection(ldb,'words'))]);
+    const ver=Date.now(), items={}, byCourse={}; let orphans=0;
+    cSnap.docs.forEach(d=>{const {id:_i,...c}=d.data(); items[d.id]=c; byCourse[d.id]={};});
+    wSnap.docs.forEach(d=>{const {id:_i,...w}=d.data(); if(byCourse[w.cid]) byCourse[w.cid][d.id]=w; else orphans++;});
+    const cids=Object.keys(byCourse);
+    await inBatches(cids,40,'單字（依課程打包）',(b,cid)=>b.set(bundleRef('w_'+cid),{cid,ver,words:byCourse[cid]}));
+    await setDoc(bundleRef('courses'),{ver,items});
+    await setDoc(bundleRef('_index'),{c:ver,w:Object.fromEntries(cids.map(cid=>[cid,ver]))});
+    lines.push(`✓ 課程：${cids.length} 筆`,`✓ 單字：${wSnap.docs.length-orphans} 筆，打包成 ${cids.length} 份文件`+(orphans?`（另有 ${orphans} 個單字的課程已不存在，未匯入）`:'')); say();
+    // 清掉先前「一個單字一份文件」的舊格式副本（文件 id 與舊系統相同，不需要先讀）
+    await inBatches(wSnap.docs,400,'清除舊格式單字',(b,d)=>b.delete(doc(db,C('words'),d.id)));
+    await inBatches(cSnap.docs,400,'清除舊格式課程',(b,d)=>b.delete(doc(db,C('courses'),d.id)));
+    await deleteDoc(doc(db,C('class_settings'),'_content')).catch(()=>{});
+    lines.push('✓ 舊格式副本已清除');
+    msg.style.color='var(--success)'; say('匯入完成。');
+    resetBundles();
     ALL_CLASSES=await getAll('classes'); await loadAllForAdmin();
   }catch(e){
     console.error(e);
-    msg.style.color='var(--danger)';
-    msg.textContent=[...lines,'匯入中斷：'+authErrMsg(e)].join('\n');
+    msg.style.color='var(--danger)'; say('匯入中斷：'+authErrMsg(e));
   }finally{ btn.disabled=false; }
 };
 
