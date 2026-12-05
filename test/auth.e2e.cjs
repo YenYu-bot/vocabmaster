@@ -81,6 +81,13 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.check('input[data-cid="國中-國一"]'); await page.click('button[onclick^="saveAdminClasses"]');
     await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_accounts?.bhcst0002?.assignedClasses?.length === 1);
   });
+  await step('剛建立、還沒登入過的學生不會被標成「兩週沒完成」', async () => {
+    await page.waitForTimeout(900);            // 等分派班級的視窗關掉
+    await go('today');
+    await page.waitForFunction(() => document.getElementById('at-today').textContent.includes('王 小明'));
+    const txt = await page.textContent('#at-today');
+    assert.ok(txt.includes('還沒登入過'), txt); assert.ok(!txt.includes('沒完成（') || !txt.includes('兩週'), txt);
+  });
   await step('登出回到登入頁', async () => { await page.evaluate(() => window.logout()); await waitScreen('s-login'); });
 
   await step('學生登入看到主頁與今日任務', async () => {
@@ -95,6 +102,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const en = await page.textContent('#q-word');
     const zh = await page.evaluate(e => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words).find(w => w.en === e).zh, en);
     await page.click(`.quiz-opt:text-is("${zh}")`);
+    await page.waitForFunction(() => document.getElementById('q-options').textContent.includes('答對了'));   // 對錯有文字，不只靠顏色
     await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001.score === 10);
     const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10); assert.equal(s.vm_rank.bhcs00001.learned, 1);
   });
@@ -107,6 +115,30 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#daily-tasks-container button');
 
     await page.waitForFunction(() => /word\d+/.test(document.getElementById('study-en')?.textContent || ''));
+  });
+  await step('測驗或結果畫面蓋掉背誦分頁後，切回背誦與重新登入都正常', async () => {
+    // 每日測驗、打怪、結果頁都會把背誦分頁整個換掉；模擬任務結束後的結果畫面
+    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div>今日任務完成 ✓</div>'; });
+    await page.click('#s-student .tab:has-text("排名")');
+    await page.click('#s-student .tab:has-text("背誦")');
+    await page.waitForFunction(() => !!document.getElementById('study-course') && /word\d+/.test(document.getElementById('study-en').textContent));
+    // 測驗做到一半則不能被換掉
+    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div id="dq-question-card">題目</div>'; });
+    await page.click('#s-student .tab:has-text("排名")'); await page.click('#s-student .tab:has-text("背誦")');
+    assert.equal(await page.textContent('#t-study'), '題目');
+    // 留著被蓋掉的狀態登出再登入：以前會出現「Cannot set properties of null」
+    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div>今日任務完成 ✓</div>'; });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'abc123'); await waitScreen('s-student');
+    assert.ok(!(await page.textContent('#login-err')).includes('Cannot'));
+  });
+  await step('有人登入失敗卡住時，下一個人仍可登入', async () => {
+    // 模擬：學生還登入著（沒按登出），直接換主管登入
+    await page.evaluate(() => { document.querySelector('.screen.active').classList.remove('active'); document.getElementById('s-login').classList.add('active'); });
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    assert.equal(await page.textContent('#admin-role-tag'), '主管');
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'abc123'); await waitScreen('s-student');
   });
   await step('學生改密碼：舊密碼錯誤被擋，正確後生效', async () => {
     await page.click('button:has-text("改密碼")');

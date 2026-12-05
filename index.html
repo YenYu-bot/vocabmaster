@@ -259,7 +259,8 @@ function authErrMsg(e) {
   if (/network-request-failed/.test(c)) return '連線失敗，請檢查網路';
   if (/requires-recent-login/.test(c)) return '請重新登入後再試';
   if (/permission-denied/.test(c)) return '沒有權限執行這個動作';
-  return '發生錯誤：' + (e?.message || c || '未知');
+  if (!c) return '系統發生問題，請重新整理頁面後再試一次。如果一直發生，請告訴老師。';
+  return '發生錯誤（' + c + '），請稍後再試。';
 }
 
 // ── constants ─────────────────────────────────────────────────
@@ -410,6 +411,7 @@ window.doLogin = async function() {
       if (!ls.exists()) { showErr(err, '帳號或密碼錯誤'); return; }
       email = ls.data().authEmail;
     }
+    if (auth.currentUser) { CU = null; await signOut(auth).catch(() => {}); }   // 清掉上一個沒登出乾淨的人
     await signInWithEmailAndPassword(auth, email, password);     // 成功後由 onAuthStateChanged 進入 enterApp
     document.getElementById('login-pw').value = '';
   } catch(e) { showErr(err, authErrMsg(e)); console.error(e); }
@@ -498,8 +500,11 @@ async function enterApp(user) {
     }
   } catch(e) {
     console.error(e);
-    showErr(err, authErrMsg(e));
+    // 進不去就整個退回未登入：否則 Firebase 還記著這個人，下一個人登入會卡在「登入中」
+    CU = null; CU_DATA = null; CURRENT_CLASS = null;
+    await signOut(auth).catch(() => {});
     showScreen('s-login');
+    showErr(err, authErrMsg(e));
   } finally { _entering = false; }
 }
 
@@ -576,6 +581,8 @@ window.logout = async function() {
 };
 function resetSession() {
   CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null; resetBundles();
+  dailyMode=false; ensureStudyTab(true);
+  window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
 }
 // 學生自己改密碼：先用目前密碼重新驗證，再換新密碼
@@ -826,7 +833,7 @@ window.stuTab = function(t, el) {
   if(t==='notebook') renderNotebook();
   if(t==='grammar') renderGrammarSets();
   if(t==='quiz'){loadQC();}
-  if(t==='study'){loadSC();const fb=document.getElementById('forgot-btn');if(fb)fb.style.display=dailyMode?'inline-flex':'none';}
+  if(t==='study'&&ensureStudyTab()){loadSC();const fb=document.getElementById('forgot-btn');if(fb)fb.style.display=dailyMode?'inline-flex':'none';}
 };
 
 function renderNotebook(){
@@ -1082,6 +1089,7 @@ window.startOverdueReview=function(cid){
   SW=overdueWords;
   dailyWordIds=new Set(SW.map(w=>w.id));
   dailyPhase='study'; window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; dailyCorrectIds=[];
+  ensureStudyTab(true);
   dailyQI=0;dailyQS=0;dailyQC=0;
   SI=0;
   _enterStudyTabWithQuiz();
@@ -1216,6 +1224,7 @@ function renderMissedTasks() {
 
 // ── study ─────────────────────────────────────────────────────
 function loadSC() {
+  ensureStudyTab(true);
   const sel=document.getElementById('study-course'); sel.innerHTML='';
   if(!AC.length){
     const o=document.createElement('option');o.value='';o.textContent='（無課程）';sel.appendChild(o);
@@ -1974,9 +1983,24 @@ function initSpeech(){
   window.speechSynthesis.onvoiceschanged = setVoice;
 }
 initSpeech();
+// 「背誦」分頁的原始版面。每日測驗、打怪、結果畫面都會整個換掉這個分頁的內容，
+// 之後要再顯示字卡（切回背誦、開始下一個任務、重新登入）就用這份還原。
+const STUDY_TAB_HTML = document.getElementById('t-study').innerHTML;
+function studyTabBusy() {   // 測驗或打怪進行到一半：不能把畫面換掉
+  return !!document.getElementById('t-study').querySelector('#dq-question-card,#bt-arena,[onclick^="selectQuizMode"]');
+}
+function ensureStudyTab(force) {
+  if (document.getElementById('study-course')) return true;
+  if (!force && studyTabBusy()) return false;
+  if (!force) dailyMode = false;          // 從結果畫面切回背誦：上一個任務已經結束
+  document.getElementById('t-study').innerHTML = STUDY_TAB_HTML;
+  return true;
+}
+window.ensureStudyTab = ensureStudyTab;
+
 // 重新整理後由 Firebase Auth 自動恢復登入；登出或登入失效時回到登入頁
 onAuthStateChanged(auth, user => {
-  if (user) { if (!CU) enterApp(user); }
+  if (user) { if (!CU || CU.uid !== user.uid) enterApp(user); }
   else if (CU) resetSession();
 });
 
@@ -2133,6 +2157,7 @@ window.startDaily=function(){
     startDailyQuizFromWords(shuffle([...SW]),SW.length); return;
   }
   dailyPhase='study'; window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; dailyCorrectIds=[]; battleMode=false;
+  ensureStudyTab(true);
   if(!dp[todayKey]){
     dp[todayKey]={total:SW.length,done:0,doneIds:[],quizDone:false,studyDone:false,quizStarted:false};
     u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp});
@@ -2144,6 +2169,7 @@ window.startMakeup=function(dateStr){
   const u=CU_DATA; const dp=u.daily_progress||{};
   if(dp[dateStr]?.quizDone){alert('此天任務已完成！');return;}
   makeupDate=dateStr; dailyMode=true; dailyPhase='study';
+  ensureStudyTab(true);
   window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; battleMode=false; dailyCorrectIds=[];
   const wordIds=computeNewWordsForDate(dateStr);
   const sr=u.sr||{};
@@ -2312,13 +2338,26 @@ window.submitDailyFill=function(){
   document.querySelectorAll('#dq-options button').forEach(b=>b.disabled=true);
   const res=document.getElementById('dq-fill-result'); res.style.display='block';
   if(correct){input.style.borderColor='var(--success)';input.style.background='var(--sl)';res.style.color='var(--success)';res.textContent='✓ 正確！';dailyQS+=10;dailyQC++;recordDailyAnswer(w.id,true);}
-  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 正確答案是：<strong>'+w.en+'</strong>';recordDailyAnswer(w.id,false);}
+  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 答錯了，正確答案是：<strong>'+esc(w.en)+'</strong>';recordDailyAnswer(w.id,false);}
+  lastQuestionLabel('dq-next',dailyQI>=dailyQuizWords.length-1);
   document.getElementById('dq-next').style.display='block';
 };
+// 選擇題答完：除了紅綠色，再用文字講清楚對或錯（色弱的學生只靠顏色分不出來）
+function mcVerdict(optsId,correct,answer){
+  const box=document.getElementById(optsId); if(!box) return;
+  const v=document.createElement('div');
+  v.style.cssText='margin-top:10px;font-size:14px;font-weight:600;color:'+(correct?'var(--success)':'var(--danger)');
+  v.innerHTML=correct?'✓ 答對了！':'✗ 答錯了，正確答案是：<strong>'+esc(answer||'')+'</strong>';
+  box.appendChild(v);
+}
+function lastQuestionLabel(btnId,isLast){ const b=document.getElementById(btnId); if(b) b.textContent=isLast?'看結果 →':'下一題 →'; }
 function answerDailyMC(btn,correct,wid){
   document.querySelectorAll('.quiz-opt').forEach(b=>b.onclick=null);
+  const cz=AW.find(w=>w.id===wid)?.zh;
   if(correct){btn.classList.add('correct');dailyQS+=10;dailyQC++;recordDailyAnswer(wid,true);}
-  else{btn.classList.add('wrong');const cz=AW.find(w=>w.id===wid)?.zh;document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});recordDailyAnswer(wid,false);}
+  else{btn.classList.add('wrong');document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});recordDailyAnswer(wid,false);}
+  mcVerdict('dq-options',correct,cz);
+  lastQuestionLabel('dq-next',dailyQI>=dailyQuizWords.length-1);
   document.getElementById('dq-next').style.display='block';
 }
 async function recordDailyAnswer(wid,correct){
@@ -3121,7 +3160,8 @@ window.submitFill=function(){
   input.disabled=true;document.querySelectorAll('#q-options button').forEach(b=>b.disabled=true);
   const res=document.getElementById('fill-result');res.style.display='block';
   if(correct){input.style.borderColor='var(--success)';input.style.background='var(--sl)';res.style.color='var(--success)';res.innerHTML='✓ 正確！';updateScore(w.id,true);}
-  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 答錯了，正確答案是：<strong>'+w.en+'</strong>';updateScore(w.id,false);}
+  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 答錯了，正確答案是：<strong>'+esc(w.en)+'</strong>';updateScore(w.id,false);}
+  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
   document.getElementById('q-next-btn').style.display='block';
 };
 async function updateScore(wid,correct=true){
@@ -3140,8 +3180,12 @@ async function updateScore(wid,correct=true){
 async function answerMC(btn,correct,wid){
   document.querySelectorAll('.quiz-opt').forEach(b=>b.onclick=null);
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
-  if(correct){btn.classList.add('correct');await updateScore(wid,true);}
-  else{btn.classList.add('wrong');const cz=AW.find(w=>w.id===wid)?.zh;document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});await updateScore(wid,false);}
+  const cz=AW.find(w=>w.id===wid)?.zh;
+  if(correct){btn.classList.add('correct');}
+  else{btn.classList.add('wrong');document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});}
+  mcVerdict('q-options',correct,cz);
+  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
+  await updateScore(wid,correct);          // 分數存好才給下一題，避免連點時兩筆寫入互相蓋掉
   document.getElementById('q-next-btn').style.display='block';
 }
 window.nextQuestion=function(){QI++;if(QI>=QW.length){showResult();return;}showQ();};
@@ -3347,7 +3391,16 @@ window.setAdminClass = async function(cid, rerender = true) {
   if (!cls) return;
   CURRENT_CLASS = cls;
   try { localStorage.setItem('vm_admin_class', cid); } catch { /* 只是記住上次看的班，存不了無妨 */ }
-  await loadAllForClass(cid);
+  // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
+  const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
+  if (sel0) { sel0.value = cid; sel0.disabled = true; }
+  if (pane && rerender) { pane.style.opacity = '.35'; pane.style.pointerEvents = 'none'; }
+  try { await loadAllForClass(cid); }
+  finally {
+    if (sel0) sel0.disabled = adminClassOptions().length < 2;
+    if (pane) { pane.style.opacity = ''; pane.style.pointerEvents = ''; }
+  }
+  if (CURRENT_CLASS?.id !== cid) return;        // 載入途中又換了別班
   const lbl = document.getElementById('at-class-label'); if (lbl) lbl.textContent = classLabel(cls);
   const sel = document.getElementById('admin-class-select'); if (sel) sel.value = cid;
   if (rerender) adminTab(ADMIN_TAB);
@@ -3361,17 +3414,28 @@ function classDayStatus(u, cid, day) {
   if (d?.doneIds?.length || d?.quizStarted) return 'study';
   return 'none';
 }
-// 這個班上，連續幾天沒完成（不含今天；最多往回看 14 天，且不早於加入日）
+// 這個班上，連續幾天沒完成（不含今天；最多往回看 14 天，而且只從第一次登入那天算起）
 function missedStreak(u, cid) {
+  if (!u.joinDate) return 0;               // 還沒登入過：沒有「沒完成」可言
   let n = 0; const d = new Date(todayStr() + 'T00:00:00Z');
   for (let i = 1; i <= 14; i++) {
     d.setUTCDate(d.getUTCDate() - 1);
     const ds = d.toISOString().slice(0, 10);
-    if (u.joinDate && ds < u.joinDate) break;
+    if (ds < u.joinDate) break;
     if ((u.daily_progress || {})[cid + '_' + ds]?.quizDone) break;
     n++;
   }
   return n;
+}
+function yesterdayStr() { const d = new Date(todayStr() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+// 名單上名字底下那行小字
+function todayNote(r, cid) {
+  if (r.st === 'done') return '積分 ' + (r.u.score || 0);
+  if (!r.u.joinDate) return '還沒登入過';
+  if (r.missed >= 14) return '已超過兩週沒完成';
+  if (r.missed >= 1) return '已連續 ' + r.missed + ' 天沒完成';
+  if ((r.u.daily_progress || {})[cid + '_' + yesterdayStr()]?.quizDone) return '昨天有完成';
+  return r.u.joinDate === todayStr() ? '今天第一次登入' : '';
 }
 async function renderToday() {
   const box = document.getElementById('at-today');
@@ -3401,7 +3465,7 @@ async function renderToday() {
       <div class="avatar">${esc((r.a.name || r.a.id)[0])}</div>
       <div style="flex:1;min-width:0">
         <div class="bold text-sm">${esc(r.a.name || r.a.id)}</div>
-        <div style="font-size:12px;color:${r.missed >= 2 && r.st !== 'done' ? 'var(--danger)' : 'var(--muted)'}">${r.st === 'done' ? '積分 ' + (r.u.score || 0) : r.missed >= 14 ? '已超過兩週沒完成' : r.missed >= 1 ? '已連續 ' + r.missed + ' 天沒完成' : '昨天有完成'}</div>
+        <div style="font-size:12px;color:${r.missed >= 2 && r.st !== 'done' ? 'var(--danger)' : 'var(--muted)'}">${todayNote(r, cid)}</div>
       </div>
       ${TAG[r.st]}<span style="color:var(--muted)">›</span>
     </div>`;
@@ -3435,7 +3499,7 @@ async function renderToday() {
       </div>
       ${todo.length ? todo.map(row).join('') : '<div class="text-muted text-sm" style="padding:8px 0">🎉 全班都完成了</div>'}
     </div>
-    ${done.length ? `<details class="card"><summary style="cursor:pointer" class="bold text-sm">已完成（${done.length} 人）</summary><div style="margin-top:8px">${done.map(row).join('')}</div></details>` : ''}`;
+    ${done.length ? `<details class="card"${!todo.length || done.length <= 10 ? ' open' : ''}><summary style="cursor:pointer" class="bold text-sm">已完成（${done.length} 人）</summary><div style="margin-top:8px">${done.map(row).join('')}</div></details>` : ''}`;
   window._todayTodo = `${classLabel(CURRENT_CLASS)} 今日單字任務尚未完成（${todo.length} 人）：${todo.map(r => r.a.name || r.a.id).join('、')}`;
 }
 window.copyTodoNames = async function() {
@@ -5194,16 +5258,16 @@ async function showStudentDetail(u){
   document.getElementById('stu-list-tools').style.display='none';
   document.getElementById('student-list-view').style.display='none';
   const detail=document.getElementById('student-detail-view');
-  detail.style.display='block';detail.innerHTML='';
+  detail.style.display='flex';detail.style.flexDirection='column';detail.innerHTML='';
   const known=u.known||{};const comp=u.completed_courses||[];const sr=u.sr||{};const dp=u.daily_progress||{};const qs=u.quiz_stats||{};const today=todayStr();
   // 刪除學習紀錄是不可復原的動作：收在頁面最下方的「危險操作」裡，不放在一進來就會按到的位置
-  setTimeout(()=>{
-    const danger=document.createElement('details');danger.className='card mt12';
+  {
+    const danger=document.createElement('details');danger.className='card mt12';danger.style.order='99';   // 其他區塊是後面才陸續加進來的，用 order 固定在最後
     danger.innerHTML='<summary style="cursor:pointer;font-size:13px;color:var(--muted)">危險操作</summary><div class="text-muted" style="font-size:12px;margin:10px 0">清空這位學生的積分、已學單字、複習排程與每日紀錄。帳號本身會保留，無法復原。</div>';
     const delBtn=document.createElement('button');delBtn.className='btn btn-sm';delBtn.style.cssText='color:var(--danger);border-color:var(--danger);width:100%';delBtn.textContent='🗑 清空此學生的學習紀錄';
     delBtn.onclick=async()=>{if(!confirm('確定清空「'+stuName+'」的所有學習紀錄？無法復原。'))return;await delOne('users',u.id);window._cachedUsers=null;window.showStudentList();window.renderStudentList();};
     danger.appendChild(delBtn);detail.appendChild(danger);
-  },0);
+  }
 
   // ── admin: reset today's corrupted daily progress ──────────
   const acct=await getOne('accounts',u.id);
