@@ -6,35 +6,106 @@
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
+// VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
+// 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
 const firebaseConfig = {
-  apiKey: "AIzaSyAhpeTFPvBKEUmYMgtQsb7416rhdk_eXqA",
-  authDomain: "english-vocabu.firebaseapp.com",
-  projectId: "english-vocabu",
-  storageBucket: "english-vocabu.firebasestorage.app",
-  messagingSenderId: "295043141086",
-  appId: "1:295043141086:web:094bd1c955ce4dcc63a14f"
+  apiKey: "AIzaSyA4l5zcyEVzbLfpeCbDvDjQsw2Rfkfizao",
+  authDomain: "bhcs-system.firebaseapp.com",
+  projectId: "bhcs-system",
+  storageBucket: "bhcs-system.firebasestorage.app",
+  messagingSenderId: "920353312937",
+  appId: "1:920353312937:web:7517cabddd3aacd83659b8"
 };
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+const auth = getAuth(app);
 
 // ── DB helpers ────────────────────────────────────────────────
+// VocabMaster 的集合一律加 vm_ 前綴，避免和教室日誌的 classes 等集合撞名。
+const C = name => 'vm_' + name;
 async function getAll(col) {
-  const snap = await getDocs(collection(db, col));
+  const snap = await getDocs(collection(db, C(col)));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 async function getOne(col, id) {
-  const snap = await getDoc(doc(db, col, id));
+  const snap = await getDoc(doc(db, C(col), id));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
-async function setOne(col, id, data) { await setDoc(doc(db, col, id), data); }
-async function updateOne(col, id, data) { await updateDoc(doc(db, col, id), data); }
-async function delOne(col, id) { await deleteDoc(doc(db, col, id)); }
+async function setOne(col, id, data) {
+  await setDoc(doc(db, C(col), id), data);
+  if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
+}
+async function updateOne(col, id, data) {
+  await updateDoc(doc(db, C(col), id), data);
+  if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
+}
+async function delOne(col, id) {
+  await deleteDoc(doc(db, C(col), id));
+  if (col === 'users') deleteDoc(doc(db, C('rank'), id)).catch(() => {});
+}
+
+// ── 排名摘要 ──────────────────────────────────────────────────
+// 學生讀不到別人的 vm_users（完整學習紀錄），排名只看 vm_rank/{帳號} 這份摘要：
+// { name, score, classes, learned, done, updatedAt }。積分一變動就同步。
+function syncRank(id, score) {
+  if (!CU) return;
+  const ref = doc(db, C('rank'), id);
+  const p = (CU.role === 'student' && CU.id === id)
+    ? setDoc(ref, { name: CU.name || id, score, classes: CU.classes || [],
+        learned: Object.keys(CU_DATA?.known || {}).length, done: (CU_DATA?.completed_courses || []).length, updatedAt: Date.now() })
+    : updateDoc(ref, { score, updatedAt: Date.now() });   // 老師改學生資料：只動分數，摘要還沒建就略過
+  p.catch(() => {});
+  _rankDocs = null;
+}
+let _rankDocs = null, _rankDocsTime = 0;
+async function getRankDocs() {
+  if (_rankDocs && Date.now() - _rankDocsTime < 60000) return _rankDocs;
+  _rankDocs = await getAll('rank'); _rankDocsTime = Date.now();
+  return _rankDocs;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
+function normName(s) { return String(s || '').replace(/\s+/g, '').trim(); }   // 與百宏靈獸的 nameKey 同一套寫法
+
+// ── 帳號制度（Firebase Auth）──────────────────────────────────
+// 主管：admin@bhcs.local，或 admins/{uid} 列出的備援主管（真實 Email）。
+// 老師：教室日誌建立的帳號（teachers/{uid}、logins/{userId}），VocabMaster 不另外建。
+// 學生：學號（bhcs00001）對應合成信箱 {學號}@stu.bhcs.local。
+//   logins/{學號}          : { authEmail, uid }            ← 登入前查學號 → 信箱（規則只開單筆 get）
+//   vm_uids/{uid}          : { accountId, role:'student' } ← 規則用它把登入者對回學號
+//   vm_accounts/{學號}     : { role, name, nameKey, classes, uid, authEmail }（不存密碼）
+//   vm_accounts/{老師帳號} : { role:'admin', assignedClasses } ← 只記這位老師在 VocabMaster 負責哪些班
+const ADMIN_USER = 'admin';
+const ADMIN_EMAIL = 'admin@bhcs.local';
+const STU_SUFFIX = '@stu.bhcs.local';
+const PASS_MIN = 6;   // Firebase Auth 最少 6 碼
+function isSuper() { return !!(CU && CU.isSuper); }
+// 建立其他使用者時用第二個 app，才不會把目前登入的主管踢掉
+async function createAuthUser(email, pass) {
+  const name = 'secondary';
+  const sApp = getApps().some(a => a.name === name) ? getApp(name) : initializeApp(firebaseConfig, name);
+  const sAuth = getAuth(sApp);
+  const cred = await createUserWithEmailAndPassword(sAuth, email, pass);
+  const uid = cred.user.uid;
+  await signOut(sAuth);
+  return uid;
+}
+function authErrMsg(e) {
+  const c = e?.code || '';
+  if (/wrong-password|invalid-credential|invalid-login-credentials|user-not-found|invalid-email/.test(c)) return '帳號或密碼錯誤';
+  if (/email-already-in-use/.test(c)) return '此帳號已存在';
+  if (/weak-password/.test(c)) return `密碼至少 ${PASS_MIN} 碼`;
+  if (/too-many-requests/.test(c)) return '嘗試次數過多，請稍後再試';
+  if (/network-request-failed/.test(c)) return '連線失敗，請檢查網路';
+  if (/requires-recent-login/.test(c)) return '請重新登入後再試';
+  if (/permission-denied/.test(c)) return '沒有權限執行這個動作';
+  return '發生錯誤：' + (e?.message || c || '未知');
+}
 
 // ── constants ─────────────────────────────────────────────────
-const SYSTEM_ADMIN = { id: 'bhcst0001', password: '123', role: 'admin', name: '系統管理員' };
 const SR_INTERVALS = [1, 2, 4, 7, 15];
 const PASS_THRESHOLD = 0.9;
 let CLASS_STRUCTURE = {
@@ -157,29 +228,12 @@ function todayStr() {
 }
 
 // ── account helpers ───────────────────────────────────────────
-async function ensureSystemAdmin() {
-  const existing = await getOne('accounts', SYSTEM_ADMIN.id);
-  if (!existing) {
-    await setOne('accounts', SYSTEM_ADMIN.id, {
-      password: SYSTEM_ADMIN.password, role: 'admin',
-      name: SYSTEM_ADMIN.name, createdAt: Date.now()
-    });
-  }
-}
-
-async function getNextAccountId(role) {
-  const counterDoc = await getOne('settings', 'account_counter') || { studentNext: 1, adminNext: 2 };
-  if (role === 'student') {
-    const num = counterDoc.studentNext || 1;
-    const id = 'bhcs' + String(num).padStart(5, '0');
-    await setOne('settings', 'account_counter', { ...counterDoc, studentNext: num + 1 });
-    return id;
-  } else {
-    const num = counterDoc.adminNext || 2;
-    const id = 'bhcst' + String(num).padStart(4, '0');
-    await setOne('settings', 'account_counter', { ...counterDoc, adminNext: num + 1 });
-    return id;
-  }
+async function getNextAccountId() {
+  const counterDoc = await getOne('settings', 'account_counter') || { studentNext: 1 };
+  const num = counterDoc.studentNext || 1;
+  const { id: _omit, ...rest } = counterDoc;
+  await setOne('settings', 'account_counter', { ...rest, studentNext: num + 1 });
+  return 'bhcs' + String(num).padStart(5, '0');
 }
 
 // ── login ─────────────────────────────────────────────────────
@@ -190,36 +244,60 @@ window.doLogin = async function() {
   if (!accountId || !password) { showErr(err, '請輸入帳號和密碼'); return; }
   err.style.display='block'; err.style.color='var(--muted)'; err.textContent='登入中...';
   try {
-    await ensureSystemAdmin();
-    // check system admin
-    let account = null;
-    if (accountId === SYSTEM_ADMIN.id) {
-      // system admin: always check hardcoded password first
-      if (password === SYSTEM_ADMIN.password) {
-        account = { id: SYSTEM_ADMIN.id, role: 'admin', name: SYSTEM_ADMIN.name };
-      } else {
-        // also try DB in case password was changed
-        const doc = await getOne('accounts', accountId);
-        if (doc && doc.password === password) {
-          account = { id: doc.id, role: doc.role||'admin', name: doc.name||'系統管理員', classes: doc.classes||[] };
-        } else {
-          showErr(err, '密碼錯誤'); return;
-        }
-      }
-    } else {
-      const doc = await getOne('accounts', accountId);
-      if (!doc) { showErr(err, '帳號不存在：' + accountId); return; }
-      if (doc.password !== password) { showErr(err, '密碼錯誤'); return; }
-      account = { id: doc.id, role: doc.role, name: doc.name, classes: doc.classes || [], assignedClasses: doc.assignedClasses || [] };
+    let email;
+    if (accountId.includes('@')) email = accountId;              // 備援主管：直接用真實 Email
+    else if (accountId === ADMIN_USER) email = ADMIN_EMAIL;
+    else {
+      // 學生／老師：先查帳號 → 合成信箱（logins 只允許單筆 get，無法列舉）
+      const ls = await getDoc(doc(db, 'logins', accountId));
+      if (!ls.exists()) { showErr(err, '帳號或密碼錯誤'); return; }
+      email = ls.data().authEmail;
+    }
+    await signInWithEmailAndPassword(auth, email, password);     // 成功後由 onAuthStateChanged 進入 enterApp
+    document.getElementById('login-pw').value = '';
+  } catch(e) { showErr(err, authErrMsg(e)); console.error(e); }
+};
+
+// 把 Firebase Auth 使用者對回 VocabMaster 的身分；對不到回傳 null
+async function resolveAccount(user) {
+  const email = user.email || '';
+  if (email === ADMIN_EMAIL) return { id: ADMIN_USER, role: 'admin', name: '主管', isSuper: true, uid: user.uid };
+  if (email.endsWith(STU_SUFFIX)) {
+    const link = await getDoc(doc(db, C('uids'), user.uid));
+    if (!link.exists()) return null;                             // 帳號已被刪除或重設密碼（舊登入失效）
+    const acct = await getOne('accounts', link.data().accountId);
+    if (!acct || acct.role !== 'student') return null;
+    return { id: acct.id, role: 'student', name: acct.name || acct.id, classes: acct.classes || [], uid: user.uid };
+  }
+  // 老師：teachers/{uid} 存在才算（非職員讀這份文件會被規則擋下）
+  const t = await getDoc(doc(db, 'teachers', user.uid)).catch(() => null);
+  if (t && t.exists()) {
+    const td = t.data();
+    const acct = await getOne('accounts', td.userId).catch(() => null);
+    return { id: td.userId, role: 'admin', name: td.name || td.userId, assignedClasses: acct?.assignedClasses || [], isSuper: false, uid: user.uid };
+  }
+  const ad = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+  if (ad && ad.exists()) return { id: ADMIN_USER, role: 'admin', name: '主管', isSuper: true, uid: user.uid };
+  return null;
+}
+
+// 登入成功（或重新整理後自動恢復登入）→ 依身分進入對應畫面
+let _entering = false;
+async function enterApp(user) {
+  if (_entering) return;
+  _entering = true;
+  const err = document.getElementById('login-err');
+  try {
+    const account = await resolveAccount(user);
+    if (!account) {
+      await signOut(auth);
+      showErr(err, '這個帳號無法使用 VocabMaster，請聯絡老師');
+      return;
     }
     CU = account;
-    try{ localStorage.setItem('vm_session', JSON.stringify({id:CU.id})); }catch(e){}
-    // load or create user learning data
     if (CU.role === 'student') {
       CU_DATA = await getOne('users', CU.id);
       if (!CU_DATA) {
-        // only create new blank data if truly no data exists
-        // (migrated data should already be here if migration was done)
         const newData = { score:0, known:{}, sr:{}, completed_courses:[], daily_progress:{},
           quiz_stats:{}, achievements:[], joinDate: todayStr(), createdAt: Date.now() };
         await setOne('users', CU.id, newData);
@@ -239,60 +317,38 @@ window.doLogin = async function() {
           Object.assign(CU_DATA, missing);
         }
       }
+      syncRank(CU.id, CU_DATA.score || 0);                       // 名稱、班級有變動時一併更新排名摘要
     }
     ALL_CLASSES = await getAll('classes');
-    // ensure all student classes exist in ALL_CLASSES
-    if (CU.role === 'student') {
-      for (const cid of (CU.classes||[])) {
-        if (!ALL_CLASSES.find(c=>c.id===cid)) {
-          const parts=cid.split('-');
-          const level=parts[0]||cid;
-          const grade=parts.slice(1).join('-')||cid;
-          const newCls={id:cid,level,grade,createdAt:Date.now()};
-          await setOne('classes',cid,newCls);
-          ALL_CLASSES.push(newCls);
-          console.log('Auto-created class:', cid);
-        }
-      }
-    }
     err.style.display = 'none';
     if (CU.role === 'admin') {
-      const isSA = CU.id === 'bhcst0001';
+      const isSA = isSuper();
       document.getElementById('admin-name').textContent = CU.name + ' (' + CU.id + ')';
-      document.getElementById('admin-role-tag').textContent = isSA ? '超級管理員' : '一般老師';
+      document.getElementById('admin-role-tag').textContent = isSA ? '主管' : '老師';
       document.getElementById('admin-role-tag').className = isSA ? 'tag tag-a' : 'tag tag-b';
       await loadAllForAdmin();
       showScreen('s-admin');
-      const isSuperAdm = CU.id === 'bhcst0001';
-      // hide accounts tab for normal admins
+      // 帳號管理只給主管
       document.querySelectorAll('#s-admin .tab').forEach(tab=>{
-        if(tab.textContent.trim()==='帳號管理') tab.style.display = isSuperAdm ? '' : 'none';
+        if(tab.textContent.trim()==='帳號管理') tab.style.display = isSA ? '' : 'none';
       });
-      const firstTab = isSuperAdm
+      const firstTab = isSA
         ? document.querySelector('#s-admin .tab')
         : document.querySelectorAll('#s-admin .tab')[1];
-      adminTab(isSuperAdm?'accounts':'classes', firstTab);
+      adminTab(isSA?'accounts':'classes', firstTab);
     } else {
       await enterStudentView();
     }
-  } catch(e) { showErr(err, '連線失敗：' + e.message); console.error(e); }
-};
+  } catch(e) {
+    console.error(e);
+    showErr(err, authErrMsg(e));
+    showScreen('s-login');
+  } finally { _entering = false; }
+}
 
 async function enterStudentView() {
   const classIds = CU.classes || [];
   if (classIds.length === 0) { showScreen('s-no-class'); return; }
-  // ensure all assigned classes exist in ALL_CLASSES (create if missing)
-  for (const cid of classIds) {
-    if (!ALL_CLASSES.find(c => c.id===cid)) {
-      // parse level/grade from id like "高中-高一"
-      const parts = cid.split('-');
-      const level = parts[0] || cid;
-      const grade = parts.slice(1).join('-') || cid;
-      const newCls = { id: cid, level, grade, createdAt: Date.now() };
-      await setOne('classes', cid, newCls);
-      ALL_CLASSES.push(newCls);
-    }
-  }
   const classes = classIds.map(cid => ALL_CLASSES.find(c => c.id===cid)).filter(Boolean);
   if (classes.length === 0) { showScreen('s-no-class'); return; }
   if (classes.length === 1) {
@@ -357,7 +413,55 @@ function renderClassSelector(classes) {
 }
 
 function showErr(el, msg) { el.style.display='block'; el.style.color='var(--danger)'; el.textContent=msg; }
-window.logout = function() { try{localStorage.removeItem('vm_session');}catch(e){} CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; showScreen('s-login'); };
+window.logout = async function() {
+  try { await signOut(auth); } catch(e) { console.warn(e); }
+  resetSession();
+};
+function resetSession() {
+  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null;
+  showScreen('s-login');
+}
+// 學生自己改密碼：先用目前密碼重新驗證，再換新密碼
+window.changeMyPassword = function() {
+  if (!auth.currentUser) return;
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
+  modal.innerHTML = `<div style="background:var(--surface,#fff);color:var(--text);border-radius:12px;padding:20px;width:100%;max-width:340px">
+    <div class="bold mb12">🔑 修改密碼</div>
+    <label>目前的密碼</label><input id="cp-old" type="password" autocomplete="current-password" class="mb8"/>
+    <label>新密碼（至少 ${PASS_MIN} 碼）</label><input id="cp-new" type="password" autocomplete="new-password" class="mb8"/>
+    <label>再輸入一次新密碼</label><input id="cp-new2" type="password" autocomplete="new-password" class="mb8"/>
+    <div id="cp-msg" style="font-size:13px;min-height:18px;margin-bottom:8px"></div>
+    <div class="flex gap8">
+      <button class="btn btn-p" style="flex:1" id="cp-save">儲存</button>
+      <button class="btn" style="flex:1" id="cp-cancel">取消</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+  const $ = id => modal.querySelector('#' + id);
+  const say = (t, ok) => { $('cp-msg').style.color = ok ? 'var(--success)' : 'var(--danger)'; $('cp-msg').textContent = t; };
+  $('cp-cancel').onclick = () => modal.remove();
+  modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+  $('cp-save').onclick = async () => {
+    const oldPw = $('cp-old').value, p1 = $('cp-new').value, p2 = $('cp-new2').value;
+    if (!oldPw) return say('請輸入目前的密碼');
+    if (p1.length < PASS_MIN) return say(`新密碼至少 ${PASS_MIN} 碼`);
+    if (p1 !== p2) return say('兩次輸入的新密碼不一樣');
+    if (p1 === oldPw) return say('新密碼不能和目前的一樣');
+    $('cp-save').disabled = true;
+    try {
+      const user = auth.currentUser;
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, oldPw));
+      await updatePassword(user, p1);
+      say('✓ 密碼已更新', true);
+      setTimeout(() => modal.remove(), 900);
+    } catch(e) {
+      say(/wrong-password|invalid-credential|invalid-login-credentials/.test(e?.code || '') ? '目前的密碼不正確' : authErrMsg(e));
+      $('cp-save').disabled = false;
+    }
+  };
+  $('cp-old').focus();
+};
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
@@ -388,10 +492,10 @@ async function loadAllForClass(cid) {
   });
   if (settingsDoc) {
     APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0 };
-    if (!settingsDoc.startDate) setOne('class_settings', cid, { ...settingsDoc, startDate: todayStr() });
+    if (!settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
   } else {
     const init = { dailyLimit:20, newWordsPerDay:20, startDate:todayStr(), reviewCap:20 };
-    setOne('class_settings', cid, init);
+    if (CU.role === 'admin') setOne('class_settings', cid, init).catch(()=>{});   // 學生端只用預設值，不寫入
     APP_SETTINGS = init;
   }
   APP_SETTINGS.todayPlan = planDoc||null;
@@ -405,7 +509,7 @@ async function loadAllForAdmin() {
   CUSTOM_CLASSES.forEach(cc=>{
     if(!ALL_CLASSES.find(c=>c.id===cc.id)) ALL_CLASSES.push(cc);
   });
-  const isSuperAdmin = CU.id === 'bhcst0001';
+  const isSuperAdmin = isSuper();
   if(isSuperAdmin){
     AC = cs.sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
   } else {
@@ -714,8 +818,8 @@ async function refreshHome() {
   document.getElementById('h-total').textContent=totalWords||AW.length;
   document.getElementById('h-learned').textContent=Object.keys(known).length;
   document.getElementById('stu-score').textContent=u.score||0;
-  const all=(await getAll('users')).filter(x=>x.role!=='admin');
-  all.sort((a,b)=>b.score-a.score);
+  const all=[...(await getRankDocs())];
+  all.sort((a,b)=>(b.score||0)-(a.score||0));
   const ri=all.findIndex(x=>x.id===CU.id);
   document.getElementById('h-rank').textContent='#'+(ri+1);
   // render per-class daily tasks
@@ -1713,83 +1817,11 @@ function initSpeech(){
   window.speechSynthesis.onvoiceschanged = setVoice;
 }
 initSpeech();
-restoreSession();
-
-async function restoreSession(){
-  try{
-    const raw = localStorage.getItem('vm_session');
-    if(!raw) return;
-    const saved = JSON.parse(raw);
-    if(!saved || !saved.id) return;
-    await ensureSystemAdmin();
-    let account = null;
-    if (saved.id === SYSTEM_ADMIN.id) {
-      const doc = await getOne('accounts', saved.id);
-      account = doc ? { id: doc.id, role: doc.role||'admin', name: doc.name||'系統管理員', classes: doc.classes||[] }
-                    : { id: SYSTEM_ADMIN.id, role: 'admin', name: SYSTEM_ADMIN.name };
-    } else {
-      const doc = await getOne('accounts', saved.id);
-      if (!doc) { localStorage.removeItem('vm_session'); return; }
-      account = { id: doc.id, role: doc.role, name: doc.name, classes: doc.classes || [], assignedClasses: doc.assignedClasses || [] };
-    }
-    CU = account;
-    if (CU.role === 'student') {
-      CU_DATA = await getOne('users', CU.id);
-      if (!CU_DATA) {
-        const newData = { score:0, known:{}, sr:{}, completed_courses:[], daily_progress:{},
-          quiz_stats:{}, achievements:[], joinDate: todayStr(), createdAt: Date.now() };
-        await setOne('users', CU.id, newData);
-        CU_DATA = { id: CU.id, ...newData };
-      } else {
-        const missing = {};
-        if (!CU_DATA.known) missing.known = {};
-        if (!CU_DATA.sr) missing.sr = {};
-        if (!CU_DATA.completed_courses) missing.completed_courses = [];
-        if (!CU_DATA.daily_progress) missing.daily_progress = {};
-        if (!CU_DATA.quiz_stats) missing.quiz_stats = {};
-        if (!CU_DATA.achievements) missing.achievements = [];
-        if (!CU_DATA.joinDate) missing.joinDate = todayStr();
-        if (Object.keys(missing).length) {
-          await updateOne('users', CU.id, missing);
-          Object.assign(CU_DATA, missing);
-        }
-      }
-    }
-    ALL_CLASSES = await getAll('classes');
-    if (CU.role === 'student') {
-      for (const cid of (CU.classes||[])) {
-        if (!ALL_CLASSES.find(c=>c.id===cid)) {
-          const parts=cid.split('-');
-          const level=parts[0]||cid;
-          const grade=parts.slice(1).join('-')||cid;
-          const newCls={id:cid,level,grade,createdAt:Date.now()};
-          await setOne('classes',cid,newCls);
-          ALL_CLASSES.push(newCls);
-        }
-      }
-    }
-    if (CU.role === 'admin') {
-      const isSA = CU.id === 'bhcst0001';
-      document.getElementById('admin-name').textContent = CU.name + ' (' + CU.id + ')';
-      document.getElementById('admin-role-tag').textContent = isSA ? '超級管理員' : '一般老師';
-      document.getElementById('admin-role-tag').className = isSA ? 'tag tag-a' : 'tag tag-b';
-      await loadAllForAdmin();
-      showScreen('s-admin');
-      document.querySelectorAll('#s-admin .tab').forEach(tab=>{
-        if(tab.textContent.trim()==='帳號管理') tab.style.display = isSA ? '' : 'none';
-      });
-      const firstTab = isSA
-        ? document.querySelector('#s-admin .tab')
-        : document.querySelectorAll('#s-admin .tab')[1];
-      adminTab(isSA?'accounts':'classes', firstTab);
-    } else {
-      await enterStudentView();
-    }
-  }catch(e){
-    console.warn('session restore failed', e);
-    try{ localStorage.removeItem('vm_session'); }catch(e2){}
-  }
-}
+// 重新整理後由 Firebase Auth 自動恢復登入；登出或登入失效時回到登入頁
+onAuthStateChanged(auth, user => {
+  if (user) { if (!CU) enterApp(user); }
+  else if (CU) resetSession();
+});
 
 window.speakWord = function(word, btnId){
   if(!window.speechSynthesis||!word) return;
@@ -3007,22 +3039,13 @@ async function renderRank(){
     return;
   }
   list.innerHTML='<div class="loading">載入中...</div>';
-  const allUsersRaw = window._cachedUsers && Date.now()-window._cachedUsersTime<60000
-    ? window._cachedUsers
-    : await getAll('users').then(r=>{ window._cachedUsers=r; window._cachedUsersTime=Date.now(); return r; });
-  let allUsers=allUsersRaw.filter(u=>u.role!=='admin');
-  // filter by class if class mode
+  let allUsers=[...(await getRankDocs())];
+  // 班級排名：和我至少同一個班的同學
   if(rankMode==='class'){
     const myClasses=new Set(CU.classes||[]);
-    // find classmates: students who share at least one class with me
-    const accounts=await getAll('accounts');
-    const classmates=new Set();
-    accounts.forEach(a=>{
-      if(a.role==='student'&&(a.classes||[]).some(c=>myClasses.has(c))) classmates.add(a.id);
-    });
-    allUsers=allUsers.filter(u=>classmates.has(u.id));
+    allUsers=allUsers.filter(u=>(u.classes||[]).some(c=>myClasses.has(c)));
   }
-  allUsers.sort((a,b)=>b.score-a.score);
+  allUsers.sort((a,b)=>(b.score||0)-(a.score||0));
   list.innerHTML='';
   if(!allUsers.length){list.innerHTML='<p class="text-muted text-sm" style="padding:8px">暫無排名資料</p>';return;}
   list.innerHTML='';
@@ -3030,7 +3053,7 @@ async function renderRank(){
   allUsers.forEach((u,i)=>{
     const isMe=u.id===CU.id;const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
     const row=document.createElement('div');row.className='rank-row';
-    row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${(u.name||u.id)[0]}</div><div style="flex:1"><div class="bold text-sm">${u.name||u.id}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Object.keys(u.known||{}).length} 個・完成 ${(u.completed_courses||[]).length} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${u.score||0} 分</div>`;
+    row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc((u.name||u.id)[0])}</div><div style="flex:1"><div class="bold text-sm">${esc(u.name||u.id)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${Number(u.score)||0} 分</div>`;
     list.appendChild(row);
     renderedRows.push(row);
   });
@@ -3167,19 +3190,21 @@ window.clearAllNotifications=async function(){
 };
 
 async function renderAccountList(){
+  if(!isSuper()) return;   // 帳號管理只給主管（也擋掉登出後才觸發的延遲重繪）
   const list=document.getElementById('account-list');
   list.innerHTML='<div class="loading">載入中...</div>';
-  const accounts=await getAll('accounts');
+  const isSuperAdmin = isSuper();
+  // 老師名單來自教室日誌（teachers 集合）；vm_accounts 只記老師在這裡負責哪些班
+  const [accounts, teacherSnap] = await Promise.all([getAll('accounts'), getDocs(collection(db,'teachers'))]);
   const students=accounts.filter(a=>a.role==='student').sort((a,b)=>a.id.localeCompare(b.id));
-  const admins=accounts.filter(a=>a.role==='admin');
-  const isSuperAdmin = CU.id === 'bhcst0001';
+  const teacherList=teacherSnap.docs.map(d=>d.data()).filter(t=>t.userId).sort((a,b)=>a.userId.localeCompare(b.userId));
   if(isSuperAdmin) renderAdminNotifications();
 
   // stats
   const total=students.length;
   list.innerHTML=`<div class="grid3 mb12">
     <div class="stat-card"><div class="stat-label">學生帳號</div><div class="stat-num">${total}</div></div>
-    <div class="stat-card"><div class="stat-label">老師帳號</div><div class="stat-num">${admins.length+1}</div></div>
+    <div class="stat-card"><div class="stat-label">老師帳號</div><div class="stat-num">${teacherList.length}</div></div>
     <div class="stat-card"><div class="stat-label">下一個學號</div><div class="stat-num" id="next-id-preview" style="font-size:14px">載入中</div></div>
   </div>`;
   getOne('settings','account_counter').then(c=>{
@@ -3192,7 +3217,7 @@ async function renderAccountList(){
   form.innerHTML=`<div class="bold text-sm mb8">建立新學生帳號</div>
     <label>顯示名稱</label><input id="new-stu-name" placeholder="例：王小明" class="mb8"/>
     <label>指派班級</label><select id="new-stu-class" class="mb8"><option value="">-- 請選擇 --</option>${ALL_CLASSES.map(c=>`<option value="${c.id}">${c.level} ${c.grade}</option>`).join('')}</select>
-    <label>對應舊姓名（遷移資料，可空白）</label><input id="new-stu-migrate" placeholder="例：王小明（留空則不遷移）" class="mb8"/>
+    <label>初始密碼（至少 ${PASS_MIN} 碼，學生登入後可自己改）</label><input id="new-stu-pass" type="text" autocomplete="off" placeholder="請設定一組初始密碼" class="mb8"/>
     <button class="btn btn-p" style="width:100%" onclick="createStudent()">建立帳號</button>
     <div id="create-stu-msg" style="margin-top:8px;font-size:13px"></div>`;
   list.appendChild(form);
@@ -3207,10 +3232,10 @@ async function renderAccountList(){
       row.style.cssText='display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)';
       const classes=(s.classes||[]).map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:'?';}).join('、');
       row.innerHTML=`<div style="flex:1">
-        <div class="flex gap8"><span class="bold text-sm">${s.id}</span><span class="text-muted text-sm">${s.name||'（無名稱）'}</span></div>
-        <div class="text-muted" style="font-size:12px">班級：${classes||'未指派'}</div>
+        <div class="flex gap8"><span class="bold text-sm">${esc(s.id)}</span><span class="text-muted text-sm">${esc(s.name||'（無名稱）')}</span></div>
+        <div class="text-muted" style="font-size:12px">班級：${esc(classes||'未指派')}</div>
       </div>
-      ${isSuperAdmin?`<button class="btn btn-sm" onclick="editAccountName('${s.id}','${s.name||''}')">改名</button>`:''}
+      ${isSuperAdmin?`<button class="btn btn-sm" onclick="editAccountName('${s.id}')">改名</button>`:''}
       <button class="btn btn-sm" onclick="manageStudentClass('${s.id}')">班級</button>
       <button class="btn btn-sm" onclick="resetPassword('${s.id}')">重設密碼</button>
       <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteAccount('${s.id}')">刪除</button>`;
@@ -3219,78 +3244,39 @@ async function renderAccountList(){
   }
   list.appendChild(tableDiv);
 
-  // admin list (only show to superadmin)
+  // 老師名單（只給主管看）
   if(isSuperAdmin){
     const adminListDiv=document.createElement('div');adminListDiv.className='card mt12';
-    adminListDiv.innerHTML='<div class="bold text-sm mb8">老師帳號列表</div>';
-    // add system admin row
-    const sysRow=document.createElement('div');
-    sysRow.style.cssText='display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)';
-    sysRow.innerHTML=`<div style="flex:1">
-      <div class="flex gap8"><span class="bold text-sm">bhcst0001</span><span class="tag tag-a" style="font-size:11px">超級管理員</span></div>
-      <div class="text-muted" style="font-size:12px">系統預設帳號・可管理所有班級</div>
-    </div>`;
-    adminListDiv.appendChild(sysRow);
-    // other admins
-    const otherAdmins=admins.filter(a=>a.id!=='bhcst0001');
-    if(!otherAdmins.length){
-      const noAdmin=document.createElement('p');noAdmin.className='text-muted text-sm';noAdmin.style.padding='8px 0';noAdmin.textContent='尚無其他老師帳號';
+    adminListDiv.innerHTML=`<div class="bold text-sm mb4">老師帳號列表</div>
+      <div class="text-muted mb8" style="font-size:12px">老師帳號和密碼在「教室日誌」系統管理，這裡只設定每位老師負責哪些班。主管可管理所有班級。</div>`;
+    if(!teacherList.length){
+      const noAdmin=document.createElement('p');noAdmin.className='text-muted text-sm';noAdmin.style.padding='8px 0';noAdmin.textContent='教室日誌裡還沒有老師帳號';
       adminListDiv.appendChild(noAdmin);
     } else {
-      otherAdmins.sort((a,b)=>a.id.localeCompare(b.id)).forEach(a=>{
+      teacherList.forEach(t=>{
+        const a=accounts.find(x=>x.id===t.userId);
         const row=document.createElement('div');
         row.style.cssText='display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)';
-        const assigned=(a.assignedClasses||[]).map(cid=>{
-          const parts=cid.split('-'); return parts.join(' ');
-        }).join('、')||'未分派班級';
+        const assigned=(a?.assignedClasses||[]).map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:cid.split('-').join(' ');}).join('、')||'未分派班級';
         row.innerHTML=`<div style="flex:1">
-          <div class="flex gap8"><span class="bold text-sm">${a.id}</span><span class="text-muted text-sm">${a.name||'（無名稱）'}</span></div>
-          <div class="text-muted" style="font-size:12px">負責班級：${assigned}</div>
+          <div class="flex gap8"><span class="bold text-sm">${esc(t.userId)}</span><span class="text-muted text-sm">${esc(t.name||'（無名稱）')}</span></div>
+          <div class="text-muted" style="font-size:12px">負責班級：${esc(assigned)}</div>
         </div>
-        <button class="btn btn-sm" onclick="editAccountName('${a.id}','${a.name||''}')">改名</button>
-        <button class="btn btn-sm" onclick="manageAdminClass('${a.id}')">分派班級</button>
-        <button class="btn btn-sm" onclick="resetPassword('${a.id}')">重設密碼</button>
-        <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteAccount('${a.id}')">刪除</button>`;
+        <button class="btn btn-sm" onclick="manageAdminClass('${esc(t.userId)}')">分派班級</button>`;
         adminListDiv.appendChild(row);
       });
     }
     list.appendChild(adminListDiv);
 
-    // create admin form (superadmin only)
-    const adminForm=document.createElement('div');adminForm.className='card mt12';
-    adminForm.innerHTML=`<div class="bold text-sm mb8">建立老師帳號</div>
-      <label>顯示名稱</label><input id="new-admin-name" placeholder="例：陳老師" class="mb8"/>
-      <label>分派班級（可多選，之後可修改）</label>
-      <div id="new-admin-classes" style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:10px;max-height:150px;overflow-y:auto">
-        ${Object.entries(CLASS_STRUCTURE).map(([level,grades])=>
-          grades.map(grade=>{
-            const cid=level+'-'+grade;
-            return `<label style="display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px;cursor:pointer">
-              <input type="checkbox" data-cid="${cid}" style="accent-color:var(--brand);width:14px;height:14px"/> ${level} ${grade}
-            </label>`;
-          }).join('')
-        ).join('')}
-      </div>
-      <button class="btn btn-p" style="width:100%" onclick="createAdmin()">建立老師帳號</button>
-      <div id="create-admin-msg" style="margin-top:8px;font-size:13px"></div>`;
-    list.appendChild(adminForm);
+    // 從舊系統（english-vocabu 專案）匯入教材
+    const importDiv=document.createElement('div');importDiv.className='card mt12';
+    importDiv.style.cssText='border-left:3px solid var(--brand)';
+    importDiv.innerHTML=`<div class="bold text-sm mb8">📦 從舊系統匯入教材</div>
+      <div class="text-muted mb12" style="font-size:13px">把舊版 VocabMaster 的班級、課程、單字、文法題庫和班級設定複製過來。<b>不會</b>帶入舊的學生帳號和學習紀錄。同一筆資料重複匯入只會覆蓋，不會變成兩份。</div>
+      <button class="btn btn-p" style="width:100%" onclick="importLegacyContent(this)">開始匯入</button>
+      <div id="legacy-import-msg" style="margin-top:8px;font-size:13px;white-space:pre-line"></div>`;
+    list.appendChild(importDiv);
   }
-
-  // migrate tool
-  const migrateForm=document.createElement('div');migrateForm.className='card mt12';
-  migrateForm.style.cssText='border-left:3px solid var(--brand)';
-  migrateForm.innerHTML=`<div class="bold text-sm mb8">🔄 舊資料遷移工具</div>
-    <div class="text-muted mb12" style="font-size:13px">將舊帳號（姓名）的學習資料搬移到新帳號（學號），每行一筆，格式：<br>
-    <code style="background:var(--bg);padding:2px 6px;border-radius:4px;font-size:12px">學號 → 舊姓名</code><br>
-    例如：<code style="background:var(--bg);padding:2px 6px;border-radius:4px;font-size:12px">bhcs00001 → 王小明</code></div>
-    <textarea id="migrate-text" rows="6" placeholder="bhcs00001 → 王小明&#10;bhcs00002 → 李小華&#10;bhcs00003 → 張大明"></textarea>
-    <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;font-size:13px">
-      <input type="checkbox" id="migrate-merge-mode" style="width:16px;height:16px;accent-color:var(--brand)"/>
-      <span>合併模式（已有新資料時，合併新舊資料而非略過）</span>
-    </label>
-    <button class="btn btn-p" style="width:100%" onclick="batchMigrate()">開始遷移</button>
-    <div id="migrate-msg" style="margin-top:8px;font-size:13px;white-space:pre-line"></div>`;
-  list.appendChild(migrateForm);
 
   // ── 學期升降級工具 ──────────────────────────────────────────
   const semesterDiv=document.createElement('div');semesterDiv.className='card mt12';
@@ -3335,173 +3321,94 @@ async function renderAccountList(){
 window.createStudent=async function(){
   const name=document.getElementById('new-stu-name').value.trim();
   const classId=document.getElementById('new-stu-class').value;
-  const migrateFrom=document.getElementById('new-stu-migrate').value.trim();
+  const pass=document.getElementById('new-stu-pass').value;
   const msg=document.getElementById('create-stu-msg');
   if(!name){msg.style.color='var(--danger)';msg.textContent='請輸入名稱';return;}
+  if(pass.length<PASS_MIN){msg.style.color='var(--danger)';msg.textContent=`初始密碼至少 ${PASS_MIN} 碼`;return;}
   msg.style.color='var(--muted)';msg.textContent='建立中...';
   try{
-    const id=await getNextAccountId('student');
-    const accountData={password:'123',role:'student',name,classes:classId?[classId]:[],createdAt:Date.now()};
-    await setOne('accounts',id,accountData);
-    // migrate old data if specified
-    if(migrateFrom){
-      const oldData=await getOne('users',migrateFrom);
-      if(oldData){
-        // strip any fields that would cause Firebase errors
-        const cleanData={};
-        const allowedFields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','joinDate','createdAt'];
-        allowedFields.forEach(k=>{
-          if(oldData[k]!==undefined&&oldData[k]!==null) cleanData[k]=oldData[k];
-        });
-        if(!cleanData.joinDate) cleanData.joinDate=todayStr();
-        if(!cleanData.createdAt) cleanData.createdAt=Date.now();
-        if(!cleanData.score) cleanData.score=0;
-        if(!cleanData.known) cleanData.known={};
-        if(!cleanData.sr) cleanData.sr={};
-        if(!cleanData.completed_courses) cleanData.completed_courses=[];
-        if(!cleanData.daily_progress) cleanData.daily_progress={};
-        if(!cleanData.quiz_stats) cleanData.quiz_stats={};
-        if(!cleanData.achievements) cleanData.achievements=[];
-        await setOne('users',id,cleanData);
-        // verify write succeeded
-        const verify=await getOne('users',id);
-        if(verify&&Object.keys(verify.known||{}).length===Object.keys(cleanData.known||{}).length){
-          const learnedCount=Object.keys(cleanData.known||{}).length;
-          msg.style.color='var(--success)';msg.textContent=`✓ 帳號 ${id} 建立完成，已遷移「${migrateFrom}」的資料！（已學 ${learnedCount} 個單字、積分 ${cleanData.score||0}）`;
-        } else {
-          msg.style.color='var(--warn)';msg.textContent=`⚠️ 帳號 ${id} 建立完成，但資料遷移可能有問題，請檢查`;
-        }
-      } else {
-        msg.style.color='var(--warn)';msg.textContent=`✓ 帳號 ${id} 建立完成（找不到「${migrateFrom}」的舊資料，建立空白帳號）`;
-      }
-    } else {
-      msg.style.color='var(--success)';msg.textContent=`✓ 帳號 ${id} 建立完成！密碼：123`;
-    }
-    document.getElementById('new-stu-name').value='';
-    document.getElementById('new-stu-migrate').value='';
-    renderAccountList();
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='建立失敗：'+e.message;}
+    const id=await getNextAccountId();
+    await provisionStudent(id,pass,{role:'student',name,nameKey:normName(name),classes:classId?[classId]:[],createdAt:Date.now()});
+    renderAccountList().then(()=>{
+      const m=document.getElementById('create-stu-msg');
+      if(m){m.style.color='var(--success)';m.textContent=`✓ 帳號 ${id}（${name}）建立完成，請把初始密碼交給學生`;}
+    });
+  }catch(e){msg.style.color='var(--danger)';msg.textContent='建立失敗：'+authErrMsg(e);console.error(e);}
 };
 
-function mergeUserData(oldData, newData) {
-  // merge known: union
-  const known = {...(oldData.known||{}), ...(newData.known||{})};
-  // merge score: sum
-  const score = (oldData.score||0) + (newData.score||0);
-  // merge sr: take higher level for each word
-  const sr = {...(oldData.sr||{})};
-  Object.entries(newData.sr||{}).forEach(([wid,newSR])=>{
-    const oldSR = sr[wid];
-    if(!oldSR || (newSR.level||0) > (oldSR.level||0)) sr[wid] = newSR;
-  });
-  // merge daily_progress: merge by date key
-  const daily_progress = {...(oldData.daily_progress||{}), ...(newData.daily_progress||{})};
-  // merge quiz_stats: add attempts and correct
-  const quiz_stats = {...(oldData.quiz_stats||{})};
-  Object.entries(newData.quiz_stats||{}).forEach(([wid,nqs])=>{
-    if(quiz_stats[wid]){
-      quiz_stats[wid]={attempts:(quiz_stats[wid].attempts||0)+(nqs.attempts||0), correct:(quiz_stats[wid].correct||0)+(nqs.correct||0)};
-    } else { quiz_stats[wid]=nqs; }
-  });
-  // merge completed_courses and achievements: union
-  const completed_courses=[...new Set([...(oldData.completed_courses||[]),...(newData.completed_courses||[])])];
-  const achievements=[...new Set([...(oldData.achievements||[]),...(newData.achievements||[])])];
-  const notebook=[...new Set([...(oldData.notebook||[]),...(newData.notebook||[])])];
-  const joinDate=oldData.joinDate||newData.joinDate||todayStr();
-  return {score,known,sr,daily_progress,quiz_stats,completed_courses,achievements,notebook,joinDate};
+// 建立（或重建）學生的登入：Auth 使用者 + vm_uids/{uid} + vm_accounts/{學號} + logins/{學號}
+// 重設密碼時 Firebase 不允許替別人改密碼，所以換一個新的 Auth 使用者，舊的那個從此對不回任何帳號。
+async function provisionStudent(id,pass,accountData,oldUid){
+  let email=id+STU_SUFFIX, uid;
+  try{ uid=await createAuthUser(email,pass); }
+  catch(e){
+    if(!/email-already-in-use/.test(e?.code||'')) throw e;
+    email=id+'.r'+Date.now().toString(36)+STU_SUFFIX;
+    uid=await createAuthUser(email,pass);
+  }
+  await setDoc(doc(db,C('uids'),uid),{accountId:id,role:'student'});
+  await setDoc(doc(db,C('accounts'),id),{...accountData,uid,authEmail:email},{merge:true});
+  await setDoc(doc(db,'logins',id),{authEmail:email,uid});
+  if(oldUid&&oldUid!==uid) await deleteDoc(doc(db,C('uids'),oldUid)).catch(()=>{});
+  window._cachedAccounts=null;
+  return uid;
 }
 
-window.batchMigrate=async function(){
-  const text=document.getElementById('migrate-text').value.trim();
-  const mergeMode=document.getElementById('migrate-merge-mode')?.checked||false;
-  const msg=document.getElementById('migrate-msg');
-  if(!text){msg.style.color='var(--danger)';msg.textContent='請輸入遷移對應';return;}
-  const pairs=[];
-  text.split('\n').forEach(line=>{
-    line=line.trim(); if(!line)return;
-    let newId,oldName;
-    if(line.includes('→')){[newId,oldName]=line.split('→').map(s=>s.trim());}
-    else if(line.includes('->')){[newId,oldName]=line.split('->').map(s=>s.trim());}
-    else{const parts=line.split(/\s+/);newId=parts[0];oldName=parts.slice(1).join(' ');}
-    if(newId&&oldName) pairs.push({newId:newId.toLowerCase(),oldName});
-  });
-  if(!pairs.length){msg.style.color='var(--danger)';msg.textContent='格式不正確，請檢查輸入';return;}
-  msg.style.color='var(--muted)';msg.textContent=`準備遷移 ${pairs.length} 筆資料...`;
-  const results=[];
-  for(const {newId,oldName} of pairs){
-    try{
-      const account=await getOne('accounts',newId);
-      if(!account){results.push(`❌ ${newId}：帳號不存在`);continue;}
-      const oldData=await getOne('users',oldName);
-      if(!oldData){results.push(`⚠️ ${newId} ← ${oldName}：找不到舊資料`);continue;}
-      const existing=await getOne('users',newId);
-      const hasNew=existing&&Object.keys(existing.known||{}).length>0;
-      if(hasNew&&!mergeMode){
-        results.push(`⚠️ ${newId}（${account.name}）：已有資料（已學 ${Object.keys(existing.known).length} 個），略過。請勾選「合併模式」來合併新舊資料`);
-        continue;
-      }
-      let finalData;
-      if(hasNew&&mergeMode){
-        finalData=mergeUserData(oldData,existing);
-        const oldCount=Object.keys(oldData.known||{}).length;
-        const newCount=Object.keys(existing.known||{}).length;
-        const mergedCount=Object.keys(finalData.known).length;
-        results.push(`🔀 ${newId}（${account.name}）：合併完成（舊 ${oldCount} + 新 ${newCount} = 合併後 ${mergedCount} 個單字，積分 ${finalData.score}）`);
-      } else {
-        const allowedFields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','joinDate'];
-        finalData={};
-        allowedFields.forEach(k=>{if(oldData[k]!==undefined&&oldData[k]!==null)finalData[k]=oldData[k];});
-        if(!finalData.joinDate)finalData.joinDate=oldData.createdAt?new Date(oldData.createdAt).toISOString().slice(0,10):todayStr();
-        const learnedCount=Object.keys(finalData.known||{}).length;
-        results.push(`✅ ${newId}（${account.name}） ← ${oldName}：遷移成功（已學 ${learnedCount} 個單字，積分 ${finalData.score||0}）`);
-      }
-      // ensure required fields
-      if(!finalData.score)finalData.score=0;
-      if(!finalData.known)finalData.known={};
-      if(!finalData.sr)finalData.sr={};
-      if(!finalData.completed_courses)finalData.completed_courses=[];
-      if(!finalData.daily_progress)finalData.daily_progress={};
-      if(!finalData.quiz_stats)finalData.quiz_stats={};
-      if(!finalData.achievements)finalData.achievements=[];
-      await setOne('users',newId,finalData);
-    }catch(e){results.push(`❌ ${newId}：發生錯誤 ${e.message}`);}
-  }
-  msg.style.color='var(--text)';
-  msg.textContent=results.join('\n');
+// ── 從舊專案匯入教材（只讀舊專案、只寫 vm_ 集合）────────────────
+const LEGACY_CONFIG = {
+  apiKey: "AIzaSyAhpeTFPvBKEUmYMgtQsb7416rhdk_eXqA",
+  authDomain: "english-vocabu.firebaseapp.com",
+  projectId: "english-vocabu",
+  appId: "1:295043141086:web:094bd1c955ce4dcc63a14f"
 };
-
-window.createAdmin=async function(){
-  const name=document.getElementById('new-admin-name').value.trim();
-  const msg=document.getElementById('create-admin-msg');
-  if(!name){msg.style.color='var(--danger)';msg.textContent='請輸入名稱';return;}
-  msg.style.color='var(--muted)';msg.textContent='建立中...';
+const LEGACY_CONTENT = [['classes','班級'],['custom_classes','自訂班級'],['courses','課程'],['words','單字'],['grammar_sets','文法題組'],['grammar_questions','文法題目'],['class_settings','班級設定']];
+window.importLegacyContent=async function(btn){
+  if(!isSuper()) return;
+  if(!confirm('從舊系統匯入班級、課程、單字、文法題庫和班級設定？\n不會匯入學生帳號與學習紀錄。')) return;
+  const msg=document.getElementById('legacy-import-msg');
+  btn.disabled=true; msg.style.color='var(--muted)'; msg.textContent='讀取舊系統資料中...';
+  const lines=[];
   try{
-    const id=await getNextAccountId('admin');
-    // get assigned classes from checkboxes
-    const checked=[...document.querySelectorAll('#new-admin-classes input[type=checkbox]:checked')];
-    const assignedClasses=checked.map(c=>c.dataset.cid);
-    await setOne('accounts',id,{password:'123',role:'admin',name,assignedClasses,createdAt:Date.now()});
-    msg.style.color='var(--success)';msg.textContent=`✓ 老師帳號 ${id} 建立完成！密碼：123`;
-    document.getElementById('new-admin-name').value='';
-    renderAccountList();
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='建立失敗：'+e.message;}
+    const lApp=getApps().some(a=>a.name==='legacy')?getApp('legacy'):initializeApp(LEGACY_CONFIG,'legacy');
+    const ldb=getFirestore(lApp);
+    for(const [col,label] of LEGACY_CONTENT){
+      const snap=await getDocs(collection(ldb,col));
+      for(let i=0;i<snap.docs.length;i+=400){
+        const batch=writeBatch(db);
+        snap.docs.slice(i,i+400).forEach(d=>batch.set(doc(db,C(col),d.id),d.data()));
+        await batch.commit();
+        msg.textContent=[...lines,`${label}：${Math.min(i+400,snap.docs.length)} / ${snap.docs.length}`].join('\n');
+      }
+      lines.push(`✓ ${label}：${snap.docs.length} 筆`);
+      msg.textContent=lines.join('\n');
+    }
+    msg.style.color='var(--success)';
+    msg.textContent=lines.join('\n')+'\n匯入完成，重新整理後即可看到。';
+    ALL_CLASSES=await getAll('classes'); await loadAllForAdmin();
+  }catch(e){
+    console.error(e);
+    msg.style.color='var(--danger)';
+    msg.textContent=[...lines,'匯入中斷：'+authErrMsg(e)].join('\n');
+  }finally{ btn.disabled=false; }
 };
 
 // ── manage admin class assignment ─────────────────────────────
-window.editAccountName=async function(id,currentName){
-  const newName=prompt(`修改「${id}」的顯示名稱：`,currentName);
+window.editAccountName=async function(id){
+  const account=await getOne('accounts',id);
+  if(!account){alert('找不到帳號');return;}
+  const newName=prompt(`修改「${id}」的顯示名稱：`,account.name||'');
   if(newName===null)return; // cancelled
   const name=newName.trim();
   if(!name){alert('名稱不能為空');return;}
   try{
-    await updateOne('accounts',id,{name});
+    await updateOne('accounts',id,{name,nameKey:normName(name)});
+    updateDoc(doc(db,C('rank'),id),{name}).catch(()=>{});
+    window._cachedAccounts=null;
     renderAccountList();
-  }catch(e){alert('修改失敗：'+e.message);}
+  }catch(e){alert('修改失敗：'+authErrMsg(e));}
 };
-
 window.manageAdminClass=async function(id){
-  const account=await getOne('accounts',id);
-  if(!account){alert('找不到帳號');return;}
+  const account=await getOne('accounts',id)||{};
   const currentClasses=account.assignedClasses||[];
   const checkboxes=Object.entries(CLASS_STRUCTURE).map(([level,grades])=>
     grades.map(grade=>{
@@ -3515,7 +3422,7 @@ window.manageAdminClass=async function(id){
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:360px;max-height:80vh;overflow-y:auto">
-    <div class="bold mb8">分派班級給 ${account.name||id}</div>
+    <div class="bold mb8">分派班級給 ${esc(id)}</div>
     <div class="text-muted mb12" style="font-size:13px">勾選此老師負責管理的班級</div>
     <div>${checkboxes}</div>
     <div class="flex gap8 mt12">
@@ -3534,16 +3441,22 @@ window.saveAdminClasses=async function(id,btn){
   const msg=modal.querySelector('#admin-class-msg');
   msg.style.color='var(--muted)';msg.textContent='儲存中...';
   try{
-    await updateOne('accounts',id,{assignedClasses});
+    await setDoc(doc(db,C('accounts'),id),{role:'admin',assignedClasses},{merge:true});
     msg.style.color='var(--success)';msg.textContent='✓ 已儲存！';
     setTimeout(()=>{modal.remove();renderAccountList();},800);
   }catch(e){msg.style.color='var(--danger)';msg.textContent='失敗：'+e.message;}
 };
 
 window.resetPassword=async function(id){
-  if(!confirm(`確定將 ${id} 的密碼重設為 123？`))return;
-  await updateOne('accounts',id,{password:'123'});
-  alert(`✓ ${id} 密碼已重設為 123`);
+  const account=await getOne('accounts',id);
+  if(!account||account.role!=='student'){alert('找不到這個學生帳號');return;}
+  const pass=prompt(`替 ${id}（${account.name||''}）設定新密碼（至少 ${PASS_MIN} 碼）：`);
+  if(pass===null)return;
+  if(pass.length<PASS_MIN){alert(`密碼至少 ${PASS_MIN} 碼`);return;}
+  try{
+    await provisionStudent(id,pass,{},account.uid);
+    alert(`✓ ${id} 的密碼已重設，舊密碼和還開著的登入都已失效`);
+  }catch(e){alert('重設失敗：'+authErrMsg(e));console.error(e);}
 };
 
 window.manageStudentClass=async function(id){
@@ -3600,8 +3513,15 @@ window.saveStudentClasses=async function(id,btn){
 
 window.deleteAccount=async function(id){
   if(!confirm(`確定刪除帳號 ${id}？此操作無法復原，學習資料也會一併刪除。`))return;
-  await Promise.all([delOne('accounts',id),delOne('users',id)]);
-  renderAccountList();
+  try{
+    const account=await getOne('accounts',id);
+    // 先拔掉登入對應，這個學生就進不來了；再刪資料
+    if(account?.uid) await deleteDoc(doc(db,C('uids'),account.uid)).catch(()=>{});
+    await deleteDoc(doc(db,'logins',id)).catch(()=>{});
+    await Promise.all([delOne('users',id),delOne('accounts',id)]);
+    window._cachedAccounts=null; window._cachedUsers=null;
+    renderAccountList();
+  }catch(e){alert('刪除失敗：'+authErrMsg(e));console.error(e);}
 };
 
 // ── batch semester transfer ───────────────────────────────────
@@ -3753,7 +3673,7 @@ async function renderClassList(){
   hint.textContent='班級依「程度 > 等級」分類，每個班級有獨立的課程和每日任務設定';
   list.appendChild(hint);
   // super admin: add custom class button
-  if(CU?.id==='bhcst0001'){
+  if(isSuper()){
     const addBtn=document.createElement('button');
     addBtn.className='btn btn-p mb12';addBtn.style.width='100%';
     addBtn.textContent='＋ 新增自訂班級';
@@ -3782,10 +3702,10 @@ async function renderClassList(){
           <div class="text-muted" style="font-size:12px">${courseCount} 個課程${cls?.startDate?' · 起始 '+cls.startDate:''}</div>
         </div>
         ${cls?`<span class="tag tag-g">已建立</span>`:`<span class="tag" style="background:#f1f5f9;color:#94a3b8">未建立</span>`}
-        ${CU?.id==='bhcst0001'?`<button class="btn btn-sm" onclick="editClassName('${classCid}','${cls?.displayName||grade}')">改名</button>`:''}
+        ${isSuper()?`<button class="btn btn-sm" onclick="editClassName('${classCid}','${cls?.displayName||grade}')">改名</button>`:''}
         <button class="btn btn-sm" onclick="editClassThreshold('${classCid}')">升級條件</button>
         <button class="btn btn-sm btn-p" onclick="ensureClass('${level}','${grade}')">進入設定</button>
-        ${isCustom&&CU?.id==='bhcst0001'?`<button class="btn btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger)" onclick="deleteCustomClass('${cid}')">刪除</button>`:''}
+        ${isCustom&&isSuper()?`<button class="btn btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger)" onclick="deleteCustomClass('${cid}')">刪除</button>`:''}
       </div>`;
     });
     section.innerHTML=html;list.appendChild(section);
@@ -4274,7 +4194,7 @@ function getCourseCategory(c){
 function makeCourseRow(c,container,dragRef){
   const ws=AW.filter(w=>w.cid===c.id);
   const row=document.createElement('div');row.className='course-row';row.draggable=true;row.dataset.id=c.id;
-  const isSA=CU?.id==='bhcst0001';
+  const isSA=isSuper();
   const classIds=Array.isArray(c.classIds)?c.classIds:(c.classId?[c.classId]:[]);
   const classLabels=classIds.map(cid=>{const cls=ALL_CLASSES.find(x=>x.id===cid);return cls?(cls.displayName||cls.grade):cid;}).join('、');
   const cat=getCourseCategory(c);
@@ -4834,7 +4754,7 @@ window.renderStudentList=async function(){
   list.innerHTML='<div class="loading">載入中...</div>';
   const today=todayStr();
   // filter controls
-  const isSuperAdminView = CU.id === 'bhcst0001';
+  const isSuperAdminView = isSuper();
   const assignedClassesView = CU.assignedClasses || [];
   const filterClass=document.getElementById('filter-stu-class')?.value||'';
   const filterFrom=document.getElementById('filter-date-from')?.value||'';
@@ -5518,9 +5438,9 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
   </div>
   <div class="card">
     <label>帳號</label>
-    <input id="login-id" type="text" placeholder="例：bhcs00001 或 bhcst0001" autocapitalize="none" onkeydown="if(event.key==='Enter')document.getElementById('login-pw').focus()"/>
+    <input id="login-id" type="text" placeholder="學號或老師帳號，例：bhcs00001" autocapitalize="none" onkeydown="if(event.key==='Enter')document.getElementById('login-pw').focus()"/>
     <label>密碼</label>
-    <input id="login-pw" type="password" placeholder="輸入密碼" onkeydown="if(event.key==='Enter')doLogin()"/>
+    <input id="login-pw" type="password" autocomplete="current-password" placeholder="輸入密碼" onkeydown="if(event.key==='Enter')doLogin()"/>
     <button class="btn btn-p" style="width:100%;margin-top:4px" onclick="doLogin()">登入</button>
     <div id="login-err" style="font-size:13px;margin-top:8px;display:none;text-align:center"></div>
   </div>
@@ -5555,7 +5475,10 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
         <div class="text-muted" style="font-size:12px">積分：<span id="stu-score">0</span> 分</div>
       </div>
     </div>
-    <button class="btn btn-sm" onclick="logout()">登出</button>
+    <div class="flex gap8">
+      <button class="btn btn-sm" onclick="changeMyPassword()">改密碼</button>
+      <button class="btn btn-sm" onclick="logout()">登出</button>
+    </div>
   </div>
   <div class="tab-bar">
     <div class="tab active" onclick="stuTab('home',this)">主頁</div>
