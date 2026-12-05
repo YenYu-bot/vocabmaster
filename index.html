@@ -28,6 +28,7 @@ const auth = getAuth(app);
 // VocabMaster 的集合一律加 vm_ 前綴，避免和教室日誌的 classes 等集合撞名。
 const C = name => 'vm_' + name;
 async function getAll(col) {
+  if (CACHED_CONTENT.includes(col)) return getContent(col);
   const snap = await getDocs(collection(db, C(col)));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
@@ -37,15 +38,73 @@ async function getOne(col, id) {
 }
 async function setOne(col, id, data) {
   await setDoc(doc(db, C(col), id), data);
+  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function updateOne(col, id, data) {
   await updateDoc(doc(db, C(col), id), data);
+  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function delOne(col, id) {
   await deleteDoc(doc(db, C(col), id));
+  if (CACHED_CONTENT.includes(col)) bumpContent();
   if (col === 'users') deleteDoc(doc(db, C('rank'), id)).catch(() => {});
+}
+
+// ── 教材快取 ──────────────────────────────────────────────────
+// 單字與課程有好幾千筆，每次登入整包重抓會很快用完 Firestore 免費額度（每天 5 萬次讀取，
+// 而且和教室日誌共用）。所以整包存在瀏覽器的 IndexedDB，只讀一份「版本戳」比對：
+//   vm_class_settings/_content = { ver }   ← 職員每次改動單字／課程就更新
+// 版本相同就用本機那份（1 次讀取），不同才重抓。快取內容只有教材，沒有個資。
+const CACHED_CONTENT = ['words', 'courses'];
+const CONTENT_VER_DOC = '_content';
+let _contentVer = null, _contentVerAt = 0, _bumpTimer = null, _pendingBump = false;
+const _contentMem = {};
+function idb() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open('vocabmaster-cache', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('content');
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+  });
+}
+async function idbGet(key) {
+  try { const d = await idb(); return await new Promise(res => { const r = d.transaction('content').objectStore('content').get(key); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); }
+  catch { return null; }
+}
+async function idbSet(key, val) {
+  try { const d = await idb(); await new Promise(res => { const t = d.transaction('content', 'readwrite'); t.objectStore('content').put(val, key); t.oncomplete = res; t.onerror = res; t.onabort = res; }); }
+  catch { /* 無痕模式等存不進去就算了，下次重抓 */ }
+}
+async function contentVersion() {
+  if (_contentVer && Date.now() - _contentVerAt < 60000) return _contentVer;
+  const snap = await getDoc(doc(db, C('class_settings'), CONTENT_VER_DOC));
+  _contentVer = snap.exists() ? (snap.data().ver || null) : null; _contentVerAt = Date.now();
+  if (!_contentVer && CU?.role === 'admin') await writeContentVersion();   // 還沒有版本戳：職員登入時補上
+  return _contentVer;
+}
+async function writeContentVersion() {
+  const ver = Date.now();
+  await setDoc(doc(db, C('class_settings'), CONTENT_VER_DOC), { ver });
+  _contentVer = ver; _contentVerAt = Date.now(); _pendingBump = false;
+}
+// 職員改了單字或課程：稍後更新版本戳，讓所有人下次登入重抓
+function bumpContent() {
+  CACHED_CONTENT.forEach(k => delete _contentMem[k]);
+  _pendingBump = true;                       // 版本戳寫入前一律直接讀伺服器，避免拿到改動前的快取
+  clearTimeout(_bumpTimer);
+  _bumpTimer = setTimeout(() => writeContentVersion().catch(e => console.warn('content version', e)), 1500);
+}
+async function getContent(col) {
+  const ver = _pendingBump ? null : await contentVersion().catch(() => null);
+  const copy = docs => docs.map(d => ({ ...d }));
+  if (ver && _contentMem[col]?.ver === ver) return copy(_contentMem[col].docs);
+  const hit = ver ? await idbGet(col) : null;
+  if (hit && hit.ver === ver) { _contentMem[col] = hit; return copy(hit.docs); }
+  const snap = await getDocs(collection(db, C(col)));
+  const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  if (ver) { _contentMem[col] = { ver, docs }; idbSet(col, { ver, docs }); }
+  return copy(docs);
 }
 
 // ── 排名摘要 ──────────────────────────────────────────────────
@@ -3384,6 +3443,7 @@ window.importLegacyContent=async function(btn){
     }
     msg.style.color='var(--success)';
     msg.textContent=lines.join('\n')+'\n匯入完成，重新整理後即可看到。';
+    CACHED_CONTENT.forEach(k=>delete _contentMem[k]); await writeContentVersion();
     ALL_CLASSES=await getAll('classes'); await loadAllForAdmin();
   }catch(e){
     console.error(e);

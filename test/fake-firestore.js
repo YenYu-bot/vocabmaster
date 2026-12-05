@@ -56,6 +56,7 @@ export async function getDoc(r) {
 }
 export async function getDocs(r) {
   guard(r.db, 'list', r.col);
+  if (r.db.name === '[DEFAULT]') (F.lists ??= []).push(r.col);
   const c = store(r.db)[r.col] || {};
   return { docs: Object.keys(c).sort().map(id => ({ id, data: () => clone(c[id]) })) };
 }

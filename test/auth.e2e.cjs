@@ -121,6 +121,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'abc123'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
     await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
   });
+  await step('教材有快取：再次登入不重抓單字與課程', async () => {
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await page.evaluate(() => { window.__FAKE.lists = []; });
+    await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
+    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12');
+    const lists = await page.evaluate(() => window.__FAKE.lists);
+    assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'refetched: ' + lists.join(','));
+  });
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
@@ -134,6 +142,19 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
+  await step('老師改單字後版本更新，學生下次登入拿到新內容', async () => {
+    await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
+    const v0 = (await S()).vm_class_settings._content.ver;
+    await page.click('#admin-tab-bar .tab:has-text("匯入單字")');
+    await page.waitForSelector('#import-course option[value="c1"]', { state: 'attached' });
+    await page.selectOption('#import-course', 'c1'); await page.fill('#import-text', 'zebra | 斑馬 | n.');
+    await page.click('button:has-text("匯入單字")');
+    await page.waitForFunction(v => window.__FAKE.stores['[DEFAULT]'].vm_class_settings._content.ver > v, v0, { timeout: 8000 });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
+    await page.waitForFunction(() => document.getElementById('h-total').textContent === '13');
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');
     nextPrompt = 'reset999';
