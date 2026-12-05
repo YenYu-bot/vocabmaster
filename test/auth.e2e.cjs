@@ -18,11 +18,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       courses: { c1: { id: 'c1', name: 'Unit 1', classId: '國中-國一', classIds: ['國中-國一'], createdAt: 1 } },
       words: Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['w' + i, { id: 'w' + i, cid: 'c1', en: 'word' + i, zh: '字' + i, pos: 'n.', createdAt: i }])),
       class_settings: { '國中-國一': { newWordsPerDay: 5, dailyLimit: 5, startDate: '2026-01-01', reviewCap: 20 } },
-      accounts: { bhcs00001: { password: 'LEGACY-SECRET', role: 'student', name: '舊生' } },
     };
     window.__FAKE = { apps: {}, auths: {}, seq: 100, denied: [],
       users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
-      stores: { '[DEFAULT]': { vm_words: structuredClone(legacy.words), vm_courses: structuredClone(legacy.courses), vm_class_settings: { _content: { ver: 1 } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } }, legacy } };
+      stores: { '[DEFAULT]': { vm_classes: structuredClone(legacy.classes), vm_class_settings: structuredClone(legacy.class_settings), vm_bundles: { _index: { c: 5, w: { c1: 5 } }, courses: { ver: 5, items: structuredClone(legacy.courses) }, w_c1: { cid: 'c1', ver: 5, words: structuredClone(legacy.words) } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } } } };
   });
   await page.route('**/*', route => {
     const u = route.request().url();
@@ -55,19 +54,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('admin', 'adminpw'); await waitScreen('s-admin');
     assert.equal(await page.textContent('#admin-role-tag'), '主管');
   });
-  await step('匯入舊教材（不含帳號與密碼）', async () => {
-    await page.waitForSelector('button:has-text("開始匯入")');
-    await page.click('button:has-text("開始匯入")');
-    await page.waitForFunction(() => document.getElementById('legacy-import-msg')?.textContent.includes('匯入完成'));
-    const s = await S();
-    assert.deepEqual(Object.keys(s.vm_bundles).sort(), ['_index', 'courses', 'w_c1']);
-    assert.equal(Object.keys(s.vm_bundles.w_c1.words).length, 12); assert.equal(s.vm_bundles.courses.items.c1.name, 'Unit 1');
-    assert.equal(s.vm_bundles._index.w.c1, s.vm_bundles.w_c1.ver);
-    assert.equal(Object.keys(s.vm_words).length, 0); assert.equal(Object.keys(s.vm_courses).length, 0); assert.ok(!s.vm_class_settings._content);   // 舊格式副本已清除
-    assert.ok(s.vm_classes['國中-國一']); assert.ok(!s.vm_accounts); assert.ok(!JSON.stringify(s).includes('LEGACY-SECRET'));
+  await step('舊專案的匯入功能與設定已移除', async () => {
+    assert.equal(await page.locator('button:has-text("開始匯入")').count(), 0);
+    assert.ok(!(await page.content()).includes('english-vocabu'));
   });
   await step('建立學生帳號：太短的密碼被擋', async () => {
-    await page.click('#admin-tab-bar .tab:has-text("帳號管理")');
     await page.waitForSelector('#new-stu-name');
     await page.fill('#new-stu-name', '王 小明'); await page.selectOption('#new-stu-class', '國中-國一'); await page.fill('#new-stu-pass', '123');
     await page.click('button:has-text("建立帳號")');
