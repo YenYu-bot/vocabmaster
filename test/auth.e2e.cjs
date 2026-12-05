@@ -22,7 +22,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     };
     window.__FAKE = { apps: {}, auths: {}, seq: 100, denied: [],
       users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
-      stores: { '[DEFAULT]': { teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } }, legacy } };
+      stores: { '[DEFAULT]': { vm_words: structuredClone(legacy.words), vm_courses: structuredClone(legacy.courses), vm_class_settings: { _content: { ver: 1 } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } }, legacy } };
   });
   await page.route('**/*', route => {
     const u = route.request().url();
@@ -60,7 +60,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('button:has-text("開始匯入")');
     await page.waitForFunction(() => document.getElementById('legacy-import-msg')?.textContent.includes('匯入完成'));
     const s = await S();
-    assert.equal(Object.keys(s.vm_words).length, 12); assert.equal(Object.keys(s.vm_courses).length, 1);
+    assert.deepEqual(Object.keys(s.vm_bundles).sort(), ['_index', 'courses', 'w_c1']);
+    assert.equal(Object.keys(s.vm_bundles.w_c1.words).length, 12); assert.equal(s.vm_bundles.courses.items.c1.name, 'Unit 1');
+    assert.equal(s.vm_bundles._index.w.c1, s.vm_bundles.w_c1.ver);
+    assert.equal(Object.keys(s.vm_words).length, 0); assert.equal(Object.keys(s.vm_courses).length, 0); assert.ok(!s.vm_class_settings._content);   // 舊格式副本已清除
     assert.ok(s.vm_classes['國中-國一']); assert.ok(!s.vm_accounts); assert.ok(!JSON.stringify(s).includes('LEGACY-SECRET'));
   });
   await step('建立學生帳號：太短的密碼被擋', async () => {
@@ -97,7 +100,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('自由考核答對一題：積分與排名摘要同步', async () => {
     await page.click('#s-student .tab:has-text("考核")'); await page.click('button:has-text("開始考核")');
     const en = await page.textContent('#q-word');
-    const zh = await page.evaluate(e => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_words).find(w => w.en === e).zh, en);
+    const zh = await page.evaluate(e => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words).find(w => w.en === e).zh, en);
     await page.click(`.quiz-opt:text-is("${zh}")`);
     await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001.score === 10);
     const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10); assert.equal(s.vm_rank.bhcs00001.learned, 1);
@@ -123,11 +126,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await step('教材有快取：再次登入不重抓單字與課程', async () => {
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
-    await page.evaluate(() => { window.__FAKE.lists = []; });
+    await page.evaluate(() => { window.__FAKE.lists = []; window.__FAKE.gets = []; });
     await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '12');
-    const lists = await page.evaluate(() => window.__FAKE.lists);
-    assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'refetched: ' + lists.join(','));
+    const { lists, gets } = await page.evaluate(() => ({ lists: window.__FAKE.lists, gets: window.__FAKE.gets }));
+    assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'listed: ' + lists.join(','));
+    assert.deepEqual(gets.filter(g => g.startsWith('vm_bundles/')), ['vm_bundles/_index']);   // 教材只讀版本索引這一份
   });
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
@@ -144,15 +148,44 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
 
   await step('老師改單字後版本更新，學生下次登入拿到新內容', async () => {
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
-    const v0 = (await S()).vm_class_settings._content.ver;
+    const v0 = (await S()).vm_bundles._index.w.c1;
     await page.click('#admin-tab-bar .tab:has-text("匯入單字")');
     await page.waitForSelector('#import-course option[value="c1"]', { state: 'attached' });
     await page.selectOption('#import-course', 'c1'); await page.fill('#import-text', 'zebra | 斑馬 | n.');
     await page.click('button:has-text("匯入單字")');
-    await page.waitForFunction(v => window.__FAKE.stores['[DEFAULT]'].vm_class_settings._content.ver > v, v0, { timeout: 8000 });
+    await page.waitForFunction(v => window.__FAKE.stores['[DEFAULT]'].vm_bundles._index.w.c1 > v, v0, { timeout: 8000 });
+    assert.equal(Object.keys((await S()).vm_bundles.w_c1.words).length, 13);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    // 模擬學生在另一台裝置：本機那份還是舊版本（老師這台的快取不算）
+    await page.evaluate(v => new Promise(res => { const rq = indexedDB.open('vocabmaster-cache', 2); rq.onsuccess = () => { const tx = rq.result.transaction('content', 'readwrite'); tx.objectStore('content').put({ ver: v, words: {} }, 'w_c1'); tx.oncomplete = res; }; }), v0);
+    await page.evaluate(() => { window.__FAKE.gets = []; });
     await login('bhcs00001', 'newpass1'); await waitScreen('s-student');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '13');
+    assert.deepEqual((await page.evaluate(() => window.__FAKE.gets)).filter(g => g.startsWith('vm_bundles/')).sort(), ['vm_bundles/_index', 'vm_bundles/w_c1']);   // 只重抓被改的那個課程
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
+  await step('改單字、刪單字、刪課程都只動對應的那份文件', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async () => {
+      const id = Object.entries(window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words).find(([, w]) => w.en === 'zebra')[0];
+      window.__zebra = id;
+    });
+    await page.click('#admin-tab-bar .tab:has-text("單字管理")');
+    await page.evaluate(() => window.editWord(window.__zebra));
+    await page.fill('#edit-zh', '斑馬（改）'); await page.click('button[onclick^="saveEditWord"]');
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words[window.__zebra]?.zh === '斑馬（改）');
+    let s = await S(); assert.equal(s.vm_bundles.w_c1.words[await page.evaluate(() => window.__zebra)].en, 'zebra');   // 其他欄位還在
+    await page.evaluate(() => window.deleteWord(window.__zebra));
+    await page.waitForFunction(() => !(window.__zebra in window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words));
+    s = await S(); assert.equal(Object.keys(s.vm_bundles.w_c1.words).length, 12); assert.ok(!s.vm_words || !Object.keys(s.vm_words).length);
+    // 新增一個課程再刪掉：課程清單與索引都要乾淨
+    await page.click('#admin-tab-bar .tab:has-text("課程管理")');
+    await page.evaluate(() => { document.getElementById('nc2-name').value = '暫時課程'; return window.addCourse('nc2-name'); });
+    await page.waitForFunction(() => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items).some(c => c.name === '暫時課程'));
+    const tmp = await page.evaluate(() => Object.entries(window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items).find(([, c]) => c.name === '暫時課程')[0]);
+    await page.evaluate(id => window.deleteCourse(id), tmp);
+    await page.waitForFunction(id => !(id in window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items), tmp);
+    s = await S(); assert.ok(!(tmp in s.vm_bundles._index.w)); assert.ok(!s.vm_bundles['w_' + tmp]); assert.ok(s.vm_bundles.courses.items.c1);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
