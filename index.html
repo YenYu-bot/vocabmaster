@@ -2,7 +2,9 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script type="module">
@@ -266,6 +268,7 @@ function authErrMsg(e) {
 // ── constants ─────────────────────────────────────────────────
 const SR_INTERVALS = [1, 2, 4, 7, 15];
 const PASS_THRESHOLD = 0.9;
+const FREE_QUIZ_DAILY_CAP = 100;   // 自由測驗一天最多拿幾分
 let CLASS_STRUCTURE = {
   '國小': ['D級','C級','B級','A級','S級'],
   '國中': ['國一','國二','國三'],
@@ -371,8 +374,8 @@ function monsterVisualHTML(monster, extraClass){
   const cls = 'bt-monster-main '+(extraClass||'');
   if(monster.img){
     const src = MONSTER_IMG_DIR + monster.img;
-    const emojiJson = JSON.stringify(monster.emoji);
-    const clsJson = JSON.stringify(cls);
+    const emojiJson = JSON.stringify(monster.emoji).replace(/"/g,'&quot;');   // 放在雙引號屬性裡，引號要跳脫
+    const clsJson = JSON.stringify(cls).replace(/"/g,'&quot;');
     return `<img id="bt-monster-main" class="${cls}" src="${src}" alt="${monster.name}" onerror="this.onerror=null;_monsterImgFail(this,${emojiJson},${clsJson})"/>`;
   }
   return `<div id="bt-monster-main" class="${cls}" style="font-size:74px">${monster.emoji}</div>`;
@@ -558,7 +561,7 @@ async function selectClass(cid) {
   document.getElementById('stu-score').textContent = CU_DATA.score || 0;
   showScreen('s-student');
   loadSC(); loadQC();
-  stuTab('home', document.querySelector('#s-student .tab'));
+  stuTab('home');
 }
 
 function renderClassSelector(classes) {
@@ -581,7 +584,7 @@ window.logout = async function() {
 };
 function resetSession() {
   CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null; resetBundles();
-  dailyMode=false; ensureStudyTab(true);
+  taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
 }
@@ -822,10 +825,24 @@ function getOverdueReviewWords() {
 }
 
 // ── student tabs ──────────────────────────────────────────────
-window.stuTab = function(t, el) {
-  document.querySelectorAll('#s-student .tab').forEach(x=>x.classList.remove('active'));
-  if(el) el.classList.add('active');
-  ['home','study','quiz','rank','badges','search','notebook','grammar'].forEach(n=>document.getElementById('t-'+n).style.display=n===t?'block':'none');
+const STU_SECTIONS=['home','practice','study','quiz','grammar','search','notebook','me','rank','badges'];
+const STU_GROUP={home:'home',practice:'practice',study:'practice',quiz:'practice',grammar:'practice',search:'book',notebook:'book',me:'me',rank:'me',badges:'me'};
+const STU_SUB={study:['練習','字卡'],quiz:['練習','自由測驗'],grammar:['練習','文法'],rank:['我的','排名'],badges:['我的','成就']};
+let _stuTab='home', _bookTab='search';
+// 底部四個分頁：今日／練習／單字本／我的。其餘畫面是它們底下的子頁（左上角有返回）。
+window.stuTab = function(t) {
+  if(t==='book') t=_bookTab;
+  if(!STU_SECTIONS.includes(t)) t='home';
+  if(t==='search'||t==='notebook') _bookTab=t;
+  _stuTab=t;
+  STU_SECTIONS.forEach(n=>{const e=document.getElementById('t-'+n); if(e) e.style.display=n===t?'block':'none';});
+  document.querySelectorAll('#stu-nav button').forEach(b=>b.classList.toggle('active',b.dataset.g===STU_GROUP[t]));
+  const sub=STU_SUB[t], subEl=document.getElementById('stu-sub');
+  subEl.style.display=sub?'flex':'none';
+  if(sub){document.getElementById('stu-sub-back').textContent=sub[0];document.getElementById('stu-sub-title').textContent=sub[1];}
+  const seg=document.getElementById('book-seg');
+  seg.style.display=STU_GROUP[t]==='book'?'grid':'none';
+  seg.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
   if(t==='rank') renderRank();
   if(t==='home'){dailyMode=false;refreshHome();}
   if(t==='badges') renderBadges();
@@ -833,8 +850,21 @@ window.stuTab = function(t, el) {
   if(t==='notebook') renderNotebook();
   if(t==='grammar') renderGrammarSets();
   if(t==='quiz'){loadQC();}
-  if(t==='study'&&ensureStudyTab()){loadSC();const fb=document.getElementById('forgot-btn');if(fb)fb.style.display=dailyMode?'inline-flex':'none';}
+  if(t==='practice') fillBattleCourses();
+  if(t==='me') renderReviewSchedule();
+  if(t==='study'){
+    if(ensureStudyTab()){loadSC();const fb=document.getElementById('forgot-btn');if(fb)fb.style.display='none';}
+    else if(document.getElementById('bt-arena')) document.getElementById('stu-sub-title').textContent='打怪';
+  }
+  window.scrollTo(0,0);
 };
+window.stuBack = function(){ stuTab(STU_GROUP[_stuTab]||'home'); };
+function fillBattleCourses(){
+  const sel=document.getElementById('battle-course'); if(!sel) return;
+  const keep=sel.value; sel.innerHTML='';
+  AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
+  if(keep&&AC.some(c=>c.id===keep)) sel.value=keep;
+}
 
 function renderNotebook(){
   const nb=getNotebook();
@@ -894,7 +924,7 @@ window.startNotebookQuiz=function(){
   QW=shuffle([...nbWords]);QI=0;QS=0;QC=0;window._quizMode='mixed';
   window._quizSource='notebook'; // mark as notebook quiz
   // switch to quiz tab and start
-  stuTab('quiz',document.querySelectorAll('#s-student .tab')[2]);
+  stuTab('quiz');
   document.getElementById('quiz-setup').style.display='none';
   document.getElementById('quiz-game').style.display='block';
   document.getElementById('quiz-result').style.display='none';
@@ -911,7 +941,7 @@ window.jumpToStudyWord=function(wid,cid){
     const idx=SW.findIndex(w=>w.id===wid);
     if(idx>=0){SI=idx;showSC();}
   }
-  stuTab('study',document.querySelectorAll('#s-student .tab')[1]);
+  stuTab('study');
 };
 
 window.renderStuSearch=function(){
@@ -970,25 +1000,60 @@ window.renderStuSearch=function(){
   if(matched.length>50) results.innerHTML+=`<p class="text-muted text-sm" style="text-align:center;padding:8px">還有 ${matched.length-50} 個結果，請輸入更精確的關鍵字</p>`;
 };
 
+// 一個班今天的任務狀態（暫時換成那個班的課程／設定來算，算完換回來）
+function classTask(cid){
+  const cls=ALL_CLASSES.find(c=>c.id===cid), cd=CLASS_DATA_CACHE[cid];
+  if(!cls||!cd) return null;
+  const prev=[AC,AW,APP_SETTINGS,CURRENT_CLASS];
+  AC=cd.AC; AW=cd.AW; APP_SETTINGS=cd.settings; CURRENT_CLASS=cls;
+  const daily=getDailyWords();
+  const overdue=getOverdueReviewWords().length;
+  const reviewCount=daily.filter(w=>getSR(w.id)).length;
+  const cap=APP_SETTINGS.reviewCap||20;
+  [AC,AW,APP_SETTINGS,CURRENT_CLASS]=prev;
+  const dp=(CU_DATA.daily_progress||{})[cid+'_'+todayStr()]||null;
+  const state=dp?.quizDone?'done':!daily.length?'none':dp?.studyDone?'quiz':'todo';
+  return {cid,cls,label:cls.level+' '+cls.grade,daily,overdue,cap,reviewCount,newCount:daily.length-reviewCount,dp,state};
+}
+function dayDone(u,ds){const dp=u.daily_progress||{};return Object.keys(dp).some(k=>(k===ds||k.endsWith('_'+ds))&&dp[k]?.quizDone);}
+function dayShift(ds,n){const d=new Date(ds+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+// 連續完成幾天（台灣時間；今天還沒做完就從昨天往回算）
+function streakDays(u){let ds=todayStr(),n=0;if(!dayDone(u,ds))ds=dayShift(ds,-1);while(n<400&&dayDone(u,ds)){n++;ds=dayShift(ds,-1);}return n;}
+function weekDoneDays(u){const t=todayStr();const wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7;let n=0;for(let i=0;i<=wd;i++)if(dayDone(u,dayShift(t,-i)))n++;return n;}
+const IC={
+  flame:'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.5.6-2.4 1.2-3.2C10 9 11.5 6.5 12 3z"/><path d="M6.5 14a5.5 5.5 0 0 0 11 0"/></svg>',
+  clock:'<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  arrow:'<svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  close:'<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  speak:'<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>',
+  pin:'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v16l-6-4-6 4z"/></svg>',
+  ok:'<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  no:'<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  okBig:'<svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+};
 async function refreshHome() {
   const u = CU_DATA; const known=u.known||{};
-  // total words across all classes
-  const allClassIds = CU.classes||[];
+  const myClasses = CU.classes||[];
   let totalWords=0;
-  allClassIds.forEach(cid=>{
-    const d=CLASS_DATA_CACHE[cid];
-    if(d) totalWords+=d.AW.length;
-  });
+  myClasses.forEach(cid=>{const d=CLASS_DATA_CACHE[cid]; if(d) totalWords+=d.AW.length;});
+  const labels=myClasses.map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:'';}).filter(Boolean);
+  document.getElementById('home-class').textContent=labels.join('、');
+  document.getElementById('home-hello').textContent='嗨，'+(CU.name||'');
+  const st=streakDays(u), chip=document.getElementById('home-streak');
+  chip.style.display=st>0?'flex':'none';
+  chip.innerHTML=IC.flame+'連續 '+st+' 天';
   document.getElementById('h-total').textContent=totalWords||AW.length;
   document.getElementById('h-learned').textContent=Object.keys(known).length;
+  document.getElementById('h-week').textContent=weekDoneDays(u);
   document.getElementById('stu-score').textContent=u.score||0;
-  const all=[...(await getRankDocs())];
-  all.sort((a,b)=>(b.score||0)-(a.score||0));
-  const ri=all.findIndex(x=>x.id===CU.id);
-  document.getElementById('h-rank').textContent='#'+(ri+1);
-  // render per-class daily tasks
-  renderMultiClassTasks();
-  renderCL(); renderMissedTasks(); renderReviewSchedule(); renderOverdueReviews();
+  renderMultiClassTasks(); renderCL();
+  try{
+    const mates=[...(await getRankDocs())].filter(d=>d.id===CU.id||(d.classes||[]).some(c=>myClasses.includes(c)));
+    mates.sort((a,b)=>(b.score||0)-(a.score||0));
+    const ri=mates.findIndex(x=>x.id===CU.id);
+    document.getElementById('h-rank').textContent=ri>=0?ri+1:'-';
+    document.getElementById('h-rank-of').textContent=mates.length?'共 '+mates.length+' 人':'';
+  }catch(e){ document.getElementById('h-rank').textContent='-'; }
 }
 
 function renderReviewSchedule(){
@@ -1020,7 +1085,7 @@ function renderReviewSchedule(){
   const cappedToday=(cap>0&&dueNow>cap)?cap:dueNow;
   const deferred=dueNow-cappedToday;
   el.innerHTML=`
-    <h3>🧠 複習排程（艾賓浩斯記憶法）</h3>
+    <h3 style="margin:4px 0 8px">複習排程</h3>
     <div class="card mb12">
       ${dueNow>0
         ? `<div style="background:var(--wl);border-radius:8px;padding:10px 12px;margin-bottom:10px"><span style="color:var(--warn);font-weight:600;font-size:14px">⏰ 今天要複習 ${cappedToday} 個字</span><div class="text-muted" style="font-size:12px;margin-top:2px">${deferred>0?`另有 ${deferred} 個順延後續幾天（避免一次太多）。`:'已融入今日任務，完成即可複習。'}</div></div>`
@@ -1032,128 +1097,67 @@ function renderReviewSchedule(){
     </div>`;
 }
 
-function renderOverdueReviews(){
-  const el=document.getElementById('overdue-review-section');
-  if(!el)return;
-  const u=CU_DATA;
-  const allClassIds=CU.classes||[];
-  // Gather overdue reviews per class (uses each class's AC/AW context)
-  let totalOverdue=0;
-  const perClass=[];
-  const prevAC=AC, prevAW=AW, prevSettings=APP_SETTINGS, prevCC=CURRENT_CLASS;
-  allClassIds.forEach(cid=>{
-    const cls=ALL_CLASSES.find(c=>c.id===cid);
-    const cd=CLASS_DATA_CACHE[cid];
-    if(!cls||!cd)return;
-    AC=cd.AC; AW=cd.AW; APP_SETTINGS=cd.settings; CURRENT_CLASS=cls;
-    const overdue=getOverdueReviewWords();
-    if(overdue.length>0){
-      perClass.push({cid,label:cls.level+' '+cls.grade,count:overdue.length});
-      totalOverdue+=overdue.length;
-    }
-  });
-  AC=prevAC; AW=prevAW; APP_SETTINGS=prevSettings; CURRENT_CLASS=prevCC;
+function renderOverdueReviews(){ renderMultiClassTasks(); }
 
-  if(totalOverdue===0){ el.innerHTML=''; return; }
-  const cap=APP_SETTINGS.reviewCap||20;
-  el.innerHTML=`
-    <h3>⏳ 待補複習</h3>
-    <div class="card mb12" style="border-left:3px solid var(--warn)">
-      <div class="flex gap8 mb8" style="align-items:center;justify-content:space-between">
-        <span class="bold text-sm" style="color:var(--warn)">有 ${totalOverdue} 個字逾期未複習</span>
-        <span class="tag tag-a">不計入每日</span>
-      </div>
-      <div class="text-muted" style="font-size:12px;margin-bottom:10px">這些是之前該複習但沒做的字。它們不會卡住你的每日任務，有空時再來補。每次補複習一樣以 ${cap} 個為上限。</div>
-      ${perClass.map(pc=>`
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--bg);border-radius:8px;margin-bottom:8px">
-          <div><div class="bold text-sm">${pc.label}</div><div class="text-muted" style="font-size:12px">${pc.count} 個待補</div></div>
-          <button class="btn btn-p btn-sm" onclick="startOverdueReview('${pc.cid}')">補複習 →</button>
-        </div>`).join('')}
-    </div>`;
-}
-
-window.startOverdueReview=function(cid){
-  const cd=CLASS_DATA_CACHE[cid];
-  if(!cd)return;
+function setClassContext(cid){
+  const cd=CLASS_DATA_CACHE[cid]; if(!cd) return false;
   CURRENT_CLASS=ALL_CLASSES.find(c=>c.id===cid);
   AC=cd.AC; AW=cd.AW; APP_SETTINGS=cd.settings;
   window.currentTaskClassId=cid;
-  // Get overdue words, apply cap
-  let overdueWords=getOverdueReviewWords();
-  if(!overdueWords.length){ alert('沒有待補複習的字了！'); refreshHome(); return; }
+  return true;
+}
+// 補複習：之前該複習但沒做的字。不算進每日任務，流程一樣是背誦→測驗→訂正。
+window.startOverdueReview=function(cid){
+  if(!setClassContext(cid)) return;
+  let words=getOverdueReviewWords();
+  if(!words.length){ alert('沒有待補複習的字了！'); refreshHome(); return; }
   const cap=APP_SETTINGS.reviewCap||20;
-  if(cap>0 && overdueWords.length>cap) overdueWords=overdueWords.slice(0,cap);
-  // Set up as a review-only session (no new words, separate from daily)
-  makeupDate=null; dailyMode=true; battleMode=false;
-  window._overdueReviewMode=true; // flag: this is a makeup-review, not the daily task
-  SW=overdueWords;
-  dailyWordIds=new Set(SW.map(w=>w.id));
-  dailyPhase='study'; window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; dailyCorrectIds=[];
-  ensureStudyTab(true);
-  dailyQI=0;dailyQS=0;dailyQC=0;
-  SI=0;
-  _enterStudyTabWithQuiz();
+  if(cap>0 && words.length>cap) words=words.slice(0,cap);
+  taskStart({kind:'overdue', key:cid+'_od_'+todayStr(), words});
 };
 
+// 今日分頁最上面：每個班一張任務卡，底下接「該複習的字」
 function renderMultiClassTasks() {
-  const u=CU_DATA; const today=todayStr(); const dp=u.daily_progress||{};
-  const allClassIds=CU.classes||[];
-  const container=document.getElementById('daily-tasks-container');
-  container.innerHTML='';
-  if(allClassIds.length===0){
-    container.innerHTML='<div class="card mb12" style="color:var(--muted);text-align:center;padding:16px">尚未加入任何班級</div>';
-    return;
-  }
-  allClassIds.forEach(cid=>{
-    const cls=ALL_CLASSES.find(c=>c.id===cid);
-    const classData=CLASS_DATA_CACHE[cid];
-    if(!cls||!classData) return;
-    const classLabel=cls.level+' '+cls.grade;
-    // compute daily words for this class
-    const prevAC=AC, prevAW=AW, prevSettings=APP_SETTINGS;
-    AC=classData.AC; AW=classData.AW; APP_SETTINGS=classData.settings;
-    const daily=getDailyWords();
-    const taskKey=cid+'_'+today;
-    const todayDp=dp[taskKey]||dp[today]; // support both key formats
-    const sr=u.sr||{};
-    AC=prevAC; AW=prevAW; APP_SETTINGS=prevSettings;
-    let statusHTML='', btnText='開始 →', btnAction=`startDailyForClass('${cid}')`;
-    if(todayDp?.quizDone){
-      statusHTML=`<div style="font-size:11px;opacity:0.75;margin-top:2px">今日已完成 🎉 · ${todayDp.finalPct!==undefined?todayDp.finalPct:(todayDp.totalWords?Math.round((todayDp.quizCorrect||0)/todayDp.totalWords*100):100)}%</div>`;
-      btnText='已完成 ✓';
-      btnAction='';
-    } else if(daily.length===0){
-      statusHTML='<div style="font-size:11px;opacity:0.75;margin-top:2px">今日無新任務</div>';
-      btnText=''; btnAction='';
+  const box=document.getElementById('daily-tasks-container');
+  const od=document.getElementById('overdue-review-section');
+  const ids=CU.classes||[];
+  box.innerHTML=''; od.innerHTML='';
+  if(!ids.length){ box.innerHTML='<div class="hero idle"><div><div class="lbl">今天的任務</div><div style="font-size:17px;font-weight:700;margin-top:4px">還沒有加入班級</div><div class="lbl" style="margin-top:4px">請老師幫你加進班級，就會出現每天的單字</div></div></div>'; return; }
+  const multi=ids.length>1;
+  ids.forEach(cid=>{
+    const t=classTask(cid); if(!t) return;
+    const who=multi?'・'+esc(t.label):'';
+    let h='';
+    if(t.state==='done'){
+      const pct=t.dp.finalPct!==undefined?t.dp.finalPct:100;
+      h=`<div class="hero done"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div><div class="lbl">今天的任務${who}</div><div style="font-size:22px;font-weight:700;margin-top:4px">今天的任務完成了</div>
+        <div class="lbl" style="margin-top:6px">第一次作答答對 ${pct}%・明天再來，連續紀錄就會繼續</div></div>
+        <div class="ring">${IC.okBig}</div></div></div>`;
+    } else if(t.state==='none'){
+      h=`<div class="hero idle"><div><div class="lbl">今天的任務${who}</div><div style="font-size:17px;font-weight:700;margin-top:4px">今天沒有新的單字</div>
+        <div class="lbl" style="margin-top:4px">老師還沒排課程，或這個班的單字都背完了。可以到「練習」自己加強。</div></div></div>`;
     } else {
-      const doneCount=todayDp?.doneIds?.length||0;
-      const reviewCount=daily.filter(w=>sr[w.id]).length;
-      const newCount=daily.length-reviewCount;
-      if(todayDp?.studyDone) statusHTML='<div style="font-size:11px;opacity:0.75;margin-top:2px">背誦完成，測驗待完成</div>';
-      else if(doneCount>0) statusHTML=`<div style="font-size:11px;opacity:0.75;margin-top:2px">繼續進度（${doneCount}/${daily.length}）</div>`;
-      else statusHTML=`<div style="font-size:11px;opacity:0.75;margin-top:2px">新單字 ${newCount} 個・複習 ${reviewCount} 個</div>`;
-      btnText=doneCount>0||todayDp?.studyDone?'繼續 →':'開始 →';
+      const n=t.daily.length, quiz=t.state==='quiz';
+      h=`<div class="hero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+        <div><div class="lbl">今天的任務${who}</div>
+          <div style="margin-top:4px;display:flex;align-items:baseline;gap:6px"><span class="num big">${n}</span><span style="font-size:16px">個單字</span></div>
+          <div class="lbl" style="margin-top:6px">新字 ${t.newCount}・複習 ${t.reviewCount}・大約 ${Math.max(1,Math.round(n*0.4))} 分鐘</div></div>
+        <div class="ring num">${quiz?'50%':'0%'}</div></div>
+        <div class="steps"><div class="${quiz?'ok':''}"><span>1</span>背誦</div><div><span>2</span>測驗</div><div><span>3</span>訂正</div></div>
+        <button type="button" class="go" onclick="startDailyForClass('${cid}')">${quiz?'字卡背完了，接著測驗':'開始今天的任務'}</button></div>`;
     }
-    const isDone=todayDp?.quizDone;
-    const card=document.createElement('div');
-    card.style.cssText=`background:${isDone?'linear-gradient(135deg,#16a34a,#15803d)':'linear-gradient(135deg,#2563eb,#1e40af)'};color:#fff;border:none;border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between`;
-    card.innerHTML=`<div>
-      <div style="font-size:11px;opacity:0.8;margin-bottom:2px">📅 ${classLabel}</div>
-      <div style="font-size:18px;font-weight:700">${daily.length>0?daily.length+' 個單字':isDone?'已完成':'無任務'}</div>
-      ${statusHTML}
-    </div>
-    ${btnAction?`<button onclick="${btnAction}" style="padding:8px 14px;border-radius:8px;border:none;background:rgba(255,255,255,0.2);color:#fff;cursor:pointer;font-size:13px;font-weight:600;white-space:nowrap">${btnText}</button>`:`<span style="font-size:20px">${isDone?'✅':'—'}</span>`}`;
-    container.appendChild(card);
+    box.insertAdjacentHTML('beforeend',h);
+    if(t.overdue>0){
+      od.insertAdjacentHTML('beforeend',`<button type="button" class="rowcard" onclick="startOverdueReview('${cid}')">
+        <span class="ic warm">${IC.clock}</span>
+        <span style="flex:1"><div class="t">有 ${t.overdue} 個字該複習了${who}</div><div class="d">不影響今天的任務，有空再補。一次最多 ${t.cap} 個</div></span>${IC.arrow}</button>`);
+    }
   });
 }
 
 window.startDailyForClass=function(cid){
-  const classData=CLASS_DATA_CACHE[cid];
-  if(!classData) return;
-  CURRENT_CLASS=ALL_CLASSES.find(c=>c.id===cid);
-  AC=classData.AC; AW=classData.AW; APP_SETTINGS=classData.settings;
-  CLASS_DATA_CACHE[cid]={AC,AW,settings:APP_SETTINGS};
-  window.currentTaskClassId=cid;
+  if(!setClassContext(cid)) return;
   startDaily();
 };
 
@@ -1166,17 +1170,21 @@ function dpKey(dateStr) {
 function renderCL() {
   const u=CU_DATA; const known=u.known||{}; const comp=u.completed_courses||[];
   const list=document.getElementById('course-list'); list.innerHTML='';
-  if(!AC.length){list.innerHTML='<p class="text-muted text-sm" style="padding:8px">尚無課程</p>';return;}
-  AC.forEach(c=>{
-    const ws=AW.filter(w=>w.cid===c.id);
-    const done=ws.filter(w=>known[w.id]).length;
-    const pct=ws.length?Math.round(done/ws.length*100):0;
-    const ok=comp.includes(c.id);
-    const row=document.createElement('div'); row.className='course-row';
-    row.innerHTML=`<div style="flex:1"><div class="flex gap8 mb8"><span class="bold text-sm">${c.name}</span><span class="tag ${ok?'tag-g':'tag-a'}">${ok?'✓ 已完成':'進行中'}</span></div><div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div><div class="text-muted mt8" style="font-size:12px">${done}/${ws.length} 個單字 · ${pct}%</div></div>`;
-    list.appendChild(row);
+  const nameEl=document.getElementById('home-course-name'), allEl=document.getElementById('home-course-all');
+  const barEl=document.getElementById('home-course-bar'), noteEl=document.getElementById('home-course-note');
+  if(!AC.length){ nameEl.textContent='課程進度'; allEl.textContent=''; barEl.style.width='0%'; noteEl.textContent='老師還沒有幫這個班排課程'; return; }
+  const rows=AC.map(c=>{const ws=AW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;return {c,total:ws.length,done};});
+  const cur=rows.find(r=>r.total&&r.done<r.total)||rows[rows.length-1];
+  nameEl.textContent='目前進度：'+cur.c.name;
+  allEl.textContent=(list.style.display==='none'?'全部 ':'收起 ')+rows.length+' 課';
+  barEl.style.width=(cur.total?Math.round(cur.done/cur.total*100):0)+'%';
+  noteEl.textContent=cur.done+' / '+cur.total+' 字・已完成 '+rows.filter(r=>r.total&&r.done>=r.total).length+' 課';
+  rows.forEach(r=>{
+    const pct=r.total?Math.round(r.done/r.total*100):0;
+    list.insertAdjacentHTML('beforeend',`<div style="padding:10px 0;border-top:1px solid #EBEEF3"><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>${esc(r.c.name)}</span><span style="color:var(--muted);white-space:nowrap">${r.done} / ${r.total}</span></div><div class="bar" style="margin-top:6px;height:6px"><div style="width:${pct}%;height:6px;${pct>=100?'background:var(--success)':''}"></div></div></div>`);
   });
 }
+window.toggleCourseList=function(){const l=document.getElementById('course-list');l.style.display=l.style.display==='none'?'block':'none';renderCL();};
 
 function getMissedDates() {
   const u=CU_DATA; const dp=u.daily_progress||{};
@@ -1194,32 +1202,9 @@ function getMissedDates() {
 }
 
 function renderMissedTasks() {
-  // Progress-based mode: new words are assigned by actual progress, so there is
-  // no longer a per-day "missed task" concept — unlearned words automatically
-  // become the next day's new words. Hide this section entirely.
+  // 新字是照實際進度發的，沒有「哪一天沒做」的概念；沒背到的字會自動變成隔天的新字。
   const section=document.getElementById('missed-tasks-section');
   if(section) section.style.display='none';
-  return;
-  // (legacy calendar-based code kept below but unreachable)
-  const missed=getMissedDates();
-  const list=document.getElementById('missed-tasks-list');
-  const countEl=document.getElementById('missed-count');
-  if(!missed.length){return;}
-  countEl.textContent=missed.length+' 天未完成'; list.innerHTML='';
-  missed.forEach(ds=>{
-    const dp=CU_DATA.daily_progress||{};
-    const _cls=CU?.classes||[];
-    const dayDp=dp[ds]||_cls.map(cid=>dp[cid+'_'+ds]).find(v=>v)||Object.keys(dp).filter(k=>k.endsWith('_'+ds)).map(k=>dp[k]).find(v=>v)||null;
-    const wordIds=computeNewWordsForDate(ds);
-    const words=wordIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
-    const dateObj=new Date(ds);
-    const dateLabel=`${dateObj.getMonth()+1}/${dateObj.getDate()}（${'日一二三四五六'[dateObj.getDay()]}）`;
-    let statusTag=dayDp?.studyDone?'<span class="tag tag-a">背誦完・測驗未做</span>':dayDp?.doneIds?.length?`<span class="tag tag-a">背誦中 ${dayDp.doneIds.length}/${words.length}</span>`:'<span class="tag" style="background:#f1f5f9;color:#94a3b8">未開始</span>';
-    const card=document.createElement('div'); card.className='card mb8';
-    card.style.cssText='padding:12px 14px;border-left:3px solid var(--warn)';
-    card.innerHTML=`<div class="flex gap8 mb8" style="justify-content:space-between;align-items:center"><div><span class="bold text-sm">${dateLabel}</span><span style="margin-left:8px">${statusTag}</span></div><span class="text-muted" style="font-size:12px">${words.length} 個單字</span></div><div style="display:flex;flex-wrap:wrap;gap:3px;margin-bottom:10px">${words.slice(0,8).map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 7px;font-size:11px">${w.en}</span>`).join('')}${words.length>8?`<span style="font-size:11px;color:var(--muted)">...等 ${words.length} 個</span>`:''}</div><button class="btn btn-p btn-sm" style="width:100%" onclick="startMakeup('${ds}')">補做此天任務</button>`;
-    list.appendChild(card);
-  });
 }
 
 // ── study ─────────────────────────────────────────────────────
@@ -2040,234 +2025,339 @@ window.toggleNotebook=async function(){
 };
 window.flipCard=function(){document.getElementById('flip-card').classList.toggle('flipped');};
 window.studyNav=function(d){
-  const next=SI+d;
-  if(dailyMode&&dailyPhase==='study'&&next>=SW.length){
-    // Overdue makeup-review: skip daily_progress writes, go straight to quiz
-    if(window._overdueReviewMode){ startDailyQuiz(); return; }
-    const u=CU_DATA; const today=makeupDate||todayStr();
-    const studyKey=makeupDate?makeupDate:dpKey(today);
-    const dp={...(u.daily_progress||{})};
-    if(dp[studyKey]){dp[studyKey].studyDone=true;dp[studyKey].forgotIds=[...(window._dailyForgot||new Set())];u.daily_progress=dp;}
-    updateOne('users',CU.id,{daily_progress:dp});
-    startDailyQuiz(); return;
-  }
-  SI=Math.max(0,Math.min(SW.length-1,next)); showSC();
+  SI=Math.max(0,Math.min(SW.length-1,SI+d)); showSC();
 };
-window.markKnown=async function(){
-  const w=SW[SI]; if(!w)return;
-  const u=CU_DATA; const known={...(u.known||{})};
-  if(!known[w.id]){
-    known[w.id]=true; u.known=known;
-    const comp=[...(u.completed_courses||[])];
-    const ws=AW.filter(x=>x.cid===w.cid);
-    if(ws.length&&ws.every(x=>known[x.id])&&!comp.includes(w.cid)){
-      comp.push(w.cid);u.completed_courses=comp;u.score=(u.score||0)+50;
-      alert('🎉 恭喜完成「'+AC.find(c=>c.id===w.cid)?.name+'」！獲得 50 積分！');
-    }
-    await updateOne('users',CU.id,{known,completed_courses:u.completed_courses,score:u.score});
-    document.getElementById('stu-score').textContent=u.score;
-  }
-  if(dailyMode){ // update daily progress count
-    const today=makeupDate||todayStr();
-    const key=makeupDate?makeupDate:dpKey(today);
-    const dp={...(CU_DATA.daily_progress||{})};
-    if(dp[key]){
-      const doneIds=new Set(dp[key].doneIds||[]);doneIds.add(w.id);
-      dp[key].doneIds=[...doneIds];dp[key].done=doneIds.size;
-      CU_DATA.daily_progress=dp;
-      updateOne('users',CU.id,{daily_progress:dp});
-    }
-    // update progress bar
-    const done=dp[key]?.doneIds?.length||0;
-    const pct=Math.round(done/SW.length*100);
-    const bar=document.getElementById('study-bar');if(bar)bar.style.width=pct+'%';
-    const prog=document.getElementById('study-progress');if(prog)prog.textContent=(SI+1)+'/'+SW.length+' (已學'+done+'個)';
-  }
-  window.studyNav(1);
-};
-window.markForgot=async function(){
-  const w=SW[SI]; if(!w)return;
-  if(dailyMode){
-    if(!window._dailyForgot)window._dailyForgot=new Set();
-    window._dailyForgot.add(w.id);
-    const today=makeupDate||todayStr(); const dp={...(CU_DATA.daily_progress||{})};
-    if(dp[today]){dp[today].forgotIds=[...window._dailyForgot];CU_DATA.daily_progress=dp;}
-    updateOne('users',CU.id,{daily_progress:dp});
-  }
-  window.studyNav(1);
-};
-
-// ── daily task ────────────────────────────────────────────────
-function _enterStudyTabWithQuiz(){
-  document.getElementById('t-study').style.display='block';
-  document.getElementById('t-home').style.display='none';
-  const fb=document.getElementById('forgot-btn');
-  if(fb)fb.style.display=dailyPhase==='study'?'inline-flex':'none';
-  document.querySelectorAll('#s-student .tab').forEach(x=>x.classList.remove('active'));
-  document.querySelectorAll('#s-student .tab')[1].classList.add('active');
+// ══════════════════════════════════════════════════════════════
+// 每日任務：背誦 → 測驗 → 訂正 → 完成
+// 全螢幕、一次只做一件事。規則：
+//   ・測驗每題只算第一次作答（積分、答對率都看這一次）
+//   ・答錯的字最後只重考那幾個字，全對才算完成，不用整份重考
+//   ・背誦按「還不熟」或測驗答錯的字，隔天就會再複習
+//   ・整個任務只在「背完」和「完成」各存一次檔
+// ══════════════════════════════════════════════════════════════
+let T=null;
+const taskBox=()=>document.getElementById('s-task');
+function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
+function taskSave(){ try{ localStorage.setItem(taskStoreKey(),JSON.stringify({quiz:T.quiz.map(q=>[q.w.id,q.type]),ans:T.ans,forgot:[...T.forgot]})); }catch(e){} }
+function taskLoad(){ try{ return JSON.parse(localStorage.getItem(taskStoreKey())||'null'); }catch(e){ return null; } }
+function taskClear(){ try{ localStorage.removeItem(taskStoreKey()); }catch(e){} }
+function taskSweep(){ // 清掉前幾天沒做完留下的作答暫存
+  try{ const t=todayStr(); Object.keys(localStorage).filter(k=>k.startsWith('vm_task_')&&!k.endsWith(t)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
 }
-
-window.startDaily=function(){
-  const today=todayStr(); const u=CU_DATA; const dp=u.daily_progress||{};
-  const todayKey=dpKey(today);
-  const todayDpCheck=dp[todayKey]||dp[today];
-  // Detect corrupt state: quizDone=true but finalPct is missing/0 and totalWords>0
-  // This happens when quiz was marked done without actually completing (e.g. empty-SW bug)
-  if(todayDpCheck?.quizDone&&todayDpCheck?.finalPct===undefined&&(todayDpCheck?.totalWords||0)>0){
-    // Reset quizDone so student can redo the quiz
-    if(dp[todayKey]){dp[todayKey].quizDone=false;dp[todayKey].quizStarted=false;dp[todayKey].answeredIds=[];}
-    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp});
-    // fall through to restart quiz below
-  }
-  if(dp[todayKey]?.quizDone||(dp[today]?.quizDone&&!CURRENT_CLASS?.id)){alert('🎉 今日任務已全部完成！明天再來。');return;}
-  makeupDate=null; dailyMode=true; window._overdueReviewMode=false;
-  SW=getDailyWords();
-  // Bug fix: if studyDone but getDailyWords() returns empty (SR dates already updated),
-  // restore SW from the saved doneIds snapshot so quiz can proceed
-  const todayDpEarly=dp[todayKey]||dp[today];
-  if(!SW.length&&todayDpEarly?.studyDone&&!todayDpEarly?.quizDone){
-    const savedIds=todayDpEarly.doneIds||[];
-    SW=savedIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
-  }
-  if(!SW.length){alert('🎉 今日任務已完成！明天再來。');return;}
-  dailyWordIds=new Set(SW.map(w=>w.id));
-  const todayDp=dp[todayKey]||dp[today];
-  if(todayDp?.quizStarted&&!todayDp?.quizDone){
-    dailyPhase='quiz'; window._dailyForgot=new Set(todayDp.forgotIds||[]);
-    const answered=new Set(todayDp.answeredIds||[]);
-    dailyQuizWords=SW.filter(w=>!answered.has(w.id));
-    dailyQI=0;dailyQS=todayDp.quizScore||0;dailyQC=todayDp.quizCorrect||0;
-    wrongWords=todayDp.wrongWords||[];dailyRetryCount=0;battleMode=false;
-    // answeredIds mixes correct+wrong; derive correct = answered minus wrong
-    dailyCorrectIds=[...answered].filter(id=>!wrongWords.includes(id));
-    // Bug fix: if all words already answered but quizDone wasn't saved (e.g. network error),
-    // treat as finished and mark quizDone now
-    if(!dailyQuizWords.length){
-      const dp2={...(u.daily_progress||{})};
-      if(dp2[todayKey]){dp2[todayKey].quizDone=true;u.daily_progress=dp2;updateOne('users',CU.id,{daily_progress:dp2});}
-      alert('🎉 今日任務已完成！明天再來。');return;
+function taskClose(){
+  if(T?.timer) clearTimeout(T.timer);
+  T=null; dailyMode=false; makeupDate=null; window._overdueReviewMode=false;
+  const b=taskBox(); if(b){ b.style.display='none'; b.innerHTML=''; }
+  document.body.style.overflow='';
+}
+window.taskExit=function(){
+  if(!T) return;
+  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!confirm('要先離開嗎？\n字卡背到一半不會保留，下次要從第一張開始。')) return; }
+  else if(T.phase==='quiz'||T.phase==='fix'){ if(!confirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
+  taskClose(); stuTab('home');
+};
+function taskStart(o){
+  taskSweep();
+  T={kind:o.kind,key:o.key,words:o.words,cid:CURRENT_CLASS?.id||'',forgot:new Set(o.forgot||[]),quiz:[],ans:[],phase:'study'};
+  taskBox().style.display='flex'; document.body.style.overflow='hidden';
+  const saved=taskLoad();
+  if(saved?.quiz?.length){
+    const quiz=saved.quiz.map(([id,type])=>({w:T.words.find(w=>w.id===id),type}));
+    if(quiz.every(q=>q.w)){
+      T.quiz=quiz; T.ans=(saved.ans||[]).slice(0,quiz.length); (saved.forgot||[]).forEach(id=>T.forgot.add(id));
+      taskQuizShow(); return;
     }
-    _enterStudyTabWithQuiz();
-    startDailyQuizFromWords(dailyQuizWords,todayDp.totalWords||SW.length); return;
+    taskClear();
   }
-  if(todayDp?.studyDone&&!todayDp?.quizStarted){
-    dailyPhase='quiz'; window._dailyForgot=new Set(todayDp.forgotIds||[]);
-    dailyQI=0;dailyQS=0;dailyQC=0;wrongWords=[];dailyRetryCount=0;dailyCorrectIds=[];battleMode=false;
-    _enterStudyTabWithQuiz();
-    startDailyQuizFromWords(shuffle([...SW]),SW.length); return;
+  if(o.studyDone) taskQuizIntro(true); else taskStudyStart();
+}
+function taskRender(html){ const b=taskBox(); b.innerHTML='<div class="tk">'+html+'</div>'; b.scrollTop=0; }
+function taskHead(step,done,total){
+  const st=['背誦','測驗','訂正'].map((n,i)=>i+1===step?`<b>${i+1} ${n}</b>`:`<span>${i+1} ${n}</span>`).join('<i>›</i>');
+  return `<div class="tk-top"><button type="button" class="tk-x" aria-label="離開任務" onclick="taskExit()">${IC.close}</button>
+    <div class="tk-bar"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>
+    <div class="tk-cnt num">${Math.min(done+1,total)} / ${total}</div></div><div class="tk-steps">${st}</div>`;
+}
+function taskSyll(w){ const p=getSyllables(w.en); return p.length>1&&p.join('').toLowerCase()===w.en.toLowerCase()?p.join('・'):''; }
+
+// ── 1 背誦 ──
+function taskStudyStart(){ T.phase='study'; T.peek=false; T.queue=[...T.words]; T.si=0; T.again=new Set(); T.revealed=false; taskStudyShow(); }
+function taskStudyShow(){
+  const w=T.queue[T.si], second=T.si>=T.words.length&&!T.peek, isRev=!!getSR(w.id);
+  const open=T.peek||T.revealed||(!isRev&&!second);
+  const tag=T.peek?'<div class="tk-tag rev">訂正</div>':second?'<div class="tk-tag rev">再看一次</div>':isRev?'<div class="tk-tag rev">複習</div>':'<div class="tk-tag">新單字</div>';
+  const sub=[taskSyll(w),w.phonetic?'['+w.phonetic+']':'',w.pos||''].filter(Boolean).map(esc).join('　');
+  const inNb=getNotebook().has(w.id);
+  const mean=open?`<div class="tk-mean"><div class="tk-zh">${esc(w.zh)}</div>${w.ex?`<div class="tk-ex">${esc(w.ex)}</div>`:''}</div>`
+    :`<button type="button" class="tk-reveal" onclick="taskReveal()">先想一下意思，再點這裡看答案</button>`;
+  const last=T.si>=T.queue.length-1;
+  const foot=T.peek?`<div class="tk-foot"><button type="button" class="tk-btn" onclick="taskPeekNext()">${last?'看完了，開始訂正':'下一張'}</button></div>`
+    :`<div class="tk-two"><button type="button" class="tk-btn line" onclick="taskStudyMark(false)">還不熟</button><button type="button" class="tk-btn" onclick="taskStudyMark(true)">記住了</button></div>
+      <div class="tk-note">「還不熟」的字會排到最後再出現一次</div>`;
+  taskRender(taskHead(T.peek?3:1,T.si,T.queue.length)+`
+    <div class="tk-card">${tag}
+      <h1 class="tk-en num">${esc(w.en)}</h1>
+      <div class="tk-sub">${sub}</div>
+      <button type="button" class="tk-speak" style="margin-top:18px" aria-label="聽發音" onclick="taskSpeak()">${IC.speak}</button>
+      ${mean}
+      <button type="button" class="tk-ghost${inNb?' on':''}" onclick="taskPin()">${IC.pin}${inNb?'已在複習本':'加入複習本'}</button>
+    </div>${foot}`);
+}
+window.taskSpeak=function(){ const w=T?.cur?.q?.w||T?.queue?.[T.si]; if(w) window.speakWord(w.en); };
+window.taskReveal=function(){ if(!T) return; T.revealed=true; taskStudyShow(); };
+window.taskPin=async function(){
+  const w=T?.queue?.[T.si]; if(!w) return;
+  if(getNotebook().has(w.id)) await removeFromNotebook(w.id); else await addToNotebook(w.id);
+  if(T&&T.queue?.[T.si]===w&&T.phase!=='quiz') taskStudyShow();
+};
+window.taskStudyMark=function(ok){
+  if(!T||T.phase!=='study') return;
+  const w=T.queue[T.si];
+  if(!ok){ T.forgot.add(w.id); if(!T.again.has(w.id)){ T.again.add(w.id); T.queue.push(w); } }
+  T.si++; T.revealed=false;
+  if(T.si<T.queue.length){ taskStudyShow(); return; }
+  if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
+    const u=CU_DATA, dp={...(u.daily_progress||{})};
+    dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
+    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp}).catch(()=>{});
   }
-  dailyPhase='study'; window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; dailyCorrectIds=[]; battleMode=false;
-  ensureStudyTab(true);
-  if(!dp[todayKey]){
-    dp[todayKey]={total:SW.length,done:0,doneIds:[],quizDone:false,studyDone:false,quizStarted:false};
-    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp});
-  }
-  SI=0; showSC(); _enterStudyTabWithQuiz();
+  taskQuizIntro(false);
 };
 
-window.startMakeup=function(dateStr){
-  const u=CU_DATA; const dp=u.daily_progress||{};
-  if(dp[dateStr]?.quizDone){alert('此天任務已完成！');return;}
-  makeupDate=dateStr; dailyMode=true; dailyPhase='study';
-  ensureStudyTab(true);
-  window._dailyForgot=new Set(); wrongWords=[]; dailyRetryCount=0; battleMode=false; dailyCorrectIds=[];
-  const wordIds=computeNewWordsForDate(dateStr);
-  const sr=u.sr||{};
-  const reviewWords=[];
-  const mcid=CURRENT_CLASS?.id||'';
-  AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
-    const srKey=mcid?mcid+'_'+w.id:w.id;
-    const srEntry=sr[srKey]||sr[w.id];
-    if(srEntry&&srEntry.nextDate<=dateStr&&!wordIds.includes(w.id)) reviewWords.push(w);
-  }));
-  SW=[...wordIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean),...reviewWords];
-  dailyWordIds=new Set(SW.map(w=>w.id));
-  if(!SW.length){alert('此天無單字任務');return;}
-  const dayDp=dp[dateStr];
-  if(!dp[dateStr]){
-    dp[dateStr]={total:SW.length,done:0,doneIds:[],quizDone:false,isMakeup:true};
-    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp});
-  }
-  if(dayDp?.studyDone&&!dayDp?.quizDone){
-    dailyPhase='quiz'; dailyQI=0;dailyQS=0;dailyQC=0;battleMode=false;dailyCorrectIds=[];
-    dailyQuizWords=shuffle([...SW]);
-    _enterStudyTabWithQuiz();
-    startDailyQuizFromWords(dailyQuizWords,SW.length); return;
-  }
-  SI=0; _enterStudyTabWithQuiz();
-};
-
-function startDailyQuiz(){
-  dailyPhase='quiz';
-  // use quizCount setting: if 0, use SW length; else use fixed count (may repeat words)
-  const quizCount=APP_SETTINGS.quizCount||0;
-  if(quizCount>0&&quizCount>SW.length){
-    // need more words than SW: repeat/shuffle to fill up
-    const base=shuffle([...SW]);
-    const extra=shuffle([...SW]);
-    dailyQuizWords=[...base,...extra].slice(0,quizCount);
+// ── 2 測驗 ──
+function taskBuildQuiz(){
+  const n=APP_SETTINGS.quizCount||0; let list;
+  if(n>0&&n>T.words.length) list=[...shuffle([...T.words]),...shuffle([...T.words])].slice(0,n);
+  else list=shuffle([...T.words]).slice(0,n>0?n:T.words.length);
+  T.quiz=list.map((w,i)=>({w,type:i%2===1?'fill':'mc'})); T.ans=[];
+}
+function taskQuizIntro(resumed){
+  T.phase='intro'; taskBuildQuiz();
+  const n=T.quiz.length;
+  taskRender(taskHead(2,0,n)+`
+    <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
+    <div class="tk-p">一半選意思、一半拼單字。每題只算第一次作答，答錯的字最後只要訂正那幾個，不用整份重考。</div>
+    <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskQuizBegin()">開始測驗</button>
+    ${resumed?'<button type="button" class="tk-btn text" onclick="taskRestudy()">先再看一次字卡</button>':''}</div>`);
+}
+window.taskRestudy=function(){ if(T) taskStudyStart(); };
+window.taskQuizBegin=function(){ if(!T) return; taskSave(); taskQuizShow(); };
+function taskQuizShow(){
+  T.phase='quiz';
+  const i=T.ans.length;
+  if(i>=T.quiz.length){ taskFixIntro(); return; }
+  taskAsk(T.quiz[i],{step:2,done:i,total:T.quiz.length,last:i===T.quiz.length-1,
+    note:'這個字等一下在「訂正」會再考一次。',
+    onAnswer:(ok,given)=>{ T.ans.push({ok,given}); taskSave(); }, next:taskQuizShow});
+}
+function taskHint(word){
+  const len=word.length; if(len<=7) return '';
+  const a=len>=11?3:2, b=len>=11?2:1;
+  return word.slice(0,a)+' '+'_ '.repeat(len-a-b)+word.slice(-b);
+}
+// 出一題（測驗和訂正共用）。mc＝看英文選中文；fill＝看中文拼英文
+function taskAsk(q,o){
+  const w=q.w; T.cur={q,o,done:false};
+  let body;
+  if(q.type==='mc'){
+    const seen=new Set([w.zh]); const others=[];
+    for(const x of shuffle(AW.filter(x=>x.id!==w.id))){ if(!seen.has(x.zh)){ seen.add(x.zh); others.push(x.zh); if(others.length>=3) break; } }
+    T.cur.opts=shuffle([w.zh,...others]);
+    body=`<div class="tk-q">這個字的意思是？</div>
+      <div class="tk-qw"><h1 class="num">${esc(w.en)}</h1><button type="button" class="tk-speak sm" aria-label="聽發音" onclick="taskSpeak()">${IC.speak}</button></div>
+      <div class="tk-opts">${T.cur.opts.map((z,i)=>`<button type="button" class="tk-opt" onclick="taskPick(${i})"><span>${esc(z)}</span></button>`).join('')}</div>`;
   } else {
-    dailyQuizWords=shuffle([...SW]).slice(0,quizCount>0?quizCount:SW.length);
+    const hint=taskHint(w.en);
+    body=`<div class="tk-q">拼出這個英文單字${w.pos?'（'+esc(w.pos)+'）':''}</div>
+      <div class="tk-qw"><h1 class="zh">${esc(w.zh)}</h1></div>
+      ${hint?`<div class="tk-hint">提示 <b>${esc(hint)}</b> 共 ${w.en.length} 個字母</div>`:''}
+      <input id="tk-fill" class="tk-input" type="text" inputmode="text" placeholder="輸入英文" aria-label="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();taskFill();}">
+      <button type="button" class="tk-btn" id="tk-fill-btn" style="margin-top:12px" onclick="taskFill()">確定</button>`;
   }
-  dailyQI=0;dailyQS=0;dailyQC=0;wrongWords=[];dailyRetryCount=0;
-  const targetDate=makeupDate||todayStr();
-  const quizKey=makeupDate?makeupDate:dpKey(targetDate);
-  const dp={...(CU_DATA.daily_progress||{})};
-  if(dp[quizKey]){dp[quizKey].quizStarted=true;dp[quizKey].totalWords=SW.length;CU_DATA.daily_progress=dp;}
-  updateOne('users',CU.id,{daily_progress:dp});
-  startDailyQuizFromWords(dailyQuizWords,SW.length);
+  taskRender(taskHead(o.step,o.done,o.total)+body+'<div id="tk-sheet"></div>');
+  if(q.type==='fill') setTimeout(()=>document.getElementById('tk-fill')?.focus(),60);
 }
-
-function startDailyQuizFromWords(words,totalCount){
-  dailyPhase='quiz';
-  // Guard: if no words remain (e.g. already all answered but quizDone not saved), finish immediately
-  if(!words||!words.length){finishDailyTask();return;}
-  if(battleMode){startBattleMode(words,totalCount);return;}
-  // Show mode selection screen (mobile-friendly stacked layout)
-  {
-    const studyTab=document.getElementById('t-study');
-    const totalStages=Math.ceil(words.length/BATTLE_PER_STAGE);
-    studyTab.innerHTML=`
-      <div style="padding:8px 4px">
-        <div style="text-align:center;font-size:14px;color:var(--muted);margin-bottom:14px">選擇測驗模式</div>
-        <div onclick="selectQuizMode(false)" style="border:2px solid var(--border);border-radius:14px;padding:16px;cursor:pointer;background:var(--surface);margin-bottom:10px;display:flex;align-items:center;gap:14px;transition:all .15s" onmouseover="this.style.borderColor='var(--brand)';this.style.transform='translateY(-1px)'" onmouseout="this.style.borderColor='var(--border)';this.style.transform='translateY(0)'">
-          <div style="font-size:38px;flex-shrink:0">📝</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:700;font-size:16px;margin-bottom:2px">一般模式</div>
-            <div style="font-size:12px;color:var(--muted)">${words.length} 題 · 需達 90% 通過</div>
-          </div>
-          <div style="color:var(--muted);font-size:18px;flex-shrink:0">→</div>
-        </div>
-        <div onclick="selectQuizMode(true)" style="border:2px solid #f59e0b;border-radius:14px;padding:16px;cursor:pointer;background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);display:flex;align-items:center;gap:14px;transition:all .15s;position:relative" onmouseover="this.style.transform='translateY(-1px)'" onmouseout="this.style.transform='translateY(0)'">
-          <div style="position:absolute;top:-8px;right:10px;background:#f59e0b;color:#fff;font-size:10px;padding:2px 8px;border-radius:10px;font-weight:700">NEW</div>
-          <div style="font-size:38px;flex-shrink:0">⚔️</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:700;font-size:16px;margin-bottom:2px;color:#92400e">打怪模式</div>
-            <div style="font-size:12px;color:#a16207">${totalStages} 關 · 共 ${words.length} 隻怪 · HP ${BATTLE_MAX_HP}</div>
-          </div>
-          <div style="color:#f59e0b;font-size:18px;flex-shrink:0">→</div>
-        </div>
-        <div style="font-size:11px;color:var(--muted);text-align:center;margin-top:14px;line-height:1.5">💡 打怪模式：答對打怪、答錯扣 HP<br>HP 歸零會重開這關</div>
-      </div>`;
-    window._pendingQuizWords = words;
-    window._pendingTotalCount = totalCount;
+function taskVerdict(ok,given){
+  const c=T.cur, w=c.q.w; c.done=true; c.o.onAnswer(ok,given);
+  const sheet=document.getElementById('tk-sheet');
+  if(ok){
+    sheet.outerHTML=`<div class="tk-sheet ok" id="tk-sheet" role="status"><div class="h">${IC.ok}答對了</div></div>`;
+    T.timer=setTimeout(()=>{ if(T&&T.cur===c) c.o.next(); },650);
     return;
   }
-  const studyTab=document.getElementById('t-study');
-  studyTab.innerHTML=`
-    <div id="dq-header" class="flex mb12" style="justify-content:space-between;align-items:center">
-      <div><div class="bold text-sm">📝 每日測驗</div><div class="text-muted" style="font-size:12px">需達 90% 才算完成</div></div>
-      <span class="tag tag-b" id="dq-progress">1 / ${totalCount}</span>
+  const what=c.q.type==='mc'?`<b>${esc(w.en)}</b> 是「${esc(w.zh)}」。`:`你拼成 <b>${esc(given)}</b>，正確是 <b>${esc(w.en)}</b>（${esc(w.zh)}）。`;
+  sheet.outerHTML=`<div class="tk-sheet no" id="tk-sheet" role="alert"><div class="h">${IC.no}答錯了</div>
+    <div class="b">${what}${c.o.note||''}</div>
+    <button type="button" class="tk-btn red" id="tk-next" onclick="taskNext()">${c.o.last?'知道了，看結果':'知道了，下一題'}</button></div>`;
+  const nb=document.getElementById('tk-next'); nb.focus(); nb.scrollIntoView({block:'end'});
+}
+window.taskPick=function(i){
+  const c=T?.cur; if(!c||c.done||c.q.type!=='mc') return;
+  const zh=c.q.w.zh, ok=c.opts[i]===zh;
+  document.querySelectorAll('#s-task .tk-opt').forEach((b,j)=>{
+    b.disabled=true;
+    if(c.opts[j]===zh){ b.classList.add('ok'); b.insertAdjacentHTML('beforeend',`<span class="mk">${IC.ok}正確答案</span>`); }
+    else if(j===i){ b.classList.add('no'); b.insertAdjacentHTML('beforeend',`<span class="mk">${IC.no}你選的</span>`); }
+  });
+  taskVerdict(ok,c.opts[i]);
+};
+window.taskFill=function(){
+  const c=T?.cur; if(!c||c.done||c.q.type!=='fill') return;
+  const inp=document.getElementById('tk-fill'); const given=inp.value.trim(); if(!given) return;
+  const ok=given.toLowerCase()===c.q.w.en.trim().toLowerCase();
+  inp.disabled=true; inp.classList.add(ok?'ok':'no'); document.getElementById('tk-fill-btn').style.display='none';
+  taskVerdict(ok,given);
+};
+window.taskNext=function(){ const c=T?.cur; if(c&&c.done) c.o.next(); };
+
+// ── 3 訂正 ──
+function taskWrongList(){
+  const m=new Map();
+  T.ans.forEach((a,i)=>{ const q=T.quiz[i]; if(!a.ok&&q&&!m.has(q.w.id)) m.set(q.w.id,{w:q.w,type:q.type,given:a.given}); });
+  return [...m.values()];
+}
+function taskFixIntro(){
+  T.phase='fix'; T.peek=false;
+  const wrong=taskWrongList(), total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length, k=wrong.length;
+  if(!k){ taskFinish(); return; }
+  taskRender(taskHead(3,0,k)+`
+    <h1 class="tk-h1">${total} 題答對 ${okN} 題<br>剩 ${k} 個字要訂正</h1>
+    <div class="tk-p">只考答錯的這 ${k} 個字，全部答對就完成，不用整份重考。</div>
+    <div class="tk-list">${wrong.map(x=>`<div><div style="flex:1;min-width:0"><div class="en num">${esc(x.w.en)}</div><div class="zh">${esc(x.w.zh)}</div></div>
+      <div class="miss">${x.type==='mc'?'選成「'+esc(x.given)+'」':'拼成 '+esc(x.given)}</div></div>`).join('')}</div>
+    <div class="tk-info">這 ${k} 個字明天會排進複習，其他的字照正常間隔複習。</div>
+    <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskFixBegin()">開始訂正（${k} 題）</button>
+    <button type="button" class="tk-btn text" onclick="taskFixCards()">先再看一次這 ${k} 張字卡</button></div>`);
+}
+window.taskFixCards=function(){ if(!T) return; T.peek=true; T.queue=taskWrongList().map(x=>x.w); T.si=0; taskStudyShow(); };
+window.taskPeekNext=function(){ if(!T) return; T.si++; if(T.si>=T.queue.length){ T.peek=false; taskFixBegin(); } else taskStudyShow(); };
+window.taskFixBegin=function(){
+  if(!T) return;
+  T.phase='fix'; T.peek=false; T.fixQ=shuffle(taskWrongList().map(x=>({w:x.w,type:x.type}))); T.fixTotal=T.fixQ.length; T.fixMiss=0;
+  taskFixShow();
+};
+function taskFixShow(){
+  if(!T.fixQ.length){ taskFinish(); return; }
+  const q=T.fixQ[0];
+  taskAsk(q,{step:3,done:T.fixTotal-T.fixQ.length,total:T.fixTotal,last:false,note:'這個字等一下會再出現一次。',
+    onAnswer:ok=>{ T.fixQ.shift(); if(!ok){ T.fixMiss++; T.fixQ.push(q); } }, next:taskFixShow});
+}
+
+// ── 完成：算分、排複習、存檔（一次寫入）──
+async function taskFinish(){
+  if(!T||T.saving) return; T.saving=true; T.phase='result';
+  const u=CU_DATA, total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length;
+  const pct=total?Math.round(okN/total*100):100;
+  const wrong=taskWrongList();
+  const forgot=new Set([...T.forgot,...wrong.map(x=>x.w.id)]);
+  const sr={...(u.sr||{})};
+  T.words.forEach(w=>{
+    const k=T.cid?T.cid+'_'+w.id:w.id, cur=sr[k]||sr[w.id]||{level:-1};
+    const lv=forgot.has(w.id)?0:Math.min((cur.level<0?0:cur.level)+1,SR_INTERVALS.length-1);
+    sr[k]={level:lv,nextDate:dayShift(todayStr(),SR_INTERVALS[lv])};
+  });
+  const qs={...(u.quiz_stats||{})};
+  T.quiz.forEach((q,i)=>{ const e={attempts:0,correct:0,...(qs[q.w.id]||{})}; e.attempts++; if(T.ans[i].ok) e.correct++; qs[q.w.id]=e; });
+  const nbBefore=new Set(u.notebook||[]), nb=new Set(nbBefore);
+  wrong.forEach(x=>nb.add(x.w.id));
+  let gain=okN*10;
+  const patch={sr,quiz_stats:qs,notebook:[...nb]};
+  if(T.kind!=='overdue'){
+    const dp={...(u.daily_progress||{})};
+    dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(w=>w.id),studyDone:true,quizStarted:true,quizDone:true,
+      finalPct:pct,retries:wrong.length,totalWords:T.words.length,quizTotal:total,quizCorrect:okN,wrongWords:wrong.map(x=>x.w.id),forgotIds:[...forgot],mode:'normal'};
+    if(T.kind==='makeup') dp[T.key].isMakeup=true;
+    const known={...(u.known||{})}, comp=[...(u.completed_courses||[])];
+    T.words.forEach(w=>{known[w.id]=true;});
+    AC.forEach(c=>{ const ws=AW.filter(x=>x.cid===c.id); if(ws.length&&ws.every(x=>known[x.id])&&!comp.includes(c.id)){ comp.push(c.id); gain+=50; T.bonus=(T.bonus||[]).concat(c.name); } });
+    Object.assign(patch,{daily_progress:dp,known,completed_courses:comp});
+  }
+  patch.score=(u.score||0)+gain;
+  const backup={...u}; Object.assign(u,patch);   // 排名摘要會讀 CU_DATA，所以先套用；存檔失敗再還原
+  taskRender('<div class="tk-p" style="margin:auto;text-align:center">存檔中…</div>');
+  // 離線時 Firestore 的寫入會一直等；等 6 秒還沒回應就先顯示結果，連上線後 SDK 會自己補送
+  try{ await Promise.race([updateOne('users',CU.id,patch),new Promise(r=>setTimeout(r,6000))]); }
+  catch(e){
+    Object.keys(patch).forEach(k=>{ if(k in backup) u[k]=backup[k]; else delete u[k]; });
+    T.saving=false; T.bonus=null;
+    taskRender(`<h1 class="tk-h1">成績還沒存起來</h1><div class="tk-p">可能是網路斷了。作答都還在，連上網路後再按一次就好。</div>
+      <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskRetrySave()">再存一次</button></div>`);
+    return;
+  }
+  document.getElementById('stu-score').textContent=u.score;
+  taskClear();
+  const removable=T.quiz.filter((q,i)=>T.ans[i].ok&&nbBefore.has(q.w.id)&&!forgot.has(q.w.id)).map(q=>q.w);
+  T.removable=[...new Map(removable.map(w=>[w.id,w])).values()];
+  taskResult({total,okN,gain,forgot});
+  if(T.kind!=='overdue') showAchievementToast(checkAchievements(u));
+}
+window.taskRetrySave=function(){ taskFinish(); };
+function taskResult(r){
+  const u=CU_DATA, od=T.kind==='overdue', st=streakDays(u);
+  const again=T.words.filter(w=>r.forgot.has(w.id));
+  const next=(CU.classes||[]).filter(c=>c!==T.cid).map(classTask).find(t=>t&&(t.state==='todo'||t.state==='quiz'));
+  const mine=classTask(T.cid);
+  let primary, secondary='';
+  if(!od&&next){ primary=`<button type="button" class="tk-btn" onclick="taskGo('daily','${next.cid}')">接著做 ${esc(next.label)} 的任務</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
+  else if(mine&&mine.overdue>0){ primary=`<button type="button" class="tk-btn" onclick="taskGo('overdue','${T.cid}')">接著補複習（${Math.min(mine.overdue,mine.cap)} 個字）</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
+  else primary='<button type="button" class="tk-btn" onclick="taskHome()">回到今日</button>';
+  taskRender(`<div class="tk-done">${IC.okBig}</div>
+    <h1 class="tk-h1" style="margin-top:18px;text-align:center">${od?'這批複習補完了':'今天的任務完成了'}</h1>
+    <div class="tk-p" style="text-align:center;margin-top:6px">${od?'已經照你的作答重新排好複習時間':st>1?'連續第 '+st+' 天':'明天再來，就開始累積連續天數'}</div>
+    <div class="trio" style="margin-top:24px;margin-bottom:0;text-align:center">
+      <div><div class="k">第一次就答對</div><div class="v num">${r.okN}<small> / ${r.total}</small></div></div>
+      <div><div class="k">訂正後</div><div class="v num">${r.total}<small> / ${r.total}</small></div></div>
+      <div><div class="k">這次積分</div><div class="v num" style="color:var(--brand-d)">+${r.gain}</div></div>
     </div>
-    <div class="card mb12" id="dq-question-card">
-      <div class="text-muted text-sm mb8" id="dq-label"></div>
-      <div style="font-size:22px;font-weight:700" id="dq-word"></div>
-      <div class="text-muted text-sm" id="dq-pos"></div>
-    </div>
-    <div id="dq-options"></div>
-    <button id="dq-next" class="btn btn-p" style="width:100%;display:none" onclick="dailyQuizNext()">下一題 →</button>
-    <div class="progress-bar mt12"><div class="progress-fill" id="dq-bar" style="width:0%"></div></div>`;
-  showDailyQuestion();
+    <div class="tk-note">積分只算第一次作答，訂正不重複加分${T.bonus?.length?'・完成「'+esc(T.bonus.join('、'))+'」多 '+T.bonus.length*50+' 分':''}</div>
+    <div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">明天會複習的字</div>
+      ${again.length?`<div class="tk-chips">${again.map(w=>`<span>${esc(w.en)}</span>`).join('')}</div>`:'<div style="margin-top:6px;font-size:13px;color:var(--muted)">沒有。這次的字都記住了，會照間隔慢慢拉長複習。</div>'}</div>
+    ${T.removable.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;display:flex;align-items:center;gap:12px"><div style="flex:1;font-size:13px;line-height:1.5">複習本裡有 ${T.removable.length} 個字這次答對了：${T.removable.map(w=>esc(w.en)).join('、')}</div><button type="button" class="btn btn-sm" id="tk-nb-rm" onclick="taskNbRemove()">移出複習本</button></div>`:''}
+    <div class="tk-foot">${primary}${secondary}</div>`);
+}
+window.taskNbRemove=async function(){
+  if(!T?.removable?.length) return;
+  const nb=new Set(CU_DATA.notebook||[]); T.removable.forEach(w=>nb.delete(w.id));
+  CU_DATA.notebook=[...nb]; T.removable=[];
+  const b=document.getElementById('tk-nb-rm'); if(b){ b.disabled=true; b.textContent='已移出'; }
+  await updateOne('users',CU.id,{notebook:[...nb]}).catch(()=>{});
+};
+window.taskHome=function(){ taskClose(); stuTab('home'); };
+window.taskGo=function(kind,cid){ taskClose(); if(kind==='overdue') startOverdueReview(cid); else startDailyForClass(cid); };
+
+window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w };   // 給 test/auth.e2e.cjs 用
+window.startDaily=function(){
+  const today=todayStr(), u=CU_DATA, key=dpKey(today), cur=(u.daily_progress||{})[key];
+  if(cur?.quizDone){ alert('今天的任務已經完成了，明天再來。'); return; }
+  let words=getDailyWords();
+  // 背完還沒測驗就離開：用當時存下來的那批字接著測驗
+  if(cur?.studyDone&&cur.doneIds?.length){ const saved=cur.doneIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean); if(saved.length) words=saved; }
+  if(!words.length){ alert('今天沒有新的單字。'); return; }
+  taskStart({kind:'daily',key,words,studyDone:!!cur?.studyDone,forgot:cur?.forgotIds});
+};
+
+// 打怪：自由練習。不算每日任務、不加積分，只記錄各字的答對率。
+window.startBattlePractice=function(){
+  const cid=document.getElementById('battle-course')?.value;
+  let ws=AW.filter(w=>w.cid===cid);
+  if(ws.length<4){ alert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
+  ws=shuffle([...ws]).slice(0,15);
+  dailyMode=false; makeupDate=null; window._overdueReviewMode=false; battleMode=true;
+  SW=ws; dailyQI=0; dailyQS=0; dailyQC=0; wrongWords=[]; dailyCorrectIds=[]; dailyRetryCount=0;
+  stuTab('study');
+  startBattleMode(ws,ws.length);
+  document.getElementById('stu-sub-title').textContent='打怪';
+};
+async function finishDailyTask(){   // 打怪通關
+  battleMode=false;
+  const n=(window._battleAllWords||[]).length;
+  try{ await updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{}}); }catch(e){}
+  document.getElementById('t-study').innerHTML=`<div style="text-align:center;padding:40px 8px">
+    <div class="tk-done" style="margin:0 auto">${IC.okBig}</div>
+    <h2 style="margin:18px 0 6px">全部打倒了</h2>
+    <div class="text-muted" style="font-size:14px">${n} 個字全部答對${battleGameOverCount?'，中途被打倒 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。</div>
+    <button class="btn btn-p" style="width:100%;margin-top:24px;padding:14px;font-size:16px" onclick="startBattlePractice()">再打一場</button>
+    <button class="btn" style="width:100%;margin-top:8px;border:none;color:var(--brand)" onclick="stuTab('practice')">回到練習</button></div>`;
 }
 
 // ── spelling hint helper ──────────────────────────────────────
@@ -2300,48 +2390,6 @@ function getSpellingHint(word, pos){
   </div>`;
 }
 
-function showDailyQuestion(){
-  const w=dailyQuizWords[dailyQI];
-  // Safety: if word is undefined (list exhausted), go to finish
-  if(!w){finishDailyTask();return;}
-  const pct=Math.round((dailyQI+1)/dailyQuizWords.length*100);
-  document.getElementById('dq-progress').textContent=(dailyQI+1)+' / '+dailyQuizWords.length;
-  document.getElementById('dq-bar').style.width=pct+'%';
-  document.getElementById('dq-next').style.display='none';
-  document.getElementById('dq-options').innerHTML='';
-  const isFill=dailyQI%2===1;
-  if(isFill){
-    document.getElementById('dq-label').textContent='請拼出正確的英文單字：';
-    document.getElementById('dq-word').textContent=w.zh;
-    const hint=getSpellingHint(w.en,w.pos);
-    document.getElementById('dq-pos').textContent=hint?'':(w.pos?'('+w.pos+')':''); // pos shown in hint if hint exists
-    document.getElementById('dq-options').innerHTML=`${hint||''}<div style="margin-bottom:10px"><input id="dq-fill" type="text" placeholder="輸入英文單字..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="font-size:18px;padding:12px;border-radius:8px;border:2px solid var(--border);width:100%;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')submitDailyFill()"/></div><button class="btn btn-p" style="width:100%" onclick="submitDailyFill()">確認</button><div id="dq-fill-result" style="margin-top:8px;font-size:14px;display:none"></div>`;
-    setTimeout(()=>{const el=document.getElementById('dq-fill');if(el)el.focus();},80);
-  } else {
-    document.getElementById('dq-label').textContent='以下哪個是正確翻譯？';
-    document.getElementById('dq-word').textContent=w.en;
-    document.getElementById('dq-pos').textContent=w.pos||'';
-    const others=shuffle(AW.filter(x=>x.id!==w.id)).slice(0,3);
-    const opts=document.getElementById('dq-options');
-    shuffle([w,...others]).forEach(c=>{
-      const btn=document.createElement('button');btn.className='quiz-opt';btn.textContent=c.zh;
-      btn.onclick=()=>answerDailyMC(btn,c.id===w.id,w.id);opts.appendChild(btn);
-    });
-  }
-}
-window.submitDailyFill=function(){
-  const input=document.getElementById('dq-fill');if(!input||input.disabled)return;
-  const ans=input.value.trim();if(!ans)return;
-  const w=dailyQuizWords[dailyQI];
-  const correct=ans.toLowerCase()===w.en.toLowerCase();
-  input.disabled=true;
-  document.querySelectorAll('#dq-options button').forEach(b=>b.disabled=true);
-  const res=document.getElementById('dq-fill-result'); res.style.display='block';
-  if(correct){input.style.borderColor='var(--success)';input.style.background='var(--sl)';res.style.color='var(--success)';res.textContent='✓ 正確！';dailyQS+=10;dailyQC++;recordDailyAnswer(w.id,true);}
-  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 答錯了，正確答案是：<strong>'+esc(w.en)+'</strong>';recordDailyAnswer(w.id,false);}
-  lastQuestionLabel('dq-next',dailyQI>=dailyQuizWords.length-1);
-  document.getElementById('dq-next').style.display='block';
-};
 // 選擇題答完：除了紅綠色，再用文字講清楚對或錯（色弱的學生只靠顏色分不出來）
 function mcVerdict(optsId,correct,answer){
   const box=document.getElementById(optsId); if(!box) return;
@@ -2351,42 +2399,6 @@ function mcVerdict(optsId,correct,answer){
   box.appendChild(v);
 }
 function lastQuestionLabel(btnId,isLast){ const b=document.getElementById(btnId); if(b) b.textContent=isLast?'看結果 →':'下一題 →'; }
-function answerDailyMC(btn,correct,wid){
-  document.querySelectorAll('.quiz-opt').forEach(b=>b.onclick=null);
-  const cz=AW.find(w=>w.id===wid)?.zh;
-  if(correct){btn.classList.add('correct');dailyQS+=10;dailyQC++;recordDailyAnswer(wid,true);}
-  else{btn.classList.add('wrong');document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});recordDailyAnswer(wid,false);}
-  mcVerdict('dq-options',correct,cz);
-  lastQuestionLabel('dq-next',dailyQI>=dailyQuizWords.length-1);
-  document.getElementById('dq-next').style.display='block';
-}
-async function recordDailyAnswer(wid,correct){
-  const u=CU_DATA; const qs={...(u.quiz_stats||{})};
-  if(!qs[wid])qs[wid]={attempts:0,correct:0};
-  qs[wid].attempts++;if(correct)qs[wid].correct++;
-  u.quiz_stats=qs;
-  if(!correct){
-    if(!wrongWords.includes(wid))wrongWords.push(wid);
-    // auto-add wrong answer to notebook
-    await addToNotebook(wid);
-  } else {
-    if(!dailyCorrectIds.includes(wid)) dailyCorrectIds.push(wid);
-  }
-  if(correct){u.score=(u.score||0)+10;document.getElementById('stu-score').textContent=u.score;}
-  const targetDate=makeupDate||todayStr();
-  const recordKey=makeupDate?makeupDate:dpKey(targetDate);
-  const dp={...(u.daily_progress||{})};
-  if(dp[recordKey]){
-    const answered=dp[recordKey].answeredIds||[];
-    if(!answered.includes(wid))answered.push(wid);
-    dp[recordKey].answeredIds=answered;
-    dp[recordKey].quizScore=(dp[recordKey].quizScore||0)+(correct?10:0);
-    dp[recordKey].quizCorrect=(dp[recordKey].quizCorrect||0)+(correct?1:0);
-    dp[recordKey].wrongWords=wrongWords; u.daily_progress=dp;
-  }
-  await updateOne('users',CU.id,{quiz_stats:qs,score:u.score,daily_progress:dp});
-}
-window.dailyQuizNext=function(){dailyQI++;if(dailyQI>=dailyQuizWords.length){finishDailyTask();return;}showDailyQuestion();};
 // ══════════════════════════════════════════════════════════════
 // BATTLE MODE ENGINE
 // ══════════════════════════════════════════════════════════════
@@ -2576,9 +2588,9 @@ function renderBattleUI(){
 }
 
 window.battleExit = function(){
-  if(!confirm('確定要離開打怪模式？\n本次進度不會保存。'))return;
+  if(!confirm('確定要離開打怪？'))return;
   battleMode=false;dailyMode=false;makeupDate=null;
-  stuTab('home', document.querySelector('#s-student .tab'));
+  ensureStudyTab(true); stuTab('practice');
 };
 
 // Typewriter effect for the dialog label (Pokémon-style)
@@ -2805,26 +2817,7 @@ async function recordBattleProgress(wid, correct){
   if(!qs[wid]) qs[wid] = {attempts:0, correct:0};
   qs[wid].attempts++;
   if(correct) qs[wid].correct++;
-  u.quiz_stats = qs;
-  if(correct){
-    u.score = (u.score||0) + 10;
-    const sEl = document.getElementById('stu-score');
-    if(sEl) sEl.textContent = u.score;
-  }
-  const targetDate = makeupDate || todayStr();
-  const recordKey = makeupDate ? makeupDate : dpKey(targetDate);
-  const dp = {...(u.daily_progress||{})};
-  if(dp[recordKey]){
-    const answered = dp[recordKey].answeredIds || [];
-    if(!answered.includes(wid)) answered.push(wid);
-    dp[recordKey].answeredIds = answered;
-    if(correct){
-      dp[recordKey].quizScore = (dp[recordKey].quizScore||0) + 10;
-      dp[recordKey].quizCorrect = (dp[recordKey].quizCorrect||0) + 1;
-    }
-    u.daily_progress = dp;
-  }
-  try{ await updateOne('users', CU.id, {quiz_stats:qs, score:u.score, daily_progress:dp}); }catch(e){}
+  u.quiz_stats = qs;   // 通關時一次寫回，不逐題寫入
 }
 
 window.battleNext = function(){
@@ -2910,174 +2903,15 @@ async function battleGameOver(){
         <div style="font-weight:700;color:var(--danger);font-size:15px">${monster.name} 嘲笑著你...</div>
       </div>
       <button class="btn btn-p" style="width:100%;max-width:300px;font-size:16px;padding:14px" onclick="restartBattleStage()">⚔️ 再戰一次</button>
-      <button class="btn" style="width:100%;max-width:300px;font-size:13px;margin-top:8px" onclick="switchToNormalMode()">📝 改用一般模式繼續</button>
       <button class="btn" style="width:100%;max-width:300px;font-size:12px;margin-top:4px;color:var(--muted);border:none" onclick="battleExit()">放棄並離開</button>
     </div>`;
 }
-
-window.selectQuizMode = function(isBattle){
-  battleMode = isBattle;
-  const words = window._pendingQuizWords;
-  const totalCount = window._pendingTotalCount;
-  if(!words||!words.length){finishDailyTask();return;}
-  if(battleMode){startBattleMode(words,totalCount);return;}
-  // normal mode
-  const studyTab=document.getElementById('t-study');
-  studyTab.innerHTML=`
-    <div id="dq-header" class="flex mb12" style="justify-content:space-between;align-items:center">
-      <div><div class="bold text-sm">📝 每日測驗</div><div class="text-muted" style="font-size:12px">需達 90% 才算完成</div></div>
-      <span class="tag tag-b" id="dq-progress">1 / ${totalCount}</span>
-    </div>
-    <div class="card mb12" id="dq-question-card">
-      <div class="text-muted text-sm mb8" id="dq-label"></div>
-      <div style="font-size:22px;font-weight:700" id="dq-word"></div>
-      <div class="text-muted text-sm" id="dq-pos"></div>
-    </div>
-    <div id="dq-options"></div>
-    <button id="dq-next" class="btn btn-p" style="width:100%;display:none" onclick="dailyQuizNext()">下一題 →</button>
-    <div class="progress-bar mt12"><div class="progress-fill" id="dq-bar" style="width:0%"></div></div>`;
-  showDailyQuestion();
-};
-window.switchToNormalMode = function(){
-  // Switch from battle to normal mode mid-task, preserving score/dailyQC
-  battleMode = false;
-  battleHP = BATTLE_MAX_HP;
-  window._battleStageCorrectIds = null;
-  window._battleStageWrongIds = null;
-  // Use remaining unanswered words to feed normal quiz
-  const all = window._battleAllWords || [];
-  const remaining = all.filter(w => !dailyCorrectIds.includes(w.id));
-  // Clean wrongWords: keep only words not yet answered correctly (avoid stale retry list)
-  wrongWords = wrongWords.filter(wid => !dailyCorrectIds.includes(wid));
-  if(!remaining.length){ finishDailyTask(); return; }
-  dailyQuizWords = remaining;
-  dailyQI = 0;
-  // Render normal quiz UI
-  const studyTab=document.getElementById('t-study');
-  studyTab.innerHTML=`
-    <div id="dq-header" class="flex mb12" style="justify-content:space-between;align-items:center">
-      <div><div class="bold text-sm">📝 每日測驗</div><div class="text-muted" style="font-size:12px">繼續未答完的字</div></div>
-      <span class="tag tag-b" id="dq-progress">1 / ${remaining.length}</span>
-    </div>
-    <div class="card mb12" id="dq-question-card">
-      <div class="text-muted text-sm mb8" id="dq-label"></div>
-      <div style="font-size:22px;font-weight:700" id="dq-word"></div>
-      <div class="text-muted text-sm" id="dq-pos"></div>
-    </div>
-    <div id="dq-options"></div>
-    <button id="dq-next" class="btn btn-p" style="width:100%;display:none" onclick="dailyQuizNext()">下一題 →</button>
-    <div class="progress-bar mt12"><div class="progress-fill" id="dq-bar" style="width:0%"></div></div>`;
-  showDailyQuestion();
-};
 
 window.restartBattleStage = function(){
   renderBattleUI();
 };
 // ══════════════════════════════════════════════════════════════
 
-async function finishDailyTask(){
-  const u=CU_DATA; const today=todayStr();
-  const totalWords=SW.length;
-  // Safety: if SW is empty here something went wrong upstream, don't write quizDone
-  if(!totalWords){console.warn('finishDailyTask called with empty SW, aborting');return;}
-  const pct=Math.round(dailyQC/totalWords*100);
-  // Battle mode: clearing all stages = automatic pass (HP-based difficulty already filters)
-  const passed=(battleMode||window._overdueReviewMode)?true:(pct>=PASS_THRESHOLD*100);
-  if(!passed){
-    dailyRetryCount++;
-    const wrongList=wrongWords.map(wid=>AW.find(w=>w.id===wid)).filter(Boolean);
-    document.getElementById('t-study').innerHTML=`<div style="padding:24px 4px"><div style="text-align:center;margin-bottom:16px"><div style="font-size:52px;margin-bottom:8px">😅</div><h2 style="margin-bottom:6px;color:var(--danger)">未達標！請重新測驗</h2><div class="text-muted" style="font-size:13px">需達 90%，本次 ${pct}%</div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px"><div class="stat-card"><div class="stat-label">總題數</div><div class="stat-num">${totalWords}</div></div><div class="stat-card"><div class="stat-label">正確率</div><div class="stat-num" style="color:var(--danger)">${pct}%</div></div><div class="stat-card"><div class="stat-label">第${dailyRetryCount}次</div><div class="stat-num" style="color:var(--warn)">${wrongList.length}錯</div></div></div><div style="text-align:left;margin-bottom:16px"><div class="bold text-sm mb8" style="color:var(--danger)">❌ 答錯的單字</div>${wrongList.map(w=>`<div style="display:flex;justify-content:space-between;padding:7px 10px;background:var(--dl);border-radius:6px;margin-bottom:5px;font-size:13px"><span style="font-weight:600;color:var(--danger)">${w.en}</span><span>${w.zh}</span></div>`).join('')}</div><button class="btn btn-p" style="width:100%" onclick="retryDailyQuiz()">🔄 重新測驗（全部 ${totalWords} 題）</button></div>`; return;
-  }
-  // ── Overdue makeup-review mode: update SR/score but DO NOT touch daily_progress ──
-  if(window._overdueReviewMode){
-    const sr={...(u.sr||{})};
-    const forgot=window._dailyForgot||new Set();
-    const srCid=CURRENT_CLASS?.id||'';
-    SW.forEach(w=>{
-      const srKey=srCid?srCid+'_'+w.id:w.id;
-      const cur=sr[srKey]||sr[w.id]||{level:-1};
-      const remembered=!forgot.has(w.id);
-      const newLevel=remembered?Math.min((cur.level<0?0:cur.level)+1,SR_INTERVALS.length-1):0;
-      const days=SR_INTERVALS[newLevel];
-      const next=new Date(Date.now()+8*3600000);next.setDate(next.getDate()+days);
-      sr[srKey]={level:newLevel,nextDate:next.toISOString().slice(0,10)};
-    });
-    u.sr=sr;
-    u.score=(u.score||0)+dailyQS;
-    await updateOne('users',CU.id,{sr,score:u.score});
-    document.getElementById('stu-score').textContent=u.score;
-    window._overdueReviewMode=false;
-    const emoji=pct>=95?'🎉':'👍';
-    document.getElementById('t-study').innerHTML=`<div style="padding:24px 4px"><div style="text-align:center;margin-bottom:16px"><div style="font-size:52px;margin-bottom:8px">${emoji}</div><h2 style="margin-bottom:4px">補複習完成！</h2><div class="text-muted mt8" style="font-size:13px">已更新這 ${totalWords} 個字的複習進度</div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px"><div class="stat-card"><div class="stat-label">複習字數</div><div class="stat-num">${totalWords}</div></div><div class="stat-card"><div class="stat-label">正確率</div><div class="stat-num" style="color:var(--success)">${pct}%</div></div><div class="stat-card"><div class="stat-label">獲得積分</div><div class="stat-num" style="color:var(--brand)">+${dailyQS}</div></div></div><button class="btn btn-p" style="width:100%" onclick="stuTab('home', document.querySelector('#s-student .tab'))">回主頁</button></div>`;
-    return;
-  }
-
-
-  const targetDate=makeupDate||today;
-  const finishKey=makeupDate?makeupDate:dpKey(today);
-  const dp={...(u.daily_progress||{})};
-  if(!dp[finishKey])dp[finishKey]={total:totalWords,done:totalWords,doneIds:SW.map(w=>w.id),quizDone:false};
-  dp[finishKey].quizDone=true;dp[finishKey].done=dp[finishKey].total;
-  dp[finishKey].finalPct=pct;dp[finishKey].retries=dailyRetryCount;
-  dp[finishKey].totalWords=totalWords;dp[finishKey].quizCorrect=dailyQC;
-  if(makeupDate)dp[finishKey].isMakeup=true;
-  // Record battle-mode metadata so teacher dashboard can show 闖關狀況
-  if(battleMode){
-    dp[finishKey].mode='battle';
-    dp[finishKey].battleStages=battleTotalStages;
-    dp[finishKey].battleGameOvers=battleGameOverCount;
-  } else {
-    dp[finishKey].mode='normal';
-  }
-  u.daily_progress=dp;
-  const sr={...(u.sr||{})};
-  const forgot=window._dailyForgot||new Set();
-  const srCid=CURRENT_CLASS?.id||'';
-  SW.forEach(w=>{
-    const srKey=srCid?srCid+'_'+w.id:w.id;
-    const cur=sr[srKey]||sr[w.id]||{level:-1}; // fall back to global key
-    const remembered=!forgot.has(w.id);
-    const newLevel=remembered?Math.min((cur.level<0?0:cur.level)+1,SR_INTERVALS.length-1):0;
-    const days=SR_INTERVALS[newLevel];
-    const next=new Date(Date.now()+8*3600000);next.setDate(next.getDate()+days);
-    sr[srKey]={level:newLevel,nextDate:next.toISOString().slice(0,10)};
-  });
-  u.sr=sr;
-  const known={...(u.known||{})};const comp=[...(u.completed_courses||[])];let scoreBonus=0;
-  SW.forEach(w=>{known[w.id]=true;});
-  AC.forEach(c=>{const ws=AW.filter(x=>x.cid===c.id);if(ws.length&&ws.every(x=>known[x.id])&&!comp.includes(c.id)){comp.push(c.id);scoreBonus+=50;}});
-  u.known=known;u.completed_courses=comp;u.score=(u.score||0)+scoreBonus;
-  await updateOne('users',CU.id,{daily_progress:dp,known,completed_courses:comp,score:u.score,sr});
-  document.getElementById('stu-score').textContent=u.score;
-  const emoji=pct===100?'🎯':pct>=95?'🎉':'👍';
-  const retryNote=dailyRetryCount>0?`<div class="text-muted" style="font-size:12px">（共重試 ${dailyRetryCount} 次）</div>`:'';
-  const newBadges=checkAchievements(u);
-  document.getElementById('t-study').innerHTML=`<div style="padding:24px 4px"><div style="text-align:center;margin-bottom:16px"><div style="font-size:52px;margin-bottom:8px">${emoji}</div><h2 style="margin-bottom:4px">${pct===100?'完美！':pct>=95?'太棒了！':'通過了！'}</h2>${retryNote}<div class="text-muted mt8" style="font-size:13px">${makeupDate?'補做任務完成 ✓':'今日任務完成 ✓'}</div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px"><div class="stat-card"><div class="stat-label">總題數</div><div class="stat-num">${totalWords}</div></div><div class="stat-card"><div class="stat-label">最終正確率</div><div class="stat-num" style="color:var(--success)">${pct}%</div></div><div class="stat-card"><div class="stat-label">獲得積分</div><div class="stat-num" style="color:var(--brand)">+${dailyQS+scoreBonus}</div></div></div>${newBadges.length?`<div style="background:var(--wl);border-radius:8px;padding:10px 12px;margin-bottom:12px"><div class="bold text-sm mb8" style="color:var(--warn)">🏅 獲得新成就！</div>${newBadges.map(b=>`<div style="font-size:13px;margin-bottom:4px">${b.icon} ${b.name} — ${b.desc}</div>`).join('')}</div>`:''}<button class="btn btn-p" style="width:100%" onclick="stuTab('home', document.querySelector('#s-student .tab'))">回主頁</button></div>`;
-  // check notebook words answered correctly → suggest removal
-  const nb=getNotebook();
-  const removable=dailyCorrectIds.filter(wid=>nb.has(wid));
-  const removableWords=removable.map(wid=>AW.find(w=>w.id===wid)).filter(Boolean);
-
-  if(removableWords.length){
-    // append suggestion section to result page
-    const studyTab=document.getElementById('t-study');
-    const suggestDiv=document.createElement('div');
-    suggestDiv.style.cssText='padding:0 4px 16px';
-    suggestDiv.innerHTML=`
-      <div style="background:var(--sl);border-radius:8px;padding:14px;margin-bottom:12px">
-        <div class="bold text-sm mb8" style="color:var(--success)">🎉 複習本好消息！</div>
-        <div class="text-muted mb12" style="font-size:13px">以下複習本單字你這次都答對了，可以考慮移出：</div>
-        ${removableWords.map(w=>`
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:#fff;border-radius:6px;margin-bottom:6px">
-            <div><span class="bold text-sm">${w.en}</span> <span class="text-muted" style="font-size:12px">${w.zh}</span></div>
-            <button class="btn btn-sm" onclick="removeFromNotebookUI('${w.id}',this)" style="color:var(--success);border-color:var(--success);font-size:12px">移出 ✓</button>
-          </div>`).join('')}
-        <button class="btn" style="width:100%;margin-top:8px;font-size:13px" onclick="removeAllSuggested(${JSON.stringify(removable)},this)">全部移出複習本</button>
-      </div>`;
-    studyTab.appendChild(suggestDiv);
-  }
-  dailyMode=false; makeupDate=null;
-}
 window.removeFromNotebookUI=async function(wid,btn){
   await removeFromNotebook(wid);
   const row=btn.closest('div[style*="display:flex"]');
@@ -3098,17 +2932,6 @@ window.clearAllNotebook=async function(btn){
   await Promise.all([...nb].map(wid=>removeFromNotebook(wid)));
   renderNotebook();
 };
-window.retryDailyQuiz=function(){
-  dailyQuizWords=shuffle([...SW]);dailyQI=0;dailyQS=0;dailyQC=0;wrongWords=[];
-  const targetDate=makeupDate||todayStr();
-  const retryKey=makeupDate?makeupDate:dpKey(targetDate); // Bug fix: use dpKey, not plain date
-  const dp={...(CU_DATA.daily_progress||{})};
-  if(dp[retryKey]){dp[retryKey].answeredIds=[];dp[retryKey].quizScore=0;dp[retryKey].quizCorrect=0;CU_DATA.daily_progress=dp;}
-  updateOne('users',CU.id,{daily_progress:dp});
-  startDailyQuizFromWords(dailyQuizWords,SW.length);
-};
-
-// ── quiz (free mode) ──────────────────────────────────────────
 function loadQC(){
   const sel=document.getElementById('quiz-course');sel.innerHTML='';
   AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
@@ -3173,8 +2996,15 @@ async function updateScore(wid,correct=true){
     // auto-add to notebook if not already
     await addToNotebook(wid);
   }
-  if(correct){QS+=10;QC++;u.score=(u.score||0)+10;const known={...(u.known||{})};known[wid]=true;u.known=known;await updateOne('users',CU.id,{score:u.score,known,quiz_stats:qs});document.getElementById('stu-score').textContent=u.score;
-  const newBadges=checkAchievements(u);if(newBadges.length)showAchievementToast(newBadges);}
+  if(correct){
+    // 自由測驗：不把字標成「已學會」（那會讓每日新字的進度往後跳），積分一天最多 FREE_QUIZ_DAILY_CAP 分
+    QC++;
+    const today=todayStr(), pr=u.practice?.d===today?u.practice:{d:today,pts:0};
+    const add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
+    const patch={quiz_stats:qs};
+    if(add){QS+=add;u.score=(u.score||0)+add;u.practice={d:today,pts:pr.pts+add};patch.score=u.score;patch.practice=u.practice;}
+    await updateOne('users',CU.id,patch);document.getElementById('stu-score').textContent=u.score||0;
+  }
   else{await updateOne('users',CU.id,{quiz_stats:qs});}
 }
 async function answerMC(btn,correct,wid){
@@ -3283,7 +3113,7 @@ const ACHIEVEMENTS=[
   {id:'score_100',icon:'💰',name:'百分達人',desc:'累積 100 分',check:u=>(u.score||0)>=100},
   {id:'score_500',icon:'🤑',name:'積分高手',desc:'累積 500 分',check:u=>(u.score||0)>=500},
 ];
-function checkStreak(u,days){const dp=u.daily_progress||{};let streak=0;for(let i=0;i<days;i++){const d=new Date();d.setDate(d.getDate()-i);const ds=d.toISOString().slice(0,10);const best=Object.keys(dp).filter(k=>k===ds||k.endsWith('_'+ds)).map(k=>dp[k]).find(v=>v?.quizDone);if(best)streak++;else break;}return streak>=days;}
+function checkStreak(u,days){ return streakDays(u)>=days; }
 function checkAchievements(u){
   const earned=new Set(u.achievements||[]);const newBadges=[];
   ACHIEVEMENTS.forEach(a=>{if(!earned.has(a.id)&&a.check(u)){earned.add(a.id);newBadges.push(a);}});
@@ -5048,7 +4878,7 @@ window.exportGrades=async function(){
         if(!best||d?.quizDone) best=d;
       }
       if(!best||(!best.quizDone&&!best.studyDone&&!best.doneIds?.length)) return '—';
-      if(best.quizDone) return (best.finalPct||100)+'%';
+      if(best.quizDone) return (best.finalPct??100)+'%';
       if(best.studyDone) return '背誦完';
       if(best.doneIds?.length) return '背誦中';
       return '未開始';
@@ -5235,7 +5065,7 @@ window.renderStudentList=async function(){
     const todayDp=getStuDp(u,today);
     let dailyTag='';
     if(!todayDp)dailyTag='<span class="tag" style="background:#f1f5f9;color:#64748b">未開始</span>';
-    else if(todayDp.quizDone){const pct=todayDp.finalPct||(todayDp.totalWords?Math.round((todayDp.quizCorrect||0)/todayDp.totalWords*100):0);const retries=todayDp.retries||0;dailyTag=`<span class="tag tag-g">✓ ${pct}%${retries>0?' (重試'+retries+'次)':''}</span>`;}
+    else if(todayDp.quizDone){const pct=todayDp.finalPct??(todayDp.totalWords?Math.round((todayDp.quizCorrect||0)/todayDp.totalWords*100):0);const retries=todayDp.retries||0;dailyTag=`<span class="tag tag-g">✓ ${pct}%${retries>0?' (訂正'+retries+'字)':''}</span>`;}
     else if(todayDp.quizStarted){const done=(todayDp.answeredIds||[]).length;const total=todayDp.totalWords||0;dailyTag=`<span class="tag tag-b">測驗中 ${done}/${total}</span>`;}
     else if(todayDp.studyDone)dailyTag='<span class="tag tag-a">背誦✓ 測驗未做</span>';
     else if(todayDp.doneIds?.length)dailyTag=`<span class="tag tag-a">背誦中 ${todayDp.doneIds.length}/${todayDp.total||'?'}</span>`;
@@ -5283,7 +5113,7 @@ async function showStudentDetail(u){
   // build all possible today keys for this student's classes
   const todayKeys=[todayForReset,...stuClasses.map(cid=>cid+'_'+todayForReset)];
   const dpForReset=u.daily_progress||{};
-  const hasCorruptToday=todayKeys.some(k=>dpForReset[k]?.quizDone&&!(dpForReset[k]?.finalPct)&&(dpForReset[k]?.totalWords||0)>0);
+  const hasCorruptToday=todayKeys.some(k=>dpForReset[k]?.quizDone&&dpForReset[k]?.finalPct===undefined&&(dpForReset[k]?.totalWords||0)>0);
   const hasTodayProgress=todayKeys.some(k=>dpForReset[k]);
   if(hasTodayProgress){
     const resetDpBtn=document.createElement('button');
@@ -5427,7 +5257,7 @@ async function showStudentDetail(u){
       const d2=dp[key];if(d2&&(!best||d2.quizDone))best=d2;
     });
     if(!best)return 0;
-    if(best.quizDone)return best.finalPct||100;
+    if(best.quizDone)return best.finalPct??100;
     if(best.studyDone)return 50;
     if(best.doneIds?.length)return 25;
     return 0;
@@ -5773,9 +5603,119 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
 .rank-mode-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
 @keyframes fadeInDown{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+
+/* ══ 學生端（2026-12 重新設計）══ */
+#s-student,#s-task{--brand:#2457E6;--brand-l:#E9EEFD;--brand-d:#1B3FA8;--success:#17663A;--sl:#E7F5EC;--warn:#C26A00;--wl:#FFF1E0;--danger:#B42318;--dl:#FDECEA;--bg:#F5F6F8;--surface:#fff;--border:#E1E5EC;--text:#17202E;--muted:#5A6577;--r:16px;font-family:'Noto Sans TC',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:var(--text)}
+#s-student{padding-bottom:92px}
+#s-student .card{border-color:transparent}
+.num{font-family:'Space Grotesk','Noto Sans TC',sans-serif;font-weight:700}
+.stu-head{display:flex;justify-content:space-between;align-items:center;margin:4px 0 16px;gap:12px}
+.stu-head h1{font-size:24px;font-weight:700;margin:2px 0 0;line-height:1.25}
+.stu-head .sub{font-size:13px;color:var(--muted)}
+.chip-streak{display:flex;align-items:center;gap:6px;background:var(--wl);color:#8A4B00;padding:8px 12px;border-radius:999px;font-size:14px;font-weight:700;white-space:nowrap}
+.hero{background:var(--brand);color:#fff;border-radius:20px;padding:22px 20px 20px;display:flex;flex-direction:column;gap:16px;margin-bottom:14px}
+.hero.done{background:var(--success)}
+.hero.idle{background:#fff;color:var(--text)}
+.hero .lbl{font-size:13px;color:#D5E0FF}.hero.done .lbl{color:#CDEBD8}.hero.idle .lbl{color:var(--muted)}
+.hero .big{font-size:44px;line-height:1}
+.hero .ring{width:62px;height:62px;border-radius:50%;border:6px solid #5B82F0;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+.hero.done .ring{border-color:#fff}
+.hero .steps{display:flex;gap:8px;font-size:13px}
+.hero .steps div{flex:1;background:#1B46C4;border-radius:10px;padding:8px 10px;white-space:nowrap}
+.hero .steps div.ok{background:#fff;color:var(--brand-d);font-weight:700}
+.hero .steps span{color:#D5E0FF;margin-right:8px}.hero .steps div.ok span{color:var(--brand)}
+.hero .go{display:block;width:100%;text-align:center;background:#fff;color:var(--brand-d);font-weight:700;font-size:17px;padding:15px;border-radius:14px;border:none;cursor:pointer;font-family:inherit}
+.hero .go:active{transform:scale(.98)}
+.rowcard{background:#fff;border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:12px;margin-bottom:14px;width:100%;border:none;text-align:left;font-family:inherit;color:inherit;cursor:pointer;font-size:14px}
+.rowcard .ic{width:40px;height:40px;border-radius:12px;background:var(--brand-l);color:var(--brand-d);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rowcard .ic.warm{background:var(--wl);color:var(--warn)}
+.rowcard .t{font-size:15px;font-weight:700}.rowcard .d{font-size:13px;color:var(--muted);margin-top:1px}
+.rowcard .arrow{color:#8A93A3;flex-shrink:0}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.trio>div{background:#fff;border-radius:16px;padding:14px 12px}
+.trio .k{font-size:12px;color:var(--muted)}.trio .v{font-size:24px;line-height:1.3}.trio .v small{font-size:14px;color:var(--muted);font-weight:500}
+.panel{background:#fff;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+.bar{height:8px;border-radius:999px;background:#E6E9EF;overflow:hidden}.bar>div{height:8px;border-radius:999px;background:var(--brand);transition:width .3s}
+.linkbtn{background:none;border:none;color:var(--brand);font-size:13px;font-family:inherit;cursor:pointer;padding:4px 0}
+.stu-nav{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;border-top:1px solid #E6E9EF;padding:8px 8px calc(10px + env(safe-area-inset-bottom))}
+.stu-nav>div{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.stu-nav button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font-size:12px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit;min-height:48px}
+.stu-nav button.active{color:var(--brand);font-weight:700}
+.stu-sub{display:flex;align-items:center;gap:8px;margin:0 0 14px}
+.stu-sub button{display:flex;align-items:center;gap:2px;background:none;border:none;color:var(--brand);font-size:15px;font-family:inherit;cursor:pointer;padding:10px 8px 10px 0;min-height:44px}
+.stu-sub .ttl{font-size:17px;font-weight:700}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#E6E9EF;border-radius:12px;padding:4px;margin-bottom:14px}
+.seg button{border:none;background:none;padding:10px;border-radius:9px;font-size:15px;font-family:inherit;color:var(--muted);cursor:pointer}
+.seg button.active{background:#fff;color:var(--text);font-weight:700}
+.me-card{background:#fff;border-radius:20px;padding:20px;display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.me-card .avatar{width:52px;height:52px;font-size:20px;background:var(--brand-l);color:var(--brand-d)}
+/* 任務全螢幕 */
+#s-task{position:fixed;inset:0;z-index:500;background:var(--bg);display:none;justify-content:center;overflow-y:auto}
+#s-task .tk{width:100%;max-width:520px;min-height:100%;display:flex;flex-direction:column;padding:16px 20px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box}
+.tk-top{display:flex;align-items:center;gap:12px}
+.tk-x{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:none;border:none;cursor:pointer;margin-left:-10px;flex-shrink:0}
+.tk-bar{flex:1;height:10px;border-radius:999px;background:#E1E5EC;overflow:hidden}.tk-bar>div{height:10px;border-radius:999px;background:var(--brand);transition:width .25s}
+.tk-cnt{font-size:14px;color:var(--muted);min-width:52px;text-align:right}
+.tk-steps{margin-top:6px;display:flex;gap:8px;font-size:12px;padding-left:46px;color:var(--muted)}
+.tk-steps b{color:var(--brand)}.tk-steps i{font-style:normal;color:#8A93A3}
+.tk-card{margin-top:20px;flex:1;background:#fff;border-radius:24px;padding:28px 24px 14px;display:flex;flex-direction:column;align-items:center;min-height:380px}
+.tk-tag{align-self:flex-start;background:var(--brand-l);color:var(--brand-d);font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
+.tk-tag.rev{background:var(--wl);color:#8A4B00}
+.tk-en{margin:40px 0 0;font-size:40px;letter-spacing:-.5px;text-align:center;word-break:break-word;line-height:1.15}
+.tk-sub{margin-top:6px;font-size:15px;color:var(--muted);text-align:center}
+.tk-speak{width:56px;height:56px;border-radius:50%;border:none;background:var(--brand-l);color:var(--brand-d);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
+.tk-speak.sm{width:44px;height:44px}
+.tk-mean{margin-top:24px;width:100%;border-top:1px dashed #D5DAE3;padding-top:20px;text-align:center}
+.tk-zh{font-size:26px;font-weight:700;line-height:1.35}
+.tk-ex{margin-top:14px;font-size:15px;line-height:1.6;color:#3A4556;text-align:left}
+.tk-reveal{margin-top:24px;width:100%;border:2px dashed #D5DAE3;border-radius:16px;background:none;padding:26px 12px;font-size:15px;color:var(--muted);font-family:inherit;cursor:pointer}
+.tk-ghost{margin-top:auto;background:none;border:none;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);font-family:inherit;padding:12px;cursor:pointer}
+.tk-ghost.on{color:var(--warn);font-weight:700}
+.tk-two{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tk-btn{height:56px;border-radius:14px;border:none;background:var(--brand);color:#fff;font-size:17px;font-weight:700;font-family:inherit;cursor:pointer;width:100%}
+.tk-btn:active{transform:scale(.98)}.tk-btn:disabled{opacity:.45}
+.tk-btn.line{border:2px solid #D5DAE3;background:#fff;color:var(--text)}
+.tk-btn.red{background:var(--danger)}
+.tk-btn.text{background:none;color:var(--brand-d);font-size:15px;height:48px}
+.tk-two .tk-btn{height:60px;border-radius:16px}
+.tk-note{margin-top:10px;text-align:center;font-size:12px;color:var(--muted)}
+.tk-q{margin-top:26px;font-size:14px;color:var(--muted)}
+.tk-qw{margin-top:6px;display:flex;align-items:center;gap:12px}
+.tk-qw h1{margin:0;font-size:36px;line-height:1.2;word-break:break-word}
+.tk-qw h1.zh{font-family:inherit;font-size:28px}
+.tk-opts{margin-top:24px;display:flex;flex-direction:column;gap:10px}
+.tk-opt{min-height:56px;box-sizing:border-box;border-radius:14px;border:2px solid #E1E5EC;background:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:17px;font-family:inherit;color:var(--text);text-align:left;cursor:pointer;width:100%}
+.tk-opt:disabled{cursor:default;color:var(--muted)}
+.tk-opt.ok{border-color:var(--success);background:var(--sl);font-weight:700;color:var(--text)}
+.tk-opt.no{border-color:var(--danger);background:var(--dl);color:var(--text)}
+.tk-opt .mk{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700;white-space:nowrap}
+.tk-opt.ok .mk{color:var(--success)}.tk-opt.no .mk{color:var(--danger)}
+.tk-hint{margin-top:18px;background:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.tk-hint b{font-family:ui-monospace,Menlo,monospace;font-size:17px;letter-spacing:3px;color:var(--brand-d)}
+.tk-input{margin:14px 0 0;height:60px;font-size:22px;border-radius:14px;border:2px solid #D5DAE3;padding:0 16px;font-family:'Space Grotesk',sans-serif;width:100%;box-sizing:border-box}
+.tk-input.ok{border-color:var(--success);background:var(--sl)}.tk-input.no{border-color:var(--danger);background:var(--dl)}
+.tk-sheet{margin:auto -20px calc(-24px - env(safe-area-inset-bottom));padding:18px 20px calc(24px + env(safe-area-inset-bottom));border-top:2px solid transparent}
+.tk-sheet.no{background:var(--dl);border-color:#F3B8B1}.tk-sheet.ok{background:var(--sl);border-color:#B5DEC4}
+.tk-sheet .h{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700}
+.tk-sheet.no .h{color:var(--danger)}.tk-sheet.ok .h{color:var(--success)}
+.tk-sheet .b{margin-top:6px;font-size:15px;line-height:1.6;color:#3A4556}
+.tk-sheet .tk-btn{margin-top:14px}
+.tk-foot{margin-top:auto;padding-top:20px;display:flex;flex-direction:column;gap:10px}
+.tk-h1{margin:30px 0 0;font-size:26px;font-weight:700;line-height:1.35}
+.tk-p{margin-top:8px;font-size:15px;line-height:1.6;color:#3A4556}
+.tk-list{margin-top:20px;background:#fff;border-radius:18px;padding:6px 16px}
+.tk-list>div{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #EBEEF3}
+.tk-list>div:last-child{border-bottom:none}
+.tk-list .en{font-size:19px}.tk-list .zh{font-size:14px;color:var(--muted)}
+.tk-list .miss{font-size:12px;color:var(--danger);font-weight:700;text-align:right;max-width:45%;word-break:break-word}
+.tk-info{margin-top:14px;background:var(--brand-l);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.6;color:var(--brand-d)}
+.tk-done{width:72px;height:72px;border-radius:50%;background:var(--success);color:#fff;display:flex;align-items:center;justify-content:center;align-self:center;margin-top:40px}
+.tk-chips{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}
+.tk-chips span{background:var(--dl);color:#8F1D14;font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:500;padding:6px 12px;border-radius:999px}
 </style>
 </head>
 <body>
+<div id="s-task" role="dialog" aria-label="每日任務"></div>
 
 <div id="app">
 
@@ -5816,49 +5756,82 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 
 <!-- STUDENT -->
 <div id="s-student" class="screen">
-  <div class="header">
-    <div class="flex gap8">
-      <div class="avatar" id="stu-avatar">王</div>
-      <div>
-        <div class="bold" id="stu-name">-</div>
-        <div class="text-muted" style="font-size:11px"><span id="stu-id"></span> · <span id="stu-class"></span></div>
-        <div class="text-muted" style="font-size:12px">積分：<span id="stu-score">0</span> 分</div>
-      </div>
-    </div>
-    <div class="flex gap8">
-      <button class="btn btn-sm" onclick="changeMyPassword()">改密碼</button>
-      <button class="btn btn-sm" onclick="logout()">登出</button>
-    </div>
+  <div class="stu-sub" id="stu-sub" style="display:none">
+    <button type="button" onclick="stuBack()"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span id="stu-sub-back">練習</span></button>
+    <div class="ttl" id="stu-sub-title"></div>
   </div>
-  <div class="tab-bar">
-    <div class="tab active" onclick="stuTab('home',this)">主頁</div>
-    <div class="tab" onclick="stuTab('study',this)">背誦</div>
-    <div class="tab" onclick="stuTab('quiz',this)">考核</div>
-    <div class="tab" onclick="stuTab('rank',this)">排名</div>
-    <div class="tab" onclick="stuTab('badges',this)">成就</div>
-    <div class="tab" onclick="stuTab('search',this)">查字</div>
-    <div class="tab" onclick="stuTab('notebook',this)">複習本</div>
-    <div class="tab" onclick="stuTab('grammar',this)">文法</div>
+  <div class="seg" id="book-seg" style="display:none">
+    <button type="button" data-t="search" onclick="stuTab('search')">查單字</button>
+    <button type="button" data-t="notebook" onclick="stuTab('notebook')">複習本</button>
   </div>
 
   <div id="t-home">
-    <div class="grid3 mb12">
-      <div class="stat-card"><div class="stat-label">總單字</div><div class="stat-num" id="h-total">0</div></div>
-      <div class="stat-card"><div class="stat-label">已學習</div><div class="stat-num" id="h-learned">0</div></div>
-      <div class="stat-card"><div class="stat-label">我的排名</div><div class="stat-num" id="h-rank">#-</div></div>
+    <div class="stu-head">
+      <div><div class="sub" id="home-class"></div><h1 id="home-hello">嗨</h1></div>
+      <div class="chip-streak" id="home-streak" style="display:none"></div>
     </div>
     <div id="daily-tasks-container"></div>
-    <div id="missed-tasks-section" style="display:none;margin-bottom:12px">
-      <div class="flex gap8 mb8" style="justify-content:space-between;align-items:center">
-        <h3>⚠️ 未完成的任務</h3>
-        <span class="tag tag-a" id="missed-count"></span>
-      </div>
-      <div id="missed-tasks-list"></div>
-    </div>
-    <div id="review-schedule-section"></div>
     <div id="overdue-review-section"></div>
-    <h3>課程進度</h3>
-    <div class="card" id="course-list"><div class="loading">載入中...</div></div>
+    <div class="trio">
+      <div><div class="k">已學會</div><div class="v num" id="h-learned">0</div><div class="k">共 <span id="h-total">0</span> 字</div></div>
+      <div><div class="k">班級排名</div><div class="v num" id="h-rank">-</div><div class="k" id="h-rank-of">&nbsp;</div></div>
+      <div><div class="k">本週完成</div><div class="v num"><span id="h-week">0</span><small> 天</small></div><div class="k">週一到今天</div></div>
+    </div>
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+        <div style="font-size:15px;font-weight:700" id="home-course-name">課程進度</div>
+        <button type="button" class="linkbtn" id="home-course-all" onclick="toggleCourseList()"></button>
+      </div>
+      <div class="bar" style="margin-top:10px"><div id="home-course-bar" style="width:0%"></div></div>
+      <div style="margin-top:6px;font-size:12px;color:var(--muted)" id="home-course-note"></div>
+      <div id="course-list" style="display:none;margin-top:12px"></div>
+    </div>
+    <div id="missed-tasks-section" style="display:none"><span id="missed-count"></span><div id="missed-tasks-list"></div></div>
+  </div>
+
+  <div id="t-practice" style="display:none">
+    <div class="stu-head"><div><div class="sub">不算進每日任務，想練就練</div><h1>練習</h1></div></div>
+    <button type="button" class="rowcard" onclick="stuTab('study')">
+      <span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="13" height="14" rx="2"/><path d="M8 3h10a2 2 0 0 1 2 2v12"/></svg></span>
+      <span style="flex:1"><div class="t">字卡</div><div class="d">照課程翻字卡，聽發音、看例句</div></span>
+      <svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <button type="button" class="rowcard" onclick="stuTab('quiz')">
+      <span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span>
+      <span style="flex:1"><div class="t">自由測驗</div><div class="d">自己選課程、題數和題型</div></span>
+      <svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <button type="button" class="rowcard" onclick="stuTab('grammar')">
+      <span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14M5 12h9M5 19h14"/></svg></span>
+      <span style="flex:1"><div class="t">文法</div><div class="d">老師出的文法題組</div></span>
+      <svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="panel">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span class="rowcard" style="padding:0;margin:0;width:auto;cursor:default"><span class="ic warm"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l6 6-9 9-4 1 1-4z"/><path d="M4 20l3-3"/></svg></span></span>
+        <div style="flex:1"><div style="font-size:15px;font-weight:700">打怪</div><div style="font-size:13px;color:var(--muted)">答對打怪、答錯扣血，一次 15 個字。純練習，不加積分</div></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <select id="battle-course" class="mb0" style="flex:1" aria-label="打怪的課程"></select>
+        <button type="button" class="btn btn-p" onclick="startBattlePractice()">開始</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="t-me" style="display:none">
+    <div class="me-card">
+      <div class="avatar" id="stu-avatar">王</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:19px;font-weight:700" id="stu-name">-</div>
+        <div style="font-size:13px;color:var(--muted)"><span id="stu-id"></span> · <span id="stu-class"></span></div>
+      </div>
+      <div style="text-align:right"><div class="num" style="font-size:24px;color:var(--brand-d)" id="stu-score">0</div><div style="font-size:12px;color:var(--muted)">積分</div></div>
+    </div>
+    <button type="button" class="rowcard" onclick="stuTab('rank')"><span style="flex:1"><div class="t">排名</div><div class="d">班級和全校的積分排行</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="rowcard" onclick="stuTab('badges')"><span style="flex:1"><div class="t">成就</div><div class="d">已經解鎖的徽章</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div id="review-schedule-section"></div>
+    <button type="button" class="rowcard" onclick="changeMyPassword()"><span style="flex:1"><div class="t">修改密碼</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="rowcard" onclick="logout()"><span style="flex:1"><div class="t" style="color:var(--danger)">登出</div></span></button>
   </div>
 
   <div id="t-study" style="display:none">
@@ -5887,8 +5860,6 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
     </div>
     <div class="flex gap8" style="justify-content:center;margin-bottom:8px">
       <button class="btn" onclick="studyNav(-1)">← 上一個</button>
-      <button class="btn btn-p" onclick="markKnown()">認識 ✓</button>
-      <button class="btn" id="forgot-btn" onclick="markForgot()" style="display:none;background:var(--dl);color:var(--danger);border-color:var(--danger)">忘記 ✗</button>
       <button class="btn" onclick="studyNav(1)">下一個 →</button>
     </div>
     <div class="flex gap8" style="justify-content:center;margin-bottom:12px">
@@ -5942,10 +5913,11 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 
   <div id="t-rank" style="display:none">
     <div class="card mb12" style="background:var(--brand-l);border-color:var(--brand-l)">
-      <div class="bold text-sm mb8" style="color:var(--brand-d)">💡 積分規則說明</div>
+      <div class="bold text-sm mb8" style="color:var(--brand-d)">積分怎麼算</div>
       <div style="font-size:13px;color:var(--brand-d);line-height:1.8">
-        ・測驗答對 1 題 <b>+10 分</b><br>
-        ・每日任務測驗答對 1 題 <b>+10 分</b><br>
+        ・每日任務測驗，第一次作答就答對 1 題 <b>+10 分</b>（訂正不再加分）<br>
+        ・自由測驗答對 1 題 <b>+10 分</b>，一天最多 100 分<br>
+        ・打怪是純練習，不加分<br>
         ・完成一個課程所有單字 <b>+50 分</b>
       </div>
     </div>
@@ -6011,6 +5983,13 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
       <button class="btn" style="width:100%;color:var(--danger);border-color:var(--danger);font-size:13px" onclick="clearAllNotebook(this)">全部移出複習本</button>
     </div>
   </div>
+
+  <nav class="stu-nav" id="stu-nav" aria-label="主選單"><div>
+    <button type="button" data-g="home" class="active" onclick="stuTab('home')"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>今日</button>
+    <button type="button" data-g="practice" onclick="stuTab('practice')"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>練習</button>
+    <button type="button" data-g="book" onclick="stuTab('book')"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>單字本</button>
+    <button type="button" data-g="me" onclick="stuTab('me')"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>我的</button>
+  </div></nav>
 </div>
 
 <!-- ADMIN -->
