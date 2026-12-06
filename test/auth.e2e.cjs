@@ -38,7 +38,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const login = async (id, pw) => { await page.fill('#login-id', id); await page.fill('#login-pw', pw); await page.click('#s-login button.btn-p'); };
   const waitScreen = id => page.waitForFunction(i => document.querySelector('.screen.active')?.id === i, id, { timeout: 5000 });
   const go = tab => page.evaluate(x => window.adminTab(x), tab);
-  const step = async (name, fn) => { await fn(); console.log('  ✓ ' + name); };
+  const step = async (name, fn) => {
+    try { await fn(); console.log('  ✓ ' + name); }
+    catch (e) { console.log('  ✗ ' + name + '\n    任務畫面：' + (await page.evaluate(() => document.getElementById('s-task')?.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(() => ''))); throw e; }
+  };
 
   await page.goto('https://vm.test/');
   await step('未登入停在登入頁', async () => assert.equal(await active(), 's-login'));
@@ -90,44 +93,137 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await step('登出回到登入頁', async () => { await page.evaluate(() => window.logout()); await waitScreen('s-login'); });
 
-  await step('學生登入看到主頁與今日任務', async () => {
+  const W = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words);
+  const tk = sel => page.locator('#s-task ' + sel);
+  // 回答目前這一題。right=false 時故意答錯
+  const answer = async (right) => {
+    const words = Object.values(await W());
+    if (await tk('.tk-opt').count()) {
+      const en = await tk('.tk-qw h1').textContent(); const zh = words.find(w => w.en === en).zh;
+      if (right) await tk(`.tk-opt span:text-is("${zh}")`).click();      // 完全相同才算（「字1」不能點到「字11」）
+      else await tk('.tk-opt').filter({ hasNotText: zh }).first().click();
+    } else {
+      const zh = await tk('.tk-qw h1').textContent(); const en = words.find(w => w.zh === zh).en;
+      await tk('#tk-fill').fill(right ? en.toUpperCase() : 'zzz'); await tk('#tk-fill').press('Enter');
+    }
+    if (right) { await page.waitForFunction(() => document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了')); await page.waitForFunction(() => !document.querySelector('#tk-sheet.ok')); }   // 答對會自動跳下一題
+    else { await page.waitForFunction(() => document.querySelector('#tk-sheet.no')?.textContent.includes('答錯了')); await tk('#tk-next').click(); }
+  };
+  await step('學生登入看到今日分頁與今日任務', async () => {
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.equal(await page.textContent('#stu-name'), '王 小明');
-    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '#1');
-    await page.waitForFunction(() => document.getElementById('daily-tasks-container').textContent.includes('5 個單字'));
+    assert.equal(await page.textContent('#home-hello'), '嗨，王 小明');
+    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '1');
+    const hero = await page.textContent('#daily-tasks-container');
+    assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
+    assert.equal(await page.locator('#stu-nav button').count(), 4);
     assert.ok((await S()).vm_rank.bhcs00001);
   });
-  await step('自由考核答對一題：積分與排名摘要同步', async () => {
-    await page.click('#s-student .tab:has-text("考核")'); await page.click('button:has-text("開始考核")');
+  await step('自由測驗答對一題：加分、排名同步，但不會把字標成已學會', async () => {
+    await page.click('#stu-nav button:has-text("練習")'); await page.click('#t-practice .rowcard:has-text("自由測驗")');
+    assert.equal(await page.textContent('#stu-sub-title'), '自由測驗');
+    await page.click('button:has-text("開始考核")');
     const en = await page.textContent('#q-word');
-    const zh = await page.evaluate(e => Object.values(window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words).find(w => w.en === e).zh, en);
+    const zh = Object.values(await W()).find(w => w.en === en).zh;
     await page.click(`.quiz-opt:text-is("${zh}")`);
     await page.waitForFunction(() => document.getElementById('q-options').textContent.includes('答對了'));   // 對錯有文字，不只靠顏色
     await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001.score === 10);
-    const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10); assert.equal(s.vm_rank.bhcs00001.learned, 1);
+    const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10);
+    assert.equal(Object.keys(s.vm_users.bhcs00001.known || {}).length, 0);      // 以前會標成已學會，讓每日新字往後跳
+    assert.equal(s.vm_users.bhcs00001.practice.pts, 10);
+  });
+  await step('自由測驗一天最多 100 分', async () => {
+    await page.evaluate(async () => { for (let i = 0; i < 12; i++) await window.__vmTest.updateScore('w0', true); });
+    assert.equal((await S()).vm_users.bhcs00001.score, 100);
   });
   await step('排名頁只用摘要資料', async () => {
-    await page.click('#s-student .tab:has-text("排名")');
-    await page.waitForFunction(() => document.getElementById('rank-list').textContent.includes('王 小明') && document.getElementById('rank-list').textContent.includes('10 分'));
+    await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("排名")');
+    await page.waitForFunction(() => document.getElementById('rank-list').textContent.includes('王 小明') && document.getElementById('rank-list').textContent.includes('100 分'));
+    await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
   });
-  await step('每日任務可以開始背誦', async () => {
-    await page.click('#s-student .tab:has-text("主頁")');
-    await page.click('#daily-tasks-container button');
-
-    await page.waitForFunction(() => /word\d+/.test(document.getElementById('study-en')?.textContent || ''));
+  await step('每日任務：背誦（還不熟的字會再出現一次）', async () => {
+    await page.click('#stu-nav button:has-text("今日")');
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(() => /word\d+/.test(document.querySelector('#s-task .tk-en')?.textContent || ''));
+    assert.ok((await tk('.tk-card').textContent()).includes('新單字'));
+    const first = await tk('.tk-en').textContent();
+    await tk('button:has-text("還不熟")').click();
+    for (let i = 0; i < 4; i++) await tk('button:has-text("記住了")').click();
+    assert.equal(await tk('.tk-en').textContent(), first);                        // 排到最後再出現
+    assert.ok((await tk('.tk-card').textContent()).includes('再看一次'));
+    assert.equal(await tk('.tk-zh').count(), 0);                                  // 第二次先遮住意思
+    await tk('.tk-reveal').click(); assert.equal(await tk('.tk-zh').count(), 1);
+    await tk('button:has-text("記住了")').click();
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('接著測驗 5 題'));
+    const d = (await S()).vm_users.bhcs00001.daily_progress; const k = Object.keys(d)[0];
+    assert.ok(d[k].studyDone && !d[k].quizDone && d[k].doneIds.length === 5 && d[k].forgotIds.length === 1, JSON.stringify(d));
+    globalThis.__studyForgot = d[k].forgotIds[0];
   });
-  await step('測驗或結果畫面蓋掉背誦分頁後，切回背誦與重新登入都正常', async () => {
-    // 每日測驗、打怪、結果頁都會把背誦分頁整個換掉；模擬任務結束後的結果畫面
-    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div>今日任務完成 ✓</div>'; });
-    await page.click('#s-student .tab:has-text("排名")');
-    await page.click('#s-student .tab:has-text("背誦")');
+  await step('背完離開再回來：直接接測驗，不用重背', async () => {
+    await tk('.tk-x').click();
+    await page.waitForFunction(() => document.getElementById('s-task').style.display === 'none');
+    assert.ok((await page.textContent('#daily-tasks-container')).includes('字卡背完了，接著測驗'));
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('字卡已經背完了'));
+    await tk('button:has-text("開始測驗")').click();
+  });
+  await step('每日任務：測驗答錯 2 題 → 只訂正那 2 個字 → 完成', async () => {
+    const wrongWords = [];
+    for (let i = 0; i < 5; i++) {
+      if (i < 2) { const h = await tk('.tk-qw h1').textContent(); const w = Object.values(await W()).find(x => x.en === h || x.zh === h); wrongWords.push(w.id); }
+      await answer(i >= 2);
+      if (i === 2) {   // 作答到一半重新整理：已答的題目要留著
+        await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
+        await page.evaluate(() => { window.taskExit(); }); await page.click('#daily-tasks-container .go');
+        await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
+      }
+    }
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('5 題答對 3 題'));
+    const fix = await tk('.tk').textContent();
+    assert.ok(fix.includes('剩 2 個字要訂正') && fix.includes('開始訂正（2 題）') && (fix.includes('選成「') || fix.includes('拼成 zzz')), fix);
+    assert.equal((await S()).vm_users.bhcs00001.score, 100);                     // 還沒完成：不加分
+    await tk('button:has-text("開始訂正")').click();
+    await answer(false);                                                          // 訂正又錯：同一題再來一次，不加分
+    await answer(true); await answer(true);
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
+    const res = await tk('.tk').textContent();
+    assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('明天會複習的字'), res);
+    const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
+    assert.equal(u.score, 130);                                                   // 只算第一次作答：3 題 × 10
+    assert.ok(d.quizDone && d.finalPct === 60 && d.retries === 2 && d.quizCorrect === 3, JSON.stringify(d));
+    assert.equal(Object.keys(u.known).length, 5);
+    const [d1, d2] = await page.evaluate(() => [1, 2].map(n => window.__vmTest.dayShift(window.__vmTest.todayStr(), n)));
+    const again = new Set([...wrongWords, globalThis.__studyForgot]);
+    assert.equal(Object.keys(u.sr).length, 5);
+    for (const [key, v] of Object.entries(u.sr)) {                               // 答錯或「還不熟」的字明天複習，其餘隔兩天
+      const weak = again.has(key.split('_').pop());
+      assert.equal(v.level, weak ? 0 : 1, key); assert.equal(v.nextDate, weak ? d1 : d2, key);
+    }
+    for (const id of wrongWords) assert.ok(u.notebook.includes(id));              // 答錯的字進複習本
+    const rk = (await S()).vm_rank.bhcs00001; assert.equal(rk.score, 130); assert.equal(rk.learned, 5);
+    await tk('button:has-text("回到今日")').click();
+    await page.waitForFunction(() => document.getElementById('daily-tasks-container').textContent.includes('今天的任務完成了'));
+    assert.ok((await page.textContent('#home-streak')).includes('連續 1 天'));
+    assert.equal(await page.textContent('#h-learned'), '5');
+  });
+  await step('打怪是自由練習：不加積分、不動每日紀錄', async () => {
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("開始")');
+    await page.waitForFunction(() => !!document.getElementById('bt-arena'));
+    assert.equal(await page.textContent('#stu-sub-title'), '打怪');
+    await page.evaluate(() => window.__vmTest.finishBattle());
+    await page.waitForFunction(() => document.getElementById('t-study').textContent.includes('全部打倒了'));
+    assert.equal(await page.locator('#bt-arena').count(), 0);
+    assert.equal((await S()).vm_users.bhcs00001.score, 130);
+  });
+  await step('打怪或結果畫面蓋掉字卡分頁後，切回字卡與重新登入都正常', async () => {
+    await page.evaluate(() => { window.stuTab('rank'); window.stuTab('study'); });
     await page.waitForFunction(() => !!document.getElementById('study-course') && /word\d+/.test(document.getElementById('study-en').textContent));
-    // 測驗做到一半則不能被換掉
-    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div id="dq-question-card">題目</div>'; });
-    await page.click('#s-student .tab:has-text("排名")'); await page.click('#s-student .tab:has-text("背誦")');
-    assert.equal(await page.textContent('#t-study'), '題目');
+    // 打怪打到一半則不能被換掉
+    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div id="bt-arena">打怪中</div>'; window.stuTab('rank'); window.stuTab('study'); });
+    assert.equal(await page.textContent('#t-study'), '打怪中');
     // 留著被蓋掉的狀態登出再登入：以前會出現「Cannot set properties of null」
-    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div>今日任務完成 ✓</div>'; });
+    await page.evaluate(() => { document.getElementById('t-study').innerHTML = '<div>全部打倒了</div>'; });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.ok(!(await page.textContent('#login-err')).includes('Cannot'));
@@ -141,7 +237,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
   });
   await step('學生改密碼：舊密碼錯誤被擋，正確後生效', async () => {
-    await page.click('button:has-text("改密碼")');
+    await page.evaluate(() => window.stuTab('me')); await page.click('#t-me .rowcard:has-text("修改密碼")');
     await page.fill('#cp-old', 'nope'); await page.fill('#cp-new', 'newpass1'); await page.fill('#cp-new2', 'newpass1'); await page.click('#cp-save');
     await page.waitForFunction(() => document.getElementById('cp-msg').textContent.includes('目前的密碼不正確'));
     await page.fill('#cp-old', 'abc123'); await page.click('#cp-save');
@@ -167,7 +263,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await page.textContent('#admin-role-tag'), '老師');
     // 一進來就是「今日」，班級選單只有自己負責的班
     await page.waitForFunction(() => document.getElementById('at-today').textContent.includes('王 小明'));
-    assert.match(await page.textContent('#at-today'), /0\s*\/ 1 人完成/);
+    assert.match(await page.textContent('#at-today'), /1\s*\/ 1 人完成/);   // 學生前面已經做完今天的任務
     assert.deepEqual(await page.$$eval('#admin-class-select option', o => o.map(x => x.value)), ['國中-國一']);
     // 設定底下沒有「帳號」，硬切也進不去
     await page.click('#admin-tab-bar .tab[data-group="manage"]');
@@ -239,7 +335,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'newpass1'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
     await login('bhcs00001', 'reset999'); await waitScreen('s-student');
-    assert.equal(await page.textContent('#stu-score'), '10');
+    assert.equal(await page.textContent('#stu-score'), '130');
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('被重設前的舊登入對不回帳號', async () => {
