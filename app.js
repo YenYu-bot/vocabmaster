@@ -580,6 +580,7 @@ window.logout = async function() {
   resetSession();
 };
 function resetSession() {
+  teacherTodayView=null; teacherTodaySwitching=null; document.getElementById('teacher-today-detail')?.close();
   battleMode=false; clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
   pendingQuizAnswer=null; resetQuiz();
   taskClose(); ensureStudyTab(true);
@@ -633,7 +634,7 @@ function showScreen(id) {
 }
 
 // ── load data ─────────────────────────────────────────────────
-async function loadAllForClass(cid) {
+async function loadAllForClass(cid, initializeSettings=true) {
   const [cs, ws, settingsDoc, planDoc] = await Promise.all([
     getAll('courses'), getAll('words'),
     getOne('class_settings', cid),
@@ -657,10 +658,10 @@ async function loadAllForClass(cid) {
   });
   if (settingsDoc) {
     APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0 };
-    if (!settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
+    if (initializeSettings && !settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
   } else {
     const init = { dailyLimit:20, newWordsPerDay:20, startDate:todayStr(), reviewCap:20 };
-    if (CU.role === 'admin') setOne('class_settings', cid, init).catch(()=>{});   // 學生端只用預設值，不寫入
+    if (initializeSettings && CU.role === 'admin') setOne('class_settings', cid, init).catch(()=>{});   // 學生端只用預設值，不寫入
     APP_SETTINGS = init;
   }
   APP_SETTINGS.todayPlan = planDoc||null;
@@ -2974,15 +2975,19 @@ window.adminNav = function(g) {
   adminTab(keep);
 };
 window.adminTab=function(t){
+  if(teacherTodaySwitching) return;
   if(t==='accounts'&&!isSuper()) t='settings';
   ADMIN_TAB=t;
+  const teacherToday=t==='today'&&!isSuper();
+  document.getElementById('s-admin').classList.toggle('teacher-today-active',teacherToday);
+  if(!teacherToday) document.getElementById('teacher-today-detail')?.close();
   const g=adminGroupOf(t), subs=adminTabsOf(g);
   document.querySelectorAll('#admin-tab-bar .tab').forEach(x=>x.classList.toggle('active',x.dataset.group===g));
   const sub=document.getElementById('admin-sub-bar');
   sub.style.display=subs.length>1?'flex':'none';
   sub.innerHTML=subs.length>1?subs.map(([k,label])=>`<div class="seg${k===t?' active':''}" onclick="adminTab('${k}')">${label}</div>`).join(''):'';
   // 帳號頁和班級清單不分班，其餘都跟著上方選的班級
-  document.getElementById('admin-class-bar').style.display=(t==='accounts'||t==='classes')?'none':'flex';
+  document.getElementById('admin-class-bar').style.display=(t==='accounts'||t==='classes'||teacherToday)?'none':'flex';
   ADMIN_SECTIONS.forEach(n=>{
     const el2=document.getElementById('at-'+n);if(el2)el2.style.display=n===t?'block':'none';
   });
@@ -3022,20 +3027,28 @@ function fillAdminClassSelect() {
 }
 // 切換目前班級並重畫現在這一頁。rerender=false 時只切換不重畫（登入時用）
 window.setAdminClass = async function(cid, rerender = true) {
-  const cls = ALL_CLASSES.find(c => c.id === cid);
-  if (!cls) return;
-  CURRENT_CLASS = cls;
-  try { localStorage.setItem('vm_admin_class', cid); } catch { /* 只是記住上次看的班，存不了無妨 */ }
+  const cls=adminClassOptions().find(c=>c.id===cid);
+  if(!cls) return;
+  const previous=CURRENT_CLASS;
+  CURRENT_CLASS=cls;
   // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
   const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
   if (sel0) { sel0.value = cid; sel0.disabled = true; }
   if (pane && rerender) { pane.style.opacity = '.35'; pane.style.pointerEvents = 'none'; }
-  try { await loadAllForClass(cid); }
+  try { await loadAllForClass(cid,isSuper()); }
+  catch(e){
+    if(CURRENT_CLASS===cls){
+      CURRENT_CLASS=previous;
+      if(sel0) sel0.value=previous?.id||'';
+    }
+    throw e;
+  }
   finally {
-    if (sel0) sel0.disabled = adminClassOptions().length < 2;
+    if (sel0 && CU) sel0.disabled = adminClassOptions().length < 2;
     if (pane) { pane.style.opacity = ''; pane.style.pointerEvents = ''; }
   }
   if (CURRENT_CLASS?.id !== cid) return;        // 載入途中又換了別班
+  try { localStorage.setItem('vm_admin_class',cid); } catch {}
   const lbl = document.getElementById('at-class-label'); if (lbl) lbl.textContent = classLabel(cls);
   const sel = document.getElementById('admin-class-select'); if (sel) sel.value = cid;
   if (rerender) adminTab(ADMIN_TAB);
@@ -3073,6 +3086,7 @@ function todayNote(r, cid) {
   return r.u.joinDate === todayStr() ? '今天第一次登入' : '';
 }
 async function renderToday() {
+  if(!isSuper()) return renderTeacherToday();
   const box = document.getElementById('at-today');
   if (!CURRENT_CLASS) {
     box.innerHTML = `<div class="card" style="text-align:center;padding:28px 16px">
@@ -3139,7 +3153,8 @@ async function renderToday() {
 }
 window.copyTodoNames = async function() {
   const btn = document.getElementById('today-copy');
-  try { await navigator.clipboard.writeText(window._todayTodo || ''); if (btn) { btn.textContent = '✓ 已複製'; setTimeout(() => { btn.textContent = '複製名單'; }, 1500); } }
+  const original=btn?.textContent||'複製名單';
+  try { await navigator.clipboard.writeText(window._todayTodo || ''); if (btn) { btn.textContent = '已複製'; setTimeout(() => { btn.textContent = original; }, 1500); } }
   catch { prompt('複製下面這段文字：', window._todayTodo || ''); }
 };
 window.openStudentFromToday = async function(id) {
@@ -3147,6 +3162,126 @@ window.openStudentFromToday = async function(id) {
   const u = (window._cachedUsers || []).find(x => x.id === id) || await getOne('users', id);
   if (u) showStudentDetail(u);
 };
+
+// 老師工作台只呈現目前班級；導覽不讀排名，也不要求變更規則。
+let teacherTodayView=null, teacherTodaySwitching=null;
+const TEACHER_BADGES={
+  done:'今日任務已完成',
+  studied:'已背完，還沒收到測驗結果',
+  partial:'已收到部分進度',
+  unseen:'尚無學生紀錄',
+  waiting:'尚未收到今日進度',
+  none:'今日無任務',
+};
+function teacherTaskEvidence(u,dp,today,validIds,ordered,cid){
+  if(dp?.quizDone) return 'done';   // 0% 仍可能完成訂正，不可當成未完成
+  if(dp?.studyDone) return 'studied';
+  if(dp?.doneIds?.length||dp?.quizStarted) return 'partial';
+  if(!validIds.size) return 'none';
+  if(!u) return 'unseen';
+  // 學生可能已用完新字。只在有完整基礎資料、沒有今日到期複習、也沒有手動指定時判定無任務。
+  if(u.known && u.sr && !Array.isArray(u.known) && typeof u.known==='object' && !Array.isArray(u.sr) && typeof u.sr==='object'){
+    const plan=APP_SETTINGS.todayPlan?.wordIds;
+    const cap=Math.max((APP_SETTINGS.newWordsPerDay||20)*3,60);
+    const manual=Array.isArray(plan)&&plan.length>0;
+    const hasReview=[...validIds].some(w=>(u.sr[cid+'_'+w]||u.sr[w])?.nextDate===today);
+    const hasNew=manual ? plan.slice(0,cap).some(w=>validIds.has(w)) : !u.known[ordered.at(-1)];
+    if(!hasReview && !hasNew) return 'none';
+  }
+  return 'waiting';
+}
+async function renderTeacherToday(reload=false){
+  const box=document.getElementById('at-today');
+  const owner=CU, cls=CURRENT_CLASS, today=todayStr();
+  document.getElementById('teacher-today-detail').close();
+  window._todayTodo='';
+  const v={owner,cls,today,filter:'todo',rows:null,loading:true};
+  teacherTodayView=v; paintTeacherToday(v);
+  if(!cls){v.loading=false;paintTeacherToday(v);return;}
+  const current=()=>teacherTodayView===v && CU===owner && CURRENT_CLASS===cls && ADMIN_TAB==='today';
+  const read=async(key,collection)=>{
+    if(!reload && window[key] && Date.now()-window[key+'Time']<60000) return {rows:window[key],time:window[key+'Time']};
+    return {rows:await getAll(collection),time:Date.now()};
+  };
+  try{
+    const [a,u]=await Promise.all([read('_cachedAccounts','accounts'),read('_cachedUsers','users')]);
+    if(!current()) return;
+    const accounts=window._cachedAccounts=a.rows, users=window._cachedUsers=u.rows;
+    window._cachedAccountsTime=a.time; window._cachedUsersTime=u.time;
+    const byId=new Map(users.map(u=>[u.id,u])), validIds=new Set(AW.map(w=>w.id));
+    const seen=new Set(), ordered=[];
+    for(const w of AW){if(!seen.has(w.en)){seen.add(w.en);ordered.push(w.id);}}
+    v.rows=accounts.filter(a=>a.role==='student' && Array.isArray(a.classes) && a.classes.includes(cls.id)).map(a=>{
+      const u=byId.get(a.id),dp=u?.daily_progress?.[cls.id+'_'+today];
+      return {name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id)};
+    });
+    v.rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
+    v.courses=AC.length;v.words=AW.length;
+  }catch{if(current()) v.error=true;}
+  if(current()){v.loading=false;paintTeacherToday(v);}
+}
+function paintTeacherToday(v){
+  const box=document.getElementById('at-today'), cls=v.cls, rows=v.rows||[];
+  const opts=adminClassOptions();
+  const chips=opts.map((c,i)=>`<button type="button" data-class="${i}" aria-pressed="${c.id===cls?.id}">${esc(classLabel(c))}</button>`).join('');
+  const todo=rows.filter(r=>r.status!=='done'&&r.status!=='none');
+  const done=rows.filter(r=>r.status==='done');
+  const noTask=rows.length-todo.length-done.length, total=done.length+todo.length;
+  const shown=v.filter==='all'?rows:v.filter==='done'?done:todo;
+  window._todayTodo=todo.length?`${classLabel(cls)} ${v.today} 待追蹤（${todo.length} 人）：${todo.map(r=>r.name).join('、')}`:'';
+  box.innerHTML=`<section class="tw">
+    <header class="tw-heading"><p>老師工作台 · ${v.today}</p><h1>今天，哪些學生需要跟進？</h1><div>選班後看名單，點學生就能查看已同步的紀錄。</div></header>
+    <div class="tw-grid">
+      <aside class="tw-panel tw-classes"><h2>我的班級</h2><div class="tw-class-list" aria-label="班級">${chips||'<p>尚未分派班級</p>'}</div><p>未收到進度不代表學生沒有作答。未安排任務不算未完成。</p></aside>
+      <section class="tw-content" aria-label="班級工作台">
+      ${v.switchError?'<div class="tw-panel" role="status">切換失敗，仍顯示原班級。請再點一次要看的班。</div>':''}
+      ${!cls?'<div class="tw-panel"><h2>還沒有分派給你的班級</h2><p>請主管到「設定 → 帳號」分派負責的班級。</p></div>':
+        v.loading?'<div class="tw-panel" role="status">正在讀取班級名單…</div>':
+        v.error?'<div class="tw-panel" role="status">查不到這個班的名單或進度，請重試。<button type="button" data-refresh>重新讀取</button></div>':
+        `<div class="tw-cover"><p>${esc(classLabel(cls))} · 今日概況</p>
+        <h2>${!rows.length?'這班還沒有學生':total?`${done.length} / ${total} 人完成`:'今天沒有待完成的任務'}</h2>
+        <div class="tw-stats"><div><strong>${todo.length}</strong><span>待追蹤</span></div><div><strong>${done.length}</strong><span>已完成</span></div><div><strong>${noTask}</strong><span>無任務</span></div></div>
+        <p class="tw-meta">${v.courses} 個課程、${v.words} 個單字${total>0?' · 只把今日有任務的學生計入完成率':''}</p></div>
+        <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
+          <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
+          ${v.filter==='todo'&&todo.length?'<button type="button" id="today-copy" class="tw-copy" onclick="copyTodoNames()">複製待追蹤名單</button>':''}
+          <div class="tw-list">${shown.length?shown.map(r=>`<button type="button" class="tw-row" data-row="${rows.indexOf(r)}"><span class="tw-avatar" aria-hidden="true">${esc(r.name[0])}</span><strong>${esc(r.name)}</strong><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></button>`).join(''):`<p class="tw-meta">${!rows.length?'請主管建立或分派學生帳號。':v.filter==='done'?'還沒有完成紀錄。':'目前沒有待追蹤的學生。可切到「全班」查看。'}</p>`}</div>
+        </div>`}
+      </section>
+    </div></section>`;
+  box.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{v.filter=b.dataset.filter;paintTeacherToday(v);box.querySelector('[data-filter][aria-pressed="true"]')?.focus();});
+  box.querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>openTeacherTodayDetail(v,rows[Number(b.dataset.row)],b));
+  box.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=()=>renderTeacherToday(true));
+  box.querySelectorAll('[data-class]').forEach(b=>b.onclick=async()=>{
+    const choice=opts[Number(b.dataset.class)];
+    if(!choice||choice===cls||teacherTodayView!==v||teacherTodaySwitching) return;
+    teacherTodaySwitching=v;
+    box.querySelectorAll('button').forEach(el=>el.disabled=true);
+    box.querySelector('.tw-content').innerHTML='<div class="tw-panel" role="status">正在切換班級…</div>';
+    try{await setAdminClass(choice.id,false);}
+    catch{v.switchError=true;}
+    finally{
+      if(teacherTodaySwitching===v) teacherTodaySwitching=null;
+    }
+    if(teacherTodayView!==v||CU!==v.owner||ADMIN_TAB!=='today') return;
+    if(v.switchError && CURRENT_CLASS===cls){paintTeacherToday(v);return;}
+    adminTab('today');
+  });
+}
+function openTeacherTodayDetail(v,r,button){
+  if(!r||teacherTodayView!==v||CU!==v.owner||CURRENT_CLASS!==v.cls) return;
+  const d=document.getElementById('teacher-today-detail');
+  const done=r.status==='done', studied=done||r.status==='studied';
+  const score=done&&typeof r.dp?.finalPct==='number'&&Number.isFinite(r.dp.finalPct)?` · 首次答對率 ${r.dp.finalPct}%`:'';
+  d.innerHTML=`<div class="tw-detail-top"><div><p>${esc(classLabel(v.cls))} · ${v.today}</p><h2 id="tw-detail-name" tabindex="-1">${esc(r.name)}</h2></div><button type="button" data-close>關閉</button></div>
+   <p><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></p>
+   <dl><div><dt>背誦</dt><dd>${studied?'已完成':r.status==='none'?'今日無任務':r.dp?.doneIds?.length?'收到部分紀錄':'尚未收到完成紀錄'}</dd></div>
+   <div><dt>測驗與訂正</dt><dd>${done?'任務已完成'+score:r.status==='none'?'今日無任務':'尚未收到完成紀錄'}</dd></div></dl>
+   <button type="button" data-back>回到名單</button>`;
+  d.onclose=()=>{if(button.isConnected) button.focus();};
+  d.querySelectorAll('button').forEach(b=>b.onclick=()=>d.close());
+  d.showModal(); d.querySelector('h2').focus();
+}
 
 // ── account management ────────────────────────────────────────
 async function renderAdminNotifications(){
