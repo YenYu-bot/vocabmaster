@@ -151,7 +151,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('自由測驗答對一題：加分、排名同步，但不會把字標成已學會', async () => {
     await page.click('#stu-nav button:has-text("練習")'); await page.click('#t-practice .rowcard:has-text("自由測驗")');
     assert.equal(await page.textContent('#stu-sub-title'), '自由測驗');
-    await page.click('button:has-text("開始考核")');
+    await page.click('#quiz-start');
     const en = await page.textContent('#q-word');
     const zh = Object.values(await W()).find(w => w.en === en).zh;
     await page.click(`.quiz-opt:text-is("${zh}")`);
@@ -346,6 +346,143 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.ok(!(await page.textContent('#login-err')).includes('Cannot'));
   });
+  await step('新版練習：手機和桌機字卡可用鍵盤翻面，不改學習紀錄', async () => {
+    const before=structuredClone((await S()).vm_users.bhcs00001);
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("字卡")');
+    const flip=page.getByRole('button',{name:'顯示中文'});
+    assert.match(await page.textContent('#study-progress'),/^1 \/ 12$/);
+    assert.equal(await page.locator('#study-prev').isDisabled(),true);
+    await flip.focus(); await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#study-front').isVisible(),false);
+    assert.match(await page.locator('#study-zh').innerText(),/^字\d+$/);
+    assert.equal(await page.getByRole('button',{name:'回到英文'}).getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'下一張'}).click();
+    assert.match(await page.textContent('#study-progress'),/^2 \/ 12$/);
+    assert.equal(await page.locator('#study-back').isVisible(),false);
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+      const b=await page.locator('#study-flip').boundingBox();
+      const nav=await page.locator('#stu-nav').boundingBox();
+      assert.ok(b.height>=44 && b.y+b.height<nav.y);
+    }
+    assert.deepStrictEqual((await S()).vm_users.bhcs00001,before);
+    await page.click('#stu-sub button');
+  });
+  await step('新版自由測驗：拼字和選擇可完成；達上限後仍可練習，不動每日任務', async () => {
+    const before=structuredClone((await S()).vm_users.bhcs00001);
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#t-practice button:has-text("自由測驗")');
+    if(await page.locator('#quiz-change').isVisible()) await page.locator('#quiz-change').click();
+    await page.selectOption('#quiz-count','5'); await page.selectOption('#quiz-mode','fill');
+    assert.match(await page.innerText('#quiz-setup-note'),/拼出英文單字/);
+    await page.click('#quiz-start');
+    assert.notEqual(await page.evaluate(()=>document.activeElement.id),'fill-input');
+    const input=page.getByRole('textbox',{name:'英文拼字'});
+    let b=await input.boundingBox(), nav=await page.locator('#stu-nav').boundingBox();
+    assert.ok(b.height>=44 && b.y+b.height<nav.y);
+    for(let i=0;i<5;i++){
+      const answer=(await page.textContent('#q-word')).replace('字','word');
+      await input.fill(i===0?'wrong':answer);
+      await input.press('Enter');
+      await page.waitForSelector('#q-next-btn');
+      assert.match(await page.innerText('#fill-result'),i===0?/答錯了.*word/:/答對了/);
+      if(i===4) assert.equal(await page.textContent('#q-next-btn'),'看結果');
+      await page.click('#q-next-btn');
+    }
+    assert.equal(await page.textContent('#r-correct'),'4/5');
+    assert.equal(await page.textContent('#r-pts'),'+0');
+    const after=(await S()).vm_users.bhcs00001;
+    assert.equal(after.score,before.score);
+    assert.deepStrictEqual(after.known,before.known);
+    assert.deepStrictEqual(after.daily_progress,before.daily_progress);
+    await page.getByRole('button',{name:'回到練習',exact:true}).click();
+    await page.setViewportSize({width:1280,height:900});
+    await page.click('#t-practice button:has-text("自由測驗")'); await page.selectOption('#quiz-mode','mc'); await page.click('#quiz-start');
+    assert.equal(await page.locator('#q-options .quiz-opt').count(),4);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+    await page.click('#stu-sub button');
+  });
+  await step('自由測驗分數與答題：延遲或回應中斷時不能開新輪；重試不重複記錄', async () => {
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("自由測驗")');
+    await page.getByRole('button',{name:'重新選題',exact:true}).click();
+    await page.selectOption('#quiz-mode','mc');
+    await page.click('#quiz-start');
+    const words=Object.values(await W());
+    const question=async()=>{const prompt=await page.textContent('#q-word');return words.find(w=>w.en===prompt);};
+    const a=await question();
+    const original=structuredClone((await S()).vm_users.bhcs00001);
+    await page.evaluate(()=>{window.__FAKE.quizWriteTrap={};});
+    await page.locator('#q-options .quiz-opt').filter({hasNotText:new RegExp('^'+a.zh+'$')}).first().click();
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseQuizWrite==='function');
+    assert.equal(await page.locator('#quiz-change').isDisabled(),true);
+    assert.match(await page.innerText('#quiz-save-status'),/正在儲存/);
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#stu-sub button');
+    assert.equal(await page.locator('#quiz-game').isVisible(),true);
+    assert.equal(await page.locator('#q-next-btn').isVisible(),false);
+    assert.deepStrictEqual((await S()).vm_users.bhcs00001.quiz_stats,original.quiz_stats);
+    await page.evaluate(()=>{const f=window.__FAKE;f.releaseQuizWrite();delete f.releaseQuizWrite;});
+    await page.waitForSelector('#q-next-btn');
+    const saved=(await S()).vm_users.bhcs00001;
+    assert.equal(saved.quiz_stats[a.id].attempts,(original.quiz_stats[a.id]?.attempts||0)+1);
+    assert.ok(saved.notebook.includes(a.id));
+
+    await page.getByRole('button',{name:'重新選題',exact:true}).click();
+    await page.click('#quiz-start');
+    const b=await question();
+    // On a new Taipei date the first answer is eligible for points again.
+    await page.clock.setFixedTime(new Date(Date.now()+86400000));
+    await page.evaluate(()=>{window.__FAKE.quizWriteTrap={dropAck:true};});
+    await page.locator('#q-options .quiz-opt').filter({hasText:new RegExp('^'+b.zh+'$')}).click();
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseQuizWrite==='function');
+    await page.evaluate(()=>{const f=window.__FAKE;f.releaseQuizWrite();delete f.releaseQuizWrite;});
+    await page.waitForSelector('#quiz-save-retry');
+    assert.equal(await page.locator('#quiz-change').isDisabled(),true);
+    await page.getByRole('button',{name:'重試儲存'}).click();
+    await page.waitForSelector('#q-next-btn');
+    const after=(await S()).vm_users.bhcs00001;
+    assert.equal(after.quiz_stats[b.id].attempts,(saved.quiz_stats[b.id]?.attempts||0)+1);
+    assert.equal(after.quiz_stats[b.id].correct,(saved.quiz_stats[b.id]?.correct||0)+1);
+    assert.equal(after.quiz_stats[a.id].attempts,saved.quiz_stats[a.id].attempts+(a.id===b.id?1:0));
+    assert.equal(after.score,saved.score+10);
+    assert.equal(after.practice.pts,10);
+    assert.deepStrictEqual(after.daily_progress,saved.daily_progress);
+    await page.clock.setFixedTime(new Date());
+    await page.click('#stu-sub button');
+  });
+  await step('新版文法：鍵盤選題組、答題看解析，結果保留原計分', async () => {
+    const before=(await S()).vm_users.bhcs00001.score;
+    await page.evaluate(()=>{
+      const store=window.__FAKE.stores['[DEFAULT]'];
+      store.vm_grammar_sets={quarter:{name:'動詞練習',desc:'選適合的動詞'},extra:{name:'句型練習'}};
+      store.vm_grammar_questions={
+        a:{setId:'quarter',q:'I　　　happy.',opts:['am','is','are','be'],ans:0,analysis:'I 要配 am。'},
+        b:{setId:'quarter',q:'We　　　ready.',opts:['are','am','is','be'],ans:0,analysis:'We 要配 are。'},
+        c:{setId:'extra',q:'How are you?',opts:['Fine','is','am','be'],ans:0,analysis:'問候用語。'}
+      };
+    });
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#t-practice button:has-text("文法")');
+    const set=page.getByRole('button',{name:/動詞練習.*2 題/});
+    await set.focus(); await page.keyboard.press('Enter');
+    await page.locator('#grammar-opts button').nth(1).click();
+    assert.match(await page.locator('#grammar-quiz-card [role=status]').innerText(),/答錯了.*正確答案[：:].*[\s\S]*解析/);
+    await page.getByRole('button',{name:'下一題',exact:true}).click();
+    await page.locator('#grammar-opts button').first().click();
+    await page.getByRole('button',{name:'看結果',exact:true}).click();
+    assert.equal(await page.textContent('#gr-pct'),'50%'); assert.equal(await page.textContent('#gr-pts'),'+5');
+    assert.match(await page.locator('#grammar-wrong-list').innerText(),/你的答案[\s\S]*正確答案[\s\S]*解析/);
+    await page.waitForFunction(score=>window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.score===score,before+5);
+    await page.setViewportSize({width:1280,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+    await page.getByRole('button',{name:'回到題組列表',exact:true}).click();
+    await set.waitFor({state:"visible"});
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('有人登入失敗卡住時，下一個人仍可登入', async () => {
     // 模擬：學生還登入著（沒按登出），直接換主管登入
     await page.evaluate(() => { document.querySelector('.screen.active').classList.remove('active'); document.getElementById('s-login').classList.add('active'); });
@@ -505,6 +642,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
+    const scoreBeforeReset = String((await S()).vm_users.bhcs00001.score);
     await login('admin', 'adminpw'); await waitScreen('s-admin');
     nextPrompt = 'reset999';
     await page.evaluate(() => window.resetPassword('bhcs00001'));
@@ -513,7 +651,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'newpass1'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
     await login('bhcs00001', 'reset999'); await waitScreen('s-student');
-    assert.equal(await page.textContent('#stu-score'), '130');
+    assert.equal(await page.textContent('#stu-score'), scoreBeforeReset);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('被重設前的舊登入對不回帳號', async () => {

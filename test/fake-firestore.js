@@ -115,11 +115,17 @@ export async function setDoc(r, data, opts) {
   c[r.id] = nw;
 }
 export async function updateDoc(r, data) {
+  const trap = r.col==='vm_users' && data.quiz_stats ? F.quizWriteTrap : null;
+  if(trap){
+    delete F.quizWriteTrap;
+    await new Promise(resolve=>{F.releaseQuizWrite=resolve;});
+  }
   const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
   if (old === undefined) { guard(r.db, 'update', r.col, r.id, data, {}); throw Object.assign(new Error('not-found'), { code: 'not-found' }); }
   const nw = clone({ ...old, ...data });
   guard(r.db, 'update', r.col, r.id, nw, old);
   c[r.id] = nw;
+  if(trap?.dropAck) throw Object.assign(new Error('test: interrupted acknowledgement'),{code:'unavailable'});
 }
 export async function deleteDoc(r) {
   const c = (store(r.db)[r.col] ??= {});

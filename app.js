@@ -331,6 +331,7 @@ let dailyWordIds = new Set(), dailyPhase = 'study';
 let dailyQuizWords = [], dailyQI = 0, dailyQS = 0, dailyQC = 0;
 let wrongWords = [], dailyRetryCount = 0;
 let QW = [], QI = 0, QS = 0, QC = 0;
+let pendingQuizAnswer=null;
 let dailyCorrectIds = []; // track words answered correctly in daily quiz
 
 // ── Battle Mode globals ──────────────────────────────────────
@@ -580,6 +581,7 @@ window.logout = async function() {
 };
 function resetSession() {
   battleMode=false; clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
+  pendingQuizAnswer=null; resetQuiz();
   taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
@@ -827,6 +829,7 @@ const STU_SUB={study:['練習','字卡'],quiz:['練習','自由測驗'],grammar:
 let _stuTab='home', _bookTab='search';
 // 底部四個分頁：今日／練習／單字本／我的。其餘畫面是它們底下的子頁（左上角有返回）。
 window.stuTab = function(t) {
+  if(pendingQuizAnswer && t!=='quiz'){document.getElementById('quiz-save-status').focus();return;}
   if(t==='book') t=_bookTab;
   if(!STU_SECTIONS.includes(t)) t='home';
   if(t==='search'||t==='notebook') _bookTab=t;
@@ -911,6 +914,7 @@ function renderNotebook(){
 }
 
 window.startNotebookQuiz=function(){
+  if(pendingQuizAnswer) return;
   const nb=getNotebook();
   if(!nb.size){alert('複習本是空的！');return;}
   // gather notebook words
@@ -925,7 +929,7 @@ window.startNotebookQuiz=function(){
   // switch to quiz tab and start
   stuTab('quiz');
   document.getElementById('quiz-setup').style.display='none';
-  document.getElementById('quiz-game').style.display='block';
+  document.getElementById('quiz-game').style.display='grid';
   document.getElementById('quiz-result').style.display='none';
   showQ();
 };
@@ -1218,27 +1222,8 @@ function renderMissedTasks() {
 function loadSC() {
   ensureStudyTab(true);
   const sel=document.getElementById('study-course'); sel.innerHTML='';
-  if(!AC.length){
-    const o=document.createElement('option');o.value='';o.textContent='（無課程）';sel.appendChild(o);
-    const existing=document.getElementById('reload-course-btn');
-    if(!existing){
-      const debugDiv=document.createElement('div');
-      debugDiv.id='reload-course-btn';
-      debugDiv.className='card mt8';
-      debugDiv.style.cssText='font-size:12px';
-      debugDiv.innerHTML='<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 課程載入失敗</div><div id="debug-info" class="text-muted">診斷中...</div>';
-      document.getElementById('t-study').insertBefore(debugDiv, document.getElementById('t-study').children[1]);
-      // show debug info
-      getAll('courses').then(cs=>{
-        const ids=[...new Set(cs.map(c=>c.classId||'(無classId)'))];
-        const el=document.getElementById('debug-info');
-        if(el) el.textContent='目前班級ID: '+(CURRENT_CLASS?.id||'?')+' | 資料庫classId: '+ids.join(', ');
-      });
-    }
-    return;
-  }
-  const existing=document.getElementById('reload-course-btn');
-  if(existing) existing.remove();
+  sel.disabled=!AC.length;
+  if(!AC.length) sel.append(new Option('尚未有課程',''));
   AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
   dailyMode=false; loadStudy();
 }
@@ -1248,35 +1233,40 @@ window.loadStudy=function(){
 };
 async function showSC(){
   const w=SW[SI];
-  if(!w){document.getElementById('study-en').textContent='（此課程無單字）';return;}
-  document.getElementById('flip-card').classList.remove('flipped');
   const enEl=document.getElementById('study-en');
-  renderSyllableWord(w.en, enEl, '28px');
-  document.getElementById('study-pos').textContent=(w.phonetic?'['+w.phonetic+'] ':'')+( w.pos||'');
-  document.getElementById('study-zh').textContent=w.zh;
-  const exEl=document.getElementById('study-ex');
-  const exBtn=document.getElementById('speak-ex-btn');
-  exEl.textContent=w.ex||'';
-  if(exBtn) exBtn.style.display=w.ex?'inline-block':'none';
-  document.getElementById('study-progress').textContent=(SI+1)+'/'+SW.length;
-  document.getElementById('study-bar').style.width=Math.round((SI+1)/SW.length*100)+'%';
-  // update notebook button state
-  const nbBtn=document.getElementById('notebook-btn');
-  if(nbBtn){
-    const inNb=getNotebook().has(w.id);
-    nbBtn.textContent=inNb?'📌 已在複習本':'📌 加入複習本';
-    nbBtn.style.background=inNb?'var(--wl)':'';
-    nbBtn.style.color=inNb?'var(--warn)':'';
-    nbBtn.style.borderColor=inNb?'var(--warn)':'';
-  }
   const imgEl=document.getElementById('study-img');
-  imgEl.style.display='none'; imgEl.src='';
+  const flip=document.getElementById('study-flip');
+  if(!enEl || !imgEl || !flip) return;
+  const sid=CU?.id;
+  setStudyCardSide(false);
+  document.getElementById('study-prev').disabled=SI<=0;
+  document.getElementById('study-next').disabled=!w || SI>=SW.length-1;
+  document.getElementById('study-progress').textContent=w?`${SI+1} / ${SW.length}`:'0 / 0';
+  document.getElementById('study-bar').style.width=w?Math.round((SI+1)/SW.length*100)+'%':'0%';
+  document.getElementById('study-pos').textContent=w?[(w.phonetic?'['+w.phonetic+']':''),w.pos].filter(Boolean).join(' '):'';
+  document.getElementById('study-zh').textContent=w?.zh||'';
+  document.getElementById('study-ex').textContent=w?.ex||'';
+  document.getElementById('speak-ex-btn').hidden=!w?.ex;
+  const nbBtn=document.getElementById('notebook-btn');
+  const inNb=!!w && getNotebook().has(w.id);
+  nbBtn.textContent=inNb?'移出複習本':'加入複習本';
+  nbBtn.setAttribute('aria-pressed',String(inNb));
+  for(const el of [flip,nbBtn,document.getElementById('speak-btn'),document.getElementById('auto-speak-toggle')]) el.disabled=!w;
+  imgEl.hidden=true; imgEl.removeAttribute('src');
+  if(!w){enEl.textContent=AC.length?'這個課程還沒有單字':'還沒有可練習的課程'; return;}
+  renderSyllableWord(w.en,enEl,'28px');
+  const current=()=>CU?.id===sid && _stuTab==='study' && imgEl.isConnected && SW[SI]===w;
+  if(document.getElementById('auto-speak-toggle').checked)
+    setTimeout(()=>{if(current() && document.getElementById('auto-speak-toggle')?.checked) window.speakWord(w.en);},300);
   const url=await fetchWordImage(w.en);
-  if(url){imgEl.src=url;imgEl.style.display='block';}
-  // auto-speak if enabled
-  if(document.getElementById('auto-speak-toggle')?.checked){
-    setTimeout(()=>window.speakWord(w.en), 300);
-  }
+  if(current() && url){imgEl.onerror=()=>{imgEl.hidden=true;};imgEl.src=url;imgEl.hidden=false;}
+}
+function setStudyCardSide(back){
+  document.getElementById('study-front').hidden=back;
+  document.getElementById('study-back').hidden=!back;
+  const b=document.getElementById('study-flip');
+  b.setAttribute('aria-pressed',String(back));
+  b.textContent=back?'回到英文':'顯示中文';
 }
 
 // ── grammar quiz ──────────────────────────────────────────────
@@ -1507,96 +1497,93 @@ window.deleteGrammarQuestion = async function(qid, btn){
 };
 
 // ── student grammar quiz ──────────────────────────────────────
+let grammarViewRevision=0;
 async function renderGrammarSets(){
-  const view = document.getElementById('grammar-sets-view');
-  const list = document.getElementById('grammar-sets-list');
+  const list=document.getElementById('grammar-sets-list');
   if(!list) return;
-  document.getElementById('grammar-sets-view').style.display='block';
+  const rev=++grammarViewRevision, sid=CU?.id;
+  const current=()=>rev===grammarViewRevision && CU?.id===sid && _stuTab==='grammar';
+  document.getElementById('grammar-sets-view').style.display='grid';
   document.getElementById('grammar-quiz-view').style.display='none';
   document.getElementById('grammar-result-view').style.display='none';
-  list.innerHTML='<p class="text-muted text-sm text-center" style="padding:24px">載入中...</p>';
-  const sets = await getAll('grammar_sets');
-  sets.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
-  if(!sets.length){ list.innerHTML='<p class="text-muted text-sm text-center" style="padding:24px">目前尚無文法題組</p>'; return; }
-  list.innerHTML='';
-  for(const gs of sets){
-    const qCount=(await getAll('grammar_questions')).filter(q=>q.setId===gs.id).length;
-    if(!qCount) continue;
-    const card=document.createElement('div');
-    card.className='card mb8';
-    card.style.cssText='cursor:pointer;transition:box-shadow 0.15s';
-    card.onmouseenter=()=>card.style.boxShadow='0 2px 12px rgba(37,99,235,0.15)';
-    card.onmouseleave=()=>card.style.boxShadow='';
-    card.innerHTML=`<div class="flex gap8" style="align-items:center">
-      <div style="flex:1">
-        <div class="bold">${gs.name}</div>
-        ${gs.desc?`<div class="text-muted text-sm">${gs.desc}</div>`:''}
-        <div class="text-muted text-sm mt4">共 ${qCount} 題</div>
-      </div>
-      <button class="btn btn-p">開始測驗 →</button>
-    </div>`;
-    card.onclick=()=>startGrammarQuiz(gs.id, gs.name);
-    list.appendChild(card);
-  }
-  if(!list.children.length) list.innerHTML='<p class="text-muted text-sm text-center" style="padding:24px">目前尚無文法題組</p>';
+  list.setAttribute('aria-busy','true');
+  list.innerHTML='<p class="panel pr-meta">正在載入題組…</p>';
+  try{
+    const sets=await getAll('grammar_sets');
+    if(!current()) return;
+    const bySet=new Map();
+    const qs=sets.length?await getAll('grammar_questions'):[];
+    if(!current()) return;
+    for(const q of qs){
+      if(!bySet.has(q.setId)) bySet.set(q.setId,[]);
+      bySet.get(q.setId).push(q);
+    }
+    list.replaceChildren();
+    sets.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+    for(const gs of sets){
+      const questions=bySet.get(gs.id);
+      if(!questions?.length) continue;
+      const card=document.createElement('button');
+      card.type='button'; card.className='rowcard pr-set';
+      card.innerHTML=`<span><strong>${esc(gs.name)}</strong>${gs.desc?`<small>${esc(gs.desc)}</small>`:''}</span><span class="pr-pill">${questions.length} 題</span>`;
+      card.onclick=()=>{if(current()) startGrammarQuiz(gs.id,gs.name,questions);};
+      list.append(card);
+    }
+    if(!list.children.length) list.innerHTML='<p class="panel pr-meta">目前還沒有可以練習的文法題組。</p>';
+  }catch{
+    if(current()){
+      list.innerHTML='<div class="panel"><p>目前讀不到題組，請再試一次。</p><button type="button" class="btn pr-soft">重新載入</button></div>';
+      list.querySelector('button').onclick=renderGrammarSets;
+    }
+  }finally{if(current()) list.setAttribute('aria-busy','false');}
 }
-
-async function startGrammarQuiz(sid, sname){
-  GQ = (await getAll('grammar_questions')).filter(q=>q.setId===sid);
-  if(!GQ.length){ alert('此題組尚無題目'); return; }
-  GQ = shuffle([...GQ]);
-  GI=0; GCorrect=0; GScore=0; grammarWrong=[];
+function startGrammarQuiz(sid,sname,questions){
+  GQ=shuffle([...questions]); GI=0; GCorrect=0; GScore=0; grammarWrong=[];
   currentGrammarSet=sid;
   document.getElementById('grammar-quiz-title').textContent=sname;
   document.getElementById('grammar-sets-view').style.display='none';
-  document.getElementById('grammar-quiz-view').style.display='block';
+  document.getElementById('grammar-quiz-view').style.display='grid';
   document.getElementById('grammar-result-view').style.display='none';
   showGrammarQuestion();
 }
 
 function showGrammarQuestion(){
+  if(GI>=GQ.length){finishGrammarQuiz();return;}
   const card=document.getElementById('grammar-quiz-card');
-  const prog=document.getElementById('grammar-quiz-progress');
-  if(GI>=GQ.length){ finishGrammarQuiz(); return; }
   const q=GQ[GI];
-  prog.textContent=`${GI+1} / ${GQ.length}`;
-  const pct=Math.round(GI/GQ.length*100);
-  const labels=['Ａ','Ｂ','Ｃ','Ｄ'];
+  document.getElementById('grammar-quiz-progress').textContent=`第 ${GI+1} / ${GQ.length} 題`;
+  document.getElementById('grammar-quiz-bar').style.width=`${Math.round((GI+1)/GQ.length*100)}%`;
+  const labels=['A','B','C','D'];
   card.innerHTML=`
-    <div style="height:4px;background:var(--border);border-radius:2px;margin-bottom:16px">
-      <div style="height:100%;background:var(--brand);border-radius:2px;width:${pct}%;transition:width 0.3s"></div>
-    </div>
-    <div class="text-muted text-sm mb8">第 ${GI+1} 題 · ${q.difficulty||'中'}</div>
-    <div class="bold mb16" style="font-size:16px;line-height:1.6">${q.q.replace(/　　　/g,'<span style="border-bottom:2px solid var(--brand);padding:0 20px;margin:0 4px">　　</span>')}</div>
-    <div id="grammar-opts">
-      ${q.opts.map((o,i)=>`
-        <button class="btn mb8" style="width:100%;text-align:left;padding:10px 14px;font-size:14px"
-          onclick="answerGrammar(${i})">
-          <span style="font-weight:700;margin-right:8px">（${labels[i]}）</span>${o}
-        </button>`).join('')}
+    <p class="pr-eyebrow">選出正確答案 · 難度 ${esc(q.difficulty||'中')}</p>
+    <h3 class="pr-sentence" tabindex="-1">${esc(q.q).replace(/　　　/g,'<span class="pr-blank">＿＿</span>')}</h3>
+    <div id="grammar-opts" class="pr-options">
+      ${q.opts.map((o,i)=>`<button type="button" class="quiz-opt" onclick="answerGrammar(${i})"><strong>${labels[i]||i+1}</strong> ${esc(o)}</button>`).join('')}
     </div>`;
+  card.querySelector('h3').focus();
 }
 
 window.answerGrammar = function(idx){
+  const opts=document.getElementById('grammar-opts');
   const q=GQ[GI];
+  if(!q || !opts || opts.dataset.answered) return;
+  opts.dataset.answered='true';
   const correct=idx===q.ans;
   if(correct){ GCorrect++; GScore+=5; }
   else grammarWrong.push({...q, chosen: idx});
-  // Show feedback
-  const opts=document.getElementById('grammar-opts');
   opts.querySelectorAll('button').forEach((btn,i)=>{
     btn.disabled=true;
-    if(i===q.ans) btn.style.cssText='width:100%;text-align:left;padding:10px 14px;font-size:14px;margin-bottom:8px;background:var(--sl);border-color:var(--success);color:var(--success)';
-    else if(i===idx&&!correct) btn.style.cssText='width:100%;text-align:left;padding:10px 14px;font-size:14px;margin-bottom:8px;background:var(--dl);border-color:var(--danger);color:var(--danger)';
+    if(i===q.ans) btn.classList.add('correct');
+    else if(i===idx) btn.classList.add('wrong');
   });
-  const labels=['Ａ','Ｂ','Ｃ','Ｄ'];
-  const feedbackDiv=document.createElement('div');
-  feedbackDiv.style.cssText='margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid '+(correct?'var(--success)':'var(--danger)');
-  feedbackDiv.innerHTML=`<div style="font-weight:700;margin-bottom:4px;color:${correct?'var(--success)':'var(--danger)'}">${correct?'✓ 正確！':'✗ 答錯了'}</div>
-    ${!correct?`<div class="text-sm mb4">正確答案：（${labels[q.ans]}）${q.opts[q.ans]}</div>`:''}
-    ${q.analysis?`<div class="text-muted text-sm">💡 ${q.analysis}</div>`:''}
-    <button class="btn btn-p mt8" style="width:100%" onclick="nextGrammarQuestion()">下一題 →</button>`;
-  document.getElementById('grammar-quiz-card').appendChild(feedbackDiv);
+  opts.insertAdjacentHTML('afterend',`<div class="pr-grammar-feedback">
+    <div role="status" class="pr-feedback ${correct?'correct':'wrong'}">
+      <strong>${correct?'答對了！':'答錯了。正確答案：'+esc(q.opts[q.ans])}</strong>
+      ${q.analysis?`<p>解析：${esc(q.analysis)}</p>`:''}
+    </div>
+    <button type="button" class="btn btn-p pr-wide" onclick="nextGrammarQuestion()">${GI+1>=GQ.length?'看結果':'下一題'}</button>
+  </div>`);
+  opts.nextElementSibling.querySelector('button').focus();
 };
 
 window.nextGrammarQuestion = function(){
@@ -1607,9 +1594,8 @@ window.nextGrammarQuestion = function(){
 async function finishGrammarQuiz(){
   const pct=Math.round(GCorrect/GQ.length*100);
   document.getElementById('grammar-quiz-view').style.display='none';
-  document.getElementById('grammar-result-view').style.display='block';
-  document.getElementById('grammar-result-emoji').textContent=pct>=80?'🎉':pct>=50?'👍':'📖';
-  document.getElementById('grammar-result-title').textContent=pct>=80?'太棒了！':pct>=50?'不錯喔！':'繼續加油！';
+  document.getElementById('grammar-result-view').style.display='grid';
+  document.getElementById('grammar-result-title').focus();
   document.getElementById('grammar-result-subtitle').textContent=`正確率 ${pct}%，獲得 ${GScore} 積分`;
   document.getElementById('gr-correct').textContent=`${GCorrect}/${GQ.length}`;
   document.getElementById('gr-pct').textContent=pct+'%';
@@ -1617,14 +1603,12 @@ async function finishGrammarQuiz(){
   // Show wrong answers
   const wl=document.getElementById('grammar-wrong-list');
   if(grammarWrong.length){
-    const labels=['Ａ','Ｂ','Ｃ','Ｄ'];
-    wl.innerHTML=`<div class="bold text-sm mb8" style="color:var(--danger);text-align:left">❌ 答錯的題目</div>`+
-      grammarWrong.map(q=>`<div style="text-align:left;background:var(--dl);border-radius:6px;padding:10px;margin-bottom:6px;font-size:13px">
-        <div class="bold mb4">${q.q}</div>
-        <div style="color:var(--danger)">你選：（${labels[q.chosen]}）${q.opts[q.chosen]}</div>
-        <div style="color:var(--success)">正解：（${labels[q.ans]}）${q.opts[q.ans]}</div>
-        ${q.analysis?`<div class="text-muted mt4" style="font-size:11px">💡 ${q.analysis}</div>`:''}
-      </div>`).join('');
+    wl.innerHTML='<h3>看看答錯的題目</h3>'+grammarWrong.map(q=>`<article class="panel pr-review">
+      <strong>${esc(q.q)}</strong>
+      <p class="wrong">你的答案：${esc(q.opts[q.chosen])}</p>
+      <p class="correct">正確答案：${esc(q.opts[q.ans])}</p>
+      ${q.analysis?`<p class="pr-meta">解析：${esc(q.analysis)}</p>`:''}
+    </article>`).join('');
   } else { wl.innerHTML=''; }
   // Save score
   if(GScore>0 && CU_DATA){
@@ -1636,7 +1620,7 @@ async function finishGrammarQuiz(){
 }
 
 window.exitGrammarQuiz = function(){
-  document.getElementById('grammar-sets-view').style.display='block';
+  document.getElementById('grammar-sets-view').style.display='grid';
   document.getElementById('grammar-quiz-view').style.display='none';
   document.getElementById('grammar-result-view').style.display='none';
   renderGrammarSets();
@@ -2010,10 +1994,11 @@ window.speakWord = function(word, btnId){
   const btn = document.getElementById(targetId);
   if(btn){
     const origText=btn.textContent;
-    btn.textContent = '🔊';
+    if(targetId==='speak-btn' || targetId==='speak-ex-btn') btn.textContent='播放中…';
+    else btn.textContent='🔊';
     btn.style.color = 'var(--brand)';
     btn.style.borderColor = 'var(--brand)';
-    utter.onend = () => {
+    utter.onend = utter.onerror = () => {
       if(btn){ btn.textContent = origText; btn.style.color = ''; btn.style.borderColor = ''; }
     };
   }
@@ -2030,7 +2015,7 @@ window.toggleNotebook=async function(){
     showSC();
   }
 };
-window.flipCard=function(){document.getElementById('flip-card').classList.toggle('flipped');};
+window.flipCard=function(){ if(SW[SI]) setStudyCardSide(document.getElementById('study-back').hidden); };
 window.studyNav=function(d){
   SI=Math.max(0,Math.min(SW.length-1,SI+d)); showSC();
 };
@@ -2415,11 +2400,12 @@ function getSpellingHint(word, pos, battle=false){
 function mcVerdict(optsId,correct,answer){
   const box=document.getElementById(optsId); if(!box) return;
   const v=document.createElement('div');
-  v.style.cssText='margin-top:10px;font-size:14px;font-weight:600;color:'+(correct?'var(--success)':'var(--danger)');
-  v.innerHTML=correct?'✓ 答對了！':'✗ 答錯了，正確答案是：<strong>'+esc(answer||'')+'</strong>';
+  v.className='pr-feedback '+(correct?'correct':'wrong');
+  v.setAttribute('role','status');
+  v.innerHTML=correct?'答對了！':'答錯了，正確答案是：<strong>'+esc(answer||'')+'</strong>';
   box.appendChild(v);
 }
-function lastQuestionLabel(btnId,isLast){ const b=document.getElementById(btnId); if(b) b.textContent=isLast?'看結果 →':'下一題 →'; }
+function lastQuestionLabel(btnId,isLast){ const b=document.getElementById(btnId); if(b) b.textContent=isLast?'看結果':'下一題'; }
 // ══════════════════════════════════════════════════════════════
 // BATTLE MODE ENGINE
 // ══════════════════════════════════════════════════════════════
@@ -2676,40 +2662,56 @@ window.clearAllNotebook=async function(btn){
   renderNotebook();
 };
 function loadQC(){
-  const sel=document.getElementById('quiz-course');sel.innerHTML='';
-  AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
+  const sel=document.getElementById('quiz-course'), prev=sel.value;
+  sel.replaceChildren();
+  if(!AC.length) sel.append(new Option('尚未有課程',''));
+  AC.forEach(c=>sel.append(new Option(c.name,c.id)));
+  if(AC.some(c=>c.id===prev)) sel.value=prev;
+  sel.disabled=!AC.length;
+  const onChange=()=>{
+    const n=AW.filter(w=>w.cid===sel.value).length;
+    const mode=document.getElementById('quiz-mode').value;
+    document.getElementById('quiz-start').disabled=n<4;
+    document.getElementById('quiz-setup-note').textContent=n<4
+      ? (AC.length?'此課程至少要有 4 個單字才能出題。':'有課程後，就可以在這裡開始測驗。')
+      : mode==='mc'?'看英文，選出中文意思。':mode==='fill'?'看中文，拼出英文單字。':'選擇題和拼字題隨機出現。';
+  };
+  sel.onchange=document.getElementById('quiz-mode').onchange=onChange;onChange();
 }
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 window.startQuiz=function(){
+  if(pendingQuizAnswer) return;
   const cid=document.getElementById('quiz-course').value;
   const cnt=parseInt(document.getElementById('quiz-count').value);
   const mode=document.getElementById('quiz-mode').value;
   const pool=AW.filter(w=>w.cid===cid);
   if(pool.length<4){alert('該課程單字不足 4 個，無法出題');return;}
   QW=shuffle([...pool]).slice(0,Math.min(cnt,pool.length));
-  QI=0;QS=0;QC=0;window._quizMode=mode;
+  QI=0;QS=0;QC=0;window._quizMode=mode;window._quizSource=null;
   document.getElementById('quiz-setup').style.display='none';
-  document.getElementById('quiz-game').style.display='block';
+  document.getElementById('quiz-game').style.display='grid';
   document.getElementById('quiz-result').style.display='none';
   showQ();
 };
 function getQType(mode){if(mode==='mc')return 'mc';if(mode==='fill')return 'fill';return Math.random()<0.5?'mc':'fill';}
 function showQ(){
   const w=QW[QI];const qtype=getQType(window._quizMode||'mc');QW[QI]._qtype=qtype;
-  document.getElementById('q-progress').textContent=(QI+1)+'/'+QW.length;
+  document.getElementById('q-progress').textContent='第 '+(QI+1)+' / '+QW.length+' 題';
+  document.getElementById('q-bar').style.width=Math.round((QI+1)/QW.length*100)+'%';
   document.getElementById('q-score-tag').textContent='積分：'+QS;
   document.getElementById('q-next-btn').style.display='none';
   document.getElementById('q-options').innerHTML='';
-  document.getElementById('q-question-label').textContent=qtype==='fill'?'請拼出正確的英文單字：':'以下哪個是正確翻譯？';
+  document.getElementById('q-question-label').textContent=qtype==='fill'?'拼出英文單字':'選出正確的中文意思';
   if(qtype==='fill'){
     document.getElementById('q-word').textContent=w.zh;
-    const hint=getSpellingHint(w.en,w.pos);
-    document.getElementById('q-pos').textContent=hint?'':(w.pos?'('+w.pos+')':''); // pos shown in hint if hint exists
-    document.getElementById('q-options').innerHTML=`${hint||''}
-      <div style="margin-bottom:12px"><input id="fill-input" type="text" placeholder="輸入英文單字..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="font-size:18px;padding:12px 14px;border-radius:8px;border:2px solid var(--border);width:100%;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')submitFill()"/></div>
-      <button class="btn btn-p" style="width:100%" onclick="submitFill()">確認答案</button>
-      <div id="fill-result" style="margin-top:10px;font-size:14px;display:none"></div>`;
-    setTimeout(()=>{const el=document.getElementById('fill-input');if(el)el.focus();},100);
+    const hint=getSpellingHint(w.en,w.pos,true);
+    document.getElementById('q-pos').textContent=hint?'':(w.pos||'');
+    const opts=document.getElementById('q-options');
+    opts.innerHTML=`${hint||''}<form class="pr-spell">
+      <input id="fill-input" type="text" aria-label="英文拼字" placeholder="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <button type="submit" class="btn btn-p">送出答案</button>
+    </form><p id="fill-result" role="status" class="pr-feedback" hidden></p>`;
+    opts.querySelector('form').onsubmit=e=>{e.preventDefault();submitFill();};
   } else {
     document.getElementById('q-word').textContent=w.en;
     document.getElementById('q-pos').textContent=w.pos||'';
@@ -2717,59 +2719,102 @@ function showQ(){
     const opts=document.getElementById('q-options');
     shuffle([w,...others]).forEach(c=>{const btn=document.createElement('button');btn.className='quiz-opt';btn.textContent=c.zh;btn.onclick=()=>answerMC(btn,c.id===w.id,w.id);opts.appendChild(btn);});
   }
+  document.getElementById('q-word').focus();
 }
-window.submitFill=function(){
-  const input=document.getElementById('fill-input');if(!input||input.disabled)return;
+window.submitFill=async function(){
+  const input=document.getElementById('fill-input');if(!input||input.disabled||pendingQuizAnswer)return;
   const ans=input.value.trim();if(!ans)return;
   const w=QW[QI];const correct=ans.toLowerCase()===w.en.toLowerCase();
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
   input.disabled=true;document.querySelectorAll('#q-options button').forEach(b=>b.disabled=true);
-  const res=document.getElementById('fill-result');res.style.display='block';
-  if(correct){input.style.borderColor='var(--success)';input.style.background='var(--sl)';res.style.color='var(--success)';res.innerHTML='✓ 正確！';updateScore(w.id,true);}
-  else{input.style.borderColor='var(--danger)';input.style.background='var(--dl)';res.style.color='var(--danger)';res.innerHTML='✗ 答錯了，正確答案是：<strong>'+esc(w.en)+'</strong>';updateScore(w.id,false);}
-  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
-  document.getElementById('q-next-btn').style.display='block';
+  const res=document.getElementById('fill-result');res.hidden=false;
+  input.classList.add(correct?'correct':'wrong');res.classList.add(correct?'correct':'wrong');
+  res.textContent=correct?'答對了！':'答錯了，正確答案是：'+w.en;
+  await saveQuizAnswer(w.id,correct);
 };
-async function updateScore(wid,correct=true){
-  const u=CU_DATA;const qs={...(u.quiz_stats||{})};
-  if(!qs[wid])qs[wid]={attempts:0,correct:0};
-  qs[wid].attempts++;if(correct)qs[wid].correct++;
-  u.quiz_stats=qs;
-  if(!correct){
-    // auto-add to notebook if not already
-    await addToNotebook(wid);
-  }
+function prepareQuizScore(wid,correct){
+  const u=CU_DATA, id=CU.id, stats=u.quiz_stats||{};
+  const previous=stats[wid]||{attempts:0,correct:0};
+  const patch={quiz_stats:{...stats,[wid]:{attempts:previous.attempts+1,correct:previous.correct+(correct?1:0)}}};
+  let add=0;
   if(correct){
-    // 自由測驗：不把字標成「已學會」（那會讓每日新字的進度往後跳），積分一天最多 FREE_QUIZ_DAILY_CAP 分
-    QC++;
+    // 自由測驗不改已學會，同一天最多拿 100 分。
     const today=todayStr(), pr=u.practice?.d===today?u.practice:{d:today,pts:0};
-    const add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
-    const patch={quiz_stats:qs};
-    if(add){QS+=add;u.score=(u.score||0)+add;u.practice={d:today,pts:pr.pts+add};patch.score=u.score;patch.practice=u.practice;}
-    await updateOne('users',CU.id,patch);document.getElementById('stu-score').textContent=u.score||0;
+    add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
+    if(add){patch.score=(u.score||0)+add;patch.practice={d:today,pts:pr.pts+add};}
+  } else if(!getNotebook().has(wid)) {
+    patch.notebook=[...getNotebook(),wid];
   }
-  else{await updateOne('users',CU.id,{quiz_stats:qs});}
+  return {u,id,patch,correct,add};
 }
+async function commitQuizScore(entry){
+  // 答題統計、積分和錯字一次寫入；重試使用同一份數值，不重新加分或計次。
+  await updateOne('users',entry.id,entry.patch);
+  if(CU?.id!==entry.id || CU_DATA!==entry.u) return false;
+  Object.assign(entry.u,entry.patch);
+  if(entry.correct){QC++; QS+=entry.add;}
+  document.getElementById('stu-score').textContent=entry.u.score||0;
+  document.getElementById('q-score-tag').textContent='積分：'+QS;
+  return true;
+}
+async function updateScore(wid,correct=true){
+  return commitQuizScore(prepareQuizScore(wid,correct));
+}
+async function saveQuizAnswer(wid,correct){
+  if(pendingQuizAnswer) return;
+  const entry=prepareQuizScore(wid,correct);
+  pendingQuizAnswer=entry;
+  document.getElementById('quiz-change').disabled=true;
+  await sendQuizAnswer(entry);
+}
+async function sendQuizAnswer(entry){
+  if(entry!==pendingQuizAnswer || entry.sending) return;
+  entry.sending=true;
+  const status=document.getElementById('quiz-save-status'), retry=document.getElementById('quiz-save-retry');
+  retry.hidden=true;
+  status.hidden=false;status.textContent='正在儲存這題，請稍候…';
+  const timer=setTimeout(()=>{if(pendingQuizAnswer===entry) status.textContent='連線較慢，還在儲存。請先不要關閉或重新整理。';},5000);
+  try {
+    if(!await commitQuizScore(entry)||pendingQuizAnswer!==entry) return;
+    pendingQuizAnswer=null;
+    status.hidden=true;
+    document.getElementById('quiz-change').disabled=false;
+    const next=document.getElementById('q-next-btn');
+    lastQuestionLabel('q-next-btn',QI>=QW.length-1);
+    next.style.display='block';
+    next.focus();
+  } catch {
+    if(pendingQuizAnswer!==entry) return;
+    status.textContent='這題還沒確認儲存，請重試。重試不會重複加分。';
+    retry.hidden=false;
+    retry.focus();
+  } finally {
+    clearTimeout(timer);
+    entry.sending=false;
+  }
+}
+window.retryQuizSave=function(){
+  if(pendingQuizAnswer) sendQuizAnswer(pendingQuizAnswer);
+};
 async function answerMC(btn,correct,wid){
-  document.querySelectorAll('.quiz-opt').forEach(b=>b.onclick=null);
+  if(pendingQuizAnswer) return;
+  document.querySelectorAll('#q-options .quiz-opt').forEach(b=>b.disabled=true);
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
   const cz=AW.find(w=>w.id===wid)?.zh;
   if(correct){btn.classList.add('correct');}
-  else{btn.classList.add('wrong');document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===cz)b.classList.add('correct');});}
+  else{btn.classList.add('wrong');document.querySelectorAll('#q-options .quiz-opt').forEach(b=>{if(b!==btn&&b.textContent===cz)b.classList.add('correct');});}
   mcVerdict('q-options',correct,cz);
-  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
-  await updateScore(wid,correct);          // 分數存好才給下一題，避免連點時兩筆寫入互相蓋掉
-  document.getElementById('q-next-btn').style.display='block';
+  await saveQuizAnswer(wid,correct);
 }
-window.nextQuestion=function(){QI++;if(QI>=QW.length){showResult();return;}showQ();};
+window.nextQuestion=function(){if(pendingQuizAnswer)return;QI++;if(QI>=QW.length){showResult();return;}showQ();};
 function showResult(){
-  document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='block';
+  document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='grid';
   const pct=Math.round(QC/QW.length*100);
   document.getElementById('r-correct').textContent=QC+'/'+QW.length;
   document.getElementById('r-pct').textContent=pct+'%';
   document.getElementById('r-pts').textContent='+'+QS;
-  document.getElementById('r-emoji').textContent=pct>=80?'🎉':pct>=50?'👍':'📖';
-  document.getElementById('r-title').textContent=pct>=80?'太棒了！':pct>=50?'不錯喔！':'繼續努力！';
+  document.getElementById('r-title').focus();
+  document.getElementById('quiz-suggestions').replaceChildren();
   document.getElementById('r-subtitle').textContent='正確率 '+pct+'%，共獲得 '+QS+' 積分';
   // if notebook quiz, show removable suggestions
   if(window._quizSource==='notebook'){
@@ -2780,12 +2825,12 @@ function showResult(){
     // find notebook words that were answered correctly in this quiz
     const correctInQuiz=QW.filter((_,i)=>QW[i]._correct).map(w=>w.id).filter(wid=>nb.has(wid));
     if(correctInQuiz.length){
-      const container=document.getElementById('quiz-result');
+      const container=document.getElementById('quiz-suggestions');
       const suggestDiv=document.createElement('div');
       suggestDiv.style.cssText='margin-top:12px;text-align:left';
       const removableWords=correctInQuiz.map(wid=>allWords.find(w=>w.id===wid)).filter(Boolean);
       suggestDiv.innerHTML=`<div style="background:var(--sl);border-radius:8px;padding:14px">
-        <div class="bold text-sm mb8" style="color:var(--success)">🎉 這些複習本單字你答對了！</div>
+        <div class="bold text-sm mb8" style="color:var(--success)">這些複習本單字你答對了！</div>
         ${removableWords.map(w=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;background:#fff;border-radius:6px;margin-bottom:5px">
           <span class="bold text-sm en-syllable" data-word="${w.en.replace(/"/g,'&quot;')}">${w.en}</span><span class="text-muted text-sm">${w.zh}</span>
           <button class="btn btn-sm" onclick="removeFromNotebookUI('${w.id}',this)" style="color:var(--success);border-color:var(--success);font-size:12px">移出</button>
@@ -2798,7 +2843,12 @@ function showResult(){
     window._quizSource=null;
   }
 }
-window.resetQuiz=function(){document.getElementById('quiz-setup').style.display='block';document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='none';};
+window.resetQuiz=function(){if(pendingQuizAnswer)return; document.getElementById('quiz-change').disabled=false; document.getElementById('quiz-save-status').hidden=true; document.getElementById('quiz-save-retry').hidden=true;document.getElementById('quiz-setup').style.display='grid';document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='none';if(_stuTab==='quiz') document.getElementById('quiz-course').focus();};
+
+window.changeQuizSetup=function(){
+  if(pendingQuizAnswer)return;
+  if(confirm('重新選題會結束這一輪，已獲得的積分會保留。要繼續嗎？')) resetQuiz();
+};
 
 // ── rank ──────────────────────────────────────────────────────
 let rankMode = 'class'; // 'class' | 'school'
