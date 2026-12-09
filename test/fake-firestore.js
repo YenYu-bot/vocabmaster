@@ -28,15 +28,32 @@ function allowed(op, col, id, nw, old) {
   const isVmUser = isStaff || isVm;
   const read = op === 'get' || op === 'list';
   const changed = () => [...new Set([...Object.keys(nw || {}), ...Object.keys(old || {})])].filter(k => JSON.stringify((nw || {})[k]) !== JSON.stringify((old || {})[k]));
-  if (col === 'logins') return op === 'get' || (!read && isAdmin);
+  const myClasses = () => (isTeacher ? g('vm_accounts', g('teachers', u.uid).userId)?.assignedClasses : null) || [];
+  const stuId = x => /^bhcs[0-9]{5}$/.test(x || '');
+  const owns = x => { const a = g('vm_accounts', x); return isTeacher && !!a && a.role === 'student' && (a.classes || []).length > 0 && a.classes.every(c => myClasses().includes(c)); };
+  const only = (o, keys) => Object.keys(o || {}).every(k => keys.includes(k));
+  if (col === 'logins') {
+    if (op === 'get') return true;
+    if (read) return false;
+    if (isAdmin) return true;
+    if (op === 'create') return stuId(id) && owns(id) && only(nw, ['authEmail','uid']) && nw.uid === g('vm_accounts', id).uid && new RegExp('^' + id + '([.]r[0-9a-z]+)?@stu[.]bhcs[.]local$').test(nw.authEmail);
+    return op === 'delete' && stuId(id) && owns(id);
+  }
   if (col === 'admins') return (op === 'get' && signedIn && u.uid === id) || isAdmin;
   if (col === 'teachers') return read ? isStaff : isAdmin;
-  if (col === 'vm_uids') return (op === 'get' && signedIn && u.uid === id) || isAdmin;
+  if (col === 'vm_uids') {
+    if ((op === 'get' && signedIn && u.uid === id) || isAdmin) return true;
+    if (op === 'create') return only(nw, ['accountId','role']) && nw.role === 'student' && stuId(nw.accountId) && owns(nw.accountId) && g('vm_accounts', nw.accountId).uid === id && !g('teachers', id);
+    return op === 'delete' && owns(old?.accountId);
+  }
   if (col === 'vm_accounts') {
     if (op === 'get') return isStaff || (isVm && me === id);
     if (op === 'list') return isStaff;
-    if (op === 'create' || op === 'delete') return isAdmin;
-    return isAdmin || (isTeacher && old.role === 'student' && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
+    if (op === 'create') return isAdmin || (isTeacher && stuId(id) && only(nw, ['role','name','nameKey','classes','uid','authEmail','createdAt','createdBy'])
+      && nw.role === 'student' && typeof nw.name === 'string' && nw.name.length > 0 && nw.name.length <= 40
+      && Array.isArray(nw.classes) && nw.classes.length > 0 && nw.classes.every(c => myClasses().includes(c)));
+    if (op === 'delete') return isAdmin || owns(id);
+    return isAdmin || (isTeacher && old.role === 'student' && (old.classes || []).some(c => myClasses().includes(c)) && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
   }
   if (col === 'vm_users') {
     if (op === 'get') return isStaff || (isVm && me === id);
@@ -53,7 +70,12 @@ function allowed(op, col, id, nw, old) {
   }
   if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
   if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
-  if (col === 'vm_settings') return read ? isStaff : isAdmin;
+  if (col === 'vm_settings') {
+    if (read) return isStaff;
+    if (isAdmin) return true;
+    return op === 'update' && isTeacher && id === 'account_counter' && changed().every(k => k === 'studentNext')
+      && Number.isInteger(nw.studentNext) && nw.studentNext > old.studentNext && nw.studentNext <= old.studentNext + 100;
+  }
   if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
   return false;
 }
@@ -95,4 +117,11 @@ export function writeBatch(db) {
   const ops = [];
   return { set(r, d) { ops.push(['s', r, d]); }, delete(r) { ops.push(['d', r]); },
     async commit() { (F.batches ??= []).push(ops.length); for (const [k, r, d] of ops) k === 's' ? await setDoc(r, d) : await deleteDoc(r); } };
+}
+
+export async function runTransaction(db, fn) {
+  const ops = [];
+  const out = await fn({ get: r => getDoc(r), update(r, d) { ops.push(() => updateDoc(r, d)); }, set(r, d, o) { ops.push(() => setDoc(r, d, o)); }, delete(r) { ops.push(() => deleteDoc(r)); } });
+  for (const op of ops) await op();
+  return out;
 }

@@ -289,6 +289,52 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('student-list-view').textContent.includes('王 小明'));
     assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
   });
+  await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
+    await go('students');
+    await page.click('#stu-list-tools button:has-text("新增學生")');
+    assert.ok((await page.textContent('.vm-modal')).includes('新增學生到「國中 國一」'));
+    await page.fill('#roster-names', '1\t陳 一\n2\t林 二\n3\t王 小明\n\n陳一');   // 座號略過；班上已有的、名單內重複的都不重建
+    await page.click('#roster-go');
+    await page.waitForFunction(() => document.querySelector('.vm-modal')?.textContent.includes('已建立 2 個帳號'));
+    const txt = await page.textContent('.vm-modal');
+    assert.ok(txt.includes('已經在班上') && txt.includes('王 小明') && txt.includes('密碼只會顯示這一次'), txt);
+    const s = await S(); const made = Object.entries(s.vm_accounts).filter(([, a]) => a.createdBy === 'bhcst0002');
+    assert.deepEqual(made.map(([, a]) => a.name), ['陳 一', '林 二']);
+    const fake = await page.evaluate(() => window.__FAKE.users);
+    const passes = [];
+    for (const [id, a] of made) {
+      assert.match(id, /^bhcs\d{5}$/); assert.deepEqual(a.classes, ['國中-國一']);
+      assert.equal(s.logins[id].uid, a.uid); assert.equal(s.vm_uids[a.uid].accountId, id);
+      assert.ok(!('pass' in a) && !('password' in a));                           // 資料庫裡沒有密碼
+      const pw = fake[a.authEmail].pass; assert.equal(pw.length, 6); assert.ok(txt.includes(pw)); passes.push(pw);
+    }
+    assert.notEqual(passes[0], passes[1]);
+    assert.equal(s.vm_settings.account_counter.studentNext, Number(made[1][0].slice(4)) + 1);
+    globalThis.__made = made.map(([id]) => id);
+    await page.click('.vm-modal button:has-text("完成")');
+    await page.waitForFunction(() => !document.querySelector('.vm-modal'));
+    assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
+  });
+  await step('老師可以移出、刪除自己班的學生；別班的學生動不了', async () => {
+    const [a, b] = globalThis.__made;
+    await page.click('#stu-list-tools button:has-text("管理名單")');
+    await page.waitForFunction(() => document.getElementById('roster-list')?.textContent.includes('林 二'));
+    await page.evaluate(id => window.rosterDelete(id), a);
+    await page.waitForFunction(id => !window.__FAKE.stores['[DEFAULT]'].vm_accounts[id], a);
+    let s = await S();
+    assert.ok(!s.logins[a] && Object.values(s.vm_uids).every(x => x.accountId !== a));
+    await page.evaluate(id => window.rosterRemove(id), b);
+    await page.waitForFunction(id => window.__FAKE.stores['[DEFAULT]'].vm_accounts[id].classes.length === 0, b);
+    assert.ok(!(await page.textContent('#roster-list')).includes('林 二'));
+    assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
+    // 已經不在自己班上的學生、別班的學生：規則擋下來
+    await page.evaluate(() => { const S = window.__FAKE.stores['[DEFAULT]']; S.vm_accounts.bhcs00090 = { role: 'student', name: '別班生', classes: ['高中-高二'], uid: 'uX' }; S.vm_uids.uX = { accountId: 'bhcs00090', role: 'student' }; S.logins.bhcs00090 = { authEmail: 'bhcs00090@stu.bhcs.local', uid: 'uX' }; });
+    for (const id of [b, 'bhcs00090']) await page.evaluate(id => window.rosterDelete(id), id);
+    s = await S();
+    assert.ok(s.vm_accounts[b] && s.vm_accounts.bhcs00090 && s.logins.bhcs00090 && s.vm_uids.uX && s.logins[b]);
+    assert.ok((await page.evaluate(() => window.__FAKE.denied)).length > 0);
+    await page.evaluate(() => { window.__FAKE.denied = []; const S = window.__FAKE.stores['[DEFAULT]']; delete S.vm_accounts.bhcs00090; delete S.vm_uids.uX; delete S.logins.bhcs00090; window.closeRoster(); });
+  });
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
   await step('老師改單字後版本更新，學生下次登入拿到新內容', async () => {
