@@ -331,6 +331,7 @@ let dailyWordIds = new Set(), dailyPhase = 'study';
 let dailyQuizWords = [], dailyQI = 0, dailyQS = 0, dailyQC = 0;
 let wrongWords = [], dailyRetryCount = 0;
 let QW = [], QI = 0, QS = 0, QC = 0;
+let pendingQuizAnswer=null;
 let dailyCorrectIds = []; // track words answered correctly in daily quiz
 
 // ── Battle Mode globals ──────────────────────────────────────
@@ -580,6 +581,7 @@ window.logout = async function() {
 };
 function resetSession() {
   battleMode=false; clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
+  pendingQuizAnswer=null; resetQuiz();
   taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
@@ -827,6 +829,7 @@ const STU_SUB={study:['練習','字卡'],quiz:['練習','自由測驗'],grammar:
 let _stuTab='home', _bookTab='search';
 // 底部四個分頁：今日／練習／單字本／我的。其餘畫面是它們底下的子頁（左上角有返回）。
 window.stuTab = function(t) {
+  if(pendingQuizAnswer && t!=='quiz'){document.getElementById('quiz-save-status').focus();return;}
   if(t==='book') t=_bookTab;
   if(!STU_SECTIONS.includes(t)) t='home';
   if(t==='search'||t==='notebook') _bookTab=t;
@@ -911,6 +914,7 @@ function renderNotebook(){
 }
 
 window.startNotebookQuiz=function(){
+  if(pendingQuizAnswer) return;
   const nb=getNotebook();
   if(!nb.size){alert('複習本是空的！');return;}
   // gather notebook words
@@ -2676,6 +2680,7 @@ function loadQC(){
 }
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 window.startQuiz=function(){
+  if(pendingQuizAnswer) return;
   const cid=document.getElementById('quiz-course').value;
   const cnt=parseInt(document.getElementById('quiz-count').value);
   const mode=document.getElementById('quiz-mode').value;
@@ -2717,7 +2722,7 @@ function showQ(){
   document.getElementById('q-word').focus();
 }
 window.submitFill=async function(){
-  const input=document.getElementById('fill-input');if(!input||input.disabled)return;
+  const input=document.getElementById('fill-input');if(!input||input.disabled||pendingQuizAnswer)return;
   const ans=input.value.trim();if(!ans)return;
   const w=QW[QI];const correct=ans.toLowerCase()===w.en.toLowerCase();
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
@@ -2725,47 +2730,83 @@ window.submitFill=async function(){
   const res=document.getElementById('fill-result');res.hidden=false;
   input.classList.add(correct?'correct':'wrong');res.classList.add(correct?'correct':'wrong');
   res.textContent=correct?'答對了！':'答錯了，正確答案是：'+w.en;
-  await updateScore(w.id,correct);
-  if(QW[QI]!==w || !input.isConnected) return;
-  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
-  document.getElementById('q-next-btn').style.display='block';
-  if(_stuTab==='quiz') document.getElementById('q-next-btn').focus();
+  await saveQuizAnswer(w.id,correct);
 };
-async function updateScore(wid,correct=true){
-  const u=CU_DATA;const qs={...(u.quiz_stats||{})};
-  if(!qs[wid])qs[wid]={attempts:0,correct:0};
-  qs[wid].attempts++;if(correct)qs[wid].correct++;
-  u.quiz_stats=qs;
-  if(!correct){
-    // auto-add to notebook if not already
-    await addToNotebook(wid);
-  }
+function prepareQuizScore(wid,correct){
+  const u=CU_DATA, id=CU.id, stats=u.quiz_stats||{};
+  const previous=stats[wid]||{attempts:0,correct:0};
+  const patch={quiz_stats:{...stats,[wid]:{attempts:previous.attempts+1,correct:previous.correct+(correct?1:0)}}};
+  let add=0;
   if(correct){
-    // 自由測驗：不把字標成「已學會」（那會讓每日新字的進度往後跳），積分一天最多 FREE_QUIZ_DAILY_CAP 分
-    QC++;
+    // 自由測驗不改已學會，同一天最多拿 100 分。
     const today=todayStr(), pr=u.practice?.d===today?u.practice:{d:today,pts:0};
-    const add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
-    const patch={quiz_stats:qs};
-    if(add){QS+=add;u.score=(u.score||0)+add;u.practice={d:today,pts:pr.pts+add};patch.score=u.score;patch.practice=u.practice;}
-    await updateOne('users',CU.id,patch);document.getElementById('stu-score').textContent=u.score||0;
+    add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
+    if(add){patch.score=(u.score||0)+add;patch.practice={d:today,pts:pr.pts+add};}
+  } else if(!getNotebook().has(wid)) {
+    patch.notebook=[...getNotebook(),wid];
   }
-  else{await updateOne('users',CU.id,{quiz_stats:qs});}
+  return {u,id,patch,correct,add};
 }
+async function commitQuizScore(entry){
+  // 答題統計、積分和錯字一次寫入；重試使用同一份數值，不重新加分或計次。
+  await updateOne('users',entry.id,entry.patch);
+  if(CU?.id!==entry.id || CU_DATA!==entry.u) return false;
+  Object.assign(entry.u,entry.patch);
+  if(entry.correct){QC++; QS+=entry.add;}
+  document.getElementById('stu-score').textContent=entry.u.score||0;
+  document.getElementById('q-score-tag').textContent='積分：'+QS;
+  return true;
+}
+async function updateScore(wid,correct=true){
+  return commitQuizScore(prepareQuizScore(wid,correct));
+}
+async function saveQuizAnswer(wid,correct){
+  if(pendingQuizAnswer) return;
+  const entry=prepareQuizScore(wid,correct);
+  pendingQuizAnswer=entry;
+  document.getElementById('quiz-change').disabled=true;
+  await sendQuizAnswer(entry);
+}
+async function sendQuizAnswer(entry){
+  if(entry!==pendingQuizAnswer || entry.sending) return;
+  entry.sending=true;
+  const status=document.getElementById('quiz-save-status'), retry=document.getElementById('quiz-save-retry');
+  retry.hidden=true;
+  status.hidden=false;status.textContent='正在儲存這題，請稍候…';
+  const timer=setTimeout(()=>{if(pendingQuizAnswer===entry) status.textContent='連線較慢，還在儲存。請先不要關閉或重新整理。';},5000);
+  try {
+    if(!await commitQuizScore(entry)||pendingQuizAnswer!==entry) return;
+    pendingQuizAnswer=null;
+    status.hidden=true;
+    document.getElementById('quiz-change').disabled=false;
+    const next=document.getElementById('q-next-btn');
+    lastQuestionLabel('q-next-btn',QI>=QW.length-1);
+    next.style.display='block';
+    next.focus();
+  } catch {
+    if(pendingQuizAnswer!==entry) return;
+    status.textContent='這題還沒確認儲存，請重試。重試不會重複加分。';
+    retry.hidden=false;
+    retry.focus();
+  } finally {
+    clearTimeout(timer);
+    entry.sending=false;
+  }
+}
+window.retryQuizSave=function(){
+  if(pendingQuizAnswer) sendQuizAnswer(pendingQuizAnswer);
+};
 async function answerMC(btn,correct,wid){
-  const question=QW[QI];
+  if(pendingQuizAnswer) return;
   document.querySelectorAll('#q-options .quiz-opt').forEach(b=>b.disabled=true);
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
   const cz=AW.find(w=>w.id===wid)?.zh;
   if(correct){btn.classList.add('correct');}
   else{btn.classList.add('wrong');document.querySelectorAll('#q-options .quiz-opt').forEach(b=>{if(b!==btn&&b.textContent===cz)b.classList.add('correct');});}
   mcVerdict('q-options',correct,cz);
-  lastQuestionLabel('q-next-btn',QI>=QW.length-1);
-  await updateScore(wid,correct);          // 分數存好才給下一題，避免連點時兩筆寫入互相蓋掉
-  if(QW[QI]!==question || !btn.isConnected) return;
-  document.getElementById('q-next-btn').style.display='block';
-  if(_stuTab==='quiz') document.getElementById('q-next-btn').focus();
+  await saveQuizAnswer(wid,correct);
 }
-window.nextQuestion=function(){QI++;if(QI>=QW.length){showResult();return;}showQ();};
+window.nextQuestion=function(){if(pendingQuizAnswer)return;QI++;if(QI>=QW.length){showResult();return;}showQ();};
 function showResult(){
   document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='grid';
   const pct=Math.round(QC/QW.length*100);
@@ -2802,9 +2843,10 @@ function showResult(){
     window._quizSource=null;
   }
 }
-window.resetQuiz=function(){document.getElementById('quiz-setup').style.display='grid';document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='none';if(_stuTab==='quiz') document.getElementById('quiz-course').focus();};
+window.resetQuiz=function(){if(pendingQuizAnswer)return; document.getElementById('quiz-change').disabled=false; document.getElementById('quiz-save-status').hidden=true; document.getElementById('quiz-save-retry').hidden=true;document.getElementById('quiz-setup').style.display='grid';document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='none';if(_stuTab==='quiz') document.getElementById('quiz-course').focus();};
 
 window.changeQuizSetup=function(){
+  if(pendingQuizAnswer)return;
   if(confirm('重新選題會結束這一輪，已獲得的積分會保留。要繼續嗎？')) resetQuiz();
 };
 
