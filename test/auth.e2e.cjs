@@ -201,6 +201,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
   });
   await step('每日任務：背誦（還不熟的字會再出現一次）', async () => {
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout={writeClassSummaries:true};});
     await page.click('#stu-nav button:has-text("今日")');
     await page.click('#daily-tasks-container .go');
     await page.waitForFunction(() => /word\d+/.test(document.querySelector('#s-task .tk-en')?.textContent || ''));
@@ -217,6 +218,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const d = (await S()).vm_users.bhcs00001.daily_progress; const k = Object.keys(d)[0];
     assert.ok(d[k].studyDone && !d[k].quizDone && d[k].doneIds.length === 5 && d[k].forgotIds.length === 1, JSON.stringify(d));
     globalThis.__studyForgot = d[k].forgotIds[0];
+    const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
+    assert.equal((await S())[summaryCol].bhcs00001.status,'studied');
+
   });
   await step('背完離開再回來：直接接測驗，不用重背', async () => {
     await tk('.tk-x').click();
@@ -250,11 +254,24 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
     await tk('button:has-text("開始訂正")').click();
     await answer(false);                                                          // 訂正又錯：同一題再來一次，不加分
-    await answer(true); await answer(true);
+    await answer(true);
+    await page.evaluate(()=>{window.__FAKE.summaryWriteFailure=true;});
+    await answer(true);
+    await tk('.tk-h1').filter({hasText:'成績還沒存起來'}).waitFor();
+    assert.equal((await S()).vm_users.bhcs00001.score,100,'批次被拒時不加分');
+    await page.evaluate(()=>{delete window.__FAKE.summaryWriteFailure;});
+    await tk('button:has-text("再存一次")').click();
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res = await tk('.tk').textContent();
     assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('明天會複習的字'), res);
     const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
+    const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
+    const savedSummary=(await S())[summaryCol].bhcs00001;
+    assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt']);
+    assert.equal(savedSummary.status,'completed');
+    assert.equal(savedSummary.accuracy,60);
+    await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;});
+
     await page.setViewportSize({width:390,height:844});
     const toast=page.locator('#achievement-toast');
     await toast.filter({hasText:'解鎖 2 個成就：第一步、百分達人'}).waitFor();

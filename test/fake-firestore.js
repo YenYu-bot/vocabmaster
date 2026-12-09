@@ -90,10 +90,17 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
   if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
   if (col === 'vm_settings') {
-    if (read) return isStaff;
+    if (read) return isStaff || (op==='get' && id==='class_progress_rollout' && isVm);
     if (isAdmin) return true;
     return op === 'update' && isTeacher && id === 'account_counter' && changed().every(k => k === 'studentNext')
       && Number.isInteger(nw.studentNext) && nw.studentNext > old.studentNext && nw.studentNext <= old.studentNext + 100;
+  }
+  if(col.startsWith('vm_class_progress/')){
+    const [_,cid,days,day,students]=col.split('/');
+    const source=g('vm_users',id)?.daily_progress?.[cid+'_'+day], exact=stuId(id)&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid);
+    if(!exact||days!=='days'||students!=='students'||!source) return false;
+    return only(nw,['status','accuracy','updatedAt']) && nw.status===(source.quizDone?'completed':source.studyDone?'studied':'study')
+      && nw.accuracy===(source.quizDone&&Number.isInteger(source.finalPct)?source.finalPct:undefined);
   }
   if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
   return false;
@@ -101,7 +108,8 @@ function allowed(op, col, id, nw, old, constraints=[]) {
 const guard = (db, op, col, id, nw, old, constraints) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old, constraints)) throw denied(op, col, id); };
 export function getFirestore(app) { return { name: app.name }; }
 export function collection(db, col) { return { db, col }; }
-export function doc(db, col, id) { return { db, col, id }; }
+export function doc(db, ...path) { const id=path.pop();return { db, col:path.join('/'), id }; }
+export function serverTimestamp(){return Date.now();}
 export async function getDoc(r) {
   guard(r.db, 'get', r.col, r.id);
   if (r.db.name === '[DEFAULT]') (F.gets ??= []).push(r.col + '/' + r.id);
@@ -157,8 +165,17 @@ export async function deleteDoc(r) {
 }
 export function writeBatch(db) {
   const ops = [];
-  return { set(r, d) { ops.push(['s', r, d]); }, delete(r) { ops.push(['d', r]); },
-    async commit() { (F.batches ??= []).push(ops.length); for (const [k, r, d] of ops) k === 's' ? await setDoc(r, d) : await deleteDoc(r); } };
+  return { set(r,d){ops.push(['s',r,d]);}, update(r,d){ops.push(['u',r,d]);}, delete(r){ops.push(['d',r]);},
+    async commit(){
+      (F.batches ??= []).push(ops.length);
+      const current=store(db), backup=clone(current);
+      try{
+        for(const [k,r,d] of ops){
+          if(F.summaryWriteFailure && r.col.startsWith('vm_class_progress/')) throw Object.assign(new Error('test: summary commit failed'),{code:'unavailable'});
+          if(k==='s') await setDoc(r,d);else if(k==='u') await updateDoc(r,d);else await deleteDoc(r);
+        }
+      }catch(e){F.stores[db.name]=backup;throw e;}
+    } };
 }
 
 export async function runTransaction(db, fn) {
