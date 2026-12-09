@@ -344,47 +344,33 @@ let battleStageQI = 0;          // 當前關卡題目index
 let battleMonsterHP = 0;        // 當前怪物剩餘HP(即剩餘怪數)
 let battleTotalStages = 0;
 let battleGameOverCount = 0;  // how many times student hit HP zero this task
-// img = filename under the repo's monsters/ folder. If the image is missing,
-// the UI falls back to the emoji automatically. Upload images named to match.
 const BATTLE_MONSTERS = [
-  {name:'史萊姆',hp:1,emoji:'🟢',img:'slime.png'},{name:'哥布林',hp:1,emoji:'👺',img:'goblin.png'},
-  {name:'骷髏兵',hp:1,emoji:'💀',img:'skeleton.png'},{name:'蝙蝠',hp:1,emoji:'🦇',img:'bat.png'},
-  {name:'毒蜘蛛',hp:1,emoji:'🕷️',img:'spider.png'},{name:'石像鬼',hp:1,emoji:'🗿',img:'gargoyle.png'},
-  {name:'半獸人',hp:1,emoji:'👹',img:'orc.png'},{name:'幽靈',hp:1,emoji:'👻',img:'ghost.png'},
-  {name:'人魚妖',hp:1,emoji:'🧜',img:'mermaid.png'},{name:'火元素',hp:1,emoji:'🔥',img:'fire.png'},
-  {name:'冰巨人',hp:1,emoji:'❄️',img:'ice_giant.png'},{name:'雷鳥',hp:1,emoji:'⚡',img:'thunderbird.png'},
-  {name:'暗黑騎士',hp:1,emoji:'🖤',img:'dark_knight.png'},{name:'惡龍',hp:1,emoji:'🐉',img:'dragon.png'},
-  {name:'魔王',hp:1,emoji:'😈',img:'demon_lord.png'}
+  {name:'史萊姆',hp:1,img:'slime.png'},{name:'哥布林',hp:1,img:'goblin.png'},
+  {name:'骷髏兵',hp:1,img:'skeleton.png'},{name:'蝙蝠',hp:1,img:'bat.png'},
+  {name:'毒蜘蛛',hp:1,img:'spider.png'},{name:'石像鬼',hp:1,img:'gargoyle.png'},
+  {name:'半獸人',hp:1,img:'orc.png'},{name:'幽靈',hp:1,img:'ghost.png'},
+  {name:'人魚妖',hp:1,img:'mermaid.png'},{name:'火元素',hp:1,img:'fire.png'},
+  {name:'冰巨人',hp:1,img:'ice_giant.png'},{name:'雷鳥',hp:1,img:'thunderbird.png'},
+  {name:'暗黑騎士',hp:1,img:'dark_knight.png'},{name:'惡龍',hp:1,img:'dragon.png'},
+  {name:'魔王',hp:1,img:'demon_lord.png'}
 ];
 const MONSTER_IMG_DIR = 'monsters/'; // relative path on GitHub Pages
 function getBattleMonster(stageIdx){
   // Final stage = Boss (always 魔王)
   if(typeof battleTotalStages==='number' && battleTotalStages>0 && stageIdx===battleTotalStages-1){
-    return {name:'魔王',hp:1,emoji:'😈',img:'demon_lord.png',isBoss:true};
+    return {name:'魔王',hp:1,img:'demon_lord.png',isBoss:true};
   }
   return BATTLE_MONSTERS[stageIdx % BATTLE_MONSTERS.length];
 }
-// Build the monster visual: <img> with emoji fallback on error.
-// On load failure we call _monsterImgFail which replaces the <img> with an
-// emoji <div>, keeping the same id/classes so animations still target it.
-window._monsterImgFail = function(imgEl, emoji, cls){
-  if(!imgEl) return;
-  const div=document.createElement('div');
-  div.id='bt-monster-main';
-  div.className=cls;
-  div.style.fontSize='74px';
-  div.textContent=emoji;
-  imgEl.replaceWith(div);
-};
-function monsterVisualHTML(monster, extraClass){
-  const cls = 'bt-monster-main '+(extraClass||'');
-  if(monster.img){
-    const src = MONSTER_IMG_DIR + monster.img;
-    const emojiJson = JSON.stringify(monster.emoji).replace(/"/g,'&quot;');   // 放在雙引號屬性裡，引號要跳脫
-    const clsJson = JSON.stringify(cls).replace(/"/g,'&quot;');
-    return `<img id="bt-monster-main" class="${cls}" src="${src}" alt="${monster.name}" onerror="this.onerror=null;_monsterImgFail(this,${emojiJson},${clsJson})"/>`;
-  }
-  return `<div id="bt-monster-main" class="${cls}" style="font-size:74px">${monster.emoji}</div>`;
+// The vector silhouette remains visible if the illustrated monster fails to load.
+function monsterVisualHTML(monster){
+  return `<div class="bt-enemy-spot" aria-hidden="true">
+    <svg class="bt-fallback" viewBox="0 0 84 74" fill="none">
+      <path d="M16 33 9 13l20 9a34 34 0 0 1 26 0l20-9-7 20c18 29-2 35-26 35S-2 62 16 33Z" fill="currentColor"/>
+      <path d="M27 45h7m16 0h7" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <img id="bt-monster-main" src="${MONSTER_IMG_DIR + monster.img}" alt="" onerror="this.hidden=true"/>
+  </div>`;
 }
 // ────────────────────────────────────────────────────────────
 
@@ -593,7 +579,7 @@ window.logout = async function() {
   resetSession();
 };
 function resetSession() {
-  clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
+  battleMode=false; clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
   taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
@@ -864,11 +850,14 @@ window.stuTab = function(t) {
   if(t==='me') renderReviewSchedule();
   if(t==='study'){
     if(ensureStudyTab()){loadSC();const fb=document.getElementById('forgot-btn');if(fb)fb.style.display='none';}
-    else if(document.getElementById('bt-arena')) document.getElementById('stu-sub-title').textContent='打怪';
+    else if(document.querySelector('#t-study .bt-wrap,#bt-arena')) document.getElementById('stu-sub-title').textContent='打怪';
   }
   window.scrollTo(0,0);
 };
-window.stuBack = function(){ stuTab(STU_GROUP[_stuTab]||'home'); };
+window.stuBack = function(){
+  if(_stuTab==='study' && document.querySelector('#t-study .bt-wrap')){ battleExit(); return; }
+  stuTab(STU_GROUP[_stuTab]||'home');
+};
 function fillBattleCourses(){
   const sel=document.getElementById('battle-course'); if(!sel) return;
   const keep=sel.value; sel.innerHTML='';
@@ -1990,7 +1979,7 @@ initSpeech();
 // 之後要再顯示字卡（切回背誦、開始下一個任務、重新登入）就用這份還原。
 const STUDY_TAB_HTML = document.getElementById('t-study').innerHTML;
 function studyTabBusy() {   // 測驗或打怪進行到一半：不能把畫面換掉
-  return !!document.getElementById('t-study').querySelector('#dq-question-card,#bt-arena,[onclick^="selectQuizMode"]');
+  return !!document.getElementById('t-study').querySelector('#dq-question-card,#bt-arena,.bt-wrap[data-in-progress],[onclick^="selectQuizMode"]');
 }
 function ensureStudyTab(force) {
   if (document.getElementById('study-course')) return true;
@@ -2366,21 +2355,34 @@ window.startBattlePractice=function(){
   startBattleMode(ws,ws.length);
   document.getElementById('stu-sub-title').textContent='打怪';
 };
-async function finishDailyTask(){   // 打怪通關
+function finishDailyTask(){   // 打怪通關
+  if(!battleMode || !CU) return;
   battleMode=false;
   const n=(window._battleAllWords||[]).length;
-  try{ await updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{}}); }catch(e){}
-  document.getElementById('t-study').innerHTML=`<div style="text-align:center;padding:40px 8px">
-    <div class="tk-done" style="margin:0 auto">${IC.okBig}</div>
-    <h2 style="margin:18px 0 6px">全部打倒了</h2>
-    <div class="text-muted" style="font-size:14px">${n} 個字全部答對${battleGameOverCount?'，中途被打倒 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。</div>
-    <button class="btn btn-p" style="width:100%;margin-top:24px;padding:14px;font-size:16px" onclick="startBattlePractice()">再打一場</button>
-    <button class="btn" style="width:100%;margin-top:8px;border:none;color:var(--brand)" onclick="stuTab('practice')">回到練習</button></div>`;
+  // Save practice accuracy only. Do not add points or change today's task.
+  updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{}}).catch(()=>{});
+  renderBattleResult('win','全部打倒了',`魔王倒下了！全 ${battleTotalStages} 關通關，${n} 個字全部答對${battleGameOverCount?'，重試 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。`);
+}
+function renderBattleResult(kind,title,description){
+  const failed=kind==='retry';
+  document.getElementById('t-study').innerHTML=`<section class="bt-wrap">
+    <div class="bt-result panel">
+      <span class="bt-result-art" aria-hidden="true">${failed?monsterVisualHTML(getBattleMonster(battleStage)):IC.okBig}</span>
+      <p class="bt-kicker">${failed?'第 '+(battleStage+1)+' / '+battleTotalStages+' 關':'練習結束'}</p>
+      <h2 tabindex="-1">${title}</h2>
+      <p>${description}</p>
+      <button type="button" class="btn btn-p" onclick="${failed?'restartBattleStage()':'startBattlePractice()'}">再打一場</button>
+      <button type="button" class="btn bt-secondary" onclick="battleBackToPractice()">回到練習</button>
+    </div>
+  </section>`;
+  const result=document.querySelector('#t-study .bt-wrap');
+  if(failed) result.dataset.inProgress='';
+  result.querySelector('h2').focus();
 }
 
 // ── spelling hint helper ──────────────────────────────────────
 // Returns hint HTML for fill-in-the-blank questions (null if no hint needed)
-function getSpellingHint(word, pos){
+function getSpellingHint(word, pos, battle=false){
   const len=word.length;
   if(len<=7) return null; // no hint for short words
   let revealed, blanks;
@@ -2399,6 +2401,7 @@ function getSpellingHint(word, pos){
     blanks=midLen>0?'_ '.repeat(midLen).trim():'';
     revealed=midLen>0?`${prefix} ${blanks} ${suffix}`:`${prefix} ${suffix}`;
   }
+  if(battle) return `<div class="bt-hint"><strong>提示</strong> <span>${esc(revealed)}</span> <small>${len} 個字母${pos?' · '+esc(pos):''}</small></div>`;
   const posTag=pos?`<span style="background:var(--brand-l);color:var(--brand-d);padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600">${pos}</span>`:'';
   return `<div style="margin-bottom:10px;padding:8px 12px;background:var(--bg);border-radius:8px;border:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <span style="font-size:11px;color:var(--muted)">提示</span>
@@ -2445,218 +2448,76 @@ function startBattleStage(){
 
 function renderBattleUI(){
   const monster = getBattleMonster(battleStage);
-  // ensure CSS is present
-  if(!document.getElementById('bt-anim-style')){
-    const st=document.createElement('style');st.id='bt-anim-style';
-    st.textContent=`
-      @keyframes bt-hit{0%{transform:translateX(0) scale(1)}25%{transform:translateX(6px) scale(1.06);filter:brightness(1.8)}50%{transform:translateX(-4px) scale(.96)}100%{transform:translateX(0) scale(1);filter:brightness(1)}}
-      @keyframes bt-flash{0%,100%{opacity:1}25%,75%{opacity:.3}}
-      @keyframes bt-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
-      @keyframes bt-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
-      @keyframes bt-boss-pulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 4px rgba(220,38,38,.4))}50%{transform:scale(1.05);filter:drop-shadow(0 0 16px #dc2626)}}
-      @keyframes bt-enter{0%{transform:translateX(60px) scale(.4);opacity:0}100%{transform:translateX(0) scale(1);opacity:1}}
-      @keyframes bt-die{0%{transform:scale(1) rotate(0);opacity:1;filter:brightness(1)}30%{filter:brightness(3)}100%{transform:scale(.2) rotate(30deg) translateY(40px);opacity:0}}
-      @keyframes bt-knockback{0%{transform:translate(0,0) scale(1)}15%{transform:translate(22px,-6px) scale(1.04) rotate(6deg)}35%{transform:translate(-8px,2px) scale(.95) rotate(-3deg)}60%{transform:translate(5px,0) scale(1.01) rotate(1deg)}100%{transform:translate(0,0) scale(1) rotate(0)}}
-      @keyframes bt-damage-flash{0%{filter:none}15%{filter:brightness(0.3) sepia(1) hue-rotate(-30deg) saturate(6)}30%{filter:brightness(3) saturate(0)}45%{filter:brightness(0.3) sepia(1) hue-rotate(-30deg) saturate(6)}60%{filter:brightness(2.5) saturate(0)}100%{filter:none}}
-      @keyframes bt-impact{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}25%{transform:translate(-50%,-50%) scale(1.3);opacity:1}100%{transform:translate(-50%,-50%) scale(1.8);opacity:0}}
-      @keyframes bt-scene-flash{0%{opacity:0}20%{opacity:.45}100%{opacity:0}}
-      .bt-knockback{animation:bt-knockback .5s ease-out}
-      .bt-damage-flash{animation:bt-damage-flash .5s ease-out}
-      .bt-impact{position:absolute;top:48%;left:50%;font-size:56px;z-index:6;pointer-events:none;animation:bt-impact .5s ease-out forwards;filter:drop-shadow(0 0 8px #fbbf24)}
-      .bt-scene-flash-overlay{position:absolute;inset:0;background:radial-gradient(circle at 70% 35%,rgba(255,80,80,.7),transparent 60%);z-index:5;pointer-events:none;animation:bt-scene-flash .5s ease-out forwards}
-      /* stronger Pokémon-style hit: knockback + recoil */
-      @keyframes bt-knockback{0%{transform:translate(0,0) scale(1)}15%{transform:translate(22px,-6px) scale(1.04) rotate(6deg)}35%{transform:translate(-8px,2px) scale(.95) rotate(-3deg)}60%{transform:translate(5px,0) scale(1.01) rotate(1deg)}100%{transform:translate(0,0) scale(1) rotate(0)}}
-      /* flash to solid red/white like classic RPG damage */
-      @keyframes bt-damage-flash{0%{filter:none}15%{filter:brightness(0.3) sepia(1) hue-rotate(-30deg) saturate(6)}30%{filter:brightness(3) saturate(0)}45%{filter:brightness(0.3) sepia(1) hue-rotate(-30deg) saturate(6)}60%{filter:brightness(2.5) saturate(0)}100%{filter:none}}
-      /* impact burst on the monster */
-      @keyframes bt-impact{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}25%{transform:translate(-50%,-50%) scale(1.3);opacity:1}100%{transform:translate(-50%,-50%) scale(1.8);opacity:0}}
-      /* full-scene red flash overlay */
-      @keyframes bt-scene-flash{0%{opacity:0}20%{opacity:.45}100%{opacity:0}}
-      .bt-knockback{animation:bt-knockback .5s ease-out}
-      .bt-damage-flash{animation:bt-damage-flash .5s ease-out}
-      .bt-impact{position:absolute;top:50%;left:50%;font-size:56px;z-index:6;pointer-events:none;animation:bt-impact .5s ease-out forwards;filter:drop-shadow(0 0 8px #fbbf24)}
-      .bt-scene-flash-overlay{position:absolute;inset:0;background:radial-gradient(circle at 70% 35%,rgba(255,80,80,.7),transparent 60%);z-index:5;pointer-events:none;animation:bt-scene-flash .5s ease-out forwards}
-      @keyframes bt-dmg{0%{transform:translate(-50%,0) scale(.6);opacity:0}30%{transform:translate(-50%,-20px) scale(1.2);opacity:1}100%{transform:translate(-50%,-54px) scale(1);opacity:0}}
-      @keyframes bt-hp-pop{0%{transform:scale(1)}50%{transform:scale(1.4)}100%{transform:scale(1)}}
-      @keyframes bt-combo-in{0%{transform:scale(0) rotate(-15deg);opacity:0}60%{transform:scale(1.25) rotate(5deg)}100%{transform:scale(1) rotate(0);opacity:1}}
-      @keyframes bt-platform-in{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
-      @keyframes bt-cursor{0%,100%{opacity:1}50%{opacity:0}}
-      .bt-hit{animation:bt-hit .4s ease-out}
-      .bt-flash{animation:bt-flash .4s}
-      .bt-shake{animation:bt-shake .4s}
-      .bt-float{animation:bt-float 2.6s ease-in-out infinite}
-      .bt-boss-anim{animation:bt-boss-pulse 1.8s ease-in-out infinite}
-      .bt-enter{animation:bt-enter .45s cubic-bezier(.34,1.56,.64,1)}
-      .bt-die{animation:bt-die .55s ease-in forwards}
-
-      .bt-wrap{display:flex;flex-direction:column;gap:0;padding-bottom:0;max-width:560px;margin:0 auto}
-      /* ===== battle scene (Pokémon-style) ===== */
-      .bt-scene{position:relative;width:100%;aspect-ratio:16/10;max-height:320px;border-radius:14px 14px 0 0;overflow:hidden;
-        background:linear-gradient(180deg,#aee9ff 0%,#cdf3e0 45%,#bfe89a 75%,#a3d96f 100%)}
-      .bt-scene.boss{background:linear-gradient(180deg,#3b2f63 0%,#5b3a8a 45%,#7a2e4e 78%,#6b1f3a 100%)}
-      /* decorative clouds */
-      .bt-cloud{position:absolute;background:rgba(255,255,255,.7);border-radius:50%;filter:blur(2px)}
-      .bt-scene.boss .bt-cloud{background:rgba(120,90,160,.4)}
-      /* enemy platform top-right */
-      .bt-platform{position:absolute;border-radius:50%;background:radial-gradient(ellipse at center,#8fd36a 0%,#6fb84a 60%,#5a9e3c 100%);box-shadow:0 8px 14px rgba(0,0,0,.12);animation:bt-platform-in .4s ease-out}
-      .bt-scene.boss .bt-platform{background:radial-gradient(ellipse at center,#7a4a9a 0%,#5b3478 60%,#42255a 100%)}
-      .bt-platform-enemy{top:30%;right:6%;width:46%;height:15%}
-      /* enemy monster sprite */
-      .bt-enemy-spot{position:absolute;top:6%;right:14%;width:34%;display:flex;flex-direction:column;align-items:center;z-index:3}
-      .bt-monster-main{width:100%;max-width:150px;height:auto;object-fit:contain;image-rendering:auto;display:block;margin:0 auto;filter:drop-shadow(0 6px 6px rgba(0,0,0,.25))}
-      div.bt-monster-main{font-size:74px;line-height:1;text-align:center}
-      /* ===== enemy nameplate (top-left, like Pokémon) ===== */
-      .bt-nameplate{position:absolute;top:7%;left:4%;z-index:4;background:#f7f7ef;border:3px solid #3a3a3a;border-radius:6px 16px 6px 6px;padding:6px 14px 7px 10px;min-width:160px;box-shadow:2px 2px 0 rgba(0,0,0,.25)}
-      .bt-np-row1{display:flex;align-items:center;justify-content:space-between;gap:8px}
-      .bt-np-name{font-weight:800;font-size:14px;color:#2a2a2a;letter-spacing:.5px}
-      .bt-np-lv{font-size:12px;font-weight:700;color:#2a2a2a}
-      .bt-np-hprow{display:flex;align-items:center;gap:5px;margin-top:3px}
-      .bt-np-hplabel{font-size:9px;font-weight:900;color:#d9a300;font-style:italic}
-      .bt-np-hptrack{flex:1;height:7px;background:#5a5a5a;border-radius:4px;overflow:hidden;border:1px solid #3a3a3a}
-      .bt-np-hpfill{height:100%;width:100%;background:linear-gradient(180deg,#7dE37d,#36c436);transition:width .5s ease,background .3s}
-      .bt-np-hpfill.mid{background:linear-gradient(180deg,#ffd95e,#f5b400)}
-      .bt-np-hpfill.low{background:linear-gradient(180deg,#ff7a7a,#e23434)}
-      .bt-np-count{font-size:10px;color:#555;text-align:right;margin-top:1px;font-weight:700}
-      /* wave pips inside nameplate */
-      .bt-wave{display:flex;gap:3px;margin-top:3px}
-      .bt-wave-pip{width:8px;height:8px;border-radius:2px;background:#cfcfcf;border:1px solid #999}
-      .bt-wave-pip.alive{background:#f59e0b;border-color:#b45309}
-      .bt-wave-pip.current{background:#fbbf24;box-shadow:0 0 5px #fbbf24}
-      /* damage number over enemy */
-      .bt-dmg-num{position:absolute;top:18%;left:50%;font-size:30px;font-weight:900;color:#fff;text-shadow:0 0 8px #f59e0b,0 2px 4px rgba(0,0,0,.6);z-index:6;pointer-events:none;animation:bt-dmg .8s ease-out forwards}
-      /* combo badge */
-      .bt-combo{position:absolute;top:4%;right:calc(4% + 38px);z-index:6;background:linear-gradient(135deg,#f59e0b,#dc2626);color:#fff;font-weight:900;font-size:13px;padding:4px 11px;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,.3);animation:bt-combo-in .4s ease-out;transform-origin:center}
-      /* HP hearts (player lives) bottom-left of scene */
-      .bt-lives{position:absolute;bottom:4%;left:4%;z-index:4;font-size:18px;letter-spacing:2px;background:rgba(0,0,0,.25);padding:3px 10px;border-radius:14px}
-      .bt-exit-btn{position:absolute;top:4%;right:4%;z-index:7;background:rgba(0,0,0,.35);border:none;color:#fff;font-size:15px;cursor:pointer;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;line-height:1}
-      .bt-exit-btn:hover{background:rgba(0,0,0,.55)}
-      /* ===== dialog / question box (bottom) ===== */
-      .bt-dialog{background:#f7f7ef;border:3px solid #3a3a3a;border-top:none;border-radius:0 0 14px 14px;padding:14px 16px 12px;min-height:64px}
-      .bt-dialog .dq-label{font-size:13px;color:#555;margin-bottom:6px;font-weight:600}
-      .bt-dialog .dq-word{font-size:22px;font-weight:800;line-height:1.25;color:#222}
-      .bt-dialog .dq-pos{font-size:13px;color:#777;margin-top:2px}
-      .bt-typed-cursor{display:inline-block;width:8px;animation:bt-cursor .8s steps(1) infinite}
-      .bt-feedback{font-size:14px;text-align:center;min-height:22px;font-weight:700;margin:8px 0}
-      .bt-options-wrap{margin-top:10px}
-      @media (max-width:480px){ .bt-enemy-spot{right:5%;width:28%} .bt-platform-enemy{right:0;width:40%;top:32%} }
-      @media (max-width:380px){
-        div.bt-monster-main{font-size:58px}
-        .bt-np-name{font-size:13px}
-        .bt-nameplate{min-width:140px;padding:5px 10px 6px 8px}
-        .bt-dialog .dq-word{font-size:19px}
-      }
-    `
-    document.head.appendChild(st);
-  }
-  const totalStages = battleTotalStages;
-  const stageLabel = `第 ${battleStage+1} / ${totalStages} 關`;
-  const hpHearts = '❤️'.repeat(battleHP) + '🖤'.repeat(BATTLE_MAX_HP - battleHP);
-  const isBoss = !!monster.isBoss;
-  const totalMonsters = battleStageWords.length;
-  const wavePips = Array.from({length: totalMonsters}, (_,i)=>{
-    const defeated = totalMonsters - battleMonsterHP;
-    let cls='bt-wave-pip';
-    if(i < defeated) cls+='';
-    else if(i === defeated) cls+=' current alive';
-    else cls+=' alive';
-    return `<div class="${cls}"></div>`;
-  }).join('');
-  const mhpPct = Math.round(battleMonsterHP/totalMonsters*100);
-  const lv = isBoss ? 50 : (battleStage+1)*3 + 5; // flavour level number
-  window._battleCombo = window._battleCombo || 0;
-
-  const studyTab = document.getElementById('t-study');
-  studyTab.innerHTML = `
-    <div class="bt-wrap">
-      <div class="bt-scene${isBoss?' boss':''}" id="bt-arena">
-        <button class="bt-exit-btn" onclick="battleExit()" title="離開">✕</button>
-        <!-- clouds -->
-        <div class="bt-cloud" style="top:10%;left:12%;width:60px;height:22px"></div>
-        <div class="bt-cloud" style="top:18%;left:40%;width:46px;height:16px"></div>
-        <!-- enemy nameplate (top-left) -->
-        <div class="bt-nameplate">
-          <div class="bt-np-row1">
-            <span class="bt-np-name">${monster.name}</span>
-            <span class="bt-np-lv">Lv${lv}</span>
-          </div>
-          <div class="bt-np-hprow">
-            <span class="bt-np-hplabel">HP</span>
-            <div class="bt-np-hptrack"><div class="bt-np-hpfill" id="bt-mhp-fill" style="width:${mhpPct}%"></div></div>
-          </div>
-          <div class="bt-np-count" id="bt-mhp-text">${battleMonsterHP} / ${totalMonsters}</div>
-          <div class="bt-wave">${wavePips}</div>
+  document.getElementById('t-study').innerHTML = `
+    <section class="bt-wrap" data-in-progress aria-label="打怪練習">
+      <div class="bt-arena${monster.isBoss?' bt-boss':''}" id="bt-arena">
+        <div class="bt-arena-info">
+          <p class="bt-kicker">第 ${battleStage+1} / ${battleTotalStages} 關${monster.isBoss?' · 最終關':''}</p>
+          <h2>${monster.name}</h2>
+          <div class="bt-vital"><label for="bt-mhp">怪物體力</label><span id="bt-mhp-text"></span></div>
+          <progress id="bt-mhp" max="${battleStageWords.length}" value="${battleMonsterHP}"></progress>
+          <div class="bt-vital"><label for="bt-hp-bar">你的體力</label><span id="bt-hp"></span></div>
+          <progress id="bt-hp-bar" max="${BATTLE_MAX_HP}" value="${battleHP}"></progress>
         </div>
-        <!-- enemy platform + monster (top-right) -->
-        <div class="bt-platform bt-platform-enemy"></div>
-        <div class="bt-enemy-spot">
-          ${monsterVisualHTML(monster, (isBoss?'bt-boss-anim':'bt-float')+' bt-enter')}
-        </div>
-        <!-- player lives -->
-        <div class="bt-lives" id="bt-hp">${hpHearts}</div>
+        ${monsterVisualHTML(monster)}
       </div>
-      <div class="bt-dialog">
-        <div class="dq-label" id="dq-label"></div>
-        <div class="dq-word" id="dq-word"></div>
-        <div class="dq-pos" id="dq-pos"></div>
-        <div class="bt-options-wrap" id="dq-options"></div>
-        <div id="bt-feedback" class="bt-feedback"></div>
-        <button id="dq-next" class="btn btn-p" style="width:100%;display:none" onclick="battleNext()">下一題 →</button>
+      <div class="bt-dialog panel">
+        <p class="bt-kicker" id="dq-label"></p>
+        <h3 class="bt-prompt" id="dq-word" tabindex="-1"></h3>
+        <p class="bt-pos" id="dq-pos"></p>
+        <div class="bt-options" id="dq-options"></div>
+        <p id="bt-feedback" class="bt-feedback" role="status" aria-atomic="true"></p>
+        <button type="button" id="dq-next" class="btn btn-p" hidden onclick="battleNext()">下一題</button>
       </div>
-    </div>`;
+    </section>`;
+  updateBattleMeters();
   showBattleQuestion();
 }
 
-window.battleExit = function(){
-  if(!confirm('確定要離開打怪？'))return;
-  battleMode=false;dailyMode=false;makeupDate=null;
-  ensureStudyTab(true); stuTab('practice');
-};
-
-// Typewriter effect for the dialog label (Pokémon-style)
-let _btTypeTimer=null;
-function btTypewriter(el, text){
-  if(!el) return;
-  if(_btTypeTimer){ clearInterval(_btTypeTimer); _btTypeTimer=null; }
-  el.textContent='';
-  let i=0;
-  _btTypeTimer=setInterval(()=>{
-    el.textContent=text.slice(0,++i);
-    if(i>=text.length){ clearInterval(_btTypeTimer); _btTypeTimer=null; }
-  },28);
+function updateBattleMeters(){
+  document.getElementById('bt-mhp').value=battleMonsterHP;
+  document.getElementById('bt-mhp-text').textContent=`${battleMonsterHP} / ${battleStageWords.length}`;
+  document.getElementById('bt-hp-bar').value=battleHP;
+  document.getElementById('bt-hp').textContent=`${battleHP} / ${BATTLE_MAX_HP}`;
 }
+window.battleBackToPractice = function(){
+  battleMode=false; dailyMode=false; makeupDate=null;
+  ensureStudyTab(true); stuTab('practice'); document.getElementById('battle-course')?.focus();
+};
+window.battleExit = function(){
+  if(document.getElementById('bt-arena') && !confirm('離開後，本場闖關進度不會保留。確定要離開？')) return;
+  battleBackToPractice();
+};
 
 function showBattleQuestion(){
   const w = battleStageWords[battleStageQI];
-  if(!w){ battleStageQI = 0; showBattleQuestion(); return; }
-  document.getElementById('dq-next').style.display = 'none';
-  document.getElementById('bt-feedback').textContent = '';
-  document.getElementById('dq-options').innerHTML = '';
-
+  if(!w) return;
+  document.getElementById('dq-next').hidden = true;
+  const fb=document.getElementById('bt-feedback'); fb.textContent=''; fb.className='bt-feedback';
+  const opts=document.getElementById('dq-options'); opts.replaceChildren(); delete opts.dataset.answered;
+  const label=document.getElementById('dq-label'), prompt=document.getElementById('dq-word');
+  const pos=document.getElementById('dq-pos');
   const isFill = (battleStage * BATTLE_PER_STAGE + battleStageQI) % 2 === 1;
+  label.textContent=isFill?'拼出英文單字':'選出正確的中文意思';
+  prompt.textContent=isFill?w.zh:w.en;
+  const hint=isFill?getSpellingHint(w.en,w.pos,true):null;
+  pos.textContent=hint?'':w.pos||'';
   if(isFill){
-    btTypewriter(document.getElementById('dq-label'), '⚔️ 拼出正確的英文單字！');
-    document.getElementById('dq-word').textContent = w.zh;
-    const hint = getSpellingHint(w.en, w.pos);
-    document.getElementById('dq-pos').textContent = hint ? '' : (w.pos ? '('+w.pos+')' : '');
-    document.getElementById('dq-options').innerHTML = `${hint||''}<div style="margin-bottom:10px"><input id="dq-fill" type="text" placeholder="輸入英文單字..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="font-size:18px;padding:12px;border-radius:8px;border:2px solid var(--border);width:100%;background:var(--surface);color:var(--text)" onkeydown="if(event.key==='Enter')submitBattleFill()"/></div><button class="btn btn-p" style="width:100%" onclick="submitBattleFill()">⚔️ 攻擊！</button>`;
-    setTimeout(()=>{
-      const el=document.getElementById('dq-fill');
-      if(el){el.focus();el.scrollIntoView({behavior:'smooth',block:'center'});}
-    },80);
+    opts.innerHTML=`${hint||''}<form class="bt-spell">
+      <input id="dq-fill" type="text" aria-label="英文拼字" placeholder="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
+      <button type="submit" class="btn btn-p">送出答案</button>
+    </form>`;
+    opts.querySelector('form').addEventListener('submit',e=>{ e.preventDefault(); if(!e.isComposing) submitBattleFill(); });
   } else {
-    btTypewriter(document.getElementById('dq-label'), '⚔️ 選出正確的翻譯！');
-    document.getElementById('dq-word').textContent = w.en;
-    document.getElementById('dq-pos').textContent = w.pos || '';
-    const others = shuffle(AW.filter(x=>x.id!==w.id)).slice(0,3);
-    const opts = document.getElementById('dq-options');
+    const others=shuffle(AW.filter(x=>x.id!==w.id)).slice(0,3);
     shuffle([w,...others]).forEach(c=>{
-      const btn = document.createElement('button');
-      btn.className = 'quiz-opt';
-      btn.textContent = c.zh;
-      btn.onclick = ()=>handleBattleAnswer(c.id===w.id, w.id, btn);
+      const btn=document.createElement('button');
+      btn.type='button'; btn.className='quiz-opt'; btn.textContent=c.zh;
+      btn.onclick=()=>handleBattleAnswer(c.id===w.id, w.id, btn);
       opts.appendChild(btn);
     });
   }
+  prompt.focus();
 }
 
 window.submitBattleFill = function(){
@@ -2672,160 +2533,66 @@ window.submitBattleFill = function(){
 
 async function handleBattleAnswer(correct, wid, btn, userAns){
   const w = battleStageWords[battleStageQI];
-  document.querySelectorAll('#dq-options button').forEach(b=>b.disabled=true);
-  const correctSet = window._battleStageCorrectIds || (window._battleStageCorrectIds = new Set());
-  const wrongSet = window._battleStageWrongIds || (window._battleStageWrongIds = new Set());
+  const opts = document.getElementById('dq-options');
+  if(!battleMode || !opts || opts.dataset.answered === String(battleStageQI)) return;
+  opts.dataset.answered=String(battleStageQI);
+  opts.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const correctSet = window._battleStageCorrectIds;
+  const wrongSet = window._battleStageWrongIds;
+  const fb = document.getElementById('bt-feedback');
+  const next = document.getElementById('dq-next');
+  const arena = document.getElementById('bt-arena');
+  const inp=userAns?document.getElementById('dq-fill'):null;
 
   if(correct){
     const isFirstInStage = !correctSet.has(wid);
     const isFirstOverall = !dailyCorrectIds.includes(wid);
     correctSet.add(wid);
-    // Count score/Firebase only on first-overall-correct (avoid duplicates after game-over retry)
     if(isFirstOverall){
       dailyQC++; dailyQS += 10;
       dailyCorrectIds.push(wid);
+      recordBattleProgress(wid,true);
     }
-    // Monster HP drops on first-correct-in-stage (allows re-clearing after game over)
-    if(isFirstInStage){
-      battleMonsterHP--;
-    }
+    if(isFirstInStage){ battleMonsterHP--; window._battleCombo++; }
     if(btn) btn.classList.add('correct');
-    if(userAns){ const inp=document.getElementById('dq-fill'); if(inp){inp.style.borderColor='var(--success)';inp.style.background='var(--sl)';}}
-    const fb = document.getElementById('bt-feedback');
-    fb.style.color = 'var(--success)';
-
-    const monster = getBattleMonster(battleStage);
-    const totalMonsters = battleStageWords.length;
-    const mainEl = document.getElementById('bt-monster-main');
-    const arenaEl = document.getElementById('bt-arena');
-
-    if(isFirstInStage){
-      // combo
-      window._battleCombo = (window._battleCombo||0) + 1;
-      // STRONG hit reaction: knockback + damage-flash (red/white) on the monster
-      if(mainEl){
-        mainEl.classList.remove('bt-float','bt-boss-anim','bt-knockback','bt-damage-flash');
-        // force reflow so re-adding the class restarts the animation
-        void mainEl.offsetWidth;
-        mainEl.classList.add('bt-knockback','bt-damage-flash');
-        setTimeout(()=>{
-          mainEl.classList.remove('bt-knockback','bt-damage-flash');
-          if(battleMonsterHP>0) mainEl.classList.add(monster.isBoss?'bt-boss-anim':'bt-float');
-        },520);
-      }
-      // impact burst (💥) centered on the monster
-      const enemySpot=arenaEl?arenaEl.querySelector('.bt-enemy-spot'):null;
-      if(enemySpot){
-        const impact=document.createElement('div');
-        impact.className='bt-impact';
-        impact.textContent='💥';
-        enemySpot.appendChild(impact);
-        setTimeout(()=>impact.remove(),520);
-      }
-      // brief full-scene red flash
-      if(arenaEl){
-        const flash=document.createElement('div');
-        flash.className='bt-scene-flash-overlay';
-        arenaEl.appendChild(flash);
-        setTimeout(()=>flash.remove(),520);
-      }
-      // floating damage number
-      if(arenaEl){
-        const dmg=document.createElement('div');
-        dmg.className='bt-dmg-num';
-        const combo=window._battleCombo;
-        dmg.textContent = combo>=3 ? `-1 x${combo}🔥` : '-1';
-        arenaEl.appendChild(dmg);
-        setTimeout(()=>dmg.remove(),800);
-        // combo badge
-        if(combo>=2){
-          let cb=arenaEl.querySelector('.bt-combo');
-          if(cb)cb.remove();
-          cb=document.createElement('div');cb.className='bt-combo';cb.textContent=`COMBO ${combo}`;
-          arenaEl.appendChild(cb);
-        }
-      }
-      // monster hp bar (Pokémon-style, colour shifts with remaining HP)
-      const mhpFill=document.getElementById('bt-mhp-fill');
-      const mhpText=document.getElementById('bt-mhp-text');
-      const pct=Math.round(battleMonsterHP/totalMonsters*100);
-      if(mhpFill){
-        mhpFill.style.width=pct+'%';
-        mhpFill.classList.remove('mid','low');
-        if(pct<=25) mhpFill.classList.add('low');
-        else if(pct<=55) mhpFill.classList.add('mid');
-      }
-      if(mhpText) mhpText.textContent=`${battleMonsterHP} / ${totalMonsters}`;
-      // wave pips
-      const pips=arenaEl?arenaEl.querySelectorAll('.bt-wave-pip'):[];
-      const defeated=totalMonsters-battleMonsterHP;
-      pips.forEach((pip,i)=>{
-        pip.classList.remove('current');
-        if(i<defeated){ pip.classList.remove('alive'); }
-        else if(i===defeated){ pip.classList.add('current','alive'); }
-      });
-    }
-
-    // Clean up notebook if this word was added during a wrong answer earlier
+    if(inp) inp.classList.add('correct');
+    fb.classList.add('correct');
+    const combo=window._battleCombo;
+    const art=arena.querySelector('.bt-enemy-spot');
+    art.classList.add('bt-hit');
+    setTimeout(()=>art.classList.remove('bt-hit'),280);
+    fb.textContent=battleMonsterHP<=0
+      ? (getBattleMonster(battleStage).isBoss?'答對了，魔王倒下了！':'答對了，這一關通過了！')
+      : combo>=3?`答對了！連續命中 ${combo} 次。`:'答對了！怪物少 1 點體力。';
+    next.textContent=battleMonsterHP<=0
+      ? (battleStage+1>=battleTotalStages?'看結果':'進入下一關') : '下一題';
     if(wrongSet.has(wid)){
-      try{ await removeFromNotebook(wid); }catch(e){}
       wrongSet.delete(wid);
-    }
-    if(isFirstOverall){
-      recordBattleProgress(wid, true);
-    }
-    const combo=window._battleCombo||0;
-    fb.textContent = isFirstInStage ? (combo>=3?`⚔️ 連擊 x${combo}！漂亮！`:'⚔️ 命中！') : '✓ 答對';
-
-    const dqBar=document.getElementById('dq-bar');
-    if(dqBar){
-      const stageFrac = (battleStageWords.length - battleMonsterHP) / battleStageWords.length;
-      dqBar.style.width = Math.round((battleStage + stageFrac) / battleTotalStages * 100) + '%';
-    }
-
-    if(battleMonsterHP <= 0){
-      // monster death animation
-      if(mainEl) mainEl.classList.add('bt-die');
-      fb.textContent = monster.isBoss ? '🏆 BOSS 倒下！' : '🎉 全滅！前進下一關！';
-      document.getElementById('dq-next').textContent = battleStage+1 >= battleTotalStages ? '🏆 完成任務！' : '➡️ 進入下一關';
-      document.getElementById('dq-next').style.display = 'block';
-    } else {
-      document.getElementById('dq-next').textContent = '下一擊 →';
-      document.getElementById('dq-next').style.display = 'block';
+      try{ await removeFromNotebook(wid); }catch(e){}
+      if(!arena.isConnected || !battleMode) return;
     }
   } else {
-    // 答錯：玩家掉HP，但不跳過這個字（會留在佇列裡）
     battleHP--;
     wrongSet.add(wid);
     if(!wrongWords.includes(wid)) wrongWords.push(wid);
     window._dailyForgot = window._dailyForgot || new Set();
     window._dailyForgot.add(wid);
-    window._battleCombo = 0; // reset combo on miss
-    if(btn){ btn.classList.add('wrong'); document.querySelectorAll('.quiz-opt').forEach(b=>{if(b.textContent===w.zh&&!b.classList.contains('wrong'))b.classList.add('correct');}); }
-    if(userAns){ const inp=document.getElementById('dq-fill'); if(inp){inp.style.borderColor='var(--danger)';inp.style.background='var(--dl)';}}
-    // monster counter-attacks: shake the whole arena, remove combo badge
-    const arenaEl=document.getElementById('bt-arena');
-    if(arenaEl){ arenaEl.classList.add('bt-shake'); setTimeout(()=>arenaEl.classList.remove('bt-shake'),420); const cb=arenaEl.querySelector('.bt-combo'); if(cb)cb.remove(); }
-    addToNotebook(wid).catch(()=>{});
-
-    const fb = document.getElementById('bt-feedback');
-    fb.style.color = 'var(--danger)';
-    const hpHearts = '❤️'.repeat(battleHP) + '🖤'.repeat(BATTLE_MAX_HP - battleHP);
-    {const hpEl=document.getElementById('bt-hp'); if(hpEl){ hpEl.textContent = hpHearts; hpEl.style.animation='bt-hp-pop .4s'; setTimeout(()=>{hpEl.style.animation='';},420); }}
-
-    if(battleHP <= 0){
-      fb.textContent = `💀 正確答案：${w.en}`;
-      const nextBtn = document.getElementById('dq-next');
-      nextBtn.textContent = '😵 HP 歸零！重新挑戰這關';
-      nextBtn.style.display = 'block';
-      nextBtn.style.background = 'var(--danger)';
-      nextBtn.onclick = battleGameOver;
-    } else {
-      fb.innerHTML = `💔 答錯！正確答案：<strong>${w.en}</strong>，這個字稍後會再出現`;
-      document.getElementById('dq-next').textContent = '繼續 →';
-      document.getElementById('dq-next').style.display = 'block';
+    window._battleCombo=0;
+    if(btn){
+      btn.classList.add('wrong');
+      opts.querySelectorAll('.quiz-opt').forEach(b=>{if(b!==btn && b.textContent===w.zh)b.classList.add('correct');});
     }
+    if(inp) inp.classList.add('wrong');
+    addToNotebook(wid).catch(()=>{});
+    fb.classList.add('wrong');
+    fb.textContent=battleHP<=0
+      ? `答錯了。正確答案：${w.en}。你的體力用完了。`
+      : `答錯了。正確答案：${w.en}。這個字稍後還會出現。`;
+    next.textContent=battleHP<=0?'看結果':'下一題';
   }
+  updateBattleMeters();
+  next.hidden=false;
+  next.focus();
 }
 
 // Lightweight recorder for battle mode - only writes incremental progress
@@ -2841,13 +2608,8 @@ async function recordBattleProgress(wid, correct){
 window.battleNext = function(){
   if(battleHP <= 0){ battleGameOver(); return; }
   if(battleMonsterHP <= 0){
-    // Boss victory ceremony
-    const monster = getBattleMonster(battleStage);
-    if(monster.isBoss && battleStage + 1 >= battleTotalStages){
-      showBossVictory(); return;
-    }
+    if(battleStage+1 >= battleTotalStages){ finishDailyTask(); return; }
     battleStage++;
-    if(battleStage >= battleTotalStages){ finishDailyTask(); return; }
     startBattleStage();
   } else {
     // Move to next unanswered word in this stage
@@ -2872,57 +2634,20 @@ function advanceBattleQI(){
   battleStageQI = (battleStageQI + 1) % total;
 }
 
-function showBossVictory(){
-  const studyTab = document.getElementById('t-study');
-  studyTab.innerHTML = `
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;padding:24px 16px;text-align:center">
-      <div style="font-size:80px;margin-bottom:12px;animation:bt-hit .6s ease-out">🏆</div>
-      <h2 style="color:#f59e0b;margin-bottom:6px;font-size:24px">魔王倒下了！</h2>
-      <div class="text-muted" style="font-size:13px;margin-bottom:20px">你拯救了世界！</div>
-      <div style="background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);border:2px solid #f59e0b;border-radius:14px;padding:20px;margin-bottom:24px;width:100%;max-width:320px">
-        <div style="font-size:14px;color:#92400e;line-height:1.6">⚔️ 全 ${battleTotalStages} 關通關<br>📚 共 ${window._battleAllWords?.length || 0} 字征服</div>
-      </div>
-      <button class="btn btn-p" style="width:100%;max-width:300px;font-size:16px;padding:14px" onclick="finishDailyTask()">看結果</button>
-    </div>`;
-}
-
-async function battleGameOver(){
+function battleGameOver(){
   battleGameOverCount++;
-  window._battleCombo = 0;
-  // Clean up: remove notebook entries added during this failed stage attempt
-  const wrongSet = window._battleStageWrongIds || new Set();
-  const correctSet = window._battleStageCorrectIds || new Set();
-  // Words that were wrong AND never corrected this stage - keep in notebook (genuinely forgot)
-  // Words that were wrong THEN corrected - already removed in handler
-  // So here we just clear the tracking sets
+  window._battleCombo=0;
 
-  // Reset in-memory state
-  battleHP = BATTLE_MAX_HP;
-  // Note: don't reset dailyQC/dailyQS - they reflect across all stages.
-  // Just clear the per-stage state.
-  const all = window._battleAllWords;
-  const start = battleStage * BATTLE_PER_STAGE;
-  battleStageWords = shuffle(all.slice(start, start + BATTLE_PER_STAGE));
-  battleStageQI = 0;
-  battleMonsterHP = battleStageWords.length;
-  window._battleStageCorrectIds = new Set();
-  window._battleStageWrongIds = new Set();
-
-  const monster = getBattleMonster(battleStage);
-  const stageLabel = monster.isBoss ? '最終 BOSS 戰' : `第 ${battleStage+1} / ${battleTotalStages} 關`;
-  const studyTab = document.getElementById('t-study');
-  studyTab.innerHTML = `
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;padding:24px 16px;text-align:center">
-      <div style="font-size:64px;margin-bottom:12px;animation:bt-shake .6s ease-in-out 3">💀</div>
-      <h2 style="color:var(--danger);margin-bottom:6px;font-size:22px">HP 歸零！</h2>
-      <div class="text-muted" style="font-size:13px;margin-bottom:20px">${stageLabel}</div>
-      <div style="background:var(--dl);border-radius:14px;padding:18px 20px;margin-bottom:24px;width:100%;max-width:300px">
-        <div style="display:flex;justify-content:center;margin-bottom:6px;max-width:96px;margin-left:auto;margin-right:auto">${monsterVisualHTML(monster,'bt-float')}</div>
-        <div style="font-weight:700;color:var(--danger);font-size:15px">${monster.name} 嘲笑著你...</div>
-      </div>
-      <button class="btn btn-p" style="width:100%;max-width:300px;font-size:16px;padding:14px" onclick="restartBattleStage()">⚔️ 再戰一次</button>
-      <button class="btn" style="width:100%;max-width:300px;font-size:12px;margin-top:4px;color:var(--muted);border:none" onclick="battleExit()">放棄並離開</button>
-    </div>`;
+  // Keep the existing retry rule: restore health and replay this stage, not the whole game.
+  battleHP=BATTLE_MAX_HP;
+  const start=battleStage*BATTLE_PER_STAGE;
+  battleStageWords=shuffle(window._battleAllWords.slice(start,start+BATTLE_PER_STAGE));
+  battleStageQI=0;
+  battleMonsterHP=battleStageWords.length;
+  window._battleStageCorrectIds=new Set();
+  window._battleStageWrongIds=new Set();
+  renderBattleResult('retry','這關再試一次',
+    '再打一場會從這一關開始，你的體力會回到 3 點。');
 }
 
 window.restartBattleStage = function(){

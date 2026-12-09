@@ -176,3 +176,48 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 /* A single non-interactive announcement for achievements from the same completion. */
 #achievement-toast{position:fixed;z-index:9999;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;overflow-wrap:anywhere;padding:10px 16px;background:#17202e;color:#fff;border-radius:12px;box-shadow:0 4px 16px #0003;font-size:14px;line-height:1.5;font-weight:600;pointer-events:none;opacity:0}
 #achievement-toast.is-visible{opacity:1}
+
+/* Student practice — compact illustrated arena, with the question as the focus. */
+.bt-wrap{display:grid;gap:12px;margin:0 auto;max-width:520px}
+.bt-arena{display:grid;grid-template-columns:minmax(0,1fr) clamp(86px,29vw,130px);align-items:center;gap:12px;padding:12px 16px;border-radius:18px;background:radial-gradient(ellipse at 90% 0,#5a82df,transparent 70%),#233c81;color:#fff}
+.bt-arena.bt-boss{background:radial-gradient(ellipse at 90% 0,#8966b5,transparent 70%),#48346d}
+.bt-kicker{font-size:13px;font-weight:700;margin:0 0 4px;color:var(--brand-d)}
+.bt-arena .bt-kicker{color:#e0e8ff}
+.bt-arena h2{margin:0 0 5px;font-size:22px;line-height:1.2}
+.bt-vital{display:flex;justify-content:space-between;gap:4px;font-size:12px;font-weight:600;color:#fff;line-height:1.3}
+.bt-vital label{margin:0;color:inherit;font-size:inherit;font-weight:inherit}
+.bt-arena progress{width:100%;height:7px;display:block;margin:3px 0 6px;border:0;border-radius:10px;overflow:hidden;background:#142659;color:#ffd88b;appearance:none}
+.bt-arena progress:last-child{margin-bottom:0;color:#b2f3cb}
+.bt-arena progress::-webkit-progress-bar{background:#142659}
+.bt-arena progress::-webkit-progress-value{background:currentColor;border-radius:10px}
+.bt-arena progress::-moz-progress-bar{background:currentColor;border-radius:10px}
+.bt-enemy-spot{display:grid;place-items:center;width:100%;height:108px;position:relative;background:radial-gradient(ellipse at 50% 88%,#15244d72 0 19%,transparent 21%)}
+.bt-enemy-spot img,.bt-fallback{width:100%;height:100%;max-height:108px;object-fit:contain;grid-area:1/1;color:#dbdfff}
+.bt-fallback{width:66%;height:auto}
+.bt-enemy-spot:has(img:not([hidden])) .bt-fallback{visibility:hidden}
+.bt-dialog.panel{padding:12px 14px;margin:0;box-shadow:0 3px 14px #15244d08}
+.bt-prompt{margin:0;line-height:1.25;font-size:clamp(22px,6vw,30px);overflow-wrap:anywhere}
+.bt-pos{font-size:12px;color:var(--muted);margin:2px 0 0}
+.bt-pos:empty,.bt-feedback:empty,.bt-wrap [hidden]{display:none}
+.bt-options{display:grid;gap:6px;margin-top:9px}
+.bt-options .quiz-opt{margin:0;min-height:44px;padding:8px 11px;overflow-wrap:anywhere}
+.bt-dialog .btn,.bt-result .btn{width:100%;min-height:44px}
+.bt-spell{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.bt-spell input{width:100%;min-width:0;min-height:44px;margin:0;font-size:16px}
+.bt-spell input.correct{border-color:var(--success);background:var(--sl)}
+.bt-spell input.wrong{border-color:var(--danger);background:var(--dl)}
+.bt-hint{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;padding:6px 8px;border-radius:8px;background:var(--brand-l);font-size:12px;color:var(--brand-d);overflow-wrap:anywhere}
+.bt-hint span{font-family:monospace;letter-spacing:.05em;font-size:14px}
+.bt-feedback{margin:8px 0;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.bt-feedback.correct{color:var(--success)} .bt-feedback.wrong{color:var(--danger)}
+.bt-wrap :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.bt-result.panel{text-align:center;display:grid;justify-items:center;gap:9px;padding:24px 16px}
+.bt-result h2,.bt-result p{margin:0}
+.bt-result>p:not(.bt-kicker){color:var(--muted);font-size:14px;margin-bottom:6px}
+.bt-result-art{width:84px;height:84px;display:grid;place-items:center;border-radius:24px;background:var(--brand-l);color:var(--brand)}
+.bt-result-art .bt-enemy-spot,.bt-result-art img{height:78px}
+.bt-result .bt-secondary{color:var(--brand-d);background:var(--brand-l);border-color:transparent}
+.bt-hit{animation:bt-tap .25s ease-out}
+@keyframes bt-tap{50%{transform:translateX(5px) scale(.96)}}
+@media(prefers-reduced-motion:reduce){.bt-hit{animation:none}}
+@media(max-width:340px){.bt-spell{grid-template-columns:1fr}.bt-arena{padding-inline:12px}}
