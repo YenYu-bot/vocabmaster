@@ -148,3 +148,8 @@ export async function runTransaction(db, fn) {
   for (const op of ops) await op();
   return out;
 }
+
+export async function getDocsFromServer(r) {
+  if (F.serverListFailure === r.col) throw Object.assign(new Error("test: server unavailable"),{code:"unavailable"});
+  return getDocs(r);
+}
