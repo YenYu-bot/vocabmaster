@@ -15,8 +15,8 @@ function deepMerge(old, data) {
 }
 const denied = (op, col, id) => { F.denied.push(`${op} ${col}/${id ?? '*'}`); return Object.assign(new Error('permission-denied'), { code: 'permission-denied' }); };
 const store = db => (F.stores[db.name] ??= {});
-const CONTENT = ['vm_bundles','vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions','vm_class_settings','vm_daily_plan'];
-function allowed(op, col, id, nw, old) {
+const CONTENT = ['vm_bundles','vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions'];
+function allowed(op, col, id, nw, old, constraints=[]) {
   const u = F.auths['[DEFAULT]']?.currentUser, S = store({ name: '[DEFAULT]' });
   const g = (c, i) => S[c]?.[i];
   const signedIn = !!u;
@@ -29,6 +29,7 @@ function allowed(op, col, id, nw, old) {
   const read = op === 'get' || op === 'list';
   const changed = () => [...new Set([...Object.keys(nw || {}), ...Object.keys(old || {})])].filter(k => JSON.stringify((nw || {})[k]) !== JSON.stringify((old || {})[k]));
   const myClasses = () => (isTeacher ? g('vm_accounts', g('teachers', u.uid).userId)?.assignedClasses : null) || [];
+  const inClass = classes => isTeacher && Array.isArray(classes) && classes.some(c=>myClasses().includes(c));
   const stuId = x => /^bhcs[0-9]{5}$/.test(x || '');
   const owns = x => { const a = g('vm_accounts', x); return isTeacher && !!a && a.role === 'student' && (a.classes || []).length > 0 && a.classes.every(c => myClasses().includes(c)); };
   const only = (o, keys) => Object.keys(o || {}).every(k => keys.includes(k));
@@ -47,26 +48,44 @@ function allowed(op, col, id, nw, old) {
     return op === 'delete' && owns(old?.accountId);
   }
   if (col === 'vm_accounts') {
-    if (op === 'get') return isStaff || (isVm && me === id);
-    if (op === 'list') return isStaff;
+    if (op === 'get') return isAdmin || (isVm && me === id) || (isTeacher && g('teachers',u.uid).userId===id) || (stuId(id)&&inClass(g(col,id)?.classes));
+    if (op === 'list') return isAdmin || constraints.some(q=>q.type==='where'&&q.field==='classes'&&q.op==='array-contains'&&inClass([q.val]));
     if (op === 'create') return isAdmin || (isTeacher && stuId(id) && only(nw, ['role','name','nameKey','classes','uid','authEmail','createdAt','createdBy'])
       && nw.role === 'student' && typeof nw.name === 'string' && nw.name.length > 0 && nw.name.length <= 40
       && Array.isArray(nw.classes) && nw.classes.length > 0 && nw.classes.every(c => myClasses().includes(c)));
     if (op === 'delete') return isAdmin || owns(id);
-    return isAdmin || (isTeacher && old.role === 'student' && (old.classes || []).some(c => myClasses().includes(c)) && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
+    return isAdmin || (old.role === 'student' && inClass(old.classes) && Array.isArray(nw.classes)
+      && [...(old.classes||[]).filter(c=>!nw.classes.includes(c)),...nw.classes.filter(c=>!(old.classes||[]).includes(c))].every(c=>myClasses().includes(c))
+      && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
   }
   if (col === 'vm_users') {
-    if (op === 'get') return isStaff || (isVm && me === id);
-    if (op === 'list' || op === 'delete') return isStaff;
-    return isStaff || (isVm && me === id);
+    const a=g('vm_accounts',id), own=stuId(id)&&isVm&&me===id;
+    const fields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','practice','_notifyFlags','joinDate'];
+    if(op==='get') return isAdmin||own||(stuId(id)&&a?.role==='student'&&inClass(a.classes));
+    if(op==='list') return isAdmin;
+    if(op==='delete') return isAdmin||owns(id);
+    if(isAdmin) return true;
+    if(op==='create') return own && only(nw,[...fields,'createdAt']) && nw.score===0;
+    const d=changed();
+    if(!own) return owns(id) && d.every(k=>['daily_progress','upgradeHistory','known','sr','completed_courses'].includes(k));
+    return d.every(k=>fields.includes(k))
+      && (!d.includes('score') || (Number.isInteger(nw.score)&&nw.score>=Math.max(0,old.score??0)&&nw.score-(old.score??0)<=10000))
+      && (!d.includes('joinDate') || (!old.joinDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nw.joinDate)));
   }
   if (col === 'vm_rank') {
     if (read) return isVmUser;
-    if (op === 'delete') return isStaff;
+    if (op === 'delete') return isAdmin || owns(id);
     const acct = g('vm_accounts', id) || {};
+    const sameClasses=JSON.stringify(nw.classes)===JSON.stringify(acct.classes??[]);
     const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt'].includes(k))
-      && typeof nw.score === 'number' && [acct.name ?? '', id].includes(nw.name) && JSON.stringify(nw.classes) === JSON.stringify(acct.classes ?? []);
-    return own || (op === 'update' && isStaff);
+      && typeof nw.score === 'number' && nw.score===g('vm_users',id)?.score && [acct.name ?? '', id].includes(nw.name) && sameClasses;
+    return own || (op === 'update' && (isAdmin||(isTeacher&&stuId(id)&&sameClasses&&changed().every(k=>k==='classes'))));
+  }
+  if(col==='vm_class_settings'||col==='vm_daily_plan'){
+    if(isAdmin) return true;
+    if(op==='list') return false;
+    const cid=col==='vm_daily_plan'?id?.match(/^(.+)_[0-9]{4}-[0-9]{2}-[0-9]{2}$/)?.[1]:id;
+    return !!cid&&(inClass([cid])||(op==='get'&&isVm&&g('vm_accounts',me)?.classes?.includes(cid)));
   }
   if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
   if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
@@ -79,7 +98,7 @@ function allowed(op, col, id, nw, old) {
   if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
   return false;
 }
-const guard = (db, op, col, id, nw, old) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old)) throw denied(op, col, id); };
+const guard = (db, op, col, id, nw, old, constraints) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old, constraints)) throw denied(op, col, id); };
 export function getFirestore(app) { return { name: app.name }; }
 export function collection(db, col) { return { db, col }; }
 export function doc(db, col, id) { return { db, col, id }; }
@@ -99,7 +118,7 @@ export const where = (field, op, val) => ({ type: 'where', field, op, val });
 export const orderBy = (field, dir) => ({ type: 'orderBy', field, dir });
 export const limit = val => ({ type: 'limit', val });
 export async function getDocs(r) {
-  guard(r.db, 'list', r.col);
+  guard(r.db, 'list', r.col, null, null, null, r.constraints);
   if (r.db.name === '[DEFAULT]') (F.lists ??= []).push(r.col);
   const c = store(r.db)[r.col] || {}, constraints = r.constraints || [];
   let ids = Object.keys(c).sort();
