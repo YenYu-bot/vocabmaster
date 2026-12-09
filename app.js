@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -2048,6 +2048,7 @@ window.studyNav=function(d){
 //   ・整個任務只在「背完」和「完成」各存一次檔
 // ══════════════════════════════════════════════════════════════
 let T=null;
+const taskStudyWrites=new Map();
 const taskBox=()=>document.getElementById('s-task');
 function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
 function taskSave(){ try{ localStorage.setItem(taskStoreKey(),JSON.stringify({quiz:T.quiz.map(q=>[q.w.id,q.type]),ans:T.ans,forgot:[...T.forgot]})); }catch(e){} }
@@ -2131,7 +2132,12 @@ window.taskStudyMark=function(ok){
   if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
     const u=CU_DATA, dp={...(u.daily_progress||{})};
     dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
-    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp}).catch(()=>{});
+    u.daily_progress=dp;
+    // 完成提交會等這筆背誦寫入結束，避免晚到的背誦結果蓋掉完成。
+    const owner=CU, task=T, id=owner.id+'|'+task.key;
+    const pending=(taskStudyWrites.get(id)||Promise.resolve()).then(()=>writeTaskProgress(owner,task,{daily_progress:dp})).catch(()=>{});
+    taskStudyWrites.set(id,pending);
+    void pending.finally(()=>{if(taskStudyWrites.get(id)===pending) taskStudyWrites.delete(id);});
   }
   taskQuizIntro(false);
 };
@@ -2265,6 +2271,32 @@ window.taskFill=function(){
 window.taskNext=function(){ const c=T?.cur; if(c&&c.done) c.o.next(); };
 
 // ── 3 訂正 ──
+// 前置部署：沒有開啟摘要寫入時，維持原本資料路徑。不在登入時多查一次。
+async function writeTaskProgress(owner, task, patch) {
+  if (!owner || CU !== owner) throw new Error('登入已切換');
+  const cls=task.cid, key=task.key, day=key.slice(-10), d=patch.daily_progress?.[key];
+  if(!d || !cls || key!==cls+'_'+day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !owner.classes?.includes(cls)){
+    return updateOne('users',owner.id,patch);
+  }
+  let roll;
+  try {
+    const snap=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
+    roll=snap.exists()?snap.data():null;
+  } catch(e){
+    if(e?.code!=='permission-denied') throw e;
+    // 舊規則沒有放行學生讀取開關，先上線的程式仍可用。
+  }
+  if(CU!==owner) throw new Error('登入已切換');
+  if(roll?.writeClassSummaries!==true && roll?.teacherSummariesOnly!==true) return updateOne('users',owner.id,patch);
+  const summary={status:d.quizDone===true?'completed':d.studyDone===true?'studied':'study',updatedAt:serverTimestamp()};
+  if(summary.status==='completed' && Number.isInteger(d.finalPct) && d.finalPct>=0 && d.finalPct<=100) summary.accuracy=d.finalPct;
+  const batch=writeBatch(db);
+  batch.update(doc(db,C('users'),owner.id),{...patch,classProgressReceipt:{classId:cls,day}});
+  batch.set(doc(db,C('class_progress'),cls,'days',day,'students',owner.id),summary);
+  await batch.commit();
+  if(CU===owner && typeof patch.score==='number') syncRank(owner.id,patch.score);
+}
+
 function taskWrongList(){
   const m=new Map();
   T.ans.forEach((a,i)=>{ const q=T.quiz[i]; if(!a.ok&&q&&!m.has(q.w.id)) m.set(q.w.id,{w:q.w,type:q.type,given:a.given}); });
@@ -2300,6 +2332,7 @@ function taskFixShow(){
 // ── 完成：算分、排複習、存檔（一次寫入）──
 async function taskFinish(){
   if(!T||T.saving) return; T.saving=true; T.phase='result';
+  const task=T, owner=CU;
   const u=CU_DATA, total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length;
   const pct=total?Math.round(okN/total*100):100;
   const wrong=taskWrongList();
@@ -2329,15 +2362,21 @@ async function taskFinish(){
   patch.score=(u.score||0)+gain;
   const backup={...u}; Object.assign(u,patch);   // 排名摘要會讀 CU_DATA，所以先套用；存檔失敗再還原
   taskRender('<div class="tk-p" style="margin:auto;text-align:center">存檔中…</div>');
-  // 離線時 Firestore 的寫入會一直等；等 6 秒還沒回應就先顯示結果，連上線後 SDK 會自己補送
-  try{ await Promise.race([updateOne('users',CU.id,patch),new Promise(r=>setTimeout(r,6000))]); }
-  catch(e){
+  // 只在伺服器確認提交後顯示完成；等待較久時保留目前畫面與作答。
+  const slow=setTimeout(()=>{if(T===task && CU===owner && task.saving) taskRender('<div class="tk-p" style="margin:auto;text-align:center">還在同步成績，請稍候；目前尚未確認完成。</div>');},6000);
+  try{
+    await taskStudyWrites.get(owner.id+'|'+task.key);
+    if(T!==task || CU!==owner) return;
+    await writeTaskProgress(owner,task,patch);
+  }catch(e){
+    if(T!==task || CU!==owner) return;
     Object.keys(patch).forEach(k=>{ if(k in backup) u[k]=backup[k]; else delete u[k]; });
     T.saving=false; T.bonus=null;
     taskRender(`<h1 class="tk-h1">成績還沒存起來</h1><div class="tk-p">可能是網路斷了。作答都還在，連上網路後再按一次就好。</div>
       <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskRetrySave()">再存一次</button></div>`);
     return;
-  }
+  }finally{clearTimeout(slow);}
+  if(T!==task || CU!==owner) return;
   document.getElementById('stu-score').textContent=u.score;
   taskClear();
   const removable=T.quiz.filter((q,i)=>T.ans[i].ok&&nbBefore.has(q.w.id)&&!forgot.has(q.w.id)).map(q=>q.w);
@@ -3231,6 +3270,41 @@ window.openStudentFromToday = async function(id) {
 let teacherTodayView=null, teacherTodaySwitching=null;
 let teacherClassRead=null, studentListRequest=0;
 function clearTeacherClassRead(){ teacherClassRead=null; }
+async function teacherUsesSummaries(){
+  if(isSuper()) return false;
+  const snap=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
+  return snap.exists() && snap.data().teacherSummariesOnly===true;
+}
+const classSummaryRows=(cid,day)=>getDocsFromServer(collection(db,C('class_progress'),cid,'days',day,'students'));
+function summaryDays(count){
+  return Array.from({length:count},(_,i)=>dayShift(todayStr(),i-count+1));
+}
+function summaryLabel(d){
+  return d?.status==='completed'?'已完成':d?.status==='studied'?'已背完，待測驗':d?.status==='study'?'已收到部分進度':'未收到紀錄';
+}
+function summaryAccuracy(d){
+  return d?.status==='completed'&&Number.isInteger(d?.accuracy)?d.accuracy+'%':d?.status==='completed'?'未記錄答對率':'';
+}
+async function showScopedStudent(id,cid,name){
+  const owner=CU, detail=document.getElementById('student-detail-view'), title=document.getElementById('stu-panel-title');
+  title.textContent=name+'（'+id+'）';
+  document.getElementById('stu-back-btn').style.display='inline-flex';
+  document.getElementById('stu-list-tools').style.display='none';
+  document.getElementById('student-list-view').style.display='none';
+  detail.style.display='block';
+  detail.textContent='正在讀取本班近 14 天的進度…';
+  const current=()=>CU===owner&&CURRENT_CLASS?.id===cid&&ADMIN_TAB==='students'&&detail.style.display!=='none'&&title.textContent===name+'（'+id+'）';
+  try{
+    const days=summaryDays(14), values=[];
+    for(let i=0;i<days.length;i+=7){
+      if(!current()) return;
+      values.push(...await Promise.all(days.slice(i,i+7).map(day=>getDocFromServer(doc(db,C('class_progress'),cid,'days',day,'students',id)))));
+    }
+    if(!current()) return;
+    detail.innerHTML='<div class="card"><div class="bold mb8">本班近 14 天的紀錄</div><p class="text-muted text-sm">全份紀錄需要由主管查看或重置。未收到紀錄不代表學生沒有開始。</p>'
+      +values.map((snap,i)=>{const d=snap.exists()?snap.data():null;return '<div class="today-row"><span>'+days[i]+'</span><strong>'+summaryLabel(d)+'</strong><span>'+summaryAccuracy(d)+'</span></div>';}).join('')+'</div>';
+  }catch{if(current()) detail.textContent='無法讀取本班紀錄，請回到名單再試。';}
+}
 const canReadTeacherClass=(owner,cid)=>!!cid && CU===owner && !isSuper() && owner?.assignedClasses?.includes(cid);
 async function readClassRoster(cid){
   const snap=await getDocsFromServer(query(collection(db,C('accounts')),where('classes','array-contains',cid)));
@@ -3240,16 +3314,28 @@ async function readClassRoster(cid){
 function readTeacherClass(cid,{fresh=false}={}){
   const owner=CU;
   if(CURRENT_CLASS?.id!==cid || !canReadTeacherClass(owner,cid)) return Promise.reject(new Error('沒有這個班的讀取權限'));
-  const old=teacherClassRead;
-  if(!fresh && old?.owner===owner && old.cid===cid && (!old.at || Date.now()-old.at<30000)) return old.promise;
-  const entry={owner,cid,at:0};
+  const day=todayStr(), old=teacherClassRead;
+  if(!fresh && old?.owner===owner && old.cid===cid && old.day===day && (!old.at || Date.now()-old.at<30000)) return old.promise;
+  const entry={owner,cid,day,at:0};
   teacherClassRead=entry;
   const check=()=>{
     if(CU!==owner || CURRENT_CLASS?.id!==cid || teacherClassRead!==entry) throw new Error('讀取期間班級或登入已變更');
   };
   entry.promise=(async()=>{
-    const accounts=await readClassRoster(cid), users=[];
+    const [accounts,isolated]=await Promise.all([readClassRoster(cid),teacherUsesSummaries()]), users=[];
     check();
+    if(isolated){
+      const rows=await classSummaryRows(cid,day);
+      check();
+      const keep=new Set(accounts.map(a=>a.id)), key=cid+'_'+day;
+      for(const d of rows.docs){
+        if(!keep.has(d.id)) continue;
+        const x=d.data();
+        users.push({id:d.id,summary:x,daily_progress:{[key]:{quizDone:x.status==='completed',studyDone:x.status==='studied'||x.status==='completed',quizStarted:x.status==='study',finalPct:x.accuracy}}});
+      }
+      entry.at=Date.now();
+      return {accounts,users,isolated:true};
+    }
     for(let i=0;i<accounts.length;i+=8){
       const docs=await Promise.all(accounts.slice(i,i+8).map(a=>getDocFromServer(doc(db,C('users'),a.id))));
       check();
@@ -3818,8 +3904,8 @@ window.openRoster=async function(){
 async function drawRoster(){
   const cid=rosterClass(), box=document.getElementById('roster-list'); if(!box) return;
   const owner=CU;
-  let list;
-  try{list=(await readClassRoster(cid)).sort((a,b)=>a.id.localeCompare(b.id));}
+  let list, summariesOnly;
+  try{[list,summariesOnly]=await Promise.all([readClassRoster(cid),teacherUsesSummaries()]);list.sort((a,b)=>a.id.localeCompare(b.id));}
   catch{if(box.isConnected && CU===owner) box.textContent='無法讀取班級名單，請關閉後再試。';return;}
   if(!box.isConnected || CU!==owner || rosterClass()!==cid) return;
   window._cachedAccounts=null;
@@ -3828,7 +3914,7 @@ async function drawRoster(){
     +list.map(a=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border)">
       <div style="flex:1;min-width:0"><div class="bold text-sm">${esc(a.name||'（無名稱）')}</div><div class="text-muted" style="font-size:12px">${esc(a.id)}${(a.classes||[]).length>1?'・另外還在 '+((a.classes.length-1))+' 個班':''}</div></div>
       <button class="btn btn-sm" onclick="rosterRemove('${a.id}')">移出</button>
-      ${canDeleteStudent(a)?`<button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="rosterDelete('${a.id}')">刪除</button>`:''}</div>`).join('');
+      ${!summariesOnly&&canDeleteStudent(a)?`<button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="rosterDelete('${a.id}')">刪除</button>`:''}</div>`).join('');
 }
 window.rosterRemove=async function(id){
   const cid=rosterClass(), a=await getOne('accounts',id); if(!a) return;
@@ -3842,6 +3928,7 @@ window.rosterRemove=async function(id){
 };
 window.rosterDelete=async function(id){
   try{
+    if(await teacherUsesSummaries()){alert('逐班隔離已啟用。刪除學生帳號和完整紀錄請由主管處理。');return;}
     const a=await getOne('accounts',id); if(!a||!canDeleteStudent(a)) return;
     if(!confirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
     await removeStudentAccount(id); await drawRoster();
@@ -4941,6 +5028,7 @@ window.deleteCourse=async function(id){
 // ── core promote/demote helper (used by individual + batch) ──
 // prefetchedData: optional {allCourses, allWords} to avoid repeated getAll in batch mode
 async function execClassTransfer(uid, fromCid, toCid, resetLearning, prefetchedData){
+  if(await teacherUsesSummaries()) throw new Error('逐班隔離已啟用，完整升降級與重置由主管處理。');
   const acct=await getOne('accounts',uid);
   if(!acct) throw new Error('找不到帳號 '+uid);
   if(!canTransferStudent(acct,fromCid,toCid)) throw new Error('跨到未負責的班級，或學生同時在其他老師的班，請由主管處理。');
@@ -5050,6 +5138,20 @@ window.exportGrades=async function(){
   if(!owner || (!superView && !canReadTeacherClass(owner,cls?.id))){alert('請先選一個你負責的班級。');return;}
   let accounts,allUsers;
   try{
+    if(!superView && await teacherUsesSummaries()){
+      if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
+      const dates=summaryDays(days), list=await readClassRoster(cls.id), byDay=[];
+      for(let i=0;i<dates.length;i+=5){
+        if(CU!==owner||CURRENT_CLASS!==cls||ADMIN_TAB!=='students') return;
+        const snaps=await Promise.all(dates.slice(i,i+5).map(date=>classSummaryRows(cls.id,date)));
+        byDay.push(...snaps.map(snap=>new Map(snap.docs.map(d=>[d.id,d.data()]))));
+      }
+      if(CU!==owner||CURRENT_CLASS!==cls||ADMIN_TAB!=='students') return;
+      const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
+      const values=list.sort((a,b)=>a.id.localeCompare(b.id)).map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap(m=>{const d=m.get(a.id);return [summaryLabel(d),summaryAccuracy(d)];})]);
+      saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+todayStr()+'.csv');
+      return;
+    }
     if(superView) [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
     else ({accounts,users:allUsers}=await readTeacherClass(cls.id));
   }catch{if(CU===owner && CURRENT_CLASS===cls) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');return;}
@@ -5104,15 +5206,15 @@ window.exportGrades=async function(){
     const row=[s.id,s.name||'',classLabel,u.score||0,Object.keys(known).length,...dayVals,...courseVals];
     rows.push(row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','));
   });
-  const bom='﻿';
-  const blob=new Blob([bom+rows.join('\n')],{type:'text/csv;charset=utf-8'});
-
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');a.href=url;
-  a.download=`成績匯出_${superView?'':cls.id+'_'}${todayStr()}.csv`;
+  saveGradeCsv(rows,'成績匯出_'+(superView?'':cls.id+'_')+todayStr()+'.csv');
+};
+function saveGradeCsv(rows,filename){
+  const blob=new Blob(['\uFEFF'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url;a.download=filename;
   document.body.appendChild(a);a.click();
   document.body.removeChild(a);URL.revokeObjectURL(url);
-};
+}
 
 let _stuSearchTimer=null;
 window.debouncedStudentSearch=function(){
@@ -5172,17 +5274,26 @@ window.renderStudentList=async function(){
     planWords = planIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
     isManualPlan = !!(APP_SETTINGS.todayPlan?.wordIds?.length);
   }
-  let accounts,allUsers;
+  let accounts,allUsers,isolated=false;
   if(isSuperAdminView){
     [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
     allUsers=allUsers.filter(u=>u.role!=='admin');
   }else{
     const data=await readTeacherClass(filterClass);
-    accounts=data.accounts;
+    accounts=data.accounts; isolated=data.isolated===true;
     const users=new Map(data.users.map(u=>[u.id,u]));
     allUsers=accounts.map(a=>({...users.get(a.id),id:a.id,name:a.name||a.id,missingProgress:!users.has(a.id)}));
   }
   if(!mine()) return;
+  for(const id of ['filter-date-from','filter-date-to']){
+    const input=document.getElementById(id);
+    if(input){input.disabled=isolated;input.title=isolated?'日期明細請點學生或匯出 CSV':'';}
+  }
+  const sortSelect=document.getElementById('filter-stu-sort');
+  if(sortSelect) for(const option of sortSelect.options){
+    option.disabled=isolated && ['score','progress'].includes(option.value);
+  }
+  if(isolated && sortSelect?.selectedOptions[0]?.disabled) sortSelect.value='name';
   const accountById=new Map(accounts.map(a=>[a.id,a]));
   if(filterClass){
     const inClass=new Set(accounts.filter(a=>(a.classes||[]).includes(filterClass)).map(a=>a.id));
@@ -5190,7 +5301,8 @@ window.renderStudentList=async function(){
   }
   // filter by incomplete
   if(filterIncomplete){
-    if(filterFrom){
+    if(isolated) allUsers=allUsers.filter(u=>u.summary?.status!=='completed');
+    else if(filterFrom){
       // date-range mode
       allUsers=allUsers.filter(u=>{
         const dp=u.daily_progress||{};
@@ -5242,7 +5354,7 @@ window.renderStudentList=async function(){
   const doneTodayStu=allUsers.filter(u=>getStuDp(u,today)?.quizDone).length;
   const studyDoneStu=allUsers.filter(u=>getStuDp(u,today)?.studyDone&&!getStuDp(u,today)?.quizDone).length;
   // Apply sort
-  if(filterSort==='name'){
+  if(filterSort==='name'||(isolated&&['score','progress'].includes(filterSort))){
     allUsers.sort((a,b)=>(a.name||a.id).localeCompare(b.name||b.id,'zh-Hant'));
   } else if(filterSort==='progress'){
     allUsers.sort((a,b)=>(b.completed_courses||[]).length-(a.completed_courses||[]).length);
@@ -5262,6 +5374,7 @@ window.renderStudentList=async function(){
   const planEl=document.createElement('div');planEl.className='card mb12';
   planEl.innerHTML=`<div class="flex gap8 mb8"><span class="bold text-sm">今日新單字（${planWords.length} 個）</span><span class="tag ${isManualPlan?'tag-a':'tag-b'}">${isManualPlan?'手動指定':'系統自動'}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px">${planWords.map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:12px">${w.en}</span>`).join('')}</div>`;
   list.appendChild(planEl);
+  if(isolated) list.insertAdjacentHTML('beforeend','<p class="text-muted text-sm">這裡只顯示今日。日期明細請點學生，或用「匯出成績 CSV」。隔離模式下「未完成」只依今日已收到的紀錄篩選。</p>');
   all.forEach((u,i)=>{
     const todayDp=getStuDp(u,today);
     let dailyTag='';
@@ -5275,9 +5388,11 @@ window.renderStudentList=async function(){
     const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer';
     const acctInfo=accountById.get(u.id);
     if(u.missingProgress) dailyTag='<span class="tag">尚無學生紀錄</span>';
+    if(isolated) dailyTag='<span class="tag">'+summaryLabel(u.summary)+(summaryAccuracy(u.summary)?' · '+summaryAccuracy(u.summary):'')+'</span>';
     const account_name=acctInfo?.name||u.name||u.id;
-    row.innerHTML=`<div style="width:22px;text-align:center;font-size:14px">${medal||'<span style="font-size:12px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar">${esc(account_name[0])}</div><div style="flex:1"><div class="flex gap8 mb8"><span class="bold text-sm">${esc(account_name)}</span><span class="text-muted" style="font-size:11px">${esc(u.id)}</span>${dailyTag}</div><div class="text-muted" style="font-size:12px">積分 ${u.score||0} · 已學 ${Object.keys(u.known||{}).length} 個 · 完成 ${(u.completed_courses||[]).length} 課</div></div><span style="color:var(--brand);font-size:18px">›</span>`;
-    if(!u.missingProgress) row.onclick=()=>{if(mine()) showStudentDetail(u,acctInfo);};
+    row.innerHTML=`<div style="width:22px;text-align:center;font-size:14px">${medal||'<span style="font-size:12px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar">${esc(account_name[0])}</div><div style="flex:1"><div class="flex gap8 mb8"><span class="bold text-sm">${esc(account_name)}</span><span class="text-muted" style="font-size:11px">${esc(u.id)}</span>${dailyTag}</div><div class="text-muted" style="font-size:12px">${isolated?'只顯示本班進度':`積分 ${u.score||0} · 已學 ${Object.keys(u.known||{}).length} 個 · 完成 ${(u.completed_courses||[]).length} 課`}</div></div><span style="color:var(--brand);font-size:18px">›</span>`;
+    if(isolated) row.onclick=()=>{if(mine()) showScopedStudent(u.id,filterClass,account_name);};
+    else if(!u.missingProgress) row.onclick=()=>{if(mine()) showStudentDetail(u,acctInfo);};
     else row.style.cursor='default';
     list.appendChild(row);
   });
@@ -5674,6 +5789,7 @@ window.diagnoseStudentLoad=async function(){
   out.innerHTML='<div class="loading">診斷中...</div>';
   try{
     const owner=CU;
+    if(await teacherUsesSummaries()){out.textContent='逐班隔離已啟用，請由主管執行完整進度診斷。';return;}
     const acct=await getOne('accounts',sid);
     if(CU!==owner) return;
     if(!isSuper() && (acct?.role!=='student' || !acct.classes?.some(c=>owner?.assignedClasses?.includes(c)))){

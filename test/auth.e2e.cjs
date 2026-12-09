@@ -201,6 +201,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
   });
   await step('每日任務：背誦（還不熟的字會再出現一次）', async () => {
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout={writeClassSummaries:true};});
     await page.click('#stu-nav button:has-text("今日")');
     await page.click('#daily-tasks-container .go');
     await page.waitForFunction(() => /word\d+/.test(document.querySelector('#s-task .tk-en')?.textContent || ''));
@@ -217,6 +218,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const d = (await S()).vm_users.bhcs00001.daily_progress; const k = Object.keys(d)[0];
     assert.ok(d[k].studyDone && !d[k].quizDone && d[k].doneIds.length === 5 && d[k].forgotIds.length === 1, JSON.stringify(d));
     globalThis.__studyForgot = d[k].forgotIds[0];
+    const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
+    assert.equal((await S())[summaryCol].bhcs00001.status,'studied');
+
   });
   await step('背完離開再回來：直接接測驗，不用重背', async () => {
     await tk('.tk-x').click();
@@ -250,11 +254,25 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
     await tk('button:has-text("開始訂正")').click();
     await answer(false);                                                          // 訂正又錯：同一題再來一次，不加分
-    await answer(true); await answer(true);
+    await answer(true);
+    await page.evaluate(()=>{window.__FAKE.summaryWriteFailure=true;});
+    await answer(true);
+    await tk('.tk-h1').filter({hasText:'成績還沒存起來'}).waitFor();
+    assert.equal((await S()).vm_users.bhcs00001.score,100,'批次被拒時不加分');
+    await page.evaluate(()=>{delete window.__FAKE.summaryWriteFailure;});
+    await tk('button:has-text("再存一次")').click();
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res = await tk('.tk').textContent();
     assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('明天會複習的字'), res);
     const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
+    const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
+    const savedSummary=(await S())[summaryCol].bhcs00001;
+    assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt']);
+    assert.equal(savedSummary.status,'completed');
+    assert.equal(savedSummary.accuracy,60);
+    assert.deepEqual((await S()).vm_users.bhcs00001.classProgressReceipt,{classId:'國中-國一',day:k.slice(-10)});
+    await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;});
+
     await page.setViewportSize({width:390,height:844});
     const toast=page.locator('#achievement-toast');
     await toast.filter({hasText:'解鎖 2 個成就：第一步、百分達人'}).waitFor();
@@ -792,6 +810,47 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.deepEqual(await page.evaluate(n=>window.__FAKE.measure.slice(n).filter(r=>r.col==='vm_users'||r.col==='vm_accounts'&&r.kind==='list'),noClass),[]);
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcst0002.assignedClasses=['國中-國一'];});
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
+  await step('逐班隔離開啟後：老師看今日、明細及匯出都只讀本班摘要',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    const n=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'],day=window.__vmTest.todayStr();
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      db.vm_accounts.bhcs00001.classes.push('高中-高三');
+      db['vm_class_progress/國中-國一/days/'+day+'/students']={bhcs00001:{status:'completed',accuracy:0}};
+      db['vm_class_progress/高中-高三/days/'+day+'/students']={bhcs00001:{status:'completed',accuracy:80}};
+      return window.__FAKE.measure.length;
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.locator('.tw').getByText('1 / 1 人完成',{exact:true}).waitFor();
+    await page.locator('.tw').getByRole('button',{name:'已完成 1',exact:true}).click();
+    await page.locator('.tw-row').click();
+    const detail=page.getByRole('dialog',{name:'王 小明'});
+    assert.match(await detail.innerText(),/紀錄答對率 0%/);
+    await detail.getByRole('button',{name:'回到名單'}).click();
+    await go('students');
+    const list=page.locator('#student-list-view');
+    await list.getByText('王 小明',{exact:true}).click();
+    const history=page.locator('#student-detail-view');
+    await history.getByText('本班近 14 天的紀錄').waitFor();
+    assert.match(await history.innerText(),/已完成.*0%/s);
+    assert.doesNotMatch(await history.innerText(),/80%|危險操作/);
+    await go('students');
+    const dl=page.waitForEvent('download'); nextPrompt='1';
+    await page.getByRole('button',{name:/匯出成績 CSV/}).click();
+    const file=await dl;nextPrompt=null;
+    const csv=fs.readFileSync(await file.path(),'utf8');
+    assert.match(csv,/完成狀態/);assert.match(csv,/已完成","0%"/);assert.doesNotMatch(csv,/高中|80%|積分/);
+    const data=await page.evaluate(n=>({measures:window.__FAKE.measure.slice(n),denied:window.__FAKE.denied}),n);
+    assert.ok(!data.measures.some(r=>r.col==='vm_users'||r.col.startsWith('vm_class_progress/高中')));
+    assert.deepEqual(data.denied,[]);
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      delete db.vm_settings.class_progress_rollout;
+      db.vm_accounts.bhcs00001.classes=['國中-國一'];
+    });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
   await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
