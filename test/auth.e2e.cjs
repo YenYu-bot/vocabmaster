@@ -29,6 +29,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
     if (u.startsWith('https://vm.test/styles.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8') });
+    if (u.startsWith('https://vm.test/monsters/') && !u.endsWith('/slime.png')) {
+      const file=path.join(__dirname,'..','monsters',new URL(u).pathname.split('/').pop());
+      if(fs.existsSync(file)) return route.fulfill({contentType:'image/png',path:file});
+    }
     if (u.includes('firebase-app.js')) return js('fake-app.js');
     if (u.includes('firebase-auth.js')) return js('fake-auth.js');
     if (u.includes('firebase-firestore.js')) return js('fake-firestore.js');
@@ -247,15 +251,87 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok((await page.textContent('#home-streak')).includes('連續 1 天'));
     assert.equal(await page.textContent('#h-learned'), '5');
   });
-  await step('打怪是自由練習：不加積分、不動每日紀錄', async () => {
-    await page.click('#stu-nav button:has-text("練習")');
-    await page.click('#t-practice button:has-text("開始")');
-    await page.waitForFunction(() => !!document.getElementById('bt-arena'));
-    assert.equal(await page.textContent('#stu-sub-title'), '打怪');
-    await page.evaluate(() => window.__vmTest.finishBattle());
-    await page.waitForFunction(() => document.getElementById('t-study').textContent.includes('全部打倒了'));
-    assert.equal(await page.locator('#bt-arena').count(), 0);
-    assert.equal((await S()).vm_users.bhcs00001.score, 130);
+  await step('打怪：手機與桌機可直接作答；掉體力、重試、魔王與通關都不改積分或每日紀錄', async () => {
+    const before=(await S()).vm_users.bhcs00001;
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const start=async()=>{
+      await page.click('#stu-nav button:has-text("練習")');
+      await page.click('#t-practice button:has-text("開始打怪")');
+      await page.waitForSelector('#bt-arena');
+    };
+    const compact=async selector=>{
+      const result=await page.evaluate(selector=>{
+        const bar=document.getElementById('stu-nav').getBoundingClientRect();
+        const art=document.querySelector('.bt-enemy-spot').getBoundingClientRect();
+        const back=document.querySelector('#stu-sub button').getBoundingClientRect();
+        return Array.from(document.querySelectorAll(selector)).every(el=>{
+          const r=el.getBoundingClientRect();
+          return r.height>=44 && r.top>=0 && r.bottom<=bar.top && r.left>=0 && r.right<=innerWidth;
+        }) && back.bottom<=art.top && scrollY===0 && document.documentElement.scrollWidth===innerWidth;
+      },selector);
+      assert.ok(result,'打怪操作超出畫面：'+selector);
+    };
+    const answer=async correct=>{
+      const prompt=await page.textContent('#dq-word');
+      const input=page.locator('#dq-fill');
+      if(await input.count()){
+        await input.fill(correct ? prompt.replace('字','word') : 'wrong');
+        await input.press('Enter');
+      } else {
+        const zh=prompt.replace('word','字');
+        const buttons=page.locator('#dq-options .quiz-opt');
+        await (correct ? buttons.filter({hasText:new RegExp('^'+zh+'$')}) : buttons.filter({hasNotText:new RegExp('^'+zh+'$')}).first()).click();
+      }
+      await page.waitForSelector('#dq-next');
+      await page.waitForFunction(ok=>document.getElementById('bt-feedback').textContent.startsWith(ok?'答對':'答錯'),correct);
+    };
+    await start(); assert.equal(await page.textContent('#stu-sub-title'),'打怪');
+    await page.waitForFunction(()=>document.getElementById('bt-monster-main')?.hidden);
+    assert.equal(await page.locator('.bt-fallback').isVisible(),true);
+    await compact('#dq-options button');
+    await answer(false);
+    assert.equal(await page.textContent('#bt-hp'),'2 / 3');
+    assert.equal(await page.textContent('#bt-mhp-text'),'5 / 5');
+    await page.click('#dq-next');
+    assert.equal(await page.locator('#dq-fill').count(),1);
+    assert.notEqual(await page.evaluate(()=>document.activeElement.id),'dq-fill');
+    await compact('#dq-fill, #dq-options button');
+    await answer(false); await page.click('#dq-next');
+    await answer(false); assert.equal(await page.textContent('#bt-hp'),'0 / 3');
+    await page.click('#dq-next');
+    assert.equal(await page.locator('.bt-result h2').textContent(),'這關再試一次');
+    assert.equal(await page.getByRole('button',{name:'回到練習',exact:true}).isVisible(),true);
+    await page.getByRole('button',{name:'再打一場',exact:true}).click();
+    assert.equal(await page.textContent('#bt-hp'),'3 / 3');
+    assert.ok((await page.textContent('#bt-arena')).includes('第 1 / 3 關'));
+
+    await page.setViewportSize({width:1280,height:900});
+    await compact('#dq-options button');
+    for(let q=0;q<12;q++){
+      if(q===10){
+        await page.waitForFunction(()=>document.getElementById('bt-monster-main')?.naturalWidth>0);
+        assert.ok((await page.textContent('#bt-arena')).includes('最終關'));
+      }
+      await answer(true);
+      if(q===0) assert.equal(await page.textContent('#bt-mhp-text'),'4 / 5');
+      await page.click('#dq-next');
+    }
+    assert.equal(await page.locator('.bt-result h2').textContent(),'全部打倒了');
+    assert.match(await page.locator('.bt-result').textContent(),/魔王倒下了！全 3 關通關，12 個字全部答對/);
+    assert.equal(await page.getByRole('button',{name:'再打一場',exact:true}).isVisible(),true);
+    await page.waitForFunction(()=>Object.keys(window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.quiz_stats||{}).length===12);
+    const after=(await S()).vm_users.bhcs00001;
+    assert.equal(after.score,before.score); assert.deepStrictEqual(after.daily_progress,before.daily_progress);
+    assert.deepStrictEqual(after.known,before.known);
+    await page.getByRole('button',{name:'回到練習',exact:true}).click();
+    assert.equal(await page.locator('#study-course').count(),1);
+    await start(); await page.click('#stu-sub button');
+    await page.waitForSelector('#t-practice');
+    assert.equal(await page.locator('#bt-arena').count(),0);
+    assert.equal(await page.locator('#study-course').count(),1);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.setViewportSize({width:420,height:900});
   });
   await step('打怪或結果畫面蓋掉字卡分頁後，切回字卡與重新登入都正常', async () => {
     await page.evaluate(() => { window.stuTab('rank'); window.stuTab('study'); });
