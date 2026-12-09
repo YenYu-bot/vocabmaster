@@ -1230,7 +1230,7 @@ function loadSC() {
       debugDiv.id='reload-course-btn';
       debugDiv.className='card mt8';
       debugDiv.style.cssText='font-size:12px';
-      debugDiv.innerHTML='<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 課程載入失敗</div><div id="debug-info" class="text-muted">診斷中...</div><button class="btn btn-sm btn-p mt8" style="width:100%" onclick="fixCourseClassId()">🔧 一鍵修復課程歸屬</button>';
+      debugDiv.innerHTML='<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 課程載入失敗</div><div id="debug-info" class="text-muted">診斷中...</div>';
       document.getElementById('t-study').insertBefore(debugDiv, document.getElementById('t-study').children[1]);
       // show debug info
       getAll('courses').then(cs=>{
@@ -2336,7 +2336,7 @@ window.taskNbRemove=async function(){
 window.taskHome=function(){ taskClose(); stuTab('home'); };
 window.taskGo=function(kind,cid){ taskClose(); if(kind==='overdue') startOverdueReview(cid); else startDailyForClass(cid); };
 
-window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w };   // 給 test/auth.e2e.cjs 用
+window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id) };   // 給 test/auth.e2e.cjs 用
 window.startDaily=function(){
   const today=todayStr(), u=CU_DATA, key=dpKey(today), cur=(u.daily_progress||{})[key];
   if(cur?.quizDone){ alert('今天的任務已經完成了，明天再來。'); return; }
@@ -2875,7 +2875,7 @@ function showBossVictory(){
       <div style="background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);border:2px solid #f59e0b;border-radius:14px;padding:20px;margin-bottom:24px;width:100%;max-width:320px">
         <div style="font-size:14px;color:#92400e;line-height:1.6">⚔️ 全 ${battleTotalStages} 關通關<br>📚 共 ${window._battleAllWords?.length || 0} 字征服</div>
       </div>
-      <button class="btn btn-p" style="width:100%;max-width:300px;font-size:16px;padding:14px" onclick="finishDailyTask()">🎁 領取獎勵</button>
+      <button class="btn btn-p" style="width:100%;max-width:300px;font-size:16px;padding:14px" onclick="finishDailyTask()">看結果</button>
     </div>`;
 }
 
@@ -4513,10 +4513,24 @@ function makeCourseRow(c,container,dragRef){
     renderAdminCourses();updateFC();updateIC();});
   return row;
 }
+// 這幾個會被 HTML 上的 onclick／oninput 直接呼叫，模組裡的函式要掛到 window 才叫得到
+window.renderAdminCourses=()=>renderAdminCourses();
+window.renderNotebook=()=>renderNotebook();
+window.finishDailyTask=()=>finishDailyTask();
+window.toggleLooseCourses=function(){ window._showLoose=!window._showLoose; renderAdminCourses(); };
+window.addCourseToCurrentClass=async function(id,btn){
+  const cid=CURRENT_CLASS?.id; if(!cid) return;
+  btn.disabled=true; btn.textContent='加入中…';
+  try{
+    await updateOne('courses',id,{classIds:[cid],classId:cid});
+    CLASS_DATA_CACHE={};
+    await loadAllForAdmin(); renderAdminCourses();
+  }catch(e){ btn.disabled=false; btn.textContent='再試一次'; alert('加入失敗：'+authErrMsg(e)); }
+};
 async function renderAdminCourses(){
   const list=document.getElementById('admin-course-list');list.innerHTML='';
-  const classLabel=document.getElementById('at-class-label');
-  if(classLabel&&CURRENT_CLASS)classLabel.textContent=CURRENT_CLASS.level+' '+CURRENT_CLASS.grade;
+  const classLabelEl=document.getElementById('at-class-label');
+  if(classLabelEl&&CURRENT_CLASS)classLabelEl.textContent=CURRENT_CLASS.level+' '+CURRENT_CLASS.grade;
   const q=(document.getElementById('course-search')?.value||'').toLowerCase().trim();
   // 分組模式：從 Firebase 載入全部課程（跨班級搜尋）
   // 非分組模式：若有選班級，只顯示當前班級的 AC；若未選班級，顯示全部 AC（含全部課程）但搜尋依名稱過濾
@@ -4534,9 +4548,27 @@ async function renderAdminCourses(){
     baseList=AC;
   }
   const filtered=baseList.filter(c=>!q||c.name.toLowerCase().includes(q));
-  if(!filtered.length){
-    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+q+'」相關課程':'尚無課程'}</p>`;return;
+  // 沒有指派給任何班的課程，在各班底下都不會出現——這裡明講有幾個，並且可以直接加進目前的班
+  let loose=[];
+  if(!grouped&&CURRENT_CLASS){
+    loose=(await getAll('courses')).filter(c=>!(Array.isArray(c.classIds)?c.classIds.length:c.classId)).filter(c=>!q||c.name.toLowerCase().includes(q))
+      .sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));
   }
+  const looseBox=()=>{
+    if(!loose.length) return;
+    const box=document.createElement('div'); box.className='card mb12'; box.id='loose-courses'; box.style.cssText='border-color:#fbbf24;background:#fffbeb';
+    const lbl=esc(classLabel(CURRENT_CLASS));
+    box.innerHTML=`<div class="bold text-sm">還有 ${loose.length} 個課程沒有指派給任何班</div>
+      <div class="text-muted" style="font-size:12px;margin:4px 0 8px">教材都還在，只是沒指派的課程在各班底下不會出現，學生也背不到。可以在這裡直接加進「${lbl}」，或用上方的「批次指派課程」一次處理。</div>
+      <button class="btn btn-sm" onclick="toggleLooseCourses()">${window._showLoose?'收起':'顯示這 '+loose.length+' 個課程'}</button>
+      ${window._showLoose?'<div style="margin-top:8px">'+loose.map(c=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #fde68a"><div style="flex:1;min-width:0;font-size:13px">${esc(c.name)}</div><button class="btn btn-sm" onclick="addCourseToCurrentClass('${c.id}',this)">加到${lbl}</button></div>`).join('')+'</div>':''}`;
+    list.appendChild(box);
+  };
+  if(!filtered.length){
+    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?'這個班還沒有指派課程':'尚無課程')}</p>`;
+    looseBox(); return;
+  }
+  looseBox();
   const hint=document.createElement('p');hint.className='text-muted text-sm mb8';
   hint.textContent=`共 ${filtered.length} 個課程${q?' · 搜尋：「'+q+'」':''}`;
   list.appendChild(hint);
