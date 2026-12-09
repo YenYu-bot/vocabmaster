@@ -33,6 +33,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const file=path.join(__dirname,'..','monsters',new URL(u).pathname.split('/').pop());
       if(fs.existsSync(file)) return route.fulfill({contentType:'image/png',path:file});
     }
+    if(u==='https://vm.test/assets/atlas-cover.svg') return route.fulfill({contentType:'image/svg+xml',path:path.join(__dirname,'..','assets','atlas-cover.svg')});
     if (u.includes('firebase-app.js')) return js('fake-app.js');
     if (u.includes('firebase-auth.js')) return js('fake-auth.js');
     if (u.includes('firebase-firestore.js')) return js('fake-firestore.js');
@@ -50,7 +51,23 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   };
 
   await page.goto('https://vm.test/');
-  await step('未登入停在登入頁', async () => assert.equal(await active(), 's-login'));
+  await step('共同登入頁：手機和桌機可見圖鑑風格，輸入和 Enter 登入保留', async () => {
+    assert.equal(await active(),'s-login');
+    assert.match(await page.locator('#s-login .atlas-brand').innerText(),/百宏單字圖鑑/);
+    assert.equal(await page.getByLabel('帳號',{exact:true}).getAttribute('autocomplete'),'username');
+    assert.equal(await page.getByLabel('密碼',{exact:true}).getAttribute('autocomplete'),'current-password');
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      await page.waitForFunction(()=>document.querySelector('.atlas-welcome img').naturalWidth>0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+      const submit=await page.getByRole('button',{name:'登入',exact:true}).boundingBox();
+      assert.ok(submit.y >= 0 && submit.height>=44 && submit.y+submit.height<844);
+    }
+    await page.getByLabel('帳號',{exact:true}).fill('admin');await page.getByLabel('密碼',{exact:true}).fill('wrong');
+    await page.getByLabel('密碼',{exact:true}).press('Enter');
+    await page.getByRole('status').filter({hasText:'帳號或密碼錯誤'}).first().waitFor();
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('錯誤密碼顯示訊息且不進入', async () => {
     await login('admin', 'wrong');
     await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
@@ -125,15 +142,28 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('學生登入看到今日分頁與今日任務', async () => {
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.equal(await page.textContent('#stu-name'), '王 小明');
-    assert.equal(await page.textContent('#home-hello'), '嗨，王 小明');
+    assert.equal(await page.textContent('#home-hello'), '王 小明，今天學點新單字');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '25');
     const hero = await page.textContent('#daily-tasks-container');
     assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
     assert.equal(await page.locator('#stu-nav button').count(), 4);
     assert.ok((await S()).vm_rank.bhcs00001);
     assert.deepEqual((await rankReads()).map(x=>[x.n,x.constraints]), [[25,[{type:'where',field:'classes',op:'array-contains',val:'國中-國一'}]]]);
-    await page.click('#stu-nav button:has-text("我的")'); await page.click('#stu-nav button:has-text("今日")');
-    await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("排名")');
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+      const action=await page.locator('#daily-tasks-container .go').boundingBox();
+      const nav=await page.locator('#stu-nav').boundingBox();
+      assert.ok(action.height>=44 && action.y+action.height<nav.y);
+      assert.equal(await page.locator('.atlas-steps [aria-current="step"]').innerText(),'背誦');
+    }
+    const beforeStudy=structuredClone((await S()).vm_users.bhcs00001);
+    await page.getByRole('button',{name:'翻字卡',exact:true}).click();
+    await page.locator('#study-course').waitFor();
+    assert.deepEqual((await S()).vm_users.bhcs00001,beforeStudy);
+    await page.click('#stu-nav button:has-text("今日")');
+    await page.getByRole('button',{name:/班級排名/}).click();
+    await page.setViewportSize({width:420,height:900});
     await page.waitForFunction(() => document.querySelectorAll('#rank-list .rank-row').length===25);
     assert.equal((await rankReads()).length,1); // 回首頁和班級榜共用短快取
     await page.click('[data-rank-mode="school"]');
@@ -191,7 +221,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('背完離開再回來：直接接測驗，不用重背', async () => {
     await tk('.tk-x').click();
     await page.waitForFunction(() => document.getElementById('s-task').style.display === 'none');
-    assert.ok((await page.textContent('#daily-tasks-container')).includes('字卡背完了，接著測驗'));
+    assert.ok((await page.textContent('#daily-tasks-container')).includes('接著完成測驗'));
     await page.click('#daily-tasks-container .go');
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('字卡已經背完了'));
     await tk('button:has-text("開始測驗")').click();
@@ -204,7 +234,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       if (i === 2) {   // 作答到一半重新整理：已答的題目要留著
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
         await page.evaluate(() => { window.taskExit(); });
-        assert.ok((await page.textContent('#daily-tasks-container')).includes('測驗做到第 4 題，接著做'));
+        assert.ok((await page.textContent('#daily-tasks-container')).includes('繼續第 4 題'));
         await page.click('#daily-tasks-container .go');
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
       }
@@ -215,7 +245,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal((await S()).vm_users.bhcs00001.score, 100);                     // 還沒完成：不加分
     await page.evaluate(() => { window.taskExit(); });                            // 考完離開：今日頁要說還剩幾個字要訂正
     const card = await page.textContent('#daily-tasks-container');
-    assert.ok(card.includes('還有 2 個字要訂正') && card.includes('75%'), card);
+    assert.ok(card.includes('繼續訂正 2 個字') && (await page.textContent('.atlas-steps [aria-current=step]'))==='訂正', card);
     await page.click('#daily-tasks-container .go');
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
     await tk('button:has-text("開始訂正")').click();

@@ -837,6 +837,7 @@ window.stuTab = function(t) {
   if(!STU_SECTIONS.includes(t)) t='home';
   if(t==='search'||t==='notebook') _bookTab=t;
   _stuTab=t;
+  document.getElementById('s-student').classList.toggle('atlas-home-active',t==='home');
   STU_SECTIONS.forEach(n=>{const e=document.getElementById('t-'+n); if(e) e.style.display=n===t?'block':'none';});
   document.querySelectorAll('#stu-nav button').forEach(b=>b.classList.toggle('active',b.dataset.g===STU_GROUP[t]));
   const sub=STU_SUB[t], subEl=document.getElementById('stu-sub');
@@ -1044,7 +1045,7 @@ async function refreshHome() {
   myClasses.forEach(cid=>{const d=CLASS_DATA_CACHE[cid]; if(d) totalWords+=d.AW.length;});
   const labels=myClasses.map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:'';}).filter(Boolean);
   document.getElementById('home-class').textContent=labels.join('、');
-  document.getElementById('home-hello').textContent='嗨，'+(CU.name||'');
+  document.getElementById('home-hello').textContent=CU.name?CU.name+'，今天學點新單字':'今天學點新單字';
   const st=streakDays(u), chip=document.getElementById('home-streak');
   chip.style.display=st>0?'flex':'none';
   chip.innerHTML=IC.flame+'連續 '+st+' 天';
@@ -1054,6 +1055,8 @@ async function refreshHome() {
   document.getElementById('stu-score').textContent=u.score||0;
   renderMultiClassTasks(); renderCL();
   const student=CU;
+  document.getElementById('h-rank').textContent='-';
+  document.getElementById('h-rank-of').textContent='查詢中';
   try{
     const mates=await getRankDocs('class',student);
     if(CU!==student || _stuTab!=='home') return;
@@ -1129,43 +1132,51 @@ function renderMultiClassTasks() {
   const od=document.getElementById('overdue-review-section');
   const ids=CU.classes||[];
   box.innerHTML=''; od.innerHTML='';
-  if(!ids.length){ box.innerHTML='<div class="hero idle"><div><div class="lbl">今天的任務</div><div style="font-size:17px;font-weight:700;margin-top:4px">還沒有加入班級</div><div class="lbl" style="margin-top:4px">請老師幫你加進班級，就會出現每天的單字</div></div></div>'; return; }
-  const multi=ids.length>1;
+  if(!ids.length){box.innerHTML='<section class="atlas-quest atlas-idle"><p class="atlas-kicker">今天的任務</p><h2>還沒有加入班級</h2><p>請老師幫你加入班級，就會看到每天的單字。</p></section>';return;}
+  let first=true;
   ids.forEach(cid=>{
     const t=classTask(cid); if(!t) return;
-    const who=multi?'・'+esc(t.label):'';
+    const who=' · '+esc(t.label);
+    const cover=first?'<img class="atlas-quest-art" src="assets/atlas-cover.svg" alt="" width="450" height="330">':'';
+    first=false;
+    const title=`<p class="atlas-kicker">今天的任務${who}</p>`;
     let h='';
     if(t.state==='done'){
-      const pct=t.dp.finalPct!==undefined?t.dp.finalPct:100;
-      h=`<div class="hero done"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
-        <div><div class="lbl">今天的任務${who}</div><div style="font-size:22px;font-weight:700;margin-top:4px">今天的任務完成了</div>
-        <div class="lbl" style="margin-top:6px">第一次作答答對 ${pct}%・明天再來，連續紀錄就會繼續</div></div>
-        <div class="ring">${IC.okBig}</div></div></div>`;
+      const pct=Number.isFinite(t.dp?.finalPct)?`這次紀錄的答對率是 ${t.dp.finalPct}%。`:'';
+      h=`<section class="atlas-quest atlas-done"><div class="atlas-quest-copy">${title}<h2>今天的任務完成了</h2>
+        <p>${pct}想再練習也可以，明天再來做新的任務。</p>
+        <ol class="atlas-steps" aria-label="已完成的步驟"><li class="checked">背誦</li><li class="checked">測驗</li><li class="checked">訂正</li></ol></div>${cover}</section>`;
     } else if(t.state==='none'){
-      h=`<div class="hero idle"><div><div class="lbl">今天的任務${who}</div><div style="font-size:17px;font-weight:700;margin-top:4px">今天沒有新的單字</div>
-        <div class="lbl" style="margin-top:4px">老師還沒排課程，或這個班的單字都背完了。可以到「練習」自己加強。</div></div></div>`;
+      h=`<section class="atlas-quest atlas-idle"><div class="atlas-quest-copy">${title}<h2>今天沒有新的任務</h2>
+        <p>可以翻字卡，或到練習區加強還不熟的字。</p>
+        <button type="button" class="btn atlas-cta" onclick="stuTab('practice')">到練習區</button></div>${cover}</section>`;
     } else {
       const n=t.daily.length, quiz=t.state==='quiz';
-      // 這台裝置上做到一半的作答：測驗到第幾題、或已經考完只剩訂正
-      let sv=null; try{ sv=JSON.parse(localStorage.getItem('vm_task_'+CU.id+'_'+cid+'_'+todayStr())||'null'); }catch(e){}
-      const qn=sv?.quiz?.length||0, an=Math.min(sv?.ans?.length||0,qn);
-      const fixing=quiz&&qn>0&&an>=qn, midQuiz=quiz&&qn>0&&an>0&&an<qn;
-      const wrongN=fixing?new Set(sv.ans.map((a,i)=>a.ok?null:sv.quiz[i][0]).filter(Boolean)).size:0;
-      const ring=fixing?'75%':quiz?'50%':'0%';
-      const label=fixing?`還有 ${wrongN} 個字要訂正`:midQuiz?`測驗做到第 ${an+1} 題，接著做`:quiz?'字卡背完了，接著測驗':'開始今天的任務';
-      h=`<div class="hero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
-        <div><div class="lbl">今天的任務${who}</div>
-          <div style="margin-top:4px;display:flex;align-items:baseline;gap:6px"><span class="num big">${n}</span><span style="font-size:16px">個單字</span></div>
-          <div class="lbl" style="margin-top:6px">新字 ${t.newCount}・複習 ${t.reviewCount}・大約 ${Math.max(1,Math.round(n*0.4))} 分鐘</div></div>
-        <div class="ring num">${ring}</div></div>
-        <div class="steps"><div class="${quiz?'ok':''}"><span>1</span>背誦</div><div class="${fixing?'ok':''}"><span>2</span>測驗</div><div><span>3</span>訂正</div></div>
-        <button type="button" class="go" onclick="startDailyForClass('${cid}')">${label}</button></div>`;
+      let sv=null;try{sv=JSON.parse(localStorage.getItem('vm_task_'+CU.id+'_'+cid+'_'+todayStr())||'null');}catch{}
+      const qn=Array.isArray(sv?.quiz)?sv.quiz.length:0, answers=Array.isArray(sv?.ans)?sv.ans:[];
+      const an=Math.min(answers.length,qn);
+      const scored=quiz&&qn>0&&an===qn;
+      const wrongN=scored?new Set(answers.slice(0,qn).flatMap((a,i)=>a?.ok===false&&sv.quiz[i]?.[0]?[sv.quiz[i][0]]:[])).size:0;
+      const fixing=scored&&wrongN>0,midQuiz=quiz&&an>0&&an<qn;
+      const phase=fixing?2:quiz?1:0;
+      const heading=fixing?'還差一點，來訂正':quiz?'接著完成測驗':'今天的單字任務';
+      const label=fixing?`繼續訂正 ${wrongN} 個字`:scored?'繼續看結果':midQuiz?`繼續第 ${an+1} 題`:quiz?'接著測驗':'開始今天的任務';
+      const detail=quiz?`已背完 ${t.dp?.doneIds?.length||t.dp?.total||n} 個單字`:`新字 ${t.newCount}・複習 ${t.reviewCount}`;
+      h=`<section class="atlas-quest"><div class="atlas-quest-copy">${title}
+        <h2>${heading}</h2>${quiz?'':`<p class="atlas-count"><strong class="num">${n}</strong> 個單字</p>`}
+        <p>${detail}</p>
+        <ol class="atlas-steps" aria-label="任務步驟">${['背誦','測驗','訂正'].map((name,i)=>`<li${i===phase?' aria-current="step"':i<phase?' class="checked"':''}>${name}</li>`).join('')}</ol>
+        <button type="button" class="btn atlas-cta go" data-class-id="${esc(cid)}">${label}</button>
+      </div>${cover}</section>`;
     }
     box.insertAdjacentHTML('beforeend',h);
+    const action=box.lastElementChild.querySelector('.go');
+    if(action) action.onclick=()=>startDailyForClass(cid);
     if(t.overdue>0){
-      od.insertAdjacentHTML('beforeend',`<button type="button" class="rowcard" onclick="startOverdueReview('${cid}')">
+      od.insertAdjacentHTML('beforeend',`<button type="button" class="rowcard">
         <span class="ic warm">${IC.clock}</span>
         <span style="flex:1"><div class="t">有 ${t.overdue} 個字該複習了${who}</div><div class="d">不影響今天的任務，有空再補。一次最多 ${t.cap} 個</div></span>${IC.arrow}</button>`);
+      od.lastElementChild.onclick=()=>startOverdueReview(cid);
     }
   });
 }
@@ -1186,6 +1197,7 @@ function renderCL() {
   const list=document.getElementById('course-list'); list.innerHTML='';
   const nameEl=document.getElementById('home-course-name'), allEl=document.getElementById('home-course-all');
   const barEl=document.getElementById('home-course-bar'), noteEl=document.getElementById('home-course-note');
+  allEl.hidden=!AC.length;allEl.setAttribute('aria-expanded',String(list.style.display!=='none'));
   if(!AC.length){ nameEl.textContent='課程進度'; allEl.textContent=''; barEl.style.width='0%'; noteEl.textContent='老師還沒有幫這個班排課程'; return; }
   const rows=AC.map(c=>{const ws=AW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;return {c,total:ws.length,done};});
   const cur=rows.find(r=>r.total&&r.done<r.total)||rows[rows.length-1];
