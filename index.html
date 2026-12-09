@@ -7,8 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=05f52157c0">
-<script type="module" src="app.js?v=01cee55c56"></script>
+<link rel="stylesheet" href="styles.css?v=dfc24c16be">
+<script type="module" src="app.js?v=58e128752f"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -131,80 +131,86 @@
   </div>
 
   <div id="t-study" style="display:none">
-    <div class="flex gap8 mb12" style="justify-content:space-between;align-items:center">
-      <select id="study-course" class="mb0" style="flex:1" onchange="loadStudy()"></select>
-      <span class="text-muted text-sm" style="white-space:nowrap;margin-left:8px" id="study-progress">0/0</span>
-    </div>
-    <div class="flip-card" id="flip-card" onclick="flipCard()">
-      <div class="flip-inner">
-        <div class="flip-front">
-          <img id="study-img" src="" alt="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-bottom:8px"/>
-          <div class="text-muted text-sm">英文單字（點擊翻面）</div>
-          <div class="word-en" id="study-en">-</div>
-          <div class="text-muted text-sm" id="study-pos"></div>
+    <div class="pr-layout">
+      <section class="pr-controls panel">
+        <label for="study-course">練習課程</label>
+        <select id="study-course" onchange="loadStudy()"></select>
+        <div class="pr-caption"><span>字卡位置</span><span id="study-progress" class="num">0 / 0</span></div>
+        <div class="bar" aria-hidden="true"><div id="study-bar"></div></div>
+      </section>
+      <section id="flip-card" class="pr-flash panel" aria-label="字卡內容">
+        <div id="study-front">
+          <img id="study-img" alt="" hidden/>
+          <p class="pr-eyebrow">英文單字</p>
+          <div id="study-en" class="pr-word">—</div>
+          <p id="study-pos" class="pr-meta"></p>
         </div>
-        <div class="flip-back">
-          <div class="text-muted text-sm">中文翻譯</div>
-          <div class="word-zh" id="study-zh">-</div>
-          <div class="text-sm mt8" style="display:flex;align-items:flex-start;gap:6px">
-            <span id="study-ex" style="color:var(--brand-d);line-height:1.5;flex:1"></span>
-            <button id="speak-ex-btn" onclick="speakWord(document.getElementById('study-ex').textContent,'speak-ex-btn')"
-              style="display:none;font-size:11px;padding:2px 7px;border:1px solid var(--border);border-radius:6px;background:var(--bg);cursor:pointer;white-space:nowrap;flex-shrink:0;margin-top:1px">🔈</button>
-          </div>
+        <div id="study-back" hidden>
+          <p class="pr-eyebrow">中文意思</p>
+          <div id="study-zh" class="pr-word"></div>
+          <p id="study-ex" class="pr-example" lang="en"></p>
+          <button type="button" id="speak-ex-btn" class="btn pr-soft" onclick="speakWord(document.getElementById('study-ex').textContent,'speak-ex-btn')" hidden>播放例句</button>
         </div>
+        <button type="button" id="study-flip" class="btn btn-p pr-wide" aria-pressed="false" onclick="flipCard()">顯示中文</button>
+      </section>
+      <div class="pr-pair" aria-label="切換字卡">
+        <button type="button" id="study-prev" class="btn" onclick="studyNav(-1)">上一張</button>
+        <button type="button" id="study-next" class="btn" onclick="studyNav(1)">下一張</button>
       </div>
+      <section class="pr-tools" aria-label="字卡工具">
+        <button type="button" id="speak-btn" class="btn pr-soft" onclick="speakWord(document.getElementById('study-en').textContent)">播放單字</button>
+        <label><input type="checkbox" id="auto-speak-toggle"/>自動發音</label>
+        <button type="button" id="notebook-btn" class="btn pr-soft" onclick="toggleNotebook()">加入複習本</button>
+      </section>
     </div>
-    <div class="flex gap8" style="justify-content:center;margin-bottom:8px">
-      <button class="btn" onclick="studyNav(-1)">← 上一個</button>
-      <button class="btn" onclick="studyNav(1)">下一個 →</button>
-    </div>
-    <div class="flex gap8" style="justify-content:center;margin-bottom:12px">
-      <button class="btn btn-sm" id="speak-btn" onclick="speakWord(document.getElementById('study-en').textContent)" style="font-size:12px">🔈 發音</button>
-      <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;color:var(--muted)">
-        <input type="checkbox" id="auto-speak-toggle" style="accent-color:var(--brand);width:13px;height:13px"/>自動發音
-      </label>
-      <button class="btn btn-sm" id="notebook-btn" onclick="toggleNotebook()" style="font-size:12px">📌 加入複習本</button>
-    </div>
-    <div class="progress-bar"><div class="progress-fill" id="study-bar" style="width:0%"></div></div>
   </div>
 
   <div id="t-quiz" style="display:none">
-    <div id="quiz-setup">
-      <label>選擇課程</label><select id="quiz-course"></select>
-      <label>題目數量</label>
-      <select id="quiz-count"><option value="5">5 題</option><option value="10" selected>10 題</option><option value="20">20 題</option></select>
-      <label>出題類型</label>
-      <select id="quiz-mode">
-        <option value="mc">選擇題（看英文選中文）</option>
-        <option value="fill">填充題（看中文填英文）</option>
-        <option value="mixed">混合（隨機各半）</option>
-      </select>
-      <button class="btn btn-p" style="width:100%;margin-top:4px" onclick="startQuiz()">開始考核</button>
-    </div>
-    <div id="quiz-game" style="display:none">
-      <div class="flex mb12" style="justify-content:space-between;align-items:center">
-        <span class="text-sm text-muted" id="q-progress">1/10</span>
-        <span class="tag tag-b" id="q-score-tag">積分：0</span>
+    <section id="quiz-setup" class="pr-layout">
+      <div class="pr-intro">
+        <p class="pr-eyebrow">單字練習</p>
+        <h2>自己選一組題目</h2>
+        <p>答對一題加 10 分，每天最多 100 分。不影響每日任務。</p>
       </div>
-      <div class="card mb12">
-        <div class="text-muted text-sm mb8" id="q-question-label">以下哪個是正確翻譯？</div>
-        <div class="word-en" style="font-size:24px" id="q-word">word</div>
-        <div class="text-muted text-sm" id="q-pos"></div>
+      <div class="pr-controls panel">
+        <label for="quiz-course">練習課程</label><select id="quiz-course"></select>
+        <div class="pr-pair">
+          <div><label for="quiz-count">題目數量</label>
+          <select id="quiz-count"><option value="5">5 題</option><option value="10" selected>10 題</option><option value="20">20 題</option></select></div>
+          <div><label for="quiz-mode">題型</label>
+          <select id="quiz-mode"><option value="mc">選擇題</option><option value="fill">拼字題</option><option value="mixed">混合題</option></select></div>
+        </div>
+        <p class="pr-meta" id="quiz-setup-note"></p>
+        <button type="button" id="quiz-start" class="btn btn-p pr-wide" onclick="startQuiz()">開始測驗</button>
       </div>
-      <div id="q-options"></div>
-      <button id="q-next-btn" class="btn btn-p" style="width:100%;display:none" onclick="nextQuestion()">下一題 →</button>
-    </div>
-    <div id="quiz-result" style="display:none;text-align:center;padding:24px 0">
-      <div style="font-size:56px;margin-bottom:12px" id="r-emoji">🎉</div>
-      <h2 id="r-title">測驗完成！</h2>
-      <div class="text-muted mt8 mb12" id="r-subtitle"></div>
-      <div class="grid3 mb12" style="max-width:300px;margin:0 auto 16px">
-        <div class="stat-card"><div class="stat-label">答對</div><div class="stat-num" id="r-correct" style="color:var(--success)">-</div></div>
-        <div class="stat-card"><div class="stat-label">正確率</div><div class="stat-num" id="r-pct">-</div></div>
-        <div class="stat-card"><div class="stat-label">獲得積分</div><div class="stat-num" id="r-pts" style="color:var(--brand)">-</div></div>
+    </section>
+    <section id="quiz-game" class="pr-layout" style="display:none">
+      <div class="pr-caption">
+        <span id="q-progress" class="num"></span><span id="q-score-tag" class="pr-pill"></span>
+        <button type="button" id="quiz-change" class="btn pr-soft" onclick="changeQuizSetup()">重新選題</button>
       </div>
-      <button class="btn btn-p" onclick="resetQuiz()">再考一次</button>
-    </div>
+      <div class="bar" aria-hidden="true"><div id="q-bar"></div></div>
+      <div class="panel pr-question">
+        <p class="pr-eyebrow" id="q-question-label"></p>
+        <h2 class="pr-word" id="q-word" tabindex="-1"></h2>
+        <p class="pr-meta" id="q-pos"></p>
+      </div>
+      <div class="pr-options" id="q-options"></div>
+      <button type="button" id="q-next-btn" class="btn btn-p pr-wide" style="display:none" onclick="nextQuestion()">下一題</button>
+    </section>
+    <section id="quiz-result" class="pr-layout pr-summary" style="display:none">
+      <div class="pr-intro"><p class="pr-eyebrow">練習結果</p><h2 id="r-title" tabindex="-1">測驗完成</h2><p id="r-subtitle"></p></div>
+      <div class="pr-stats">
+        <div><span>答對</span><strong class="num" id="r-correct"></strong></div>
+        <div><span>正確率</span><strong class="num" id="r-pct"></strong></div>
+        <div><span>獲得積分</span><strong class="num" id="r-pts"></strong></div>
+      </div>
+      <div id="quiz-suggestions"></div>
+      <div class="pr-pair">
+        <button type="button" class="btn btn-p" onclick="resetQuiz()">再測一次</button>
+        <button type="button" class="btn" onclick="resetQuiz();stuTab('practice')">回到練習</button>
+      </div>
+    </section>
   </div>
 
   <div id="t-rank" style="display:none">
@@ -238,32 +244,29 @@
   </div>
 
   <div id="t-grammar" style="display:none">
-    <div id="grammar-sets-view">
-      <div class="bold mb12">📝 文法測驗</div>
-      <div id="grammar-sets-list"><p class="text-muted text-sm text-center" style="padding:24px">載入中...</p></div>
-    </div>
-    <div id="grammar-quiz-view" style="display:none">
-      <div class="flex gap8 mb12" style="align-items:center">
-        <button class="btn btn-sm" onclick="exitGrammarQuiz()">← 返回</button>
-        <div class="bold" id="grammar-quiz-title" style="flex:1"></div>
-        <span class="text-muted text-sm" id="grammar-quiz-progress"></span>
+    <section id="grammar-sets-view" class="pr-layout">
+      <div class="pr-intro"><p class="pr-eyebrow">文法練習</p><h2>挑一組文法題</h2><p>選好題組就能作答，答完每題可以看解析。</p></div>
+      <div id="grammar-sets-list" class="pr-list" aria-busy="true"><p class="panel pr-meta">正在載入題組…</p></div>
+    </section>
+    <section id="grammar-quiz-view" class="pr-layout" style="display:none">
+      <div class="pr-caption">
+        <button type="button" class="btn pr-soft" onclick="exitGrammarQuiz()">回題組列表</button>
+        <span id="grammar-quiz-progress" class="num"></span>
       </div>
-      <div id="grammar-quiz-card" class="card"></div>
-    </div>
-    <div id="grammar-result-view" style="display:none">
-      <div style="text-align:center;padding:24px 0">
-        <div style="font-size:48px;margin-bottom:8px" id="grammar-result-emoji">🎉</div>
-        <h2 id="grammar-result-title"></h2>
-        <p class="text-muted" id="grammar-result-subtitle"></p>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0">
-          <div class="stat-card"><div class="stat-label">答對</div><div class="stat-num" id="gr-correct"></div></div>
-          <div class="stat-card"><div class="stat-label">正確率</div><div class="stat-num" id="gr-pct"></div></div>
-          <div class="stat-card"><div class="stat-label">獲得積分</div><div class="stat-num" style="color:var(--brand)" id="gr-pts"></div></div>
-        </div>
-        <div id="grammar-wrong-list" class="mb12"></div>
-        <button class="btn btn-p" style="width:100%" onclick="exitGrammarQuiz()">返回題組列表</button>
+      <div class="bar" aria-hidden="true"><div id="grammar-quiz-bar"></div></div>
+      <h2 id="grammar-quiz-title"></h2>
+      <div id="grammar-quiz-card" class="panel pr-question"></div>
+    </section>
+    <section id="grammar-result-view" class="pr-layout pr-summary" style="display:none">
+      <div class="pr-intro"><p class="pr-eyebrow">練習結果</p><h2 id="grammar-result-title" tabindex="-1">文法測驗完成</h2><p id="grammar-result-subtitle"></p></div>
+      <div class="pr-stats">
+        <div><span>答對</span><strong class="num" id="gr-correct"></strong></div>
+        <div><span>正確率</span><strong class="num" id="gr-pct"></strong></div>
+        <div><span>獲得積分</span><strong class="num" id="gr-pts"></strong></div>
       </div>
-    </div>
+      <div id="grammar-wrong-list"></div>
+      <button type="button" class="btn btn-p pr-wide" onclick="exitGrammarQuiz()">回到題組列表</button>
+    </section>
   </div>
 
   <div id="t-notebook" style="display:none">
