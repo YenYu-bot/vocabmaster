@@ -9,7 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -389,13 +389,17 @@ function todayStr() {
 }
 
 // ── account helpers ───────────────────────────────────────────
-async function getNextAccountId() {
-  const counterDoc = await getOne('settings', 'account_counter') || { studentNext: 1 };
-  const num = counterDoc.studentNext || 1;
-  const { id: _omit, ...rest } = counterDoc;
-  await setOne('settings', 'account_counter', { ...rest, studentNext: num + 1 });
-  return 'bhcs' + String(num).padStart(5, '0');
+// 領學號：用交易把流水號往後推 n 號，兩個人同時新增也不會領到同一號
+async function reserveStudentIds(n) {
+  const ref = doc(db, C('settings'), 'account_counter');
+  return runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    const next = snap.exists() ? (snap.data().studentNext || 1) : 1;
+    if (snap.exists()) tx.update(ref, { studentNext: next + n }); else tx.set(ref, { studentNext: next + n });
+    return Array.from({ length: n }, (_, i) => 'bhcs' + String(next + i).padStart(5, '0'));
+  });
 }
+async function getNextAccountId() { return (await reserveStudentIds(1))[0]; }
 
 // ── login ─────────────────────────────────────────────────────
 window.doLogin = async function() {
@@ -3542,8 +3546,9 @@ async function provisionStudent(id,pass,accountData,oldUid){
     email=id+'.r'+Date.now().toString(36)+STU_SUFFIX;
     uid=await createAuthUser(email,pass);
   }
-  await setDoc(doc(db,C('uids'),uid),{accountId:id,role:'student'});
+  // 順序固定：帳號 → 登入者對應 → 登入對照表。規則會拿帳號上登記的 uid 來核對後面兩步。
   await setDoc(doc(db,C('accounts'),id),{...accountData,uid,authEmail:email},{merge:true});
+  await setDoc(doc(db,C('uids'),uid),{accountId:id,role:'student'});
   await setDoc(doc(db,'logins',id),{authEmail:email,uid});
   if(oldUid&&oldUid!==uid) await deleteDoc(doc(db,C('uids'),oldUid)).catch(()=>{});
   window._cachedAccounts=null;
@@ -3669,17 +3674,143 @@ window.saveStudentClasses=async function(id,btn){
   }catch(e){msg.style.color='var(--danger)';msg.textContent='失敗：'+e.message;}
 };
 
+// 刪除學生：先拔掉登入對應（這個學生就進不來了），再刪學習資料，帳號最後刪（規則要靠它判斷是不是自己班的學生）
+async function removeStudentAccount(id){
+  const account=await getOne('accounts',id);
+  if(account?.uid) await deleteDoc(doc(db,C('uids'),account.uid)).catch(()=>{});
+  await deleteDoc(doc(db,'logins',id)).catch(()=>{});
+  await delOne('users',id).catch(()=>{});
+  await deleteDoc(doc(db,C('rank'),id)).catch(()=>{});
+  await delOne('accounts',id);
+  window._cachedAccounts=null; window._cachedUsers=null; _rankDocs=null;
+}
 window.deleteAccount=async function(id){
   if(!confirm(`確定刪除帳號 ${id}？此操作無法復原，學習資料也會一併刪除。`))return;
+  try{ await removeStudentAccount(id); renderAccountList(); }
+  catch(e){alert('刪除失敗：'+authErrMsg(e));console.error(e);}
+};
+
+// ══ 班級名單：老師和主管都能在「學生」分頁新增、移出、刪除學生 ══
+// 老師只能動自己負責的班；刪除帳號限「只在自己班」的學生（跨班的學生只能移出）。
+function myClassIds(){ return isSuper()?ALL_CLASSES.map(c=>c.id):(CU.assignedClasses||[]); }
+function canDeleteStudent(a){ return isSuper()||((a.classes||[]).length>0&&a.classes.every(c=>myClassIds().includes(c))); }
+function rosterClass(){ const cid=CURRENT_CLASS?.id; return cid&&myClassIds().includes(cid)?cid:''; }
+function modalShell(html){
+  const m=document.createElement('div'); m.className='vm-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:480px;max-height:88vh;overflow-y:auto">${html}</div>`;
+  document.body.appendChild(m); return m;
+}
+const ROSTER_MAX=50;
+function randomPass(){ const cs='abcdefghjkmnpqrstuvwxyz23456789'; const a=new Uint32Array(PASS_MIN); crypto.getRandomValues(a); return [...a].map(n=>cs[n%cs.length]).join(''); }
+// 一行一個名字。從 Excel 貼上多欄時，取第一個不是純數字的欄位（略過座號）
+function parseNames(text){
+  const seen=new Set(), out=[];
+  text.split(/\r?\n/).forEach(line=>{
+    const cell=line.split(/[\t,，]/).map(x=>x.trim()).find(x=>x&&!/^\d+$/.test(x));
+    if(!cell) return;
+    const k=normName(cell); if(seen.has(k)) return; seen.add(k); out.push(cell.slice(0,40));
+  });
+  return out;
+}
+window.openAddStudents=function(){
+  const cid=rosterClass();
+  if(!cid){ alert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
+  const cls=ALL_CLASSES.find(c=>c.id===cid);
+  modalShell(`<div class="bold mb8" style="font-size:16px">新增學生到「${esc(classLabel(cls))}」</div>
+    <label>學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
+    <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇" style="width:100%;font-family:inherit;font-size:14px;padding:8px;border:1px solid var(--border);border-radius:8px"></textarea>
+    <label>初始密碼</label>
+    <label style="display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0"><input type="radio" name="roster-pw" value="random" checked/> 每人一組隨機密碼（建立後顯示一次，請抄下或匯出）</label>
+    <label style="display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0"><input type="radio" name="roster-pw" value="same"/> 全部用同一組：<input id="roster-pass" type="text" autocomplete="off" placeholder="至少 ${PASS_MIN} 碼" class="mb0" style="flex:1"/></label>
+    <div class="text-muted" style="font-size:12px;margin:6px 0 12px">學生登入後可以在「我的 → 修改密碼」自己改。系統不會保存密碼。</div>
+    <div class="flex gap8"><button class="btn btn-p" style="flex:1" id="roster-go" onclick="submitAddStudents()">建立帳號</button><button class="btn" style="flex:1" onclick="this.closest('.vm-modal').remove()">取消</button></div>
+    <div id="roster-msg" style="margin-top:8px;font-size:13px"></div>`);
+};
+window.submitAddStudents=async function(){
+  const cid=rosterClass(), modal=document.querySelector('.vm-modal'), msg=document.getElementById('roster-msg');
+  const say=(t,c)=>{msg.style.color=c||'var(--danger)';msg.textContent=t;};
+  let names=parseNames(document.getElementById('roster-names').value);
+  if(!names.length){ say('請至少輸入一位學生的姓名'); return; }
+  if(names.length>ROSTER_MAX){ say(`一次最多 ${ROSTER_MAX} 位，目前有 ${names.length} 位，請分次建立`); return; }
+  const same=document.querySelector('input[name=roster-pw]:checked').value==='same';
+  const samePass=document.getElementById('roster-pass').value;
+  if(same&&samePass.length<PASS_MIN){ say(`密碼至少 ${PASS_MIN} 碼`); return; }
+  document.getElementById('roster-go').disabled=true;
+  say('檢查名單…','var(--muted)');
   try{
-    const account=await getOne('accounts',id);
-    // 先拔掉登入對應，這個學生就進不來了；再刪資料
-    if(account?.uid) await deleteDoc(doc(db,C('uids'),account.uid)).catch(()=>{});
-    await deleteDoc(doc(db,'logins',id)).catch(()=>{});
-    await Promise.all([delOne('users',id),delOne('accounts',id)]);
-    window._cachedAccounts=null; window._cachedUsers=null;
-    renderAccountList();
-  }catch(e){alert('刪除失敗：'+authErrMsg(e));console.error(e);}
+    const accounts=await getAll('accounts');
+    const inClass=new Set(accounts.filter(a=>a.role==='student'&&(a.classes||[]).includes(cid)).map(a=>a.nameKey||normName(a.name)));
+    const dup=names.filter(n=>inClass.has(normName(n)));
+    names=names.filter(n=>!inClass.has(normName(n)));
+    if(!names.length){ say('這些學生都已經在這個班裡了：'+dup.join('、')); document.getElementById('roster-go').disabled=false; return; }
+    const ids=await reserveStudentIds(names.length);
+    const rows=[]; let stopped='';
+    for(let i=0;i<names.length;i++){
+      say(`建立中 ${i+1} / ${names.length}…`,'var(--muted)');
+      const pass=same?samePass:randomPass();
+      try{
+        await provisionStudent(ids[i],pass,{role:'student',name:names[i],nameKey:normName(names[i]),classes:[cid],createdAt:Date.now(),createdBy:CU.id});
+        rows.push({id:ids[i],name:names[i],pass});
+      }catch(e){ console.error(e); stopped=authErrMsg(e); break; }
+    }
+    window._rosterRows=rows;
+    const left=names.slice(rows.length);
+    const cls=ALL_CLASSES.find(c=>c.id===cid);
+    modal.firstElementChild.innerHTML=`<div class="bold mb8" style="font-size:16px">已建立 ${rows.length} 個帳號（${esc(classLabel(cls))}）</div>
+      ${stopped?`<div class="mb8" style="background:var(--dl);color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px">建到第 ${rows.length+1} 位時停下來：${esc(stopped)}。還沒建立的有：${esc(left.join('、'))}</div>`:''}
+      ${dup.length?`<div class="mb8 text-muted" style="font-size:13px">已經在班上、沒有重複建立：${esc(dup.join('、'))}</div>`:''}
+      ${rows.length?`<div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">密碼只會顯示這一次，關掉就看不到了。請先複製或下載。</div>
+      <table id="roster-result" style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:var(--muted)"><th style="padding:4px 0">學號</th><th>姓名</th><th>初始密碼</th></tr>
+      ${rows.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:6px 0">${esc(r.id)}</td><td>${esc(r.name)}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(r.pass)}</td></tr>`).join('')}</table>
+      <div class="flex gap8 mt12"><button class="btn btn-p" style="flex:1" onclick="copyRoster(this)">複製（可貼到 Excel）</button><button class="btn" style="flex:1" onclick="downloadRoster()">下載 CSV</button></div>`:''}
+      <button class="btn" style="width:100%;margin-top:8px" onclick="closeRoster()">完成</button>`;
+  }catch(e){ console.error(e); say('建立失敗：'+authErrMsg(e)); document.getElementById('roster-go').disabled=false; }
+};
+window.copyRoster=async function(btn){
+  const text='學號\t姓名\t初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].join('\t')).join('\n');
+  try{ await navigator.clipboard.writeText(text); btn.textContent='已複製'; }catch(e){ alert('這個瀏覽器不能自動複製，請直接選取表格複製，或改用下載 CSV。'); }
+};
+window.downloadRoster=function(){
+  const csv='﻿學號,姓名,初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='學生帳號_'+(CURRENT_CLASS?.id||'')+'_'+todayStr()+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+window.closeRoster=function(){ window._rosterRows=null; document.querySelector('.vm-modal')?.remove(); renderStudentList(); if(ADMIN_TAB==='today') renderToday(); };
+
+window.openRoster=async function(){
+  const cid=rosterClass();
+  if(!cid){ alert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
+  const cls=ALL_CLASSES.find(c=>c.id===cid);
+  const m=modalShell(`<div class="bold mb8" style="font-size:16px">「${esc(classLabel(cls))}」的名單</div><div id="roster-list"><div class="loading">載入中...</div></div>
+    <button class="btn" style="width:100%;margin-top:12px" onclick="closeRoster()">關閉</button>`);
+  await drawRoster();
+};
+async function drawRoster(){
+  const cid=rosterClass(), box=document.getElementById('roster-list'); if(!box) return;
+  const list=(await getAll('accounts')).filter(a=>a.role==='student'&&(a.classes||[]).includes(cid)).sort((a,b)=>a.id.localeCompare(b.id));
+  window._cachedAccounts=null;
+  if(!list.length){ box.innerHTML='<p class="text-muted text-sm">這個班還沒有學生。</p>'; return; }
+  box.innerHTML=`<div class="text-muted" style="font-size:12px;margin-bottom:6px">共 ${list.length} 位。「移出」只是離開這個班，帳號和紀錄都留著；「刪除」會連學習紀錄一起刪掉，無法復原。</div>`
+    +list.map(a=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border)">
+      <div style="flex:1;min-width:0"><div class="bold text-sm">${esc(a.name||'（無名稱）')}</div><div class="text-muted" style="font-size:12px">${esc(a.id)}${(a.classes||[]).length>1?'・另外還在 '+((a.classes.length-1))+' 個班':''}</div></div>
+      <button class="btn btn-sm" onclick="rosterRemove('${a.id}')">移出</button>
+      ${canDeleteStudent(a)?`<button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="rosterDelete('${a.id}')">刪除</button>`:''}</div>`).join('');
+}
+window.rosterRemove=async function(id){
+  const cid=rosterClass(), a=await getOne('accounts',id); if(!a) return;
+  if(!confirm(`把 ${a.name||id} 移出這個班？\n帳號和學習紀錄都會留著。`)) return;
+  try{
+    const classes=(a.classes||[]).filter(c=>c!==cid);
+    await updateOne('accounts',id,{classes});
+    updateDoc(doc(db,C('rank'),id),{classes}).catch(()=>{});
+    await drawRoster();
+  }catch(e){ alert('移出失敗：'+authErrMsg(e)); }
+};
+window.rosterDelete=async function(id){
+  const a=await getOne('accounts',id); if(!a) return;
+  if(!confirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
+  try{ await removeStudentAccount(id); await drawRoster(); }
+  catch(e){ alert('刪除失敗：'+authErrMsg(e)); }
 };
 
 // ── batch semester transfer ───────────────────────────────────
@@ -6125,7 +6256,9 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
       <button id="stu-back-btn" class="btn btn-sm" style="display:none" onclick="showStudentList()">← 返回列表</button>
     </div>
     <div id="stu-list-tools">
-    <div class="flex gap8 mb8" style="justify-content:flex-end">
+    <div class="flex gap8 mb8" style="justify-content:flex-end;flex-wrap:wrap">
+      <button class="btn btn-sm btn-p" onclick="openAddStudents()">新增學生</button>
+      <button class="btn btn-sm" onclick="openRoster()">管理名單</button>
       <button class="btn btn-sm" onclick="exportGrades()">📥 匯出成績 CSV</button>
     </div>
     <div id="stu-filter-bar" class="card mb12">
