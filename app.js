@@ -593,7 +593,7 @@ window.logout = async function() {
   resetSession();
 };
 function resetSession() {
-  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
+  clearAchievementToast(); CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
   taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
@@ -3147,17 +3147,20 @@ function checkAchievements(u){
   if(newBadges.length){u.achievements=[...earned];updateOne('users',CU.id,{achievements:u.achievements});}
   return newBadges;
 }
+let achievementToastTimer;
+function clearAchievementToast(){
+  clearTimeout(achievementToastTimer);
+  const toast=document.getElementById('achievement-toast');
+  toast.textContent='';
+  toast.classList.remove('is-visible');
+}
 function showAchievementToast(badges){
   if(!badges.length)return;
-  badges.forEach((b,i)=>{
-    setTimeout(()=>{
-      const toast=document.createElement('div');
-      toast.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--warn);color:#fff;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,0.2);animation:fadeInDown 0.3s ease';
-      toast.innerHTML=`🏅 解鎖成就：${b.icon} ${b.name}`;
-      document.body.appendChild(toast);
-      setTimeout(()=>{toast.style.opacity='0';toast.style.transition='opacity 0.5s';setTimeout(()=>toast.remove(),500);},2500);
-    },i*600);
-  });
+  const toast=document.getElementById('achievement-toast');
+  clearAchievementToast();
+  toast.textContent=`解鎖 ${badges.length} 個成就：${badges.map(b=>b.name).join('、')}`;
+  toast.classList.add('is-visible');
+  achievementToastTimer=setTimeout(clearAchievementToast,4500);
 }
 function getEarnedAchievements(u){const earned=new Set(u.achievements||[]);return ACHIEVEMENTS.map(a=>({...a,done:earned.has(a.id)||a.check(u)}));}
 function renderBadges(){

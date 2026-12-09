@@ -221,6 +221,15 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const res = await tk('.tk').textContent();
     assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('明天會複習的字'), res);
     const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
+    await page.setViewportSize({width:390,height:844});
+    const toast=page.locator('#achievement-toast');
+    await toast.filter({hasText:'解鎖 2 個成就：第一步、百分達人'}).waitFor();
+    assert.deepEqual(u.achievements, ['first_day','score_100']);
+    await page.waitForFunction(()=>!!document.getElementById('achievement-toast').getBoundingClientRect().width);
+    const bounds=await toast.boundingBox();
+    assert.ok(bounds.x>=0 && bounds.x+bounds.width<=390);
+    assert.equal(await page.locator('body > div').filter({hasText:/解鎖.*(第一步|百分達人)/}).count(),1);
+    await page.setViewportSize({width:420,height:900});
     assert.equal(u.score, 130);                                                   // 只算第一次作答：3 題 × 10
     assert.ok(d.quizDone && d.finalPct === 60 && d.retries === 2 && d.quizCorrect === 3, JSON.stringify(d));
     assert.equal(Object.keys(u.known).length, 5);

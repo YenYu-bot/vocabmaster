@@ -172,3 +172,7 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 .tk-done{width:72px;height:72px;border-radius:50%;background:var(--success);color:#fff;display:flex;align-items:center;justify-content:center;align-self:center;margin-top:40px}
 .tk-chips{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}
 .tk-chips span{background:var(--dl);color:#8F1D14;font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:500;padding:6px 12px;border-radius:999px}
+
+/* A single non-interactive announcement for achievements from the same completion. */
+#achievement-toast{position:fixed;z-index:9999;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;overflow-wrap:anywhere;padding:10px 16px;background:#17202e;color:#fff;border-radius:12px;box-shadow:0 4px 16px #0003;font-size:14px;line-height:1.5;font-weight:600;pointer-events:none;opacity:0}
+#achievement-toast.is-visible{opacity:1}
