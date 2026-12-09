@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -208,13 +208,29 @@ function syncRank(id, score) {
         learned: Object.keys(CU_DATA?.known || {}).length, done: (CU_DATA?.completed_courses || []).length, updatedAt: Date.now() })
     : updateDoc(ref, { score, updatedAt: Date.now() });   // 老師改學生資料：只動分數，摘要還沒建就略過
   p.catch(() => {});
-  _rankDocs = null;
+  clearRankCache();
 }
-let _rankDocs = null, _rankDocsTime = 0;
-async function getRankDocs() {
-  if (_rankDocs && Date.now() - _rankDocsTime < 60000) return _rankDocs;
-  _rankDocs = await getAll('rank'); _rankDocsTime = Date.now();
-  return _rankDocs;
+const SCHOOL_RANK_LIMIT = 30;
+const rankReads = new Map();
+function clearRankCache() { rankReads.clear(); }
+function rankClasses(student) { return [...new Set(student.classes || [])].sort(); }
+function rankKey(mode, student) { return JSON.stringify([student.id, mode, rankClasses(student)]); }
+async function getRankDocs(mode, student) {
+  const classes = rankClasses(student), key = rankKey(mode,student);
+  const cached = rankReads.get(key);
+  if (cached && Date.now() - cached.at < 60000) return cached.promise;
+  const ranks = collection(db, C('rank'));
+  const lookups = mode === 'school'
+    ? [query(ranks, orderBy('score', 'desc'), limit(SCHOOL_RANK_LIMIT))]
+    : classes.map(cid => query(ranks, where('classes', 'array-contains', cid)));
+  const promise = Promise.all(lookups.map(q => getDocs(q))).then(snaps => {
+    const rows = new Map();
+    for (const snap of snaps) for (const d of snap.docs) rows.set(d.id, {...d.data(), id:d.id});
+    return [...rows.values()].sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id));
+  });
+  rankReads.set(key, {at:Date.now(), promise});
+  promise.catch(() => { if (rankReads.get(key)?.promise === promise) rankReads.delete(key); });
+  return promise;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 function normName(s) { return String(s || '').replace(/\s+/g, '').trim(); }   // 與百宏靈獸的 nameKey 同一套寫法
@@ -577,7 +593,7 @@ window.logout = async function() {
   resetSession();
 };
 function resetSession() {
-  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; _rankDocs=null; resetBundles();
+  CU=null; CU_DATA=null; CURRENT_CLASS=null; AW=[]; AC=[]; CLASS_DATA_CACHE={}; clearRankCache(); resetBundles();
   taskClose(); ensureStudyTab(true);
   window._cachedAccounts=null; window._cachedUsers=null;   // 管理端快取不留給下一個登入的人
   showScreen('s-login');
@@ -837,7 +853,7 @@ window.stuTab = function(t) {
   const seg=document.getElementById('book-seg');
   seg.style.display=STU_GROUP[t]==='book'?'grid':'none';
   seg.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
-  if(t==='rank') renderRank();
+  if(t==='rank') { setRankMode('class'); renderRank(); }
   if(t==='home'){dailyMode=false;refreshHome();}
   if(t==='badges') renderBadges();
   if(t==='search'){renderStuSearch();setTimeout(()=>document.getElementById('stu-search-input')?.focus(),100);}
@@ -1041,13 +1057,14 @@ async function refreshHome() {
   document.getElementById('h-week').textContent=weekDoneDays(u);
   document.getElementById('stu-score').textContent=u.score||0;
   renderMultiClassTasks(); renderCL();
+  const student=CU;
   try{
-    const mates=[...(await getRankDocs())].filter(d=>d.id===CU.id||(d.classes||[]).some(c=>myClasses.includes(c)));
-    mates.sort((a,b)=>(b.score||0)-(a.score||0));
-    const ri=mates.findIndex(x=>x.id===CU.id);
+    const mates=await getRankDocs('class',student);
+    if(CU!==student || _stuTab!=='home') return;
+    const ri=mates.findIndex(x=>x.id===student.id);
     document.getElementById('h-rank').textContent=ri>=0?ri+1:'-';
     document.getElementById('h-rank-of').textContent=mates.length?'共 '+mates.length+' 人':'';
-  }catch(e){ document.getElementById('h-rank').textContent='-'; }
+  }catch(e){ if(CU===student && _stuTab==='home'){ document.getElementById('h-rank').textContent='-'; document.getElementById('h-rank-of').textContent='暫無法查詢'; } }
 }
 
 function renderReviewSchedule(){
@@ -3060,41 +3077,50 @@ window.resetQuiz=function(){document.getElementById('quiz-setup').style.display=
 
 // ── rank ──────────────────────────────────────────────────────
 let rankMode = 'class'; // 'class' | 'school'
-let _rankCache = null, _rankCacheTime = 0, _rankCacheMode = '';
+let rankRenderVersion = 0;
+function setRankMode(mode) {
+  rankMode=mode;
+  document.querySelectorAll('.rank-mode-btn').forEach(b=>{
+    const active=b.dataset.rankMode===mode;
+    b.classList.toggle('active',active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+}
 async function renderRank(){
   const list=document.getElementById('rank-list');
-  const now = Date.now();
-  // use cache if same mode and within 30 seconds
-  if(_rankCache && _rankCacheMode===rankMode && now-_rankCacheTime<30000){
-    list.innerHTML='';
-    _rankCache.forEach(row=>list.appendChild(row.cloneNode(true)));
-    return;
-  }
+  const student=CU, mode=rankMode, version=++rankRenderVersion;
+  const stillHere=()=>CU===student && _stuTab==='rank' && version===rankRenderVersion;
+  document.getElementById('rank-scope').textContent = mode==='school'
+    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : '';
   list.innerHTML='<div class="loading">載入中...</div>';
-  let allUsers=[...(await getRankDocs())];
-  // 班級排名：和我至少同一個班的同學
-  if(rankMode==='class'){
-    const myClasses=new Set(CU.classes||[]);
-    allUsers=allUsers.filter(u=>(u.classes||[]).some(c=>myClasses.has(c)));
-  }
-  allUsers.sort((a,b)=>(b.score||0)-(a.score||0));
+  let allUsers;
+  try { allUsers=await getRankDocs(mode,student); }
+  catch(e) { if(stillHere()) list.textContent='暫時無法讀取排名，請再點一次排名分頁。'; return; }
+  if(!stillHere()) return;
   list.innerHTML='';
   if(!allUsers.length){list.innerHTML='<p class="text-muted text-sm" style="padding:8px">暫無排名資料</p>';return;}
-  list.innerHTML='';
-  const renderedRows=[];
   allUsers.forEach((u,i)=>{
     const isMe=u.id===CU.id;const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
     const row=document.createElement('div');row.className='rank-row';
     row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc((u.name||u.id)[0])}</div><div style="flex:1"><div class="bold text-sm">${esc(u.name||u.id)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${Number(u.score)||0} 分</div>`;
     list.appendChild(row);
-    renderedRows.push(row);
   });
-  _rankCache=renderedRows; _rankCacheTime=Date.now(); _rankCacheMode=rankMode;
+  if(mode==='school' && !allUsers.some(u=>u.id===student.id)){
+    const scope=document.getElementById('rank-scope');
+    scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的名次請見班級排名。';
+    const cachedClass=rankReads.get(rankKey('class',student));
+    if(cachedClass && Date.now()-cachedClass.at<60000){
+      const classmates=await cachedClass.promise.catch(()=>[]);
+      if(stillHere()){
+        const pos=classmates.findIndex(u=>u.id===student.id);
+        if(pos>=0) scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的班級排名：第 '+(pos+1)+' 名。';
+      }
+    }
+  }
 }
-window.switchRankMode=function(mode,btn){
-  rankMode=mode;
-  document.querySelectorAll('.rank-mode-btn').forEach(b=>b.classList.remove('active'));
-  btn.classList.add('active');
+window.switchRankMode=function(mode){
+  if(_stuTab!=='rank' || !['class','school'].includes(mode)) return;
+  setRankMode(mode);
   renderRank();
 };
 
@@ -3672,7 +3698,7 @@ async function removeStudentAccount(id){
   await delOne('users',id).catch(()=>{});
   await deleteDoc(doc(db,C('rank'),id)).catch(()=>{});
   await delOne('accounts',id);
-  window._cachedAccounts=null; window._cachedUsers=null; _rankDocs=null;
+  window._cachedAccounts=null; window._cachedUsers=null; clearRankCache();
 }
 window.deleteAccount=async function(id){
   if(!confirm(`確定刪除帳號 ${id}？此操作無法復原，學習資料也會一併刪除。`))return;

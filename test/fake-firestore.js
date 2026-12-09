@@ -87,13 +87,26 @@ export async function getDoc(r) {
   guard(r.db, 'get', r.col, r.id);
   if (r.db.name === '[DEFAULT]') (F.gets ??= []).push(r.col + '/' + r.id);
   const d = store(r.db)[r.col]?.[r.id];
+  if (r.db.name === '[DEFAULT]') (F.measure ??= []).push({col:r.col, kind:'get', n:1});
   return { id: r.id, exists: () => d !== undefined, data: () => d === undefined ? undefined : clone(d) };
 }
+export const query = (base, ...constraints) => ({ ...base, constraints });
+export const where = (field, op, val) => ({ type: 'where', field, op, val });
+export const orderBy = (field, dir) => ({ type: 'orderBy', field, dir });
+export const limit = val => ({ type: 'limit', val });
 export async function getDocs(r) {
   guard(r.db, 'list', r.col);
   if (r.db.name === '[DEFAULT]') (F.lists ??= []).push(r.col);
-  const c = store(r.db)[r.col] || {};
-  return { docs: Object.keys(c).sort().map(id => ({ id, data: () => clone(c[id]) })) };
+  const c = store(r.db)[r.col] || {}, constraints = r.constraints || [];
+  let ids = Object.keys(c).sort();
+  for (const q of constraints) {
+    if (q.type === 'where' && q.op === 'array-contains') ids = ids.filter(id => Array.isArray(c[id][q.field]) && c[id][q.field].includes(q.val));
+    else if (q.type === 'orderBy' && q.field === 'score' && q.dir === 'desc') ids = ids.filter(id => q.field in c[id]).sort((a,b) => c[b][q.field] - c[a][q.field]);
+    else if (q.type === 'limit') ids = ids.slice(0,q.val);
+    else throw Error('Unsupported test query: ' + JSON.stringify(q));
+  }
+  if (r.db.name === '[DEFAULT]') (F.measure ??= []).push({col:r.col, kind:"list", n:ids.length, constraints});
+  return { docs: ids.map(id => ({ id, data: () => clone(c[id]) })) };
 }
 export async function setDoc(r, data, opts) {
   const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
