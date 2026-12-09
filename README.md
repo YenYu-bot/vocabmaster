@@ -78,3 +78,15 @@ bhcs-system 是免費方案（每天 5 萬次讀取，和教室日誌共用）�
 - **管理名單**：「移出」只離開這個班；「刪除」連學習紀錄一起刪掉。
 
 老師只能動自己負責的班（`vm_accounts/{老師帳號}.assignedClasses`），而且只能刪「只在自己班」的學生。重設密碼、改名仍只有主管能做。這些限制寫在 bhcs-system 的 `firestore.rules`，並由該 repo 的 GitHub Actions 在模擬器上測試。
+
+## 檔案
+
+| 檔案 | 內容 |
+|---|---|
+| `index.html` | 版面（各畫面的 HTML） |
+| `styles.css` | 樣式 |
+| `app.js` | 全部程式（ES module） |
+| `tools/stamp.cjs` | 把 `app.js`、`styles.css` 的內容雜湊寫進 `index.html` 的 `?v=` |
+| `test/` | 瀏覽器回歸測試與記憶體版 Firebase |
+
+改過 `app.js` 或 `styles.css` 之後要執行 `node tools/stamp.cjs`，瀏覽器才會抓到新檔；忘了的話測試會失敗。每個 PR 會由 GitHub Actions 自動跑 `test/auth.e2e.cjs`。

@@ -27,6 +27,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const u = route.request().url();
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
+    if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/styles.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8') });
     if (u.includes('firebase-app.js')) return js('fake-app.js');
     if (u.includes('firebase-auth.js')) return js('fake-auth.js');
     if (u.includes('firebase-firestore.js')) return js('fake-firestore.js');
@@ -421,7 +423,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
   });
   await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
-    const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+    const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/index.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
     const calls = new Set();
     for (const h of html.matchAll(/\bon(?:click|input|change|keydown|keyup|blur|focus|error)="([^"]*)"/g))
       for (const m of h[1].matchAll(/(?<![\w.$'])([A-Za-z_$][\w$]*)\s*\(/g)) calls.add(m[1]);
@@ -429,6 +431,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const missing = await page.evaluate(names => names.filter(n => typeof window[n] !== 'function'), [...calls].filter(n => !skip.has(n)));
     // 有些是開啟對話框時才掛上去的（例如診斷工具），原始碼裡有 window.名稱= 就算數
     assert.deepEqual(missing.filter(n => !new RegExp('window\\.' + n + '\\s*=').test(html)), []);
+  });
+  await step('index.html 裡 app.js／styles.css 的版本戳和檔案內容一致', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.equal(require('../tools/stamp.cjs').stamp(html), html, '改過 app.js 或 styles.css 之後要執行 node tools/stamp.cjs');
   });
   await browser.close();
   if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exit(1); }
