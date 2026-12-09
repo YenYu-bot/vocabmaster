@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -635,10 +635,11 @@ function showScreen(id) {
 
 // ── load data ─────────────────────────────────────────────────
 async function loadAllForClass(cid, initializeSettings=true) {
+  const planDay=todayStr();
   const [cs, ws, settingsDoc, planDoc] = await Promise.all([
     getAll('courses'), getAll('words'),
     getOne('class_settings', cid),
-    getOne('daily_plan', cid + '_' + todayStr())
+    getOne('daily_plan', cid + '_' + planDay)
   ]);
   AC = cs.filter(c => {
     // classIds（陣列）優先；若欄位不存在或非陣列才 fallback 到舊 classId
@@ -665,6 +666,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     APP_SETTINGS = init;
   }
   APP_SETTINGS.todayPlan = planDoc||null;
+  APP_SETTINGS.todayPlanDay=planDay;
 }
 
 async function loadAllForAdmin() {
@@ -3173,7 +3175,7 @@ const TEACHER_BADGES={
   waiting:'尚未收到今日進度',
   none:'今日無任務',
 };
-function teacherTaskEvidence(u,dp,today,validIds,ordered,cid){
+function teacherTaskEvidence(u,dp,today,validIds,ordered,cid,settings){
   if(dp?.quizDone) return 'done';   // 0% 仍可能完成訂正，不可當成未完成
   if(dp?.studyDone) return 'studied';
   if(dp?.doneIds?.length||dp?.quizStarted) return 'partial';
@@ -3181,8 +3183,8 @@ function teacherTaskEvidence(u,dp,today,validIds,ordered,cid){
   if(!u) return 'unseen';
   // 學生可能已用完新字。只在有完整基礎資料、沒有今日到期複習、也沒有手動指定時判定無任務。
   if(u.known && u.sr && !Array.isArray(u.known) && typeof u.known==='object' && !Array.isArray(u.sr) && typeof u.sr==='object'){
-    const plan=APP_SETTINGS.todayPlan?.wordIds;
-    const cap=Math.max((APP_SETTINGS.newWordsPerDay||20)*3,60);
+    const plan=settings.todayPlan?.wordIds;
+    const cap=Math.max((settings.newWordsPerDay||20)*3,60);
     const manual=Array.isArray(plan)&&plan.length>0;
     const hasReview=[...validIds].some(w=>(u.sr[cid+'_'+w]||u.sr[w])?.nextDate===today);
     const hasNew=manual ? plan.slice(0,cap).some(w=>validIds.has(w)) : !u.known[ordered.at(-1)];
@@ -3192,20 +3194,28 @@ function teacherTaskEvidence(u,dp,today,validIds,ordered,cid){
 }
 async function renderTeacherToday(reload=false){
   const box=document.getElementById('at-today');
-  const owner=CU, cls=CURRENT_CLASS, today=todayStr();
+  const owner=CU, cls=CURRENT_CLASS, today=todayStr(), settings=APP_SETTINGS;
   document.getElementById('teacher-today-detail').close();
   window._todayTodo='';
   const v={owner,cls,today,filter:'todo',rows:null,loading:true};
   teacherTodayView=v; paintTeacherToday(v);
   if(!cls){v.loading=false;paintTeacherToday(v);return;}
-  const current=()=>teacherTodayView===v && CU===owner && CURRENT_CLASS===cls && ADMIN_TAB==='today';
+  const current=()=>teacherTodayView===v && CU===owner && CURRENT_CLASS===cls && APP_SETTINGS===settings && ADMIN_TAB==='today';
   const read=async(key,collection)=>{
     if(!reload && window[key] && Date.now()-window[key+'Time']<60000) return {rows:window[key],time:window[key+'Time']};
     return {rows:await getAll(collection),time:Date.now()};
   };
   try{
-    const [a,u]=await Promise.all([read('_cachedAccounts','accounts'),read('_cachedUsers','users')]);
+    const needsPlan=reload||settings.todayPlanDay!==today;
+    const readPlan=async()=>{
+      if(!needsPlan) return settings.todayPlan;
+      // An explicit update must check the current class/day's live assignment, not a stale offline plan.
+      const snapshot=await getDocFromServer(doc(db,C('daily_plan'),cls.id+'_'+today));
+      return snapshot.exists()?snapshot.data():null;
+    };
+    const [a,u,plan]=await Promise.all([read('_cachedAccounts','accounts'),read('_cachedUsers','users'),readPlan()]);
     if(!current()) return;
+    settings.todayPlan=plan; settings.todayPlanDay=today;
     const accounts=window._cachedAccounts=a.rows, users=window._cachedUsers=u.rows;
     window._cachedAccountsTime=a.time; window._cachedUsersTime=u.time;
     const byId=new Map(users.map(u=>[u.id,u])), validIds=new Set(AW.map(w=>w.id));
@@ -3213,7 +3223,7 @@ async function renderTeacherToday(reload=false){
     for(const w of AW){if(!seen.has(w.en)){seen.add(w.en);ordered.push(w.id);}}
     v.rows=accounts.filter(a=>a.role==='student' && Array.isArray(a.classes) && a.classes.includes(cls.id)).map(a=>{
       const u=byId.get(a.id),dp=u?.daily_progress?.[cls.id+'_'+today];
-      return {name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id)};
+      return {name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id,settings)};
     });
     v.rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
     v.courses=AC.length;v.words=AW.length;
@@ -3237,7 +3247,7 @@ function paintTeacherToday(v){
       ${v.switchError?'<div class="tw-panel" role="status">切換失敗，仍顯示原班級。請再點一次要看的班。</div>':''}
       ${!cls?'<div class="tw-panel"><h2>還沒有分派給你的班級</h2><p>請主管到「設定 → 帳號」分派負責的班級。</p></div>':
         v.loading?'<div class="tw-panel" role="status">正在讀取班級名單…</div>':
-        v.error?'<div class="tw-panel" role="status">查不到這個班的名單或進度，請重試。<button type="button" data-refresh>重新讀取</button></div>':
+        v.error?'<div class="tw-panel" role="status">無法確認這個班的名單、今日任務或進度，請重試。<button type="button" data-refresh>重新讀取</button></div>':
         `<div class="tw-cover"><p>${esc(classLabel(cls))} · 今日概況</p>
         <h2>${!rows.length?'這班還沒有學生':total?`${done.length} / ${total} 人完成`:'今天沒有待完成的任務'}</h2>
         <div class="tw-stats"><div><strong>${todo.length}</strong><span>待追蹤</span></div><div><strong>${done.length}</strong><span>已完成</span></div><div><strong>${noTask}</strong><span>無任務</span></div></div>
@@ -3272,7 +3282,7 @@ function openTeacherTodayDetail(v,r,button){
   if(!r||teacherTodayView!==v||CU!==v.owner||CURRENT_CLASS!==v.cls) return;
   const d=document.getElementById('teacher-today-detail');
   const done=r.status==='done', studied=done||r.status==='studied';
-  const score=done&&typeof r.dp?.finalPct==='number'&&Number.isFinite(r.dp.finalPct)?` · 首次答對率 ${r.dp.finalPct}%`:'';
+  const score=done&&typeof r.dp?.finalPct==='number'&&Number.isFinite(r.dp.finalPct)?` · 紀錄答對率 ${r.dp.finalPct}%`:'';
   d.innerHTML=`<div class="tw-detail-top"><div><p>${esc(classLabel(v.cls))} · ${v.today}</p><h2 id="tw-detail-name" tabindex="-1">${esc(r.name)}</h2></div><button type="button" data-close>關閉</button></div>
    <p><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></p>
    <dl><div><dt>背誦</dt><dd>${studied?'已完成':r.status==='none'?'今日無任務':r.dp?.doneIds?.length?'收到部分紀錄':'尚未收到完成紀錄'}</dd></div>

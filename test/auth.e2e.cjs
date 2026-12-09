@@ -576,13 +576,35 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       await bx('已完成 2').press('Enter');
       await wide.locator('.tw-row').filter({hasText:'合成零分完成'}).press('Enter');
       const detail=page.getByRole('dialog',{name:'合成零分完成'});
-      assert.match(await detail.innerText(),/首次答對率 0%/);
+      assert.match(await detail.innerText(),/紀錄答對率 0%/);
       await detail.getByRole('button',{name:'回到名單'}).click();
       await page.waitForFunction(()=>document.activeElement.textContent.includes('合成零分完成'));
       await bx('全班 6').click();
       assert.match(await wide.locator('.tw-row').filter({hasText:'合成已用完新字'}).innerText(),/今日無任務/);
     }
     assert.equal(await page.evaluate(()=>window.__FAKE.measure?.length||0),readCount,'本班篩選及開明細不額外讀取');
+    const planKey='國中-國一_'+await page.evaluate(()=>window.__vmTest.todayStr());
+    const getsBefore=await page.evaluate(()=>window.__FAKE.gets.length);
+    // Simulate the server state after a supervisor assigns today's plan while the teacher keeps this page open.
+    await page.evaluate(k=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      (db.vm_daily_plan??={})[k]={wordIds:['w0']};
+    },planKey);
+    await bx('更新進度').click();
+    await wide.getByText('2 / 6 人完成',{exact:true}).waitFor();
+    assert.match(await wide.locator('.tw-row').filter({hasText:'合成已用完新字'}).innerText(),/尚未收到今日進度/);
+    assert.deepEqual(await page.evaluate(n=>window.__FAKE.gets.slice(n),getsBefore),['vm_daily_plan/'+planKey]);
+    await page.evaluate(k=>{window.__FAKE.serverReadFailure='vm_daily_plan/'+k;},planKey);
+    await bx('更新進度').click();
+    await wide.getByText(/無法確認這個班/).waitFor();
+    assert.equal(await wide.locator('.tw-row').count(),0);
+    await page.evaluate(k=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      delete db.vm_daily_plan[k];
+      delete window.__FAKE.serverReadFailure;
+    },planKey);
+    await bx('重新讀取').click();
+    await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
     await bx('國中 國二').click();
     await wide.getByText('今天沒有待完成的任務',{exact:true}).waitFor();
     assert.equal(await wide.locator('#today-copy').count(),0);
