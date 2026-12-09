@@ -270,6 +270,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt']);
     assert.equal(savedSummary.status,'completed');
     assert.equal(savedSummary.accuracy,60);
+    assert.deepEqual((await S()).vm_users.bhcs00001.classProgressReceipt,{classId:'國中-國一',day:k.slice(-10)});
     await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;});
 
     await page.setViewportSize({width:390,height:844});
@@ -809,6 +810,47 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.deepEqual(await page.evaluate(n=>window.__FAKE.measure.slice(n).filter(r=>r.col==='vm_users'||r.col==='vm_accounts'&&r.kind==='list'),noClass),[]);
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcst0002.assignedClasses=['國中-國一'];});
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
+  await step('逐班隔離開啟後：老師看今日、明細及匯出都只讀本班摘要',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    const n=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'],day=window.__vmTest.todayStr();
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      db.vm_accounts.bhcs00001.classes.push('高中-高三');
+      db['vm_class_progress/國中-國一/days/'+day+'/students']={bhcs00001:{status:'completed',accuracy:0}};
+      db['vm_class_progress/高中-高三/days/'+day+'/students']={bhcs00001:{status:'completed',accuracy:80}};
+      return window.__FAKE.measure.length;
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.locator('.tw').getByText('1 / 1 人完成',{exact:true}).waitFor();
+    await page.locator('.tw').getByRole('button',{name:'已完成 1',exact:true}).click();
+    await page.locator('.tw-row').click();
+    const detail=page.getByRole('dialog',{name:'王 小明'});
+    assert.match(await detail.innerText(),/紀錄答對率 0%/);
+    await detail.getByRole('button',{name:'回到名單'}).click();
+    await go('students');
+    const list=page.locator('#student-list-view');
+    await list.getByText('王 小明',{exact:true}).click();
+    const history=page.locator('#student-detail-view');
+    await history.getByText('本班近 14 天的紀錄').waitFor();
+    assert.match(await history.innerText(),/已完成.*0%/s);
+    assert.doesNotMatch(await history.innerText(),/80%|危險操作/);
+    await go('students');
+    const dl=page.waitForEvent('download'); nextPrompt='1';
+    await page.getByRole('button',{name:/匯出成績 CSV/}).click();
+    const file=await dl;nextPrompt=null;
+    const csv=fs.readFileSync(await file.path(),'utf8');
+    assert.match(csv,/完成狀態/);assert.match(csv,/已完成","0%"/);assert.doesNotMatch(csv,/高中|80%|積分/);
+    const data=await page.evaluate(n=>({measures:window.__FAKE.measure.slice(n),denied:window.__FAKE.denied}),n);
+    assert.ok(!data.measures.some(r=>r.col==='vm_users'||r.col.startsWith('vm_class_progress/高中')));
+    assert.deepEqual(data.denied,[]);
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      delete db.vm_settings.class_progress_rollout;
+      db.vm_accounts.bhcs00001.classes=['國中-國一'];
+    });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
   await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
