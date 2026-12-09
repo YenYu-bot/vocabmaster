@@ -358,3 +358,6 @@ body:has(#s-login.active),body:has(#s-student.active.atlas-home-active){backgrou
 
 #s-student.atlas-home-active .stu-nav{background:var(--atlas-paper);border-color:var(--atlas-line)}
 #s-student.atlas-home-active .stu-nav button.active{color:var(--atlas-blue)}
+/* Only the redacted sentence is placed on screen before a spelling answer. */
+.quiz-cloze{margin:7px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.9rem;line-height:1.55;overflow-wrap:anywhere}
+.quiz-cloze strong{margin-right:7px;color:var(--brand-d);font-size:.8rem}
