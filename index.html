@@ -7,8 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=95118e08b6">
-<script type="module" src="app.js?v=256fd05b94"></script>
+<link rel="stylesheet" href="styles.css?v=c83db294c9">
+<script type="module" src="app.js?v=6bb76d821b"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -16,21 +16,30 @@
 <div id="app">
 
 <!-- LOGIN -->
-<div id="s-login" class="screen active" style="max-width:360px;margin:48px auto">
-  <div style="text-align:center;margin-bottom:28px">
-    <div style="font-size:48px;margin-bottom:10px">📚</div>
-    <h2 style="font-size:24px;margin-bottom:4px">VocabMaster</h2>
-    <p class="text-muted">英文單字學習系統</p>
+<main id="s-login" class="screen active" aria-label="百宏單字圖鑑登入">
+  <div class="atlas-entry">
+    <div class="atlas-brand"><span class="atlas-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 9c4-1 7 0 10 3v14c-3-3-6-4-10-3V9Zm20 0c-4-1-7 0-10 3v14c3-3 6-4 10-3V9ZM16 4v4m-7-5 2 4m12-4-2 4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span><div><strong>百宏單字圖鑑</strong><small>VOCABMASTER</small></div></div>
+    <div class="atlas-entry-grid">
+      <section class="atlas-welcome" aria-labelledby="atlas-welcome-title">
+        <p class="atlas-kicker">百宏文教 · 英文學習</p>
+        <h1 id="atlas-welcome-title">每天翻一頁，<br class="atlas-desktop-break">就多認識幾個字。</h1>
+        <p>從背單字到做測驗，一次專心做一件事。</p>
+        <img src="assets/atlas-cover.svg" alt="" width="450" height="330">
+      </section>
+      <form class="atlas-login-card" onsubmit="event.preventDefault();doLogin()">
+        <p class="atlas-kicker">帳號登入</p>
+        <h2>開始使用單字圖鑑</h2>
+        <p class="atlas-login-help">學生請輸入學號，老師與主管請使用原本的帳號。</p>
+        <label for="login-id">帳號</label>
+        <input id="login-id" type="text" placeholder="學號或老師帳號，例：bhcs00001" autocapitalize="none" autocomplete="username" spellcheck="false"/>
+        <label for="login-pw">密碼</label>
+        <input id="login-pw" type="password" autocomplete="current-password" placeholder="輸入密碼"/>
+        <button type="submit" class="btn btn-p">登入</button>
+        <div id="login-err" role="status" aria-live="polite" style="display:none"></div>
+      </form>
+    </div>
   </div>
-  <div class="card">
-    <label>帳號</label>
-    <input id="login-id" type="text" placeholder="學號或老師帳號，例：bhcs00001" autocapitalize="none" onkeydown="if(event.key==='Enter')document.getElementById('login-pw').focus()"/>
-    <label>密碼</label>
-    <input id="login-pw" type="password" autocomplete="current-password" placeholder="輸入密碼" onkeydown="if(event.key==='Enter')doLogin()"/>
-    <button class="btn btn-p" style="width:100%;margin-top:4px" onclick="doLogin()">登入</button>
-    <div id="login-err" style="font-size:13px;margin-top:8px;display:none;text-align:center"></div>
-  </div>
-</div>
+</main>
 
 <!-- NO CLASS -->
 <div id="s-no-class" class="screen" style="max-width:360px;margin:48px auto;text-align:center">
@@ -62,25 +71,29 @@
   </div>
 
   <div id="t-home">
-    <div class="stu-head">
-      <div><div class="sub" id="home-class"></div><h1 id="home-hello">嗨</h1></div>
+    <div class="atlas-brand atlas-home-brand"><span class="atlas-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 9c4-1 7 0 10 3v14c-3-3-6-4-10-3V9Zm20 0c-4-1-7 0-10 3v14c3-3 6-4 10-3V9ZM16 4v4m-7-5 2 4m12-4-2 4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span><div><strong>百宏單字圖鑑</strong><small>VOCABMASTER</small></div></div>
+    <div class="stu-head atlas-home-heading">
+      <div><div class="atlas-kicker" id="home-class"></div><h1 id="home-hello">嗨</h1><p>每天一小步，把英文變熟悉。</p></div>
       <div class="chip-streak" id="home-streak" style="display:none"></div>
     </div>
     <div id="daily-tasks-container"></div>
     <div id="overdue-review-section"></div>
-    <div class="trio">
+    <div class="trio atlas-tiles">
       <div><div class="k">已學會</div><div class="v num" id="h-learned">0</div><div class="k">共 <span id="h-total">0</span> 字</div></div>
-      <div><div class="k">班級排名</div><div class="v num" id="h-rank">-</div><div class="k" id="h-rank-of">&nbsp;</div></div>
+      <button type="button" onclick="stuTab('rank')"><span class="k">班級排名</span><span class="v num" id="h-rank">-</span><span class="k" id="h-rank-of">&nbsp;</span></button>
       <div><div class="k">本週完成</div><div class="v num"><span id="h-week">0</span><small> 天</small></div><div class="k">週一到今天</div></div>
     </div>
-    <div class="panel">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
-        <div style="font-size:15px;font-weight:700" id="home-course-name">課程進度</div>
-        <button type="button" class="linkbtn" id="home-course-all" onclick="toggleCourseList()"></button>
+    <div class="panel atlas-shortcut">
+      <div><h2>想先翻一張字卡？</h2><p>只練習，不計入每日任務。</p></div>
+      <button type="button" class="btn" onclick="stuTab('study')">翻字卡</button>
+    </div>
+    <div class="panel atlas-course">
+      <div class="atlas-course-head"><h2 id="home-course-name">課程進度</h2>
+        <button type="button" class="linkbtn" id="home-course-all" aria-controls="course-list" aria-expanded="false" onclick="toggleCourseList()"></button>
       </div>
-      <div class="bar" style="margin-top:10px"><div id="home-course-bar" style="width:0%"></div></div>
-      <div style="margin-top:6px;font-size:12px;color:var(--muted)" id="home-course-note"></div>
-      <div id="course-list" style="display:none;margin-top:12px"></div>
+      <div class="bar" aria-hidden="true"><div id="home-course-bar" style="width:0%"></div></div>
+      <div id="home-course-note"></div>
+      <div id="course-list" style="display:none"></div>
     </div>
     <div id="missed-tasks-section" style="display:none"><span id="missed-count"></span><div id="missed-tasks-list"></div></div>
   </div>
