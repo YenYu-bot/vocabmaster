@@ -270,6 +270,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt']);
     assert.equal(savedSummary.status,'completed');
     assert.equal(savedSummary.accuracy,60);
+    assert.deepEqual((await S()).vm_users.bhcs00001.classProgressReceipt,{classId:'國中-國一',day:k.slice(-10)});
     await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;});
 
     await page.setViewportSize({width:390,height:844});

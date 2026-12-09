@@ -61,13 +61,19 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   if (col === 'vm_users') {
     const a=g('vm_accounts',id), own=stuId(id)&&isVm&&me===id;
     if(isTeacher&&!isAdmin&&S.vm_settings?.class_progress_rollout?.teacherSummariesOnly===true) return false;
-    const fields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','practice','_notifyFlags','joinDate'];
+    const fields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','practice','_notifyFlags','joinDate','classProgressReceipt'];
     if(op==='get') return isAdmin||own||(stuId(id)&&a?.role==='student'&&inClass(a.classes));
     if(op==='list') return isAdmin;
     if(op==='delete') return isAdmin||owns(id);
     if(isAdmin) return true;
     if(op==='create') return own && only(nw,[...fields,'createdAt']) && nw.score===0;
     const d=changed();
+    if(own && S.vm_settings?.class_progress_rollout?.teacherSummariesOnly && d.includes('daily_progress')){
+      const receipt=nw.classProgressReceipt;
+      const key=receipt?.classId+'_'+receipt?.day;
+      const rows=new Set([...Object.keys(old.daily_progress||{}),...Object.keys(nw.daily_progress||{})]);
+      if(!receipt || [...rows].some(k=>k!==key&&JSON.stringify(old.daily_progress?.[k])!==JSON.stringify(nw.daily_progress?.[k]))) return false;
+    }
     if(!own) return owns(id) && d.every(k=>['daily_progress','upgradeHistory','known','sr','completed_courses'].includes(k));
     return d.every(k=>fields.includes(k))
       && (!d.includes('score') || (Number.isInteger(nw.score)&&nw.score>=Math.max(0,old.score??0)&&nw.score-(old.score??0)<=10000))

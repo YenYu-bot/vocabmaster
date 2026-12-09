@@ -2291,7 +2291,7 @@ async function writeTaskProgress(owner, task, patch) {
   const summary={status:d.quizDone===true?'completed':d.studyDone===true?'studied':'study',updatedAt:serverTimestamp()};
   if(summary.status==='completed' && Number.isInteger(d.finalPct) && d.finalPct>=0 && d.finalPct<=100) summary.accuracy=d.finalPct;
   const batch=writeBatch(db);
-  batch.update(doc(db,C('users'),owner.id),patch);
+  batch.update(doc(db,C('users'),owner.id),{...patch,classProgressReceipt:{classId:cls,day}});
   batch.set(doc(db,C('class_progress'),cls,'days',day,'students',owner.id),summary);
   await batch.commit();
   if(CU===owner && typeof patch.score==='number') syncRank(owner.id,patch.score);
