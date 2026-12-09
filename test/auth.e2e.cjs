@@ -543,6 +543,62 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
+  await step('同中文與例句：同輪拼法可接受、例句不露答案、選擇題只有一個相同意思', async () => {
+    const original=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], bundle=db.vm_bundles.w_c1;
+      const old={user:structuredClone(db.vm_users.bhcs00001),bundle:structuredClone(bundle)};
+      Object.assign(bundle.words.w0,{en:'cap',zh:'帽子',pos:'n.',ex:'I wore a cap.'});
+      Object.assign(bundle.words.w1,{en:'hat',zh:'　帽子 ',pos:'n.'});
+      Object.assign(bundle.words.w2,{en:'library',zh:'圖書館',ex:'Library is a quiet place; meet me outside the LIBRARY.'});
+      Object.assign(bundle.words.w3,{en:'apple',zh:'蘋果',ex:'An apple is smaller than two apples.'});
+      Object.assign(bundle.words.w4,{en:'look up',zh:'查找',ex:'Look   UP the word in a dictionary.'});
+      Object.assign(bundle.words.w5,{en:'hood',zh:'帽子'}); // not in this daily round
+      bundle.ver++;db.vm_bundles._index.w.c1=bundle.ver;
+      const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10), key='國中-國一_'+day;
+      db.vm_users.bhcs00001.daily_progress[key]={studyDone:true,quizDone:false,doneIds:['w0','w1','w2','w3','w4']};
+      const cache='vm_task_bhcs00001_'+key;
+      localStorage.setItem(cache,JSON.stringify({quiz:[['w0','fill'],['w2','fill'],['w3','fill'],['w4','fill'],['w1','mc']],ans:[]}));
+      return {...old,cache};
+    });
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.locator('#daily-tasks-container .go').click();
+    await tk('#tk-fill').waitFor();
+    assert.match(await tk('.quiz-cloze').innerText(),/意思相同/);
+    assert.ok(!(await tk('.quiz-cloze').innerText()).includes('cap'));
+    // Same Chinese but another word outside today's quiz is not accepted.
+    await tk('#tk-fill').fill('hood');
+    await tk('#tk-fill-btn').click();
+    await tk('#tk-next').click();
+    const libraryHint=await tk('.quiz-cloze [lang=en]').innerText();
+    assert.doesNotMatch(libraryHint,/library/i);
+    assert.equal(libraryHint.split('＿＿＿').length-1,2);
+    await tk('#tk-fill').fill('LIBRARY'); await tk('#tk-fill-btn').click();
+    await tk('.tk-qw h1:text-is("蘋果")').waitFor();
+    assert.equal(await tk('.quiz-cloze').count(),0); // "apples" would leave part of the answer readable
+    await tk('#tk-fill').fill('apple'); await tk('#tk-fill-btn').click();
+    await tk('.quiz-cloze [lang=en]').waitFor();
+    assert.match(await tk('.quiz-cloze [lang=en]').innerText(),/^＿＿＿ the word/);
+    await tk('#tk-fill').fill('LOOK   UP');await tk('#tk-fill-btn').click();
+    await tk('.tk-opt').first().waitFor();
+    const normalized=(await tk('.tk-opt').allTextContents()).map(s=>s.normalize('NFKC').replace(/\s+/g,''));
+    assert.equal(normalized.filter(x=>x==='帽子').length,1);
+    await page.evaluate(({cache})=>{
+      window.taskExit();
+      const out=JSON.parse(localStorage.getItem(cache));out.ans=[];
+      localStorage.setItem(cache,JSON.stringify(out));
+    },original);
+    await page.locator('#daily-tasks-container .go').click();
+    await tk('#tk-fill').fill(' HAT ');await tk('#tk-fill-btn').click();
+    await tk('#tk-sheet:has-text("答對了")').waitFor();
+    await page.evaluate(()=>{window.taskExit();});
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({user,bundle,cache})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      bundle.ver=db.vm_bundles.w_c1.ver+1;
+      db.vm_bundles.w_c1=bundle;db.vm_bundles._index.w.c1=bundle.ver;
+      db.vm_users.bhcs00001=user;localStorage.removeItem(cache);
+    },original);
+  });
   await step('老師登入、查看學生分頁不查排名，也看不到帳號管理', async () => {
     const rankBefore=(await rankReads()).length;
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');

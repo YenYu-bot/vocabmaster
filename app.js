@@ -2157,6 +2157,48 @@ function taskQuizShow(){
     note:'這個字等一下在「訂正」會再考一次。',
     onAnswer:(ok,given)=>{ T.ans.push({ok,given}); taskSave(); }, next:taskQuizShow});
 }
+function spellingKey(value){
+  return String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
+}
+function glossKey(value){
+  return String(value??'').normalize('NFKC').replace(/\s+/gu,'');
+}
+function spellingOptions(target,batch){
+  const chosen=spellingKey(target.en), meaning=glossKey(target.zh);
+  const keys=new Set(chosen?[chosen]:[]);
+  if(meaning) for(const word of batch){
+    const en=spellingKey(word.en);
+    if(en&&glossKey(word.zh)===meaning) keys.add(en);
+  }
+  return keys;
+}
+function meaningChoices(target,pool){
+  const meaning=glossKey(target.zh), used=new Set([meaning]), others=[];
+  for(const word of shuffle(pool.filter(w=>w.id!==target.id))){
+    const key=glossKey(word.zh);
+    if(!key||used.has(key)) continue;
+    used.add(key);others.push(word);
+    if(others.length===3) break;
+  }
+  return shuffle([target,...others]);
+}
+function maskedExample(word){
+  const en=spellingKey(word.en);
+  const example=String(word.ex??'').normalize('NFKC').trim().replace(/\s+/gu,' ');
+  if(!en||!example) return '';
+  const escaped=en.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const boundary=new RegExp('(^|[^\\p{L}\\p{N}_])'+escaped+'(?=$|[^\\p{L}\\p{N}_])','giu');
+  let masked=0;
+  const hint=example.replace(boundary,(_,before)=>{masked++;return before+'＿＿＿';});
+  // If only an inflected/embedded form was found, or the spelling is still visible, omit the example.
+  if(!masked||spellingKey(hint).includes(en)) return '';
+  return hint;
+}
+function questionExample(word,keys){
+  if(keys.size>1) return '<p class="quiz-cloze">這輪有中文意思相同的單字，符合題意的拼法都接受。</p>';
+  const example=maskedExample(word);
+  return example?`<p class="quiz-cloze"><strong>例句</strong><span lang="en">${esc(example)}</span></p>`:'';
+}
 function taskHint(word){
   const len=word.length; if(len<=7) return '';
   const a=len>=11?3:2, b=len>=11?2:1;
@@ -2167,17 +2209,17 @@ function taskAsk(q,o){
   const w=q.w; T.cur={q,o,done:false};
   let body;
   if(q.type==='mc'){
-    const seen=new Set([w.zh]); const others=[];
-    for(const x of shuffle(AW.filter(x=>x.id!==w.id))){ if(!seen.has(x.zh)){ seen.add(x.zh); others.push(x.zh); if(others.length>=3) break; } }
-    T.cur.opts=shuffle([w.zh,...others]);
+    T.cur.opts=meaningChoices(w,AW).map(choice=>choice.zh);
     body=`<div class="tk-q">這個字的意思是？</div>
       <div class="tk-qw"><h1 class="num">${esc(w.en)}</h1><button type="button" class="tk-speak sm" aria-label="聽發音" onclick="taskSpeak()">${IC.speak}</button></div>
       <div class="tk-opts">${T.cur.opts.map((z,i)=>`<button type="button" class="tk-opt" onclick="taskPick(${i})"><span>${esc(z)}</span></button>`).join('')}</div>`;
   } else {
-    const hint=taskHint(w.en);
-    body=`<div class="tk-q">拼出這個英文單字${w.pos?'（'+esc(w.pos)+'）':''}</div>
+    const keys=spellingOptions(w,T.quiz.map(q=>q.w)); T.cur.spellings=keys;
+    const hint=keys.size===1?taskHint(w.en):'';
+    body=`<div class="tk-q">拼出這個英文單字${keys.size===1&&w.pos?'（'+esc(w.pos)+'）':''}</div>
       <div class="tk-qw"><h1 class="zh">${esc(w.zh)}</h1></div>
       ${hint?`<div class="tk-hint">提示 <b>${esc(hint)}</b> 共 ${w.en.length} 個字母</div>`:''}
+      ${questionExample(w,keys)}
       <input id="tk-fill" class="tk-input" type="text" inputmode="text" placeholder="輸入英文" aria-label="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();taskFill();}">
       <button type="button" class="tk-btn" id="tk-fill-btn" style="margin-top:12px" onclick="taskFill()">確定</button>`;
   }
@@ -2192,7 +2234,7 @@ function taskVerdict(ok,given){
     T.timer=setTimeout(()=>{ if(T&&T.cur===c) c.o.next(); },650);
     return;
   }
-  const what=c.q.type==='mc'?`<b>${esc(w.en)}</b> 是「${esc(w.zh)}」。`:`你拼成 <b>${esc(given)}</b>，正確是 <b>${esc(w.en)}</b>（${esc(w.zh)}）。`;
+  const what=c.q.type==='mc'?`<b>${esc(w.en)}</b> 是「${esc(w.zh)}」。`:`你拼成 <b>${esc(given)}</b>。可用的答案：<b>${esc(w.en)}</b>（${esc(w.zh)}）。`;
   sheet.outerHTML=`<div class="tk-sheet no" id="tk-sheet" role="alert"><div class="h">${IC.no}答錯了</div>
     <div class="b">${what}${c.o.note||''}</div>
     <button type="button" class="tk-btn red" id="tk-next" onclick="taskNext()">${c.o.last?'知道了，看結果':'知道了，下一題'}</button></div>`;
@@ -2211,7 +2253,7 @@ window.taskPick=function(i){
 window.taskFill=function(){
   const c=T?.cur; if(!c||c.done||c.q.type!=='fill') return;
   const inp=document.getElementById('tk-fill'); const given=inp.value.trim(); if(!given) return;
-  const ok=given.toLowerCase()===c.q.w.en.trim().toLowerCase();
+  const ok=c.spellings.has(spellingKey(given));
   inp.disabled=true; inp.classList.add(ok?'ok':'no'); document.getElementById('tk-fill-btn').style.display='none';
   taskVerdict(ok,given);
 };
@@ -2501,17 +2543,17 @@ function showBattleQuestion(){
   const isFill = (battleStage * BATTLE_PER_STAGE + battleStageQI) % 2 === 1;
   label.textContent=isFill?'拼出英文單字':'選出正確的中文意思';
   prompt.textContent=isFill?w.zh:w.en;
-  const hint=isFill?getSpellingHint(w.en,w.pos,true):null;
-  pos.textContent=hint?'':w.pos||'';
+  const keys=isFill?spellingOptions(w,window._battleAllWords):null;
+  const hint=keys?.size===1?getSpellingHint(w.en,w.pos,true):null;
+  pos.textContent=hint||keys?.size>1?'':w.pos||'';
   if(isFill){
-    opts.innerHTML=`${hint||''}<form class="bt-spell">
+    opts.innerHTML=`${hint||''}${questionExample(w,keys)}<form class="bt-spell">
       <input id="dq-fill" type="text" aria-label="英文拼字" placeholder="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
       <button type="submit" class="btn btn-p">送出答案</button>
     </form>`;
     opts.querySelector('form').addEventListener('submit',e=>{ e.preventDefault(); if(!e.isComposing) submitBattleFill(); });
   } else {
-    const others=shuffle(AW.filter(x=>x.id!==w.id)).slice(0,3);
-    shuffle([w,...others]).forEach(c=>{
+    meaningChoices(w,AW).forEach(c=>{
       const btn=document.createElement('button');
       btn.type='button'; btn.className='quiz-opt'; btn.textContent=c.zh;
       btn.onclick=()=>handleBattleAnswer(c.id===w.id, w.id, btn);
@@ -2527,7 +2569,7 @@ window.submitBattleFill = function(){
   const ans = input.value.trim().replace(/\s+/g,' ');
   if(!ans) return;
   const w = battleStageWords[battleStageQI];
-  const correct = ans.toLowerCase() === w.en.toLowerCase().replace(/\s+/g,' ');
+  const correct=spellingOptions(w,window._battleAllWords).has(spellingKey(ans));
   input.disabled = true;
   handleBattleAnswer(correct, w.id, null, ans);
 };
@@ -2719,10 +2761,11 @@ function showQ(){
   document.getElementById('q-question-label').textContent=qtype==='fill'?'拼出英文單字':'選出正確的中文意思';
   if(qtype==='fill'){
     document.getElementById('q-word').textContent=w.zh;
-    const hint=getSpellingHint(w.en,w.pos,true);
-    document.getElementById('q-pos').textContent=hint?'':(w.pos||'');
+    const keys=spellingOptions(w,QW);
+    const hint=keys.size===1?getSpellingHint(w.en,w.pos,true):null;
+    document.getElementById('q-pos').textContent=hint||keys.size>1?'':(w.pos||'');
     const opts=document.getElementById('q-options');
-    opts.innerHTML=`${hint||''}<form class="pr-spell">
+    opts.innerHTML=`${hint||''}${questionExample(w,keys)}<form class="pr-spell">
       <input id="fill-input" type="text" aria-label="英文拼字" placeholder="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
       <button type="submit" class="btn btn-p">送出答案</button>
     </form><p id="fill-result" role="status" class="pr-feedback" hidden></p>`;
@@ -2730,21 +2773,20 @@ function showQ(){
   } else {
     document.getElementById('q-word').textContent=w.en;
     document.getElementById('q-pos').textContent=w.pos||'';
-    const others=shuffle(AW.filter(x=>x.id!==w.id)).slice(0,3);
     const opts=document.getElementById('q-options');
-    shuffle([w,...others]).forEach(c=>{const btn=document.createElement('button');btn.className='quiz-opt';btn.textContent=c.zh;btn.onclick=()=>answerMC(btn,c.id===w.id,w.id);opts.appendChild(btn);});
+    meaningChoices(w,AW).forEach(c=>{const btn=document.createElement('button');btn.className='quiz-opt';btn.textContent=c.zh;btn.onclick=()=>answerMC(btn,c.id===w.id,w.id);opts.appendChild(btn);});
   }
   document.getElementById('q-word').focus();
 }
 window.submitFill=async function(){
   const input=document.getElementById('fill-input');if(!input||input.disabled||pendingQuizAnswer)return;
   const ans=input.value.trim();if(!ans)return;
-  const w=QW[QI];const correct=ans.toLowerCase()===w.en.toLowerCase();
+  const w=QW[QI];const correct=spellingOptions(w,QW).has(spellingKey(ans));
   if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
   input.disabled=true;document.querySelectorAll('#q-options button').forEach(b=>b.disabled=true);
   const res=document.getElementById('fill-result');res.hidden=false;
   input.classList.add(correct?'correct':'wrong');res.classList.add(correct?'correct':'wrong');
-  res.textContent=correct?'答對了！':'答錯了，正確答案是：'+w.en;
+  res.textContent=correct?'答對了！':'答錯了。可用的答案：'+w.en;
   await saveQuizAnswer(w.id,correct);
 };
 function prepareQuizScore(wid,correct){
