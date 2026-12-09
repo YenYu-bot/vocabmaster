@@ -111,15 +111,38 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (right) { await page.waitForFunction(() => document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了')); await page.waitForFunction(() => !document.querySelector('#tk-sheet.ok')); }   // 答對會自動跳下一題
     else { await page.waitForFunction(() => document.querySelector('#tk-sheet.no')?.textContent.includes('答錯了')); await tk('#tk-next').click(); }
   };
+  const rankReads = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'));
+  await page.evaluate(() => {
+    const f=window.__FAKE, db=f.stores['[DEFAULT]']; f.measure=[]; db.vm_rank={};
+    for(let k=2;k<=200;k++) db.vm_rank['bhcs'+String(k).padStart(5,'0')]={
+      name:'測試 '+k,score:k,classes:[k<=25?'國中-國一':'國中-國二']
+    };
+  });
   await step('學生登入看到今日分頁與今日任務', async () => {
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.equal(await page.textContent('#stu-name'), '王 小明');
     assert.equal(await page.textContent('#home-hello'), '嗨，王 小明');
-    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '1');
+    await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '25');
     const hero = await page.textContent('#daily-tasks-container');
     assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
     assert.equal(await page.locator('#stu-nav button').count(), 4);
     assert.ok((await S()).vm_rank.bhcs00001);
+    assert.deepEqual((await rankReads()).map(x=>[x.n,x.constraints]), [[25,[{type:'where',field:'classes',op:'array-contains',val:'國中-國一'}]]]);
+    await page.click('#stu-nav button:has-text("我的")'); await page.click('#stu-nav button:has-text("今日")');
+    await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("排名")');
+    await page.waitForFunction(() => document.querySelectorAll('#rank-list .rank-row').length===25);
+    assert.equal((await rankReads()).length,1); // 回首頁和班級榜共用短快取
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(() => document.querySelectorAll('#rank-list .rank-row').length===30);
+    assert.deepEqual((await rankReads()).at(-1).constraints,[{type:'orderBy',field:'score',dir:'desc'},{type:'limit',val:30}]);
+    assert.equal((await rankReads()).at(-1).n,30);
+    assert.match(await page.locator('#rank-list .rank-row').first().innerText(),/200 分/);
+    await page.waitForFunction(()=>document.getElementById('rank-scope').textContent.includes('班級排名：第 25 名'));
+    assert.ok(!(await page.textContent('#rank-list')).includes('王 小明'));
+    await page.click('[data-rank-mode="class"]');
+    await page.waitForFunction(() => document.querySelectorAll('#rank-list .rank-row').length===25);
+    assert.equal((await rankReads()).length,2);
+    await page.click('#stu-nav button:has-text("今日")');
   });
   await step('自由測驗答對一題：加分、排名同步，但不會把字標成已學會', async () => {
     await page.click('#stu-nav button:has-text("練習")'); await page.click('#t-practice .rowcard:has-text("自由測驗")');
@@ -267,7 +290,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
-  await step('老師登入：看不到帳號管理，可看學生進度', async () => {
+  await step('老師登入、查看學生分頁不查排名，也看不到帳號管理', async () => {
+    const rankBefore=(await rankReads()).length;
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     assert.equal(await page.textContent('#admin-role-tag'), '老師');
     // 一進來就是「今日」，班級選單只有自己負責的班
@@ -289,6 +313,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('stu-panel-title').textContent.includes('王 小明'));
     await page.click('#stu-back-btn');
     await page.waitForFunction(() => document.getElementById('student-list-view').textContent.includes('王 小明'));
+    assert.equal((await rankReads()).length,rankBefore);
     assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
   });
   await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
