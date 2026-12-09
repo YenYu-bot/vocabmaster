@@ -337,6 +337,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
+  await step('沒指派給任何班的課程：教材頁會說有幾個，並可直接加進目前的班', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async () => { await window.__vmTest.setCourse('cLoose', { id: 'cLoose', name: '未指派課', classIds: [], classId: null, createdAt: 9 }); });
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    await page.waitForFunction(() => document.getElementById('loose-courses')?.textContent.includes('還有 1 個課程沒有指派給任何班'));
+    await page.click('#loose-courses button:has-text("顯示")');
+    await page.click('#loose-courses button:has-text("加到國中 國一")');
+    await page.waitForFunction(() => !document.getElementById('loose-courses') && document.getElementById('admin-course-list').textContent.includes('未指派課'));
+    assert.deepEqual((await S()).vm_bundles.courses.items.cLoose.classIds, ['國中-國一']);
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cLoose'); });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
   await step('老師改單字後版本更新，學生下次登入拿到新內容', async () => {
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     const v0 = (await S()).vm_bundles._index.w.c1;
@@ -407,6 +419,16 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(Object.values(s.vm_uids).filter(x => x.accountId === 'bhcs00001').length, 0);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+  });
+  await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
+    const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+    const calls = new Set();
+    for (const h of html.matchAll(/\bon(?:click|input|change|keydown|keyup|blur|focus|error)="([^"]*)"/g))
+      for (const m of h[1].matchAll(/(?<![\w.$'])([A-Za-z_$][\w$]*)\s*\(/g)) calls.add(m[1]);
+    const skip = new Set(['if', 'for', 'function', 'return', 'esc']);   // esc 是組字串時就執行的，不在點擊時呼叫
+    const missing = await page.evaluate(names => names.filter(n => typeof window[n] !== 'function'), [...calls].filter(n => !skip.has(n)));
+    // 有些是開啟對話框時才掛上去的（例如診斷工具），原始碼裡有 window.名稱= 就算數
+    assert.deepEqual(missing.filter(n => !new RegExp('window\\.' + n + '\\s*=').test(html)), []);
   });
   await browser.close();
   if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exit(1); }
