@@ -1139,13 +1139,20 @@ function renderMultiClassTasks() {
         <div class="lbl" style="margin-top:4px">老師還沒排課程，或這個班的單字都背完了。可以到「練習」自己加強。</div></div></div>`;
     } else {
       const n=t.daily.length, quiz=t.state==='quiz';
+      // 這台裝置上做到一半的作答：測驗到第幾題、或已經考完只剩訂正
+      let sv=null; try{ sv=JSON.parse(localStorage.getItem('vm_task_'+CU.id+'_'+cid+'_'+todayStr())||'null'); }catch(e){}
+      const qn=sv?.quiz?.length||0, an=Math.min(sv?.ans?.length||0,qn);
+      const fixing=quiz&&qn>0&&an>=qn, midQuiz=quiz&&qn>0&&an>0&&an<qn;
+      const wrongN=fixing?new Set(sv.ans.map((a,i)=>a.ok?null:sv.quiz[i][0]).filter(Boolean)).size:0;
+      const ring=fixing?'75%':quiz?'50%':'0%';
+      const label=fixing?`還有 ${wrongN} 個字要訂正`:midQuiz?`測驗做到第 ${an+1} 題，接著做`:quiz?'字卡背完了，接著測驗':'開始今天的任務';
       h=`<div class="hero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
         <div><div class="lbl">今天的任務${who}</div>
           <div style="margin-top:4px;display:flex;align-items:baseline;gap:6px"><span class="num big">${n}</span><span style="font-size:16px">個單字</span></div>
           <div class="lbl" style="margin-top:6px">新字 ${t.newCount}・複習 ${t.reviewCount}・大約 ${Math.max(1,Math.round(n*0.4))} 分鐘</div></div>
-        <div class="ring num">${quiz?'50%':'0%'}</div></div>
-        <div class="steps"><div class="${quiz?'ok':''}"><span>1</span>背誦</div><div><span>2</span>測驗</div><div><span>3</span>訂正</div></div>
-        <button type="button" class="go" onclick="startDailyForClass('${cid}')">${quiz?'字卡背完了，接著測驗':'開始今天的任務'}</button></div>`;
+        <div class="ring num">${ring}</div></div>
+        <div class="steps"><div class="${quiz?'ok':''}"><span>1</span>背誦</div><div class="${fixing?'ok':''}"><span>2</span>測驗</div><div><span>3</span>訂正</div></div>
+        <button type="button" class="go" onclick="startDailyForClass('${cid}')">${label}</button></div>`;
     }
     box.insertAdjacentHTML('beforeend',h);
     if(t.overdue>0){

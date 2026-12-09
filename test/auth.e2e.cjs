@@ -174,7 +174,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       await answer(i >= 2);
       if (i === 2) {   // 作答到一半重新整理：已答的題目要留著
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
-        await page.evaluate(() => { window.taskExit(); }); await page.click('#daily-tasks-container .go');
+        await page.evaluate(() => { window.taskExit(); });
+        assert.ok((await page.textContent('#daily-tasks-container')).includes('測驗做到第 4 題，接著做'));
+        await page.click('#daily-tasks-container .go');
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
       }
     }
@@ -182,6 +184,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const fix = await tk('.tk').textContent();
     assert.ok(fix.includes('剩 2 個字要訂正') && fix.includes('開始訂正（2 題）') && (fix.includes('選成「') || fix.includes('拼成 zzz')), fix);
     assert.equal((await S()).vm_users.bhcs00001.score, 100);                     // 還沒完成：不加分
+    await page.evaluate(() => { window.taskExit(); });                            // 考完離開：今日頁要說還剩幾個字要訂正
+    const card = await page.textContent('#daily-tasks-container');
+    assert.ok(card.includes('還有 2 個字要訂正') && card.includes('75%'), card);
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
     await tk('button:has-text("開始訂正")').click();
     await answer(false);                                                          // 訂正又錯：同一題再來一次，不加分
     await answer(true); await answer(true);
