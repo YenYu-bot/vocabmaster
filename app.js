@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -2048,6 +2048,7 @@ window.studyNav=function(d){
 //   ・整個任務只在「背完」和「完成」各存一次檔
 // ══════════════════════════════════════════════════════════════
 let T=null;
+const taskStudyWrites=new Map();
 const taskBox=()=>document.getElementById('s-task');
 function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
 function taskSave(){ try{ localStorage.setItem(taskStoreKey(),JSON.stringify({quiz:T.quiz.map(q=>[q.w.id,q.type]),ans:T.ans,forgot:[...T.forgot]})); }catch(e){} }
@@ -2131,7 +2132,12 @@ window.taskStudyMark=function(ok){
   if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
     const u=CU_DATA, dp={...(u.daily_progress||{})};
     dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
-    u.daily_progress=dp; updateOne('users',CU.id,{daily_progress:dp}).catch(()=>{});
+    u.daily_progress=dp;
+    // 完成提交會等這筆背誦寫入結束，避免晚到的背誦結果蓋掉完成。
+    const owner=CU, task=T, id=owner.id+'|'+task.key;
+    const pending=(taskStudyWrites.get(id)||Promise.resolve()).then(()=>writeTaskProgress(owner,task,{daily_progress:dp})).catch(()=>{});
+    taskStudyWrites.set(id,pending);
+    void pending.finally(()=>{if(taskStudyWrites.get(id)===pending) taskStudyWrites.delete(id);});
   }
   taskQuizIntro(false);
 };
@@ -2265,6 +2271,32 @@ window.taskFill=function(){
 window.taskNext=function(){ const c=T?.cur; if(c&&c.done) c.o.next(); };
 
 // ── 3 訂正 ──
+// 前置部署：沒有開啟摘要寫入時，維持原本資料路徑。不在登入時多查一次。
+async function writeTaskProgress(owner, task, patch) {
+  if (!owner || CU !== owner) throw new Error('登入已切換');
+  const cls=task.cid, key=task.key, day=key.slice(-10), d=patch.daily_progress?.[key];
+  if(!d || !cls || key!==cls+'_'+day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !owner.classes?.includes(cls)){
+    return updateOne('users',owner.id,patch);
+  }
+  let roll;
+  try {
+    const snap=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
+    roll=snap.exists()?snap.data():null;
+  } catch(e){
+    if(e?.code!=='permission-denied') throw e;
+    // 舊規則沒有放行學生讀取開關，先上線的程式仍可用。
+  }
+  if(CU!==owner) throw new Error('登入已切換');
+  if(roll?.writeClassSummaries!==true && roll?.teacherSummariesOnly!==true) return updateOne('users',owner.id,patch);
+  const summary={status:d.quizDone===true?'completed':d.studyDone===true?'studied':'study',updatedAt:serverTimestamp()};
+  if(summary.status==='completed' && Number.isInteger(d.finalPct) && d.finalPct>=0 && d.finalPct<=100) summary.accuracy=d.finalPct;
+  const batch=writeBatch(db);
+  batch.update(doc(db,C('users'),owner.id),patch);
+  batch.set(doc(db,C('class_progress'),cls,'days',day,'students',owner.id),summary);
+  await batch.commit();
+  if(CU===owner && typeof patch.score==='number') syncRank(owner.id,patch.score);
+}
+
 function taskWrongList(){
   const m=new Map();
   T.ans.forEach((a,i)=>{ const q=T.quiz[i]; if(!a.ok&&q&&!m.has(q.w.id)) m.set(q.w.id,{w:q.w,type:q.type,given:a.given}); });
@@ -2300,6 +2332,7 @@ function taskFixShow(){
 // ── 完成：算分、排複習、存檔（一次寫入）──
 async function taskFinish(){
   if(!T||T.saving) return; T.saving=true; T.phase='result';
+  const task=T, owner=CU;
   const u=CU_DATA, total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length;
   const pct=total?Math.round(okN/total*100):100;
   const wrong=taskWrongList();
@@ -2329,15 +2362,21 @@ async function taskFinish(){
   patch.score=(u.score||0)+gain;
   const backup={...u}; Object.assign(u,patch);   // 排名摘要會讀 CU_DATA，所以先套用；存檔失敗再還原
   taskRender('<div class="tk-p" style="margin:auto;text-align:center">存檔中…</div>');
-  // 離線時 Firestore 的寫入會一直等；等 6 秒還沒回應就先顯示結果，連上線後 SDK 會自己補送
-  try{ await Promise.race([updateOne('users',CU.id,patch),new Promise(r=>setTimeout(r,6000))]); }
-  catch(e){
+  // 只在伺服器確認提交後顯示完成；等待較久時保留目前畫面與作答。
+  const slow=setTimeout(()=>{if(T===task && CU===owner && task.saving) taskRender('<div class="tk-p" style="margin:auto;text-align:center">還在同步成績，請稍候；目前尚未確認完成。</div>');},6000);
+  try{
+    await taskStudyWrites.get(owner.id+'|'+task.key);
+    if(T!==task || CU!==owner) return;
+    await writeTaskProgress(owner,task,patch);
+  }catch(e){
+    if(T!==task || CU!==owner) return;
     Object.keys(patch).forEach(k=>{ if(k in backup) u[k]=backup[k]; else delete u[k]; });
     T.saving=false; T.bonus=null;
     taskRender(`<h1 class="tk-h1">成績還沒存起來</h1><div class="tk-p">可能是網路斷了。作答都還在，連上網路後再按一次就好。</div>
       <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskRetrySave()">再存一次</button></div>`);
     return;
-  }
+  }finally{clearTimeout(slow);}
+  if(T!==task || CU!==owner) return;
   document.getElementById('stu-score').textContent=u.score;
   taskClear();
   const removable=T.quiz.filter((q,i)=>T.ans[i].ok&&nbBefore.has(q.w.id)&&!forgot.has(q.w.id)).map(q=>q.w);
