@@ -289,6 +289,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await start(); assert.equal(await page.textContent('#stu-sub-title'),'打怪');
     await page.waitForFunction(()=>document.getElementById('bt-monster-main')?.hidden);
     assert.equal(await page.locator('.bt-fallback').isVisible(),true);
+    assert.equal(await page.locator('.bt-vital label').first().evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)');
     await compact('#dq-options button');
     await answer(false);
     assert.equal(await page.textContent('#bt-hp'),'2 / 3');
