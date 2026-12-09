@@ -530,7 +530,7 @@ window.selectClassAndEnter = async function(cid) {
 
 async function selectClass(cid) {
   CURRENT_CLASS = ALL_CLASSES.find(c => c.id===cid);
-  if (!CURRENT_CLASS) return;
+  if(!CURRENT_CLASS || !CU?.classes?.includes(cid)) return;
   await loadAllForClass(cid);
   // pre-load all other student classes into cache
   const otherClasses = (CU.classes||[]).filter(c=>c!==cid);
@@ -3720,7 +3720,10 @@ window.deleteAccount=async function(id){
 // ══ 班級名單：老師和主管都能在「學生」分頁新增、移出、刪除學生 ══
 // 老師只能動自己負責的班；刪除帳號限「只在自己班」的學生（跨班的學生只能移出）。
 function myClassIds(){ return isSuper()?ALL_CLASSES.map(c=>c.id):(CU.assignedClasses||[]); }
-function canDeleteStudent(a){ return isSuper()||((a.classes||[]).length>0&&a.classes.every(c=>myClassIds().includes(c))); }
+function canDeleteStudent(a){ return isSuper()||(a?.role==='student'&&(a.classes||[]).length>0&&a.classes.every(c=>myClassIds().includes(c))); }
+function canTransferStudent(a,from,to){
+  return !!a?.classes?.includes(from) && (isSuper() || (canDeleteStudent(a) && myClassIds().includes(to)));
+}
 function rosterClass(){ const cid=CURRENT_CLASS?.id; return cid&&myClassIds().includes(cid)?cid:''; }
 function modalShell(html){
   const m=document.createElement('div'); m.className='vm-modal';
@@ -3838,9 +3841,11 @@ window.rosterRemove=async function(id){
   }catch(e){ alert('移出失敗：'+authErrMsg(e)); }
 };
 window.rosterDelete=async function(id){
-  const a=await getOne('accounts',id); if(!a) return;
-  if(!confirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
-  try{ await removeStudentAccount(id); await drawRoster(); }
+  try{
+    const a=await getOne('accounts',id); if(!a||!canDeleteStudent(a)) return;
+    if(!confirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
+    await removeStudentAccount(id); await drawRoster();
+  }
   catch(e){ alert('刪除失敗：'+authErrMsg(e)); }
 };
 
@@ -4938,6 +4943,7 @@ window.deleteCourse=async function(id){
 async function execClassTransfer(uid, fromCid, toCid, resetLearning, prefetchedData){
   const acct=await getOne('accounts',uid);
   if(!acct) throw new Error('找不到帳號 '+uid);
+  if(!canTransferStudent(acct,fromCid,toCid)) throw new Error('跨到未負責的班級，或學生同時在其他老師的班，請由主管處理。');
   const classes=acct.classes||[];
   // Bug fix: deduplicate in case student already belongs to toCid
   const newClasses=[...new Set([...classes.filter(c=>c!==fromCid),toCid])];
@@ -4947,6 +4953,7 @@ async function execClassTransfer(uid, fromCid, toCid, resetLearning, prefetchedD
     ALL_CLASSES.push({id:toCid,level,grade});
   }
   await updateOne('accounts',uid,{classes:newClasses,upgradedAt:Date.now(),upgradedFrom:fromCid});
+  updateDoc(doc(db,C('rank'),uid),{classes:newClasses}).catch(()=>{});
   // update user learning data
   const userData=await getOne('users',uid);
   if(userData){
@@ -5292,12 +5299,12 @@ async function showStudentDetail(u,account){
   const detail=document.getElementById('student-detail-view');
   detail.style.display='flex';detail.style.flexDirection='column';detail.innerHTML='';
   const known=u.known||{};const comp=u.completed_courses||[];const sr=u.sr||{};const dp=u.daily_progress||{};const qs=u.quiz_stats||{};const today=todayStr();
-  // 刪除學習紀錄是不可復原的動作：收在頁面最下方的「危險操作」裡，不放在一進來就會按到的位置
-  {
+  // 共同學生仍可看，清空整份紀錄由可管理全部班籍的人操作。
+  if(canDeleteStudent(acctOfU)){
     const danger=document.createElement('details');danger.className='card mt12';danger.style.order='99';   // 其他區塊是後面才陸續加進來的，用 order 固定在最後
     danger.innerHTML='<summary style="cursor:pointer;font-size:13px;color:var(--muted)">危險操作</summary><div class="text-muted" style="font-size:12px;margin:10px 0">清空這位學生的積分、已學單字、複習排程與每日紀錄。帳號本身會保留，無法復原。</div>';
     const delBtn=document.createElement('button');delBtn.className='btn btn-sm';delBtn.style.cssText='color:var(--danger);border-color:var(--danger);width:100%';delBtn.textContent='🗑 清空此學生的學習紀錄';
-    delBtn.onclick=async()=>{if(!confirm('確定清空「'+stuName+'」的所有學習紀錄？無法復原。'))return;await delOne('users',u.id);window._cachedUsers=null;window.showStudentList();window.renderStudentList();};
+    delBtn.onclick=async()=>{if(!confirm('確定清空「'+stuName+'」的所有學習紀錄？無法復原。'))return;try{await delOne('users',u.id);window._cachedUsers=null;window.showStudentList();window.renderStudentList();}catch(e){alert('無法清空學習紀錄：'+authErrMsg(e));}};
     danger.appendChild(delBtn);detail.appendChild(danger);
   }
 
@@ -5319,7 +5326,7 @@ async function showStudentDetail(u,account){
   const dpForReset=u.daily_progress||{};
   const hasCorruptToday=todayKeys.some(k=>dpForReset[k]?.quizDone&&dpForReset[k]?.finalPct===undefined&&(dpForReset[k]?.totalWords||0)>0);
   const hasTodayProgress=todayKeys.some(k=>dpForReset[k]);
-  if(hasTodayProgress){
+  if(hasTodayProgress&&canDeleteStudent(acct)){
     const resetDpBtn=document.createElement('button');
     resetDpBtn.className='btn btn-sm mb12';
     resetDpBtn.style.cssText=`width:100%;color:${hasCorruptToday?'var(--danger)':'#92400e'};border-color:${hasCorruptToday?'var(--danger)':'#d97706'};background:${hasCorruptToday?'#fff1f2':'#fffbeb'}`;
@@ -5375,7 +5382,9 @@ async function showStudentDetail(u,account){
       const accuracyPct=totalAttempts?Math.round(totalCorrect/totalAttempts*100):0;
       const meetsCompletion=threshold.completion===0||completionPct>=threshold.completion;
       const meetsAccuracy=threshold.accuracy===0||accuracyPct>=threshold.accuracy;
-      const canUpgrade=meetsCompletion&&meetsAccuracy&&nextCid;
+      const showUpgrade=nextCid && canTransferStudent(acct,cid,nextCid);
+      const showDemote=prevCid && canTransferStudent(acct,cid,prevCid);
+      const canUpgrade=meetsCompletion&&meetsAccuracy&&showUpgrade;
       upgradeHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
         <div class="flex gap8 mb8">
           <span class="bold text-sm">${cls?cls.level+' '+cls.grade:cid}</span>
@@ -5386,8 +5395,8 @@ async function showStudentDetail(u,account){
           測驗正確率：${accuracyPct}%${threshold.accuracy>0?' (門檻 '+threshold.accuracy+'%)':' (無門檻)'}
         </div>
         <div class="flex gap8" style="flex-wrap:wrap">
-          ${nextCid?`<button class="btn btn-sm ${canUpgrade?'btn-p':''}" onclick="upgradeStudent('${u.id}','${cid}','${nextCid}',this)">升級 → ${nextCls?nextCls.level+' '+nextCls.grade:nextCid}</button>`:'<span class="text-muted" style="font-size:12px">（已是最高班級）</span>'}
-          ${prevCid?`<button class="btn btn-sm" style="color:#b45309;border-color:#d97706" onclick="demoteStudent('${u.id}','${cid}','${prevCid}',this)">降級 ↓ ${prevCls?prevCls.level+' '+prevCls.grade:prevCid}</button>`:''}
+          ${showUpgrade?`<button class="btn btn-sm ${canUpgrade?'btn-p':''}" onclick="upgradeStudent('${u.id}','${cid}','${nextCid}',this)">升級 → ${nextCls?nextCls.level+' '+nextCls.grade:nextCid}</button>`:'<span class="text-muted" style="font-size:12px">跨班異動請由主管處理；沒有下一班時不用調整。</span>'}
+          ${showDemote?`<button class="btn btn-sm" style="color:#b45309;border-color:#d97706" onclick="demoteStudent('${u.id}','${cid}','${prevCid}',this)">降級 ↓ ${prevCls?prevCls.level+' '+prevCls.grade:prevCid}</button>`:''}
         </div>
       </div>`;
     }
@@ -5717,7 +5726,6 @@ window.diagnoseStudentLoad=async function(){
     html+=`</div>`;
     // Verdict
     let verdict='';
-    const reviewCapSet = (await getOne('class_settings', classes[0]))?.reviewCap;
     if(inGrace>50){
       verdict=`<div style="margin-top:8px;color:var(--warn);font-weight:600">⚠️ 近 7 天有 ${inGrace} 個字待複習，超過合理量。確認「每日複習上限」已設為 20。</div>`;
     } else {

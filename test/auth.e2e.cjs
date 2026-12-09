@@ -642,6 +642,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
         db.vm_accounts[id(n)]={role:'student',name,classes:[c]};
       }
       db.vm_users[id(4902)]={daily_progress:{[own+'_'+day]:{studyDone:true}}};
+      db.vm_accounts[id(4903)].classes.push(foreign);
       db.vm_users[id(4903)]={daily_progress:{[own+'_'+day]:{quizDone:true,finalPct:0}}};
       db.vm_users[id(4904)]={score:5};
       db.vm_users[id(4905)]={daily_progress:{},known:{w11:true},sr:{}};
@@ -669,6 +670,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.match(csv,/合成尚未登入|王 小明/);
     assert.doesNotMatch(csv,/其他班不顯示|合成無教材/);
     assert.deepEqual(await scopedReads(endFirst),[],'師生分頁與匯出共用近期的班級資料');
+    await page.locator('#student-list-view').getByText('合成零分完成',{exact:true}).click();
+    await page.locator('#student-detail-view').getByText(/跨班異動請由主管處理/).first().waitFor();
+    assert.equal(await page.locator('#student-detail-view details').filter({hasText:'危險操作'}).count(),0);
+    assert.equal(await page.locator('#student-detail-view').getByRole('button',{name:/重置今日測驗/}).count(),0);
+
     await go('today');
     await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
 
