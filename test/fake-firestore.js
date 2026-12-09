@@ -90,6 +90,10 @@ export async function getDoc(r) {
   if (r.db.name === '[DEFAULT]') (F.measure ??= []).push({col:r.col, kind:'get', n:1});
   return { id: r.id, exists: () => d !== undefined, data: () => d === undefined ? undefined : clone(d) };
 }
+export async function getDocFromServer(r) {
+  if (F.serverReadFailure === r.col + '/' + r.id) throw Object.assign(new Error('test: server unavailable'),{code:'unavailable'});
+  return getDoc(r);
+}
 export const query = (base, ...constraints) => ({ ...base, constraints });
 export const where = (field, op, val) => ({ type: 'where', field, op, val });
 export const orderBy = (field, dir) => ({ type: 'orderBy', field, dir });
