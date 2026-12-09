@@ -60,6 +60,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   }
   if (col === 'vm_users') {
     const a=g('vm_accounts',id), own=stuId(id)&&isVm&&me===id;
+    if(isTeacher&&!isAdmin&&S.vm_settings?.class_progress_rollout?.teacherSummariesOnly===true) return false;
     const fields=['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','notebook','practice','_notifyFlags','joinDate'];
     if(op==='get') return isAdmin||own||(stuId(id)&&a?.role==='student'&&inClass(a.classes));
     if(op==='list') return isAdmin;
@@ -97,6 +98,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   }
   if(col.startsWith('vm_class_progress/')){
     const [_,cid,days,day,students]=col.split('/');
+    if(read) return days==='days'&&students==='students'&&(isAdmin||inClass([cid])||(op==='get'&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid)));
     const source=g('vm_users',id)?.daily_progress?.[cid+'_'+day], exact=stuId(id)&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid);
     if(!exact||days!=='days'||students!=='students'||!source) return false;
     return only(nw,['status','accuracy','updatedAt']) && nw.status===(source.quizDone?'completed':source.studyDone?'studied':'study')
@@ -107,7 +109,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
 }
 const guard = (db, op, col, id, nw, old, constraints) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old, constraints)) throw denied(op, col, id); };
 export function getFirestore(app) { return { name: app.name }; }
-export function collection(db, col) { return { db, col }; }
+export function collection(db, ...path) { return { db, col:path.join('/') }; }
 export function doc(db, ...path) { const id=path.pop();return { db, col:path.join('/'), id }; }
 export function serverTimestamp(){return Date.now();}
 export async function getDoc(r) {
