@@ -1496,6 +1496,49 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
+  await step('批次新增共用密碼：桌機和手機整行可輸入，短密碼擋下，名單不遺失',async()=>{
+    await go('students');
+    const snapshot=await page.evaluate(()=>structuredClone({
+      store:window.__FAKE.stores['[DEFAULT]'], users:window.__FAKE.users
+    }));
+    await page.getByRole('button',{name:'新增學生／批次貼上',exact:true}).click();
+    const modal=page.locator('.vm-roster-enroll'), shared=modal.getByRole('radio',{name:'全部用同一組密碼'});
+    const field=modal.getByLabel('共用初始密碼',{exact:true}), names=modal.locator('#roster-names');
+    await names.fill('合成共用甲\n合成共用乙');
+    assert.equal(await field.isVisible(),false);
+    await shared.check();
+    assert.equal(await field.getAttribute('type'),'password');
+    assert.equal(await field.evaluate(el=>document.activeElement===el),true);
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      const box=await field.boundingBox();
+      assert.ok(box.width>=240&&box.height>=44&&box.x+box.width<=width);
+      await field.fill('test-7836');
+      assert.equal(await field.inputValue(),'test-7836');
+    }
+    await modal.getByRole('radio',{name:/每人一組隨機密碼/}).check();
+    assert.equal(await field.isVisible(),false);
+    assert.equal(await names.inputValue(),'合成共用甲\n合成共用乙');
+    await shared.check();
+    await field.fill('123');
+    await modal.getByRole('button',{name:'建立帳號'}).click();
+    await modal.getByRole('status').getByText('共用密碼至少 6 碼').waitFor();
+    assert.deepEqual(Object.keys((await S()).vm_accounts),Object.keys(snapshot.store.vm_accounts));
+    await field.fill('test-7836');
+    await modal.getByRole('button',{name:'建立帳號'}).click();
+    await modal.getByText(/已建立 2 個帳號/).waitFor();
+    const created=Object.values((await S()).vm_accounts).filter(a=>a.name?.startsWith('合成共用'));
+    assert.equal(created.length,2);
+    assert.ok(created.every(a=>!('pass' in a)&&!('password' in a)));
+    const authPasswords=await page.evaluate(emails=>emails.map(e=>window.__FAKE.users[e]?.pass),created.map(a=>a.authEmail));
+    assert.deepEqual(authPasswords,['test-7836','test-7836']);
+    await modal.getByRole('button',{name:'完成',exact:true}).click();
+    await page.evaluate(original=>{
+      window.__FAKE.stores['[DEFAULT]']=original.store;
+      window.__FAKE.users=original.users;
+    },snapshot);
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
     await go('students');
     await page.click('#stu-list-tools button:has-text("新增學生")');

@@ -514,3 +514,15 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 }
 .atlas-staff-context button.seg{display:inline-flex;align-items:center;justify-content:center;margin:0}
 @media(max-width:560px){.atlas-staff-context button.seg{padding-inline:10px;font-size:.84rem}}
+
+
+/* Bulk enrollment: the radio and password field shouldn't compete for flex width. */
+.vm-roster-enroll .roster-password-options{padding:0;margin:0 0 12px;border:0;min-width:0}
+.vm-roster-enroll .roster-password-options legend{font-size:.9rem;font-weight:700;margin-bottom:5px}
+.vm-roster-enroll .roster-password-option{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 5px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;color:var(--text);cursor:pointer}
+.vm-roster-enroll .roster-password-option input[type=radio]{width:18px;height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:var(--brand)}
+.vm-roster-enroll .roster-password-option small{display:block;font-size:.76rem;color:var(--muted)}
+.vm-roster-enroll .roster-shared-password{margin-bottom:12px}
+.vm-roster-enroll .roster-shared-password[hidden]{display:none}
+.vm-roster-enroll .roster-shared-password input{display:block;width:100%;min-height:44px;margin-bottom:5px;font-size:16px}
+.vm-roster-enroll textarea{font-size:16px;resize:vertical}
