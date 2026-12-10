@@ -436,6 +436,18 @@ async function reserveStudentIds(n) {
 async function getNextAccountId() { return (await reserveStudentIds(1))[0]; }
 
 // ── login ─────────────────────────────────────────────────────
+window.toggleLoginPassword=function(){
+  const input=document.getElementById('login-pw'), button=document.getElementById('login-pw-toggle');
+  const visible=input.type==='password';
+  input.type=visible?'text':'password';
+  button.textContent=visible?'隱藏密碼':'顯示密碼';
+};
+function resetLoginPasswordVisibility(){
+  const input=document.getElementById('login-pw'), button=document.getElementById('login-pw-toggle');
+  if(input) input.type='password';
+  if(button) button.textContent='顯示密碼';
+}
+
 window.doLogin = async function() {
   const accountId = document.getElementById('login-id').value.trim().toLowerCase();
   const password = document.getElementById('login-pw').value;
@@ -455,6 +467,7 @@ window.doLogin = async function() {
     if (auth.currentUser) { CU = null; await signOut(auth).catch(() => {}); }   // 清掉上一個沒登出乾淨的人
     await signInWithEmailAndPassword(auth, email, password);     // 成功後由 onAuthStateChanged 進入 enterApp
     document.getElementById('login-pw').value = '';
+    resetLoginPasswordVisibility();
   } catch(e) { showErr(err, authErrMsg(e)); console.error(e); }
 };
 
@@ -619,6 +632,7 @@ function renderClassSelector(classes) {
 
 function showErr(el, msg) { el.style.display='block'; el.style.color='var(--danger)'; el.textContent=msg; }
 window.logout = async function() {
+  resetLoginPasswordVisibility();
   closeTeacherWrongReport();
   cancelGradeExport();
   try { await signOut(auth); } catch(e) { console.warn(e); }
@@ -850,7 +864,11 @@ window.stuTab = function(t) {
   _stuTab=t;
   document.getElementById('s-student').classList.toggle('atlas-home-active',t==='home');
   STU_SECTIONS.forEach(n=>{const e=document.getElementById('t-'+n); if(e) e.style.display=n===t?'block':'none';});
-  document.querySelectorAll('#stu-nav button').forEach(b=>b.classList.toggle('active',b.dataset.g===STU_GROUP[t]));
+  document.querySelectorAll('#stu-nav button').forEach(b=>{
+    const active=b.dataset.g===STU_GROUP[t];
+    b.classList.toggle('active',active);
+    if(active) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  });
   const sub=STU_SUB[t], subEl=document.getElementById('stu-sub');
   subEl.style.display=sub?'flex':'none';
   if(sub){document.getElementById('stu-sub-back').textContent=sub[0];document.getElementById('stu-sub-title').textContent=sub[1];}
@@ -3092,10 +3110,14 @@ window.adminTab=function(t){
   document.getElementById('s-admin').classList.toggle('teacher-today-active',teacherToday);
   if(!teacherToday){ document.getElementById('teacher-today-detail')?.close(); closeTeacherWrongReport(); }
   const g=adminGroupOf(t), subs=adminTabsOf(g);
-  document.querySelectorAll('#admin-tab-bar .tab').forEach(x=>x.classList.toggle('active',x.dataset.group===g));
+  document.querySelectorAll('#admin-tab-bar .tab').forEach(x=>{
+    const active=x.dataset.group===g;
+    x.classList.toggle('active',active);
+    if(active) x.setAttribute('aria-current','page'); else x.removeAttribute('aria-current');
+  });
   const sub=document.getElementById('admin-sub-bar');
   sub.style.display=subs.length>1?'flex':'none';
-  sub.innerHTML=subs.length>1?subs.map(([k,label])=>`<div class="seg${k===t?' active':''}" onclick="adminTab('${k}')">${label}</div>`).join(''):'';
+  sub.innerHTML=subs.length>1?subs.map(([k,label])=>`<button type="button" class="seg${k===t?' active':''}"${k===t?' aria-current="page"':''} onclick="adminTab('${k}')">${label}</button>`).join(''):'';
   // 帳號頁和班級清單不分班，其餘都跟著上方選的班級
   document.getElementById('admin-class-bar').style.display=(t==='accounts'||t==='classes'||teacherToday)?'none':'flex';
   ADMIN_SECTIONS.forEach(n=>{
@@ -3459,7 +3481,7 @@ async function renderTeacherToday(reload=false){
       return {name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id,settings)};
     });
     v.rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
-    v.courses=AC.length;v.words=AW.length;
+    v.courses=AC.length;v.words=AW.length;v.newWordCount=settings.newWordsPerDay||20;
   }catch{if(current()) v.error=true;}
   if(current()){v.loading=false;paintTeacherToday(v);}
 }
@@ -3490,7 +3512,8 @@ function paintTeacherToday(v){
         `<div class="tw-cover"><p>${esc(classLabel(cls))} · 今日概況</p>
         <h2>${!rows.length?'這班還沒有學生':noTask===rows.length?'今天沒有待完成的任務':'今日進度一覽'}</h2>
         <div class="tw-stats"><div><strong>${done.length}</strong><span>已收到完成紀錄</span></div><div><strong>${inProgress}</strong><span>已有部分進度</span></div><div><strong>${missing}</strong><span>未收到紀錄</span></div><div><strong>${noTask}</strong><span>今日無任務</span></div></div>
-        <p class="tw-meta">${v.courses} 個課程、${v.words} 個單字</p></div>
+        <div class="atlas-work-setup"><p class="tw-meta">${v.courses} 個課程 · ${v.words} 個教材單字</p>
+        <button type="button" class="btn" onclick="adminTab('settings')">每日新字 ${v.newWordCount} 個 · 調整</button></div></div>
         ${v.isolated?'<div class="tw-panel tw-wrong-entry"><div><h2>全班易錯字</h2><p>依學生第一次作答的錯字，挑下堂課要複習的單字。</p></div><button type="button" data-wrong-report>查看全班易錯字</button></div>':''}
         <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
           <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
@@ -5334,12 +5357,13 @@ function openTransferModal(uid,fromCid,toCid,type,triggerBtn){
   };
 }
 
-window.showStudentList=function(){
+window.showStudentList=function(focus=false){
   document.getElementById('stu-panel-title').textContent=CURRENT_CLASS?classLabel(CURRENT_CLASS)+' 的學生':'所有學生';
   document.getElementById('stu-back-btn').style.display='none';
   document.getElementById('stu-list-tools').style.display='block';
   document.getElementById('student-list-view').style.display='block';
   document.getElementById('student-detail-view').style.display='none';
+  if(focus) document.getElementById('stu-panel-title').focus();
 };
 // 每次都向伺服器確認名冊與今天進度。只有同一班、同一名冊的過去日期能短暫重用。
 async function readTeacherExport(owner,cls,dates,day,current){
@@ -5547,13 +5571,13 @@ window.renderStudentList=async function(){
   const owner=CU, cls=CURRENT_CLASS, request=++studentListRequest;
   const mine=()=>CU===owner && CURRENT_CLASS===cls && ADMIN_TAB==='students' && request===studentListRequest;
   const list=document.getElementById('student-list-view');
-  list.innerHTML='<div class="loading">載入中...</div>';
+  list.innerHTML='<div class="loading" role="status">正在讀取學生名單…</div>';
   const today=todayStr();
   // filter controls
   const isSuperAdminView = isSuper();
   const filterClass=cls?.id||(isSuperAdminView?document.getElementById('filter-stu-class')?.value:'')||'';
   if(!isSuperAdminView && !canReadTeacherClass(owner,filterClass)){
-    list.textContent='還沒有分派給你的班級。請聯絡主管。';return;
+    list.innerHTML='<div class="atlas-empty"><h2>還沒有分派給你的班級</h2><p>請聯絡主管。分派後就能看到學生名單和進度。</p></div>';return;
   }
   try{
   const filterFrom=document.getElementById('filter-date-from')?.value||'';
@@ -5610,6 +5634,9 @@ window.renderStudentList=async function(){
     const input=document.getElementById(id);
     if(input){input.disabled=isolated;input.title=isolated?'日期明細請點學生或匯出 CSV':'';}
   }
+  const dateFilter=document.getElementById('stu-date-filter');
+  dateFilter.hidden=isolated;
+  if(isolated) dateFilter.open=false;
   const sortSelect=document.getElementById('filter-stu-sort');
   if(sortSelect) for(const option of sortSelect.options){
     option.disabled=isolated && ['score','progress'].includes(option.value);
@@ -5688,39 +5715,56 @@ window.renderStudentList=async function(){
   }
   const all=allUsers;
   list.innerHTML='';
-  const summaryEl=document.createElement('div');summaryEl.className='card mb12';
-  summaryEl.style.cssText='background:linear-gradient(135deg,#2563eb,#1e40af);color:#fff;border:none';
-  summaryEl.innerHTML=`<div style="font-size:13px;opacity:0.85;margin-bottom:8px">📊 今日（${today}）任務概況</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px"><div style="text-align:center"><div style="font-size:22px;font-weight:700">${planWords.length}</div><div style="font-size:11px;opacity:0.8">今日新單字</div></div><div style="text-align:center"><div style="font-size:22px;font-weight:700">${doneTodayStu}</div><div style="font-size:11px;opacity:0.8">全部完成</div></div><div style="text-align:center"><div style="font-size:22px;font-weight:700">${studyDoneStu}</div><div style="font-size:11px;opacity:0.8">背誦完成</div></div></div><div style="height:5px;background:rgba(255,255,255,0.2);border-radius:99px;overflow:hidden"><div style="height:100%;background:#fff;border-radius:99px;width:${totalStu?Math.round(doneTodayStu/totalStu*100):0}%"></div></div>`;
-  list.appendChild(summaryEl);
-  const planEl=document.createElement('div');planEl.className='card mb12';
-  planEl.innerHTML=`<div class="flex gap8 mb8"><span class="bold text-sm">今日新單字（${planWords.length} 個）</span><span class="tag ${isManualPlan?'tag-a':'tag-b'}">${isManualPlan?'手動指定':'系統自動'}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px">${planWords.map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:12px">${w.en}</span>`).join('')}</div>`;
-  list.appendChild(planEl);
-  if(isolated) list.insertAdjacentHTML('beforeend','<p class="text-muted text-sm">這裡只顯示今日。「未收到紀錄」不代表學生沒有作答。點學生可看近 14 天；CSV 最多 31 天，啟用前沒有班級摘要的日期標為「啟用前，未補登」。</p>');
-  all.forEach((u,i)=>{
+  const layout=document.createElement('div');layout.className='atlas-roster-results';
+  const listing=document.createElement('section');listing.className='atlas-roster-main';
+  const side=document.createElement('aside');side.className='atlas-roster-aside';
+  list.appendChild(layout);layout.append(listing,side);
+  const summaryEl=document.createElement('section');summaryEl.className='atlas-roster-summary';
+  summaryEl.innerHTML=`<header><div><p class="atlas-kicker">台灣時間 ${today}</p><h2>今天收到的紀錄</h2></div>
+      <span class="atlas-summary-context">依目前篩選結果</span></header>
+     <dl><div><dt>目前顯示</dt><dd>${totalStu}<small>人</small></dd></div>
+      <div><dt>已收到完成紀錄</dt><dd>${doneTodayStu}<small>人</small></dd></div>
+      <div><dt>已背完，待測驗</dt><dd>${studyDoneStu}<small>人</small></dd></div></dl>`;
+  side.appendChild(summaryEl);
+  const planEl=document.createElement('details');planEl.className='card atlas-disclosure atlas-roster-plan';
+  planEl.innerHTML=`<summary>今日排程參考 <span class="tag ${isManualPlan?'tag-a':'tag-b'}">${isManualPlan?'手動指定':'系統排程'}</span></summary>
+    <p>${planWords.length?`排程參考有 ${planWords.length} 個新字。`:'目前排程參考沒有列出新字。'}學生實際收到的單字會依個人進度安排。要調整班級的新字量，請到每日任務設定。</p>
+    <div class="atlas-plan-words">${planWords.map(w=>`<span lang="en">${esc(w.en)}</span>`).join('')}</div>
+    ${CURRENT_CLASS?'<button type="button" class="btn" data-plan-settings>前往每日任務設定</button>':''}`;
+  side.appendChild(planEl);
+  planEl.querySelector('[data-plan-settings]')?.addEventListener('click',()=>adminTab('settings'));
+  listing.insertAdjacentHTML('beforeend',`<div class="atlas-roster-count"><h2>學生名單</h2><span>顯示 ${totalStu} 位</span></div>`);
+  const rowsEl=document.createElement('div');rowsEl.className='atlas-roster-list';
+  listing.appendChild(rowsEl);
+  if(isolated) listing.insertAdjacentHTML('beforeend','<p class="atlas-roster-note">名單只顯示今天。「未收到紀錄」不代表學生沒作答。點學生可看近 14 天，匯出 CSV 可查選定期間。</p>');
+  all.forEach(u=>{
     const todayDp=getStuDp(u,today);
     let dailyTag='';
     if(!todayDp)dailyTag='<span class="tag" style="background:#f1f5f9;color:#64748b">未開始</span>';
-    else if(todayDp.quizDone){const pct=todayDp.finalPct??(todayDp.totalWords?Math.round((todayDp.quizCorrect||0)/todayDp.totalWords*100):0);const retries=todayDp.retries||0;dailyTag=`<span class="tag tag-g">✓ ${pct}%${retries>0?' (訂正'+retries+'字)':''}</span>`;}
+    else if(todayDp.quizDone){const pct=Number.isInteger(todayDp.finalPct)&&todayDp.finalPct>=0&&todayDp.finalPct<=100?todayDp.finalPct:null;
+      const retries=todayDp.retries||0;dailyTag=`<span class="tag tag-g">已完成 · ${pct===null?'未記錄答對率':pct+'%'}${retries>0?'（訂正 '+retries+' 字）':''}</span>`;}
     else if(todayDp.quizStarted){const done=(todayDp.answeredIds||[]).length;const total=todayDp.totalWords||0;dailyTag=`<span class="tag tag-b">測驗中 ${done}/${total}</span>`;}
     else if(todayDp.studyDone)dailyTag='<span class="tag tag-a">背誦✓ 測驗未做</span>';
     else if(todayDp.doneIds?.length)dailyTag=`<span class="tag tag-a">背誦中 ${todayDp.doneIds.length}/${todayDp.total||'?'}</span>`;
     else dailyTag='<span class="tag" style="background:#f1f5f9;color:#64748b">未開始</span>';
-    const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
-    const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer';
     const acctInfo=accountById.get(u.id);
     if(u.missingProgress) dailyTag='<span class="tag">尚無學生紀錄</span>';
     if(isolated) dailyTag='<span class="tag">'+summaryLabel(u.summary)+(summaryAccuracy(u.summary)?' · '+summaryAccuracy(u.summary):'')+'</span>';
-    const account_name=acctInfo?.name||u.name||u.id;
-    row.innerHTML=`<div style="width:22px;text-align:center;font-size:14px">${medal||'<span style="font-size:12px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar">${esc(account_name[0])}</div><div style="flex:1"><div class="flex gap8 mb8"><span class="bold text-sm">${esc(account_name)}</span><span class="text-muted" style="font-size:11px">${esc(u.id)}</span>${dailyTag}</div><div class="text-muted" style="font-size:12px">${isolated?'只顯示本班進度':`積分 ${u.score||0} · 已學 ${Object.keys(u.known||{}).length} 個 · 完成 ${(u.completed_courses||[]).length} 課`}</div></div><span style="color:var(--brand);font-size:18px">›</span>`;
+    const account_name=acctInfo?.name||u.name||u.id, actionable=isolated||!u.missingProgress;
+    const row=document.createElement(actionable?'button':'div');row.className='atlas-roster-row';
+    if(actionable) row.type='button';
+    row.innerHTML=`<span class="avatar" aria-hidden="true">${esc(account_name[0])}</span>
+      <span class="atlas-person-copy"><strong>${esc(account_name)}</strong><small>${esc(u.id)}</small>
+      ${isolated?'':`<small>積分 ${u.score||0} · 已學 ${Object.keys(u.known||{}).length} 個 · 完成 ${(u.completed_courses||[]).length} 課</small>`}</span>
+      <span class="atlas-person-status">${dailyTag}</span>${actionable?'<span class="atlas-person-more" aria-hidden="true">›</span>':''}`;
     if(isolated) row.onclick=()=>{if(mine()) showScopedStudent(u.id,filterClass,account_name);};
-    else if(!u.missingProgress) row.onclick=()=>{if(mine()) showStudentDetail(u,acctInfo);};
-    else row.style.cursor='default';
-    list.appendChild(row);
+    else if(actionable) row.onclick=()=>{if(mine()) showStudentDetail(u,acctInfo);};
+    rowsEl.appendChild(row);
   });
-  if(!all.length) list.insertAdjacentHTML('beforeend','<p class="text-muted">沒有符合條件的學生。</p>');
+  if(!all.length) rowsEl.insertAdjacentHTML('beforeend','<div class="atlas-empty"><h2>沒有符合條件的學生</h2><p>試著清除搜尋或篩選。還沒有學生的班級，可以用上方的「新增學生」。</p></div>');
   }catch{
     if(!mine()) return;
-    list.innerHTML='<div role="status">無法確認這個班的名單或進度。 <button type="button" class="btn btn-sm" onclick="renderStudentList()">重新讀取</button></div>';
+    list.innerHTML='<div class="atlas-empty" role="status"><h2>無法確認這個班的名單或進度</h2><p>這次不顯示先前的名單，請重新讀取。</p> <button type="button" class="btn btn-sm" onclick="renderStudentList()">重新讀取</button></div>';
   }
 };
 

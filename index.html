@@ -7,8 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=cfb67952d8">
-<script type="module" src="app.js?v=32e51b7aaa"></script>
+<link rel="stylesheet" href="styles.css?v=5727a3b8c7">
+<script type="module" src="app.js?v=5599da5b96"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -33,7 +33,10 @@
         <label for="login-id">帳號</label>
         <input id="login-id" type="text" placeholder="學號或老師帳號，例：bhcs00001" autocapitalize="none" autocomplete="username" spellcheck="false"/>
         <label for="login-pw">密碼</label>
-        <input id="login-pw" type="password" autocomplete="current-password" placeholder="輸入密碼"/>
+        <div class="atlas-password">
+          <input id="login-pw" type="password" autocomplete="current-password" placeholder="輸入密碼"/>
+          <button type="button" class="btn" id="login-pw-toggle" aria-controls="login-pw" onclick="toggleLoginPassword()">顯示密碼</button>
+        </div>
         <button type="submit" class="btn btn-p">登入</button>
         <div id="login-err" role="status" aria-live="polite" style="display:none"></div>
       </form>
@@ -42,22 +45,21 @@
 </main>
 
 <!-- NO CLASS -->
-<div id="s-no-class" class="screen" style="max-width:360px;margin:48px auto;text-align:center">
-  <div style="font-size:48px;margin-bottom:16px">🏫</div>
-  <h2 class="mb8">尚未加入任何班級</h2>
+<main id="s-no-class" class="screen atlas-entry-fallback">
+  <p class="atlas-kicker">百宏單字圖鑑 · 班級</p>
+  <h1>尚未加入任何班級</h1>
   <p class="text-muted mb12">請聯絡老師將你加入班級後再登入</p>
   <button class="btn" onclick="logout()">登出</button>
-</div>
+</main>
 
 <!-- CLASS SELECT -->
-<div id="s-class-select" class="screen" style="max-width:360px;margin:48px auto">
-  <div style="text-align:center;margin-bottom:20px">
-    <div style="font-size:36px;margin-bottom:8px">🏫</div>
-    <h2>選擇班級</h2>
-  </div>
+<main id="s-class-select" class="screen atlas-entry-fallback">
+  <p class="atlas-kicker">百宏單字圖鑑 · 班級</p>
+  <h1>選擇班級</h1>
+  <p>選一個班，查看這個班的學習任務。</p>
   <div id="class-select-list"></div>
   <button class="btn" style="width:100%;margin-top:8px" onclick="logout()">登出</button>
-</div>
+</main>
 
 <!-- STUDENT -->
 <div id="s-student" class="screen">
@@ -309,38 +311,41 @@
 
 <!-- ADMIN -->
 <div id="s-admin" class="screen">
-  <div class="header">
-    <div class="flex gap8">
-      <div class="avatar" style="background:var(--wl);color:var(--warn)">師</div>
-      <div>
-        <div class="flex gap8"><div class="bold" id="admin-name">老師</div><span id="admin-role-tag" class="tag tag-b">老師</span></div>
-        <div class="text-muted" style="font-size:12px" id="admin-sub">管理者模式</div>
-      </div>
+  <header class="header atlas-staff-head">
+    <div class="atlas-brand"><span class="atlas-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 9c4-1 7 0 10 3v14c-3-3-6-4-10-3V9Zm20 0c-4-1-7 0-10 3v14c3-3 6-4 10-3V9ZM16 4v4m-7-5 2 4m12-4-2 4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+    <div><strong>百宏單字圖鑑</strong><small>教學與管理</small></div></div>
+    <div class="atlas-staff-user">
+      <div><div class="flex gap8 atlas-staff-identity"><div class="bold" id="admin-name">老師</div><span id="admin-role-tag" class="tag tag-b">老師</span></div>
+      <div class="text-muted" id="admin-sub">管理者模式</div></div>
+      <button type="button" class="btn btn-sm" onclick="logout()">登出</button>
     </div>
-    <button class="btn btn-sm" onclick="logout()">登出</button>
+  </header>
+  <nav id="admin-tab-bar" class="tab-bar nav-main" aria-label="教學與管理主選單">
+    <button type="button" class="tab active" data-group="today" aria-current="page" onclick="adminNav('today')">今日</button>
+    <button type="button" class="tab" data-group="students" onclick="adminNav('students')">學生</button>
+    <button type="button" class="tab" data-group="content" onclick="adminNav('content')">教材</button>
+    <button type="button" class="tab" data-group="manage" onclick="adminNav('manage')">設定</button>
+  </nav>
+  <div class="atlas-staff-context">
+    <div id="admin-class-bar" class="class-bar">
+      <label for="admin-class-select" class="class-bar-label">目前班級</label>
+      <select id="admin-class-select" class="mb0" onchange="setAdminClass(this.value)"></select>
+    </div>
+    <nav id="admin-sub-bar" class="seg-bar" aria-label="目前頁面功能" style="display:none"></nav>
   </div>
-  <div id="admin-class-bar" class="class-bar">
-    <span class="class-bar-label">班級</span>
-    <select id="admin-class-select" class="mb0" onchange="setAdminClass(this.value)"></select>
-  </div>
-  <div id="admin-tab-bar" class="tab-bar nav-main">
-    <div class="tab active" data-group="today" onclick="adminNav('today')">今日</div>
-    <div class="tab" data-group="students" onclick="adminNav('students')">學生</div>
-    <div class="tab" data-group="content" onclick="adminNav('content')">教材</div>
-    <div class="tab" data-group="manage" onclick="adminNav('manage')">設定</div>
-  </div>
-  <div id="admin-sub-bar" class="seg-bar" style="display:none"></div>
 
   <div id="at-today" style="display:none"><div class="loading">載入中...</div></div>
   <dialog id="teacher-today-detail" aria-labelledby="tw-detail-name"></dialog>
   <dialog id="teacher-wrong-report" aria-labelledby="teacher-wrong-title"></dialog>
 
   <div id="at-accounts" style="display:none">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">主管設定</p><h1>帳號與班級分派</h1><p>管理老師負責的班級和學生帳號。</p></div></header>
     <div id="admin-notifications"></div>
     <div id="account-list"><div class="loading">載入中...</div></div>
   </div>
 
   <div id="at-classes" style="display:none">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">班級設定</p><h1>班級清單</h1><p>找到要管理的班級，再調整每日任務或升級條件。</p></div></header>
     <div id="class-list"><div class="loading">載入中...</div></div>
     <details id="repair-box" class="card mt12" style="display:none">
       <summary style="cursor:pointer;font-size:13px;color:var(--muted)">🔧 舊資料修復（很少用到）</summary>
@@ -375,9 +380,10 @@
   </div>
 
   <div id="at-words" style="display:none">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>單字庫</h1><p>先搜尋單字或選課程，再查看或編輯內容。</p></div></header>
     <div class="flex gap8 mb12">
-      <input id="search-word" class="mb0" placeholder="搜尋單字..." style="flex:1" oninput="renderWords()"/>
-      <select id="filter-course" class="mb0" style="width:auto;margin-left:8px" onchange="renderWords()"><option value="">所有課程</option></select>
+      <input id="search-word" type="search" class="mb0" aria-label="搜尋單字" placeholder="輸入英文單字或中文意思" style="flex:1" oninput="renderWords()"/>
+      <select id="filter-course" aria-label="篩選課程" class="mb0" style="width:auto;margin-left:8px" onchange="renderWords()"><option value="">所有課程</option></select>
     </div>
     <div class="flex gap8 mb8" style="align-items:center">
       <input type="checkbox" id="select-all-cb" style="width:16px;height:16px;cursor:pointer;accent-color:var(--brand)" onchange="toggleSelectAll(this)"/>
@@ -393,8 +399,9 @@
   </div>
 
   <div id="at-import" style="display:none">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>匯入單字</h1><p>先選擇要放入的課程，再貼上單字列表。</p></div></header>
     <div class="notice notice-i mb12">支援三種格式：<br>① <b>豎線格式（推薦）</b>：apple | 蘋果 | n. | 例句 | 音標<br>② 逗號格式：apple, 蘋果, n.<br>③ 連續貼上：1gender n.[U] 性別2gap...</div>
-    <label>所屬課程</label>
+    <label for="import-course">所屬課程</label>
     <div class="flex gap8 mb12">
       <select id="import-course" class="mb0" style="flex:1"></select>
       <button class="btn btn-sm" style="white-space:nowrap" onclick="toggleBox('nc1')">+ 新課程</button>
@@ -402,48 +409,52 @@
     <div id="nc1" style="display:none;margin-bottom:12px">
       <div class="flex gap8"><input id="nc1-name" class="mb0" placeholder="新課程名稱" style="flex:1"/><button class="btn btn-sm btn-p" onclick="addCourse('nc1-name')">新增</button></div>
     </div>
-    <label>單字列表</label>
+    <label for="import-text">單字列表</label>
     <textarea id="import-text" rows="8" placeholder="apple | 蘋果 | n. | An apple a day keeps the doctor away."></textarea>
     <button class="btn btn-p" style="width:100%" onclick="importWords()">匯入單字</button>
     <div id="import-msg" style="margin-top:8px"></div>
   </div>
 
   <div id="at-courses" style="display:none">
+    <header class="atlas-section-head">
+      <div><p class="atlas-kicker">教材管理</p><h1>課程</h1><p>整理教材、指派班級，學生才能在自己的班看見。</p></div>
+      <button type="button" class="btn btn-p" onclick="toggleBox('nc2')">新增課程</button>
+    </header>
     <span id="at-class-label" style="display:none"></span>
     <div class="flex gap8 mb8">
-      <input id="course-search" class="mb0" placeholder="🔍 搜尋課程名稱..." style="flex:1" oninput="renderAdminCourses()"/>
-      <select id="course-group-mode" class="mb0" style="width:auto" onchange="setCourseGroupMode(this.value)">
+      <input id="course-search" class="mb0" type="search" aria-label="搜尋課程" placeholder="輸入課程名稱" style="flex:1" oninput="renderAdminCourses()"/>
+      <select id="course-group-mode" aria-label="課程分組方式" class="mb0" style="width:auto" onchange="setCourseGroupMode(this.value)">
         <option value="none">不分組</option>
-        <option value="category">📚 依分類</option>
-        <option value="class">🏫 依班級</option>
+        <option value="category">依分類</option>
+        <option value="class">依班級</option>
       </select>
     </div>
-    <div class="flex gap8 mb12">
-      <button class="btn btn-sm btn-p" style="flex:1" onclick="openBatchAssign()">📦 批次指派課程</button>
-      <button class="btn btn-sm" onclick="diagnoseCourseClasses()" style="white-space:nowrap;background:#fef3c7;border-color:#fbbf24;color:#92400e">⚠️ 診斷</button>
+    <div class="atlas-roster-actions">
+      <button class="btn" onclick="openBatchAssign()">批次指派課程</button>
+      <button class="btn" onclick="diagnoseCourseClasses()">檢查課程指派</button>
     </div>
-    <div id="admin-course-list"><div class="loading">載入中...</div></div>
-    <button class="btn btn-p mt12" style="width:100%" onclick="toggleBox('nc2')">+ 新增課程</button>
-    <div id="nc2" style="display:none;margin-top:12px">
+    <div id="nc2" class="card" style="display:none">
       <div class="flex gap8"><input id="nc2-name" class="mb0" placeholder="課程名稱" style="flex:1"/><button class="btn btn-sm btn-p" onclick="addCourse('nc2-name')">新增</button></div>
     </div>
+    <div id="admin-course-list"><div class="loading">載入中...</div></div>
   </div>
 
   <div id="at-students" style="display:none">
-    <div class="flex gap8 mb12" style="justify-content:space-between;align-items:center">
-      <span class="bold text-sm" id="stu-panel-title">所有學生</span>
-      <button id="stu-back-btn" class="btn btn-sm" style="display:none" onclick="showStudentList()">← 返回列表</button>
-    </div>
+    <header class="atlas-section-head">
+      <div><p class="atlas-kicker">名單與學習進度</p><h1 tabindex="-1" id="stu-panel-title">所有學生</h1></div>
+      <button type="button" id="stu-back-btn" class="btn" style="display:none" onclick="showStudentList(true)">返回列表</button>
+    </header>
     <div id="stu-list-tools">
-    <div class="flex gap8 mb8" style="justify-content:flex-end;flex-wrap:wrap">
-      <button class="btn btn-sm btn-p" onclick="openAddStudents()">新增學生</button>
+    <div class="atlas-roster-actions">
+      <button type="button" class="btn btn-p" onclick="openAddStudents()">新增學生</button>
       <button class="btn btn-sm" onclick="openRoster()">管理名單</button>
       <button type="button" id="grade-export-btn" class="btn btn-sm" aria-live="polite" onclick="exportGrades()">匯出成績 CSV</button>
     </div>
     <div id="stu-filter-bar" class="card mb12">
-      <input id="filter-stu-search" class="mb8" placeholder="🔍 搜尋學生姓名或帳號..." oninput="debouncedStudentSearch()" style="width:100%"/>
-      <div class="flex gap8 mb8">
-        <select id="filter-stu-class" class="mb0" style="display:none" onchange="renderStudentList()">
+      <div class="atlas-roster-fields">
+      <div><label for="filter-stu-search">搜尋學生</label><input id="filter-stu-search" type="search" class="mb0" placeholder="輸入學生姓名或帳號" oninput="debouncedStudentSearch()"/></div>
+      <div><label for="filter-stu-sort">排序方式</label>
+        <select id="filter-stu-class" aria-label="篩選班級" class="mb0" style="display:none" onchange="renderStudentList()">
           <option value="">所有班級</option>
         </select>
         <select id="filter-stu-sort" class="mb0" style="flex:1" onchange="renderStudentList()">
@@ -452,16 +463,16 @@
           <option value="progress">依完成課數</option>
           <option value="today">依今日狀態</option>
         </select>
-      </div>
-      <label class="flex gap8" style="align-items:center;cursor:pointer;margin-bottom:0">
+      </div></div>
+      <label class="flex gap8 atlas-roster-check">
         <input type="checkbox" id="filter-incomplete" style="width:16px;height:16px;accent-color:var(--brand);margin-bottom:0" onchange="renderStudentList()"/>
         <span class="text-sm">只顯示今日未完成的學生</span>
       </label>
-      <details style="margin-top:8px">
-        <summary style="cursor:pointer;font-size:13px;color:var(--muted)">📅 日期範圍篩選（進階）</summary>
+      <details id="stu-date-filter" class="atlas-disclosure">
+        <summary>依日期範圍篩選</summary>
         <div class="flex gap8 mt8">
-          <div style="flex:1"><label>起始日期</label><input type="date" id="filter-date-from" class="mb0" onchange="renderStudentList()"/></div>
-          <div style="flex:1"><label>結束日期</label><input type="date" id="filter-date-to" class="mb0" onchange="renderStudentList()"/></div>
+          <div style="flex:1"><label for="filter-date-from">起始日期</label><input type="date" id="filter-date-from" class="mb0" onchange="renderStudentList()"/></div>
+          <div style="flex:1"><label for="filter-date-to">結束日期</label><input type="date" id="filter-date-to" class="mb0" onchange="renderStudentList()"/></div>
         </div>
       </details>
     </div>
@@ -471,6 +482,7 @@
   </div>
 
   <div id="at-grammar" style="display:none">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>文法題庫</h1><p>建立題組、加入題目，讓學生從練習頁選用。</p></div></header>
     <div class="card mb12">
       <div class="bold mb8">📝 文法題組管理</div>
       <p class="text-muted text-sm mb12">建立題組後，可匯入選擇題題目。學生可在「文法」頁籤選題組作答。</p>
@@ -513,12 +525,14 @@
   </div>
 
   <div id="at-settings" style="display:none">
-    <h3 class="mb12">每日任務設定</h3>
-    <div class="card mb12">
+    <header class="atlas-section-head"><div><p class="atlas-kicker">班級設定</p><h1>每日任務</h1><p>先確認上方班級，再調整新字量、測驗與複習。</p></div><a href="#today-plan-preview" class="btn atlas-plan-jump">查看今日安排</a></header>
+    <div class="card mb12 atlas-settings-core">
+      <h2>安排每天的學習量</h2>
+      <div class="atlas-settings-grid"><div>
       <label for="setting-new-per-day">每日新單字數量</label>
       <input type="number" id="setting-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="20" class="mb8" aria-describedby="setting-new-per-day-help"/>
       <p id="setting-new-per-day-help" class="text-muted text-sm mb12">輸入 1～30 個。只調整自動安排的新字，不含複習字，也不覆蓋已手動指定的單字。</p>
-      <label>每日測驗題數（0 = 等於新單字數）</label>
+      </div><div><label for="setting-quiz-count">每日測驗題數</label>
       <select id="setting-quiz-count" class="mb8">
         <option value="0">等於每日新單字數</option>
         <option value="10">固定 10 題</option>
@@ -528,7 +542,7 @@
         <option value="40">固定 40 題</option>
         <option value="50">固定 50 題</option>
       </select>
-      <label>每日複習單字上限（艾賓浩斯到期字）</label>
+      </div><div><label for="setting-review-cap">每日複習單字上限</label>
       <select id="setting-review-cap" class="mb8">
         <option value="10">最多 10 個</option>
         <option value="20">最多 20 個（建議）</option>
@@ -537,14 +551,13 @@
         <option value="0">不限制（不建議）</option>
       </select>
       <div class="text-muted mb12" style="font-size:12px">複習字超過上限時，優先複習「最久沒複習、最快遺忘」的字，其餘順延。逾期超過 7 天仍排不進的字會自動分散到後續幾天，避免單日暴增到上百個。<b>建議設 20</b>。</div>
-      <label>課程起始日期</label>
-      <input type="date" id="setting-start-date" class="mb8"/>
+      </div><div><label for="setting-start-date">課程起始日期</label>
+      <input type="date" id="setting-start-date" class="mb8"/></div></div>
       <div id="settings-day-info" class="notice notice-i" style="font-size:12px;margin-bottom:12px"></div>
       <button class="btn btn-p" style="width:100%;margin-bottom:8px" data-save-daily-settings disabled onclick="saveSettings()">儲存設定</button>
       <div id="settings-msg" role="status" style="font-size:13px"></div>
     </div>
-    <h3 class="mb12">升級門檻設定</h3>
-    <div class="card mb12">
+    <details class="card atlas-disclosure atlas-advanced"><summary>升級門檻</summary><div class="atlas-advanced-body">
       <div class="text-muted mb12" style="font-size:13px">學生達到以下條件時，老師可在學生進度頁手動執行升級</div>
       <label>課程完成率門檻（%）</label>
       <input type="number" id="setting-upgrade-completion" min="0" max="100" placeholder="例：80" class="mb8"/>
@@ -552,26 +565,28 @@
       <input type="number" id="setting-upgrade-accuracy" min="0" max="100" placeholder="例：80" class="mb8"/>
       <div class="text-muted mb12" style="font-size:12px">兩個條件都達到才會顯示「達標」標記。設為 0 表示不設此條件。</div>
       <button class="btn btn-p" style="width:100%;margin-bottom:8px" data-save-daily-settings disabled onclick="saveSettings()">儲存設定</button>
-    </div>
-    <h3 class="mb8">🔍 學生任務量診斷</h3>
-    <div class="card mb12">
+    </div></details>
+    <details class="card atlas-disclosure atlas-advanced"><summary>學生任務量診斷</summary><div class="atlas-advanced-body">
       <div class="text-muted mb8" style="font-size:13px">輸入學生帳號，查看他「今天」實際被安排了多少字、以及為什麼。</div>
       <div class="flex gap8 mb8">
         <input id="diag-stu-id" class="mb0" placeholder="學生帳號 例：bhcs00005" style="flex:1"/>
         <button class="btn btn-p" onclick="diagnoseStudentLoad()">診斷</button>
       </div>
       <div id="diag-result" style="font-size:13px"></div>
-    </div>
-    <h3 class="mb8">今日任務預覽 / 手動指定</h3>
+    </div></details>
     <div class="card mb12">
+      <h2>今日安排</h2>
       <div id="today-plan-preview"><div class="loading">載入中...</div></div>
-      <div class="mt12">
-        <label>手動勾選今日單字</label>
+      <details class="atlas-disclosure mt12">
+        <summary>手動指定今日單字</summary>
+        <div class="atlas-advanced-body">
+        <label>勾選要指定的單字</label>
         <div id="manual-word-picker" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px"></div>
         <button class="btn btn-p" style="width:100%" onclick="saveTodayPlan()">指定今日任務</button>
         <button class="btn mt8" style="width:100%" onclick="clearTodayPlan()">清除手動指定（恢復自動）</button>
-        <div id="plan-msg" style="margin-top:8px;font-size:13px"></div>
-      </div>
+        <div id="plan-msg" role="status" style="margin-top:8px;font-size:13px"></div>
+        </div>
+      </details>
     </div>
   </div>
 </div>

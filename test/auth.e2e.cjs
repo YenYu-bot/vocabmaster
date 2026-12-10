@@ -60,6 +60,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     catch (e) { console.log('  ✗ ' + name + '\n    任務畫面：' + (await page.evaluate(() => document.getElementById('s-task')?.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(() => ''))); throw e; }
   };
 
+  const checkViewport = async () => {
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+  };
+  const captureUI = async name => {
+    const dir=process.env.VM_UI_SCREENSHOTS;
+    if(dir){fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png')});}
+  };
+
   await page.goto('https://vm.test/');
   await step('共同登入頁：手機和桌機可見圖鑑風格，輸入和 Enter 登入保留', async () => {
     assert.equal(await active(),'s-login');
@@ -72,8 +80,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
       const submit=await page.getByRole('button',{name:'登入',exact:true}).boundingBox();
       assert.ok(submit.y >= 0 && submit.height>=44 && submit.y+submit.height<844);
+      await captureUI('login-'+width);
     }
     await page.getByLabel('帳號',{exact:true}).fill('admin');await page.getByLabel('密碼',{exact:true}).fill('wrong');
+    await page.getByRole('button',{name:'顯示密碼',exact:true}).press('Enter');
+    assert.equal(await page.locator('#login-pw').getAttribute('type'),'text');
+    await page.getByRole('button',{name:'隱藏密碼',exact:true}).click();
+    assert.equal(await page.locator('#login-pw').getAttribute('type'),'password');
+    assert.equal(await page.locator('#login-pw').inputValue(),'wrong');
     await page.getByLabel('密碼',{exact:true}).press('Enter');
     await page.getByRole('status').filter({hasText:'帳號或密碼錯誤'}).first().waitFor();
     await page.setViewportSize({width:420,height:900});
@@ -123,6 +137,19 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('at-today').textContent.includes('王 小明'));
     const txt = await page.textContent('#at-today');
     assert.ok(txt.includes('還沒登入過'), txt); assert.ok(!txt.includes('沒完成（') || !txt.includes('兩週'), txt);
+  });
+  await step('主管桌機與手機：教材和帳號從同一個主選單進入',async()=>{
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      const nav=page.locator('#admin-tab-bar');
+      await nav.getByRole('button',{name:'教材',exact:true}).press('Enter');
+      await page.locator('#admin-sub-bar').getByRole('button',{name:'課程',exact:true}).waitFor();
+      await checkViewport(); await captureUI('admin-materials-'+width);
+      await nav.getByRole('button',{name:'設定',exact:true}).click();
+      await page.locator('#admin-sub-bar').getByRole('button',{name:'帳號',exact:true}).press('Enter');
+      await page.locator('#account-list').waitFor();await checkViewport();await captureUI('admin-accounts-'+width);
+    }
+    await page.setViewportSize({width:420,height:900});
   });
   await step('登出回到登入頁', async () => { await page.evaluate(() => window.logout()); await waitScreen('s-login'); });
 
@@ -187,6 +214,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.querySelectorAll('#rank-list .rank-row').length===25);
     assert.equal((await rankReads()).length,2);
     await page.click('#stu-nav button:has-text("今日")');
+  });
+  await step('學生桌機、手機一致：底部導覽標出目前位置',async()=>{
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      await page.locator('#stu-nav button[data-g=practice]').press('Enter');
+      assert.equal(await page.locator('#stu-nav button[data-g=practice]').getAttribute('aria-current'),'page');
+      await checkViewport(); await captureUI('student-practice-'+width);
+      await page.locator('#stu-nav button[data-g=home]').click();
+      await page.locator('#daily-tasks-container .go').waitFor();await checkViewport();
+      await captureUI('student-today-'+width);
+    }
+    await page.setViewportSize({width:420,height:900});
   });
   await step('自由測驗答對一題：加分、排名同步，但不會把字標成已學會', async () => {
     await page.click('#stu-nav button:has-text("練習")'); await page.click('#t-practice .rowcard:has-text("自由測驗")');
@@ -732,6 +771,30 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('student-list-view').textContent.includes('王 小明'));
     assert.equal((await rankReads()).length,rankBefore);
     assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
+  });
+  await step('老師桌機與手機：名單可用鍵盤開啟，今日可直接調整新字量',async()=>{
+    const nav=label=>page.locator('#admin-tab-bar').getByRole('button',{name:label,exact:true});
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      await nav('學生').press('Enter');
+      const roster=page.locator('#student-list-view'), row=roster.getByRole('button',{name:/王 小明/});
+      await row.waitFor();await checkViewport();
+      assert.equal(await nav('學生').getAttribute('aria-current'),'page');
+      assert.equal(await page.getByLabel('搜尋學生',{exact:true}).count(),1);
+      await roster.getByRole('heading',{name:'今天收到的紀錄'}).waitFor();
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await captureUI('teacher-students-'+width);
+      await row.press('Enter');
+      await page.locator('#stu-back-btn').click();
+      assert.equal(await page.locator('#stu-panel-title').evaluate(el=>document.activeElement===el),true);
+      await nav('今日').press('Enter');
+      const adjust=page.locator('#at-today').getByRole('button',{name:/每日新字.*調整/});
+      await adjust.waitFor();await captureUI('teacher-today-'+width);
+      await adjust.click();
+      await page.getByLabel('每日新單字數量',{exact:true}).waitFor();await checkViewport();
+      await captureUI('teacher-settings-'+width);
+    }
+    await page.setViewportSize({width:420,height:900});
   });
   await step('老師設定本班每日新字 1～30；其他班、複習及手動指定不變', async () => {
     const cls='國中-國一', other='國中-國二';
@@ -1322,8 +1385,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
 
     await go('students');
     const list=page.locator('#student-list-view');
-    const noRecord=list.getByText('合成無摘要',{exact:true});
-    assert.match(await noRecord.locator('..').innerText(),/未收到紀錄/);
+    const noRecord=list.getByRole('button',{name:/合成無摘要/});
+    assert.match(await noRecord.innerText(),/未收到紀錄/);
     await list.getByText('王 小明',{exact:true}).click();
     const history=page.locator('#student-detail-view');
     await history.getByText('本班近 14 天的紀錄').waitFor();
@@ -1499,7 +1562,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await go('import');
     await page.waitForSelector('#import-course option[value="c1"]', { state: 'attached' });
     await page.selectOption('#import-course', 'c1'); await page.fill('#import-text', 'zebra | 斑馬 | n.');
-    await page.click('button:has-text("匯入單字")');
+    await page.locator('#at-import').getByRole('button',{name:'匯入單字',exact:true}).click();
     await page.waitForFunction(v => window.__FAKE.stores['[DEFAULT]'].vm_bundles._index.w.c1 > v, v0, { timeout: 8000 });
     assert.equal(Object.keys((await S()).vm_bundles.w_c1.words).length, 13);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
