@@ -157,10 +157,15 @@ export async function getDocs(r) {
   return { docs: ids.map(id => ({ id, data: () => clone(c[id]) })) };
 }
 export async function setDoc(r, data, opts) {
+  if (r.col==='vm_rank' && F.rejectRankSet) throw Object.assign(new Error('test: rank write failed'),{code:'unavailable'});
   const c = (store(r.db)[r.col] ??= {}), old = c[r.id];
   const nw = clone(opts?.merge ? deepMerge(old, data) : data);
   guard(r.db, old === undefined ? 'create' : 'update', r.col, r.id, nw, old);
   c[r.id] = nw;
+  if(r.col==='vm_rank' && F.pauseRankAck){
+    delete F.pauseRankAck;
+    await new Promise(resolve=>{F.releaseRankAck=resolve;});
+  }
 }
 export async function updateDoc(r, data) {
   const trap = r.col==='vm_users' && data.quiz_stats ? F.quizWriteTrap : null;

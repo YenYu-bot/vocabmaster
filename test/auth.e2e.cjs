@@ -136,7 +136,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   await page.evaluate(() => {
     const f=window.__FAKE, db=f.stores['[DEFAULT]']; f.measure=[]; db.vm_rank={};
     for(let k=2;k<=200;k++) db.vm_rank['bhcs'+String(k).padStart(5,'0')]={
-      name:'測試 '+k,score:k,classes:[k<=25?'國中-國一':'國中-國二']
+      name:'測試 '+k,score:k===25?115:k,classes:[k<=25?'國中-國一':'國中-國二']
     };
   });
   await step('學生登入看到今日分頁與今日任務', async () => {
@@ -182,18 +182,30 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#stu-nav button:has-text("練習")'); await page.click('#t-practice .rowcard:has-text("自由測驗")');
     assert.equal(await page.textContent('#stu-sub-title'), '自由測驗');
     await page.click('#quiz-start');
+    await page.evaluate(()=>{window.__FAKE.rejectRankSet=true;});
     const en = await page.textContent('#q-word');
     const zh = Object.values(await W()).find(w => w.en === en).zh;
     await page.click(`.quiz-opt:text-is("${zh}")`);
     await page.waitForFunction(() => document.getElementById('q-options').textContent.includes('答對了'));   // 對錯有文字，不只靠顏色
-    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001.score === 10);
-    const s = await S(); assert.equal(s.vm_users.bhcs00001.score, 10);
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.score === 10);
+    const s = await S(); assert.equal(s.vm_rank.bhcs00001.score, 0,'摘要寫入失敗不顯示未確認排名積分');
+    const beforeRank=(await rankReads()).length;
+    await page.click('#stu-nav button:has-text("今日")');
+    await page.waitForFunction(()=>document.getElementById('h-rank').textContent==='25');
+    assert.equal((await rankReads()).length,beforeRank+1,'摘要寫入失敗，下一次查排名走正常讀取');
+    await page.evaluate(()=>{delete window.__FAKE.rejectRankSet;});
+
     assert.equal(Object.keys(s.vm_users.bhcs00001.known || {}).length, 0);      // 以前會標成已學會，讓每日新字往後跳
     assert.equal(s.vm_users.bhcs00001.practice.pts, 10);
   });
   await step('自由測驗一天最多 100 分', async () => {
-    await page.evaluate(async () => { for (let i = 0; i < 12; i++) await window.__vmTest.updateScore('w0', true); });
+    await page.evaluate(async () => {
+      window.__FAKE.pauseRankAck=true;
+      for (let i = 0; i < 12; i++) await window.__vmTest.updateScore('w0', true);
+    });
     assert.equal((await S()).vm_users.bhcs00001.score, 100);
+    await page.evaluate(()=>{window.__FAKE.releaseRankAck();delete window.__FAKE.releaseRankAck;}); // 較舊的確認不得蓋回較新的分數
+
   });
   await step('排名頁只用摘要資料', async () => {
     await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("排名")');
@@ -259,7 +271,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await answer(true);
     await tk('.tk-h1').filter({hasText:'成績還沒存起來'}).waitFor();
     assert.equal((await S()).vm_users.bhcs00001.score,100,'批次被拒時不加分');
-    await page.evaluate(()=>{delete window.__FAKE.summaryWriteFailure;});
+    assert.equal((await S()).vm_rank.bhcs00001.score,100,'連動存檔被拒時不更新排名');
+    const beforeRank=(await rankReads()).length;
+    await page.evaluate(()=>{delete window.__FAKE.summaryWriteFailure; window.__FAKE.pauseRankAck=true;});
     await tk('button:has-text("再存一次")').click();
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res = await tk('.tk').textContent();
@@ -298,6 +312,19 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('daily-tasks-container').textContent.includes('今天的任務完成了'));
     assert.ok((await page.textContent('#home-streak')).includes('連續 1 天'));
     assert.equal(await page.textContent('#h-learned'), '5');
+    await page.waitForFunction(()=>document.getElementById('h-rank').textContent==='2');
+    assert.equal((await rankReads()).length,beforeRank,'摘要未確認前沿用已確認的班級排名');
+    await page.evaluate(()=>{window.__FAKE.releaseRankAck();delete window.__FAKE.releaseRankAck;});
+    await page.waitForFunction(()=>document.getElementById('h-rank').textContent==='1');
+    await page.getByRole('button',{name:/班級排名/}).click();
+    await page.waitForFunction(()=>document.querySelector('#rank-list .rank-row')?.textContent.includes('130 分'));
+    assert.equal((await rankReads()).length,beforeRank,'摘要確認後重排既有 25 人快取，回首頁及開班級榜皆不讀');
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(()=>document.querySelectorAll('#rank-list .rank-row').length===30);
+    assert.equal((await rankReads()).length,beforeRank+1,'全校榜點開才重新查詢');
+    assert.equal((await rankReads()).at(-1).n,30);
+    await page.click('#stu-nav button:has-text("今日")');
+
   });
   await step('打怪：手機與桌機可直接作答；掉體力、重試、魔王與通關都不改積分或每日紀錄', async () => {
     const before=(await S()).vm_users.bhcs00001;
@@ -560,6 +587,42 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
+
+  await step('換帳號後不沿用排名，同一班也不接收前一個帳號的延遲確認', async () => {
+    // 用既有的合成同學當第二個登入者，不改動老師或主管的名冊。
+    await page.evaluate(()=>{
+      const f=window.__FAKE, db=f.stores['[DEFAULT]'], id='bhcs00025', uid='rankSecondUid', authEmail=id+'@stu.bhcs.local';
+      f.users[authEmail]={uid,pass:'synthetic25'};
+      db.logins[id]={uid,authEmail};
+      db.vm_uids[uid]={accountId:id,role:'student'};
+      db.vm_accounts[id]={role:'student',name:'測試 25',classes:['國中-國一'],uid,authEmail};
+      db.vm_users[id]={...structuredClone(db.vm_users.bhcs00001),score:115};
+      f.pauseRankAck=true;
+    });
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseRankAck==='function');
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    const beforeRank=(await rankReads()).length;
+    await login('bhcs00025','synthetic25'); await waitScreen('s-student');
+    await page.waitForFunction(()=>document.getElementById('h-rank-of').textContent==='共 25 人');
+    assert.equal(await page.textContent('#stu-score'),'115');
+    await page.getByRole('button',{name:/班級排名/}).click();
+    await page.waitForFunction(()=>document.querySelectorAll('#rank-list .rank-row').length===25);
+    await page.evaluate(async ()=>{
+      const f=window.__FAKE, release=f.releaseRankAck;
+      delete f.releaseRankAck;
+      release();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    assert.match(await page.locator('#rank-list .rank-row').filter({hasText:'(我)'}).innerText(),/測試 25.*\(我\)[\s\S]*115 分/);
+    assert.equal((await rankReads()).length,beforeRank+1,'新工作階段只查一次；舊確認不重新查詢也不重畫');
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const f=window.__FAKE, db=f.stores['[DEFAULT]'], id='bhcs00025';
+      delete f.users[id+'@stu.bhcs.local']; delete db.logins[id]; delete db.vm_uids.rankSecondUid;
+      delete db.vm_accounts[id]; delete db.vm_users[id];
+    });
+  });
 
   await step('同中文與例句：同輪拼法可接受、例句不露答案、選擇題只有一個相同意思', async () => {
     const original=await page.evaluate(()=>{
