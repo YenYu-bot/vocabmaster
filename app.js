@@ -5321,11 +5321,64 @@ window.exportGrades=async function(){
     if(gradeExportRun===run) cancelGradeExport();
   }
 };
+// Quote sheet cells, and keep leading formula characters as plain text.
+function gradeCsvLine(row){
+  return row.map(v=>{
+    const t=String(v??'');
+    return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';
+  }).join(',');
+}
+function adminGradeDay(dp,cid,date){
+  const record=cid?dp[cid+'_'+date]:null;
+  if(record?.quizDone){
+    const accuracy=record.finalPct;
+    return ['已完成',Number.isFinite(accuracy)&&accuracy>=0&&accuracy<=100?accuracy+'%':'未記錄'];
+  }
+  if(record?.studyDone) return ['已背完，待測驗',''];
+  if(record?.quizStarted||record?.doneIds?.length) return ['已有部分進度',''];
+  const legacy=dp[date];
+  if(legacy?.quizDone||legacy?.studyDone||legacy?.quizStarted||legacy?.doneIds?.length) return ['舊紀錄未標班級',''];
+  return [cid?'未收到本班紀錄':'未分班',''];
+}
+async function buildAdminGradeExport(days,atExportView){
+  const [accounts,users,courses,words]=await Promise.all([getAll('accounts'),getAll('users'),getAll('courses'),getAll('words')]);
+  if(!atExportView()) return;
+  const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
+  const students=accounts.filter(a=>a.role==='student').sort((a,b)=>a.id.localeCompare(b.id));
+  const memberships=a=>[...new Set((Array.isArray(a.classes)?a.classes:[]).filter(x=>typeof x==='string'&&x))].sort();
+  const classIds=new Set(students.flatMap(memberships)), classById=new Map(ALL_CLASSES.map(c=>[c.id,c]));
+  const userById=new Map(users.map(u=>[u.id,u]));
+  const reportCourses=courses.filter(c=>[...classIds].some(cid=>courseInClass(c,cid)));
+  const wordsByCourse=new Map();
+  for(const w of words){
+    if(!wordsByCourse.has(w.cid)) wordsByCourse.set(w.cid,[]);
+    wordsByCourse.get(w.cid).push(w.id);
+  }
+  const header=['學號','姓名','班級','班級代碼','帳號積分（跨班勿加總）','帳號已學單字（跨班勿加總）',
+    ...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率']),
+    ...reportCourses.map(c=>c.name+' 進度%')];
+  const rows=[gradeCsvLine(header)];
+  for(const a of students){
+    const u=userById.get(a.id), dp=u?.daily_progress||{}, known=u?.known||{}, enrolled=memberships(a);
+    for(const cid of enrolled.length?enrolled:['']){
+      const c=classById.get(cid), label=c?classLabel(c):cid||'未分班';
+      const courseValues=reportCourses.map(course=>{
+        if(!cid||!courseInClass(course,cid)||!u) return '';
+        const ws=wordsByCourse.get(course.id);
+        if(!ws?.length) return '';
+        return Math.round(ws.filter(w=>known[w]).length/ws.length*100)+'%';
+      });
+      rows.push(gradeCsvLine([a.id,a.name||'',label,cid,u?.score??0,Object.keys(known).length,
+        ...dates.flatMap(date=>adminGradeDay(dp,cid,date)),...courseValues]));
+    }
+  }
+  saveGradeCsv(rows,'成績匯出_'+day+'.csv');
+}
 async function buildGradeExport(owner,cls,superView,days,atExportView){
-  let accounts,allUsers;
+  if(superView) return buildAdminGradeExport(days,atExportView);
   const generation=teacherExportGeneration;
   const isolatedCurrent=()=>atExportView()&&generation===teacherExportGeneration&&canReadTeacherClass(owner,cls.id);
-  if(!superView && await teacherUsesSummaries()){
+  if(await teacherUsesSummaries()){
     if(!isolatedCurrent()) return;
     if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
     const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
@@ -5334,12 +5387,11 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
     const {list,byDay}=result;
     const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
     const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap((m,i)=>{const d=m.get(a.id);return [summaryLabel(d,dates[i]),summaryAccuracy(d)];})]);
-    saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+day+'.csv');
+    saveGradeCsv([header,...values].map(gradeCsvLine),'班級進度_'+cls.id+'_'+day+'.csv');
     return;
   }
   if(!atExportView()) return;
-  if(superView) [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
-  else ({accounts,users:allUsers}=await readTeacherClass(cls.id));
+  const {accounts,users:allUsers}=await readTeacherClass(cls.id);
   if(!atExportView()) return;
   const allCourses = AC.length ? AC : await getAll('courses');
   const allWords   = AW.length ? AW : await getAll('words');
@@ -5352,7 +5404,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
     dateHeaders.push(d.toISOString().slice(0,10));
   }
   // get all unique classes across all students
-  const allClassIds=superView?[...new Set(students.flatMap(s=>s.classes||[]))]:[cls.id];
+  const allClassIds=[cls.id];
   // get all courses across all classes
   const exportCourses=allCourses.filter(c=>
     allClassIds.some(cid=>Array.isArray(c.classIds)?c.classIds.includes(cid):c.classId===cid)
@@ -5365,7 +5417,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
     const u=allUsers.find(x=>x.id===s.id)||{};
     const dp=u.daily_progress||{};
     const known=u.known||{};
-    const stuClasses=superView?(s.classes||[]):[cls.id];
+    const stuClasses=[cls.id];
     const classLabel=stuClasses.map(cid=>{
       const c=ALL_CLASSES.find(x=>x.id===cid);return c?(c.displayName||c.level+c.grade):'?';
     }).join('/');
@@ -5374,7 +5426,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
       // check class-specific key first, then fall back to date-only key
       let best=null;
       for(const cid of stuClasses){
-        const d=dp[cid+'_'+ds]||(superView?dp[ds]:null);
+        const d=dp[cid+'_'+ds];
         if(!best||d?.quizDone) best=d;
       }
       if(!best||(!best.quizDone&&!best.studyDone&&!best.doneIds?.length)) return '—';
@@ -5392,7 +5444,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
     const row=[s.id,s.name||'',classLabel,u.score||0,Object.keys(known).length,...dayVals,...courseVals];
     rows.push(row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','));
   });
-  saveGradeCsv(rows,'成績匯出_'+(superView?'':cls.id+'_')+todayStr()+'.csv');
+  saveGradeCsv(rows,'成績匯出_'+cls.id+'_'+todayStr()+'.csv');
 }
 function saveGradeCsv(rows,filename){
   const blob=new Blob(['\uFEFF'+rows.join('\n')],{type:'text/csv;charset=utf-8'});

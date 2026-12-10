@@ -1170,6 +1170,60 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
+  await step('主管 CSV：跨班分列，0% 和未記錄分開，日期舊資料不猜班',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], home='國中-國一', second='高中-高三';
+      window.__actualCsvNow=Date.now;Date.now=()=>Date.parse('2026-12-31T16:30:00Z');
+      db.vm_classes[second]={level:'高中',grade:'高三'};
+      db.vm_accounts.bhcs09001={role:'student',name:'合成跨班',classes:[second,home,second]};
+      db.vm_accounts.bhcs09002={role:'student',name:'合成未分班',classes:[]};
+      db.vm_users.bhcs09001={score:85,known:{w0:true,wCsv:true},daily_progress:{
+        [home+'_2027-01-01']:{quizDone:true,finalPct:0},
+        [second+'_2027-01-01']:{quizDone:true},
+        '2026-12-31':{quizDone:true,finalPct:99},
+        [home+'_2026-12-30']:{studyDone:true},
+        [second+'_2026-12-30']:{doneIds:['wCsv']}
+      }};
+      db.vm_bundles._index.c=90;
+      db.vm_bundles._index.w.csvC=90;
+      db.vm_bundles.courses.ver=90;
+      db.vm_bundles.courses.items.csvC={name:'合成高三課程',classIds:[second]};
+      db.vm_bundles.w_csvC={cid:'csvC',ver:90,words:{wCsv:{cid:'csvC',en:'csvword',zh:'合成'}}};
+    });
+    await login('admin','adminpw');await waitScreen('s-admin');
+    await go('students');
+    const button=page.getByRole('button',{name:'匯出成績 CSV',exact:true});
+    const exportReport=async()=>{
+      nextPrompt='3';
+      const event=page.waitForEvent('download');
+      await button.click();
+      const download=await event;nextPrompt=null;
+      return fs.readFileSync(await download.path(),'utf8').replace(/^\uFEFF/,'');
+    };
+    const before=structuredClone((await S()).vm_users);
+    const first=await exportReport();
+    const list=first.split('\n').filter(l=>l.startsWith('"bhcs09001"'));
+    assert.equal(list.length,2,'班籍去重，跨班各一列');
+    assert.match(first.split('\n')[0],/"帳號積分（跨班勿加總）","帳號已學單字（跨班勿加總）"/);
+    assert.match(first.split('\n')[0],/"2026-12-31 完成狀態","2026-12-31 答對率","2027-01-01 完成狀態","2027-01-01 答對率"/);
+    assert.match(list.find(l=>l.includes('"國中-國一"')),/"已背完，待測驗","","舊紀錄未標班級","","已完成","0%","8%",""$/);
+    assert.match(list.find(l=>l.includes('"高中-高三"')),/"已有部分進度","","舊紀錄未標班級","","已完成","未記錄","","100%"$/);
+    assert.match(first.split('\n').find(l=>l.startsWith('"bhcs09002"')),/"未分班","","0","0"/);
+    assert.doesNotMatch(first,/99%/);
+    await page.evaluate(()=>window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcs09001.classes=['國中-國一','高中-高三']);
+    assert.equal(await exportReport(),first,'班籍順序不影響匯出');
+    assert.deepEqual((await S()).vm_users,before,'主管匯出不寫入學習紀錄');
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      Date.now=window.__actualCsvNow;delete window.__actualCsvNow;
+      delete db.vm_classes['高中-高三'];delete db.vm_accounts.bhcs09001;delete db.vm_accounts.bhcs09002;delete db.vm_users.bhcs09001;
+      db.vm_bundles._index.c=91;db.vm_bundles.courses.ver=91;
+      delete db.vm_bundles._index.w.csvC;delete db.vm_bundles.courses.items.csvC;delete db.vm_bundles.w_csvC;
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
   await step('隔離下移出本班：名冊與排名同步，排名失敗時名冊不變',async()=>{
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(()=>{
