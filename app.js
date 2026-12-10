@@ -4039,15 +4039,29 @@ window.openAddStudents=function(){
   const cid=rosterClass();
   if(!cid){ alert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
   const cls=ALL_CLASSES.find(c=>c.id===cid);
-  modalShell(`<div class="bold mb8" style="font-size:16px">新增學生到「${esc(classLabel(cls))}」</div>
-    <label>學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
-    <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇" style="width:100%;font-family:inherit;font-size:14px;padding:8px;border:1px solid var(--border);border-radius:8px"></textarea>
-    <label>初始密碼</label>
-    <label style="display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0"><input type="radio" name="roster-pw" value="random" checked/> 每人一組隨機密碼（建立後顯示一次，請抄下或匯出）</label>
-    <label style="display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0"><input type="radio" name="roster-pw" value="same"/> 全部用同一組：<input id="roster-pass" type="text" autocomplete="off" placeholder="至少 ${PASS_MIN} 碼" class="mb0" style="flex:1"/></label>
-    <div class="text-muted" style="font-size:12px;margin:6px 0 12px">學生登入後可以在「我的 → 修改密碼」自己改。系統不會保存密碼。</div>
-    <div class="flex gap8"><button class="btn btn-p" style="flex:1" id="roster-go" onclick="submitAddStudents()">建立帳號</button><button class="btn" style="flex:1" onclick="this.closest('.vm-modal').remove()">取消</button></div>
-    <div id="roster-msg" style="margin-top:8px;font-size:13px"></div>`);
+  const modal=modalShell(`<div class="bold mb8" style="font-size:16px">新增學生到「${esc(classLabel(cls))}」</div>
+    <label for="roster-names">學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
+    <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇"></textarea>
+    <fieldset class="roster-password-options">
+      <legend>初始密碼</legend>
+      <label class="roster-password-option"><input type="radio" name="roster-pw" value="random" checked/><span>每人一組隨機密碼 <small>建立後顯示一次，可以下載。</small></span></label>
+      <label class="roster-password-option"><input type="radio" name="roster-pw" value="same" aria-controls="roster-shared-password"/><span>全部用同一組密碼</span></label>
+    </fieldset>
+    <div id="roster-shared-password" class="roster-shared-password" hidden>
+      <label for="roster-pass">共用初始密碼</label>
+      <input id="roster-pass" type="password" autocomplete="new-password" minlength="${PASS_MIN}" aria-describedby="roster-pass-help" placeholder="至少 ${PASS_MIN} 碼" disabled/>
+      <p id="roster-pass-help" class="text-muted">請用臨時密碼，學生登入後可到「我的 → 修改密碼」。</p>
+    </div>
+    <div class="flex gap8"><button type="button" class="btn btn-p" style="flex:1" id="roster-go" onclick="submitAddStudents()">建立帳號</button><button type="button" class="btn" style="flex:1" onclick="this.closest('.vm-modal').remove()">取消</button></div>
+    <div id="roster-msg" role="status" class="mt8 text-sm"></div>`);
+  modal.classList.add('vm-roster-enroll');
+  const field=modal.querySelector('#roster-shared-password'), pass=modal.querySelector('#roster-pass');
+  modal.querySelectorAll('input[name=roster-pw]').forEach(radio=>radio.addEventListener('change',()=>{
+    const shared=radio.value==='same';
+    field.hidden=!shared;
+    pass.disabled=!shared;
+    if(shared) pass.focus();
+  }));
 };
 window.submitAddStudents=async function(){
   const cid=rosterClass(), modal=document.querySelector('.vm-modal'), msg=document.getElementById('roster-msg');
@@ -4057,7 +4071,7 @@ window.submitAddStudents=async function(){
   if(names.length>ROSTER_MAX){ say(`一次最多 ${ROSTER_MAX} 位，目前有 ${names.length} 位，請分次建立`); return; }
   const same=document.querySelector('input[name=roster-pw]:checked').value==='same';
   const samePass=document.getElementById('roster-pass').value;
-  if(same&&samePass.length<PASS_MIN){ say(`密碼至少 ${PASS_MIN} 碼`); return; }
+  if(same&&samePass.length<PASS_MIN){ say(`共用密碼至少 ${PASS_MIN} 碼`); modal.querySelector('#roster-pass').focus(); return; }
   document.getElementById('roster-go').disabled=true;
   say('檢查名單…','var(--muted)');
   try{
@@ -5761,7 +5775,7 @@ window.renderStudentList=async function(){
     else if(actionable) row.onclick=()=>{if(mine()) showStudentDetail(u,acctInfo);};
     rowsEl.appendChild(row);
   });
-  if(!all.length) rowsEl.insertAdjacentHTML('beforeend','<div class="atlas-empty"><h2>沒有符合條件的學生</h2><p>試著清除搜尋或篩選。還沒有學生的班級，可以用上方的「新增學生」。</p></div>');
+  if(!all.length) rowsEl.insertAdjacentHTML('beforeend','<div class="atlas-empty"><h2>沒有符合條件的學生</h2><p>試著清除搜尋或篩選。還沒有學生的班級，可以用上方的「新增學生／批次貼上」。</p></div>');
   }catch{
     if(!mine()) return;
     list.innerHTML='<div class="atlas-empty" role="status"><h2>無法確認這個班的名單或進度</h2><p>這次不顯示先前的名單，請重新讀取。</p> <button type="button" class="btn btn-sm" onclick="renderStudentList()">重新讀取</button></div>';
