@@ -526,3 +526,18 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 .vm-roster-enroll .roster-shared-password[hidden]{display:none}
 .vm-roster-enroll .roster-shared-password input{display:block;width:100%;min-height:44px;margin-bottom:5px;font-size:16px}
 .vm-roster-enroll textarea{font-size:16px;resize:vertical}
+
+/* File import: keep editable pairs and the destination visible on small screens. */
+#vm-file-panel { padding:16px; }
+#vm-file-panel h2, #at-import > h2 { margin:0 0 8px;font-size:1.12rem; }
+#vm-file-panel p { margin:8px 0; }
+#vm-file-panel [hidden] { display:none !important; }
+#vm-file-input { width:100%; max-width:100%; min-height:44px; }
+#vm-file-rows { max-height:min(55vh,560px);overflow:auto;padding:4px 5px; }
+.vm-import-row { min-width:0; margin:5px 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px; }
+.vm-import-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+.vm-import-fields :is(input,select) { min-width:0;width:100%; }
+.vm-import-include { display:flex;align-items:center;gap:8px;min-height:44px; }
+.vm-import-include input[type=checkbox] { width:20px;height:20px;margin:0; }
+#vm-file-commit { width:100%;min-height:44px; }
+@media(max-width:540px){ .vm-import-fields {grid-template-columns:minmax(0,1fr);} }
