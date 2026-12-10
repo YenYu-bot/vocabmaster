@@ -31,15 +31,17 @@ async function getOne(col, id) {
 }
 async function setOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
+  const owner = CU;
   await setDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
-  if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
+  if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function updateOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
+  const owner = CU;
   await updateDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
-  if (col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
+  if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
 async function delOne(col, id) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, null);
@@ -203,33 +205,74 @@ async function flushBundles() {
 // ── 排名摘要 ──────────────────────────────────────────────────
 // 學生讀不到別人的 vm_users（完整學習紀錄），排名只看 vm_rank/{帳號} 這份摘要：
 // { name, score, classes, learned, done, updatedAt }。積分一變動就同步。
-function syncRank(id, score) {
-  if (!CU) return;
-  const ref = doc(db, C('rank'), id);
-  const p = (CU.role === 'student' && CU.id === id)
-    ? setDoc(ref, { name: CU.name || id, score, classes: CU.classes || [],
-        learned: Object.keys(CU_DATA?.known || {}).length, done: (CU_DATA?.completed_courses || []).length, updatedAt: Date.now() })
-    : updateDoc(ref, { score, updatedAt: Date.now() });   // 老師改學生資料：只動分數，摘要還沒建就略過
-  p.catch(() => {});
-  clearRankCache();
-}
 const SCHOOL_RANK_LIMIT = 30;
+const RANK_TTL_MS = 60_000;
 const rankReads = new Map();
-function clearRankCache() { rankReads.clear(); }
+let pendingOwnRank = null;
+function clearRankCache() { rankReads.clear(); pendingOwnRank = null; }
 function rankClasses(student) { return [...new Set(student.classes || [])].sort(); }
 function rankKey(mode, student) { return JSON.stringify([student.id, mode, rankClasses(student)]); }
+function rankFresh(entry) { return entry && Date.now() - entry.at < RANK_TTL_MS; }
+function rankSort(rows) { return rows.sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id)); }
+function syncRank(id, score) {
+  const owner = CU;
+  if (!owner) return;
+  const ref = doc(db, C('rank'), id);
+  if (owner.role !== 'student' || owner.id !== id) {
+    updateDoc(ref, { score, updatedAt: Date.now() }).catch(() => {});
+    clearRankCache();
+    return;
+  }
+
+  const classKey = rankKey('class',owner), schoolKey = rankKey('school',owner);
+  const data = { name:owner.name || id, score, classes:[...(owner.classes || [])],
+    learned:Object.keys(CU_DATA?.known || {}).length, done:(CU_DATA?.completed_courses || []).length, updatedAt:Date.now() };
+  // 全校前 30 的邊界可能改變；不推算，也不從首頁背景讀取。
+  rankReads.delete(schoolKey);
+  const write = { owner, classKey, settled:null };
+  pendingOwnRank = write;
+  const settle = (saved) => {
+    if (CU !== owner || pendingOwnRank !== write) return;
+    pendingOwnRank = null;
+    if (!saved || rankKey('class',owner) !== classKey) {
+      rankReads.delete(classKey);
+      return;
+    }
+    const cached = rankReads.get(classKey);
+    if (!rankFresh(cached) || !data.classes.length) return;
+    // 只在伺服器確認摘要後更新自己，不延長同班同學資料的有效期。
+    cached.promise = cached.promise.then(rows => rankSort([...rows.filter(row=>row.id!==id), {...data,id}]));
+    const patched = cached.promise;
+    patched.catch(() => { if (rankReads.get(classKey)?.promise === patched) rankReads.delete(classKey); });
+    if (!document.getElementById('s-student').classList.contains('active')) return;
+    if (_stuTab === 'home') renderHomeRank(owner);
+    if (_stuTab === 'rank' && rankMode === 'class') renderRank();
+  };
+  write.settled = setDoc(ref, data).then(() => settle(true), () => settle(false));
+}
 async function getRankDocs(mode, student) {
   const classes = rankClasses(student), key = rankKey(mode,student);
   const cached = rankReads.get(key);
-  if (cached && Date.now() - cached.at < 60000) return cached.promise;
+  if (rankFresh(cached)) return cached.promise;
+  const write = pendingOwnRank;
+  if (write?.owner === student) {
+    // 無快取才等寫入，避免查詢讀到 SDK 尚未確認的本機分數。
+    await write.settled;
+    if (CU !== student) return [];
+    return getRankDocs(mode,student);
+  }
   const ranks = collection(db, C('rank'));
   const lookups = mode === 'school'
     ? [query(ranks, orderBy('score', 'desc'), limit(SCHOOL_RANK_LIMIT))]
     : classes.map(cid => query(ranks, where('classes', 'array-contains', cid)));
   const promise = Promise.all(lookups.map(q => getDocs(q))).then(snaps => {
     const rows = new Map();
-    for (const snap of snaps) for (const d of snap.docs) rows.set(d.id, {...d.data(), id:d.id});
-    return [...rows.values()].sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id));
+    for (const snap of snaps) for (const d of snap.docs) {
+      // 查詢先送出、寫入後開始時，SDK 仍可能在查詢快照疊入本機變更。
+      if (d.id === student.id && d.metadata?.hasPendingWrites) continue;
+      rows.set(d.id, {...d.data(), id:d.id});
+    }
+    return rankSort([...rows.values()]);
   });
   rankReads.set(key, {at:Date.now(), promise});
   promise.catch(() => { if (rankReads.get(key)?.promise === promise) rankReads.delete(key); });
@@ -456,6 +499,7 @@ async function enterApp(user) {
       showErr(err, '這個帳號無法使用 VocabMaster，請聯絡老師');
       return;
     }
+    clearRankCache();
     CU = account;
     if (CU.role === 'student') {
       CU_DATA = await getOne('users', CU.id);
@@ -1059,16 +1103,22 @@ async function refreshHome() {
   document.getElementById('h-week').textContent=weekDoneDays(u);
   document.getElementById('stu-score').textContent=u.score||0;
   renderMultiClassTasks(); renderCL();
-  const student=CU;
+  return renderHomeRank(CU);
+}
+
+let homeRankVersion=0;
+async function renderHomeRank(student) {
+  const version=++homeRankVersion;
+  const stillHere=()=>CU===student && _stuTab==='home' && version===homeRankVersion;
   document.getElementById('h-rank').textContent='-';
   document.getElementById('h-rank-of').textContent='查詢中';
   try{
     const mates=await getRankDocs('class',student);
-    if(CU!==student || _stuTab!=='home') return;
+    if(!stillHere()) return;
     const ri=mates.findIndex(x=>x.id===student.id);
     document.getElementById('h-rank').textContent=ri>=0?ri+1:'-';
     document.getElementById('h-rank-of').textContent=mates.length?'共 '+mates.length+' 人':'';
-  }catch(e){ if(CU===student && _stuTab==='home'){ document.getElementById('h-rank').textContent='-'; document.getElementById('h-rank-of').textContent='暫無法查詢'; } }
+  }catch(e){ if(stillHere()){ document.getElementById('h-rank').textContent='-'; document.getElementById('h-rank-of').textContent='暫無法查詢'; } }
 }
 
 function renderReviewSchedule(){
@@ -2985,7 +3035,7 @@ async function renderRank(){
     const scope=document.getElementById('rank-scope');
     scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的名次請見班級排名。';
     const cachedClass=rankReads.get(rankKey('class',student));
-    if(cachedClass && Date.now()-cachedClass.at<60000){
+    if(rankFresh(cachedClass)){
       const classmates=await cachedClass.promise.catch(()=>[]);
       if(stillHere()){
         const pos=classmates.findIndex(u=>u.id===student.id);
