@@ -4329,23 +4329,31 @@ async function renderClassList(){
   });
 }
 
+const validDailyWordCount=n=>Number.isInteger(n)&&n>=1&&n<=30;
+const dailyWordCountError='每日新單字請填 1～30 的整數。';
+const canEditDailySettings=(owner,cid)=>!!cid&&CU===owner&&owner?.role==='admin'
+  &&(isSuper()||owner.assignedClasses?.includes(cid));
+
 window.editClassThreshold=async function(cid){
-  const s=await getOne('class_settings',cid)||{};
+  const owner=CU;
+  if(!canEditDailySettings(owner,cid)) return;
+  let s;
+  try{s=await getOne('class_settings',cid)||{};}
+  catch{if(CU===owner) alert('無法讀取班級設定，請再試一次。');return;}
+  if(!canEditDailySettings(owner,cid)||ADMIN_TAB!=='classes') return;
   const cls=ALL_CLASSES.find(c=>c.id===cid);
   const label=cls?(cls.displayName||cls.level+' '+cls.grade):cid;
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px">
-    <div class="bold mb8">🎓 ${label} 升級門檻設定</div>
+    <div class="bold mb8">🎓 ${esc(label)} 升級門檻設定</div>
     <div class="text-muted mb12" style="font-size:13px">設為 0 表示不設此條件</div>
     <label>課程完成率門檻（%）</label>
     <input type="number" id="tc-completion" min="0" max="100" value="${s.upgradeCompletion||0}" class="mb8"/>
     <label>測驗平均正確率門檻（%）</label>
     <input type="number" id="tc-accuracy" min="0" max="100" value="${s.upgradeAccuracy||0}" class="mb8"/>
-    <label>每日新單字數量</label>
-    <select id="tc-new-per-day" class="mb8">
-      ${[10,15,20,25,30].map(n=>`<option value="${n}" ${(s.newWordsPerDay||20)===n?'selected':''}>${n} 個</option>`).join('')}
-    </select>
+    <label for="tc-new-per-day">每日新單字數量（1～30 個）</label>
+    <input type="number" id="tc-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="${esc(s.newWordsPerDay??20)}" class="mb8" aria-describedby="tc-msg"/>
     <label>每日測驗題數（0 = 等於新單字數）</label>
     <select id="tc-quiz-count" class="mb8">
       ${[0,10,15,20,30,40,50].map(n=>`<option value="${n}" ${(s.quizCount||0)===n?'selected':''}>${n===0?'等於新單字數':n+' 題'}</option>`).join('')}
@@ -4354,32 +4362,36 @@ window.editClassThreshold=async function(cid){
       <button class="btn btn-p" style="flex:1" onclick="saveClassThreshold('${cid}',this)">儲存</button>
       <button class="btn" style="flex:1" onclick="this.closest('[style*=fixed]').remove()">取消</button>
     </div>
-    <div id="tc-msg" style="margin-top:8px;font-size:13px"></div>
+    <div id="tc-msg" role="status" style="margin-top:8px;font-size:13px"></div>
   </div>`;
   document.body.appendChild(modal);
 };
 
 window.saveClassThreshold=async function(cid,btn){
-  const modal=btn.closest('[style*=fixed]');
+  const owner=CU, modal=btn.closest('[style*=fixed]');
+  if(!canEditDailySettings(owner,cid)||!modal||btn.disabled) return;
   const completion=parseInt(modal.querySelector('#tc-completion').value)||0;
   const accuracy=parseInt(modal.querySelector('#tc-accuracy').value)||0;
-  const newPerDay=parseInt(modal.querySelector('#tc-new-per-day').value)||20;
+  const input=modal.querySelector('#tc-new-per-day'), newPerDay=input.valueAsNumber;
   const quizCount=parseInt(modal.querySelector('#tc-quiz-count').value)||0;
   const msg=modal.querySelector('#tc-msg');
-  msg.style.color='var(--muted)';msg.textContent='儲存中...';
+  if(!validDailyWordCount(newPerDay)){msg.style.color='var(--danger)';msg.textContent=dailyWordCountError;input.focus();return;}
+  btn.disabled=true;
+  msg.style.color='var(--muted)';msg.textContent='儲存中…';
   try{
-    const existing=await getOne('class_settings',cid)||{};
-    await setOne('class_settings',cid,{...existing,upgradeCompletion:completion,upgradeAccuracy:accuracy,newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount});
+    await setDoc(doc(db,C('class_settings'),cid),{upgradeCompletion:completion,upgradeAccuracy:accuracy,
+      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount},{merge:true});
+    if(!canEditDailySettings(owner,cid)||!modal.isConnected) return;
     // update APP_SETTINGS if this is current class
     if(CURRENT_CLASS?.id===cid){
       APP_SETTINGS.upgradeCompletion=completion;
       APP_SETTINGS.upgradeAccuracy=accuracy;
-      APP_SETTINGS.newWordsPerDay=newPerDay;
+      APP_SETTINGS.newWordsPerDay=newPerDay;APP_SETTINGS.dailyLimit=newPerDay;
       APP_SETTINGS.quizCount=quizCount;
     }
     msg.style.color='var(--success)';msg.textContent='✓ 已儲存！';
     setTimeout(()=>modal.remove(),800);
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='失敗：'+e.message;}
+  }catch(e){msg.style.color='var(--danger)';msg.textContent='沒有儲存，請再試一次。';btn.disabled=false;}
 };
 
 window.editClassName=async function(cid,currentName){
@@ -6033,46 +6045,81 @@ async function showStudentDetail(u,account){
 }
 
 // ── settings (admin) ──────────────────────────────────────────
-window.loadSettings=async function(){
-  const cid=CURRENT_CLASS?.id;
-  const s=cid?await getOne('class_settings',cid):null;
-  const sel=document.getElementById('setting-new-per-day');
-  const sd=document.getElementById('setting-start-date');
-  const qc=document.getElementById('setting-quiz-count');
-  const uc=document.getElementById('setting-upgrade-completion');
-  const ua=document.getElementById('setting-upgrade-accuracy');
-  const rc=document.getElementById('setting-review-cap');
-  if(s){
-    if(sel)sel.value=s.newWordsPerDay||20;
-    if(sd)sd.value=s.startDate||todayStr();
-    if(qc)qc.value=s.quizCount||0;
-    if(uc)uc.value=s.upgradeCompletion||0;
-    if(ua)ua.value=s.upgradeAccuracy||0;
-    if(rc)rc.value=(s.reviewCap===undefined?20:s.reviewCap);
-  } else {
-    if(sel)sel.value=20;if(sd)sd.value=todayStr();
-    if(qc)qc.value=0;if(uc)uc.value=0;if(ua)ua.value=0;if(rc)rc.value=20;
-  }
+let dailySettingsView=null;
+const dailySettingsButtons=()=>document.querySelectorAll('[data-save-daily-settings]');
+const extraDailySettingsInputs={
+  startDate:'setting-start-date',
+  quizCount:'setting-quiz-count',
+  upgradeCompletion:'setting-upgrade-completion',
+  upgradeAccuracy:'setting-upgrade-accuracy',
+  reviewCap:'setting-review-cap',
+};
+function readExtraDailySettingsInputs(){
+  return Object.fromEntries(Object.entries(extraDailySettingsInputs).map(([key,id])=>[key,document.getElementById(id).value]));
+}
+const currentDailySettings=view=>dailySettingsView===view&&ADMIN_TAB==='settings'
+  &&CURRENT_CLASS?.id===view.cid&&canEditDailySettings(view.owner,view.cid);
+function showDailySettingsMessage(text,tone='muted'){
+  const msg=document.getElementById('settings-msg');
+  msg.textContent=text;msg.style.color='var(--'+tone+')';
+}
+function refreshSettingsDayInfo(){
   const dayIdx=Math.max(0,Math.floor((new Date(todayStr())-new Date(APP_SETTINGS.startDate||todayStr()))/86400000));
   const perDay=APP_SETTINGS.newWordsPerDay||20;
   const infoEl=document.getElementById('settings-day-info');
   if(infoEl)infoEl.textContent=`目前第 ${dayIdx+1} 天，今日為第 ${dayIdx*perDay+1}～${(dayIdx+1)*perDay} 個單字${CURRENT_CLASS?' ('+CURRENT_CLASS.level+' '+CURRENT_CLASS.grade+')':''}`;
+}
+window.loadSettings=async function(){
+  const owner=CU,cid=CURRENT_CLASS?.id,view={owner,cid,ready:false,busy:false};
+  dailySettingsView=view;
+  dailySettingsButtons().forEach(b=>b.disabled=true);
+  if(!canEditDailySettings(owner,cid)){showDailySettingsMessage('請先選擇你負責的班級。');return;}
+  showDailySettingsMessage('正在讀取這個班的設定…');
+  let s;
+  try{s=await getOne('class_settings',cid)||{};}
+  catch{if(currentDailySettings(view)) showDailySettingsMessage('無法讀取班級設定，請重新開啟每日任務。','danger');return;}
+  if(!currentDailySettings(view)) return;
+  document.getElementById('setting-new-per-day').value=s.newWordsPerDay??20;
+  document.getElementById('setting-start-date').value=s.startDate||todayStr();
+  document.getElementById('setting-quiz-count').value=s.quizCount||0;
+  document.getElementById('setting-upgrade-completion').value=s.upgradeCompletion||0;
+  document.getElementById('setting-upgrade-accuracy').value=s.upgradeAccuracy||0;
+  document.getElementById('setting-review-cap').value=s.reviewCap??20;
+  view.extraInputs=readExtraDailySettingsInputs();
+  view.needsStartDate=!s.startDate;
+  view.ready=true;
+  dailySettingsButtons().forEach(b=>b.disabled=false);
+  showDailySettingsMessage('');
+  refreshSettingsDayInfo();
   renderTodayPlanPreview();renderManualWordPicker();
 };
 window.saveSettings=async function(){
-  const perDay=parseInt(document.getElementById('setting-new-per-day').value);
-  const startDate=document.getElementById('setting-start-date').value||todayStr();
-  const quizCount=parseInt(document.getElementById('setting-quiz-count')?.value||'0');
-  const upgradeCompletion=parseInt(document.getElementById('setting-upgrade-completion')?.value||'0');
-  const upgradeAccuracy=parseInt(document.getElementById('setting-upgrade-accuracy')?.value||'0');
-  const reviewCap=parseInt(document.getElementById('setting-review-cap')?.value??'20');
-  const cid=CURRENT_CLASS?.id||'global';
-  const settingsData={newWordsPerDay:perDay,startDate,dailyLimit:perDay,quizCount,upgradeCompletion,upgradeAccuracy,reviewCap};
-  await setOne('class_settings',cid,settingsData);
-  APP_SETTINGS.newWordsPerDay=perDay;APP_SETTINGS.dailyLimit=perDay;APP_SETTINGS.startDate=startDate;
-  APP_SETTINGS.quizCount=quizCount;APP_SETTINGS.upgradeCompletion=upgradeCompletion;APP_SETTINGS.upgradeAccuracy=upgradeAccuracy;APP_SETTINGS.reviewCap=reviewCap;
-  const msg=document.getElementById('settings-msg');msg.style.color='var(--success)';msg.textContent='✓ 設定已儲存！';
-  setTimeout(()=>{msg.textContent='';renderTodayPlanPreview();},1500);
+  const view=dailySettingsView;
+  if(!view?.ready||view.busy||!currentDailySettings(view)) return;
+  const input=document.getElementById('setting-new-per-day'), perDay=input.valueAsNumber;
+  if(!validDailyWordCount(perDay)){showDailySettingsMessage(dailyWordCountError,'danger');input.focus();return;}
+  const extra=readExtraDailySettingsInputs();
+  const settingsData={newWordsPerDay:perDay,dailyLimit:perDay};
+  for(const [key,value] of Object.entries(extra)){
+    if(value===view.extraInputs[key] && !(key==='startDate'&&view.needsStartDate)) continue;
+    settingsData[key]=key==='startDate'?(value||todayStr()):Number(value);
+  }
+  view.busy=true;
+  dailySettingsButtons().forEach(b=>b.disabled=true);
+  showDailySettingsMessage('正在儲存班級設定…');
+  try {
+    await setDoc(doc(db,C('class_settings'),view.cid),settingsData,{merge:true});
+    if(!currentDailySettings(view)) return;
+    Object.assign(APP_SETTINGS,settingsData);
+    view.extraInputs=extra;view.needsStartDate=false;
+    showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個。','success');
+    refreshSettingsDayInfo();renderTodayPlanPreview();
+  } catch {
+    if(currentDailySettings(view)) showDailySettingsMessage('沒有儲存，請再試一次。','danger');
+  } finally {
+    view.busy=false;
+    if(currentDailySettings(view)) dailySettingsButtons().forEach(b=>b.disabled=false);
+  }
 };
 function renderTodayPlanPreview(){
   const el=document.getElementById('today-plan-preview');if(!el)return;

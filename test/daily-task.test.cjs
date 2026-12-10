@@ -70,6 +70,16 @@ test('progress-based assignment honors manual plan, never backfills gaps, and si
     {ids:plan.slice(0,75),exhausted:false});
 });
 
+test('automatic daily quantities 1, 17 and 30 do not override a manual selection', async () => {
+  const { progressNewWords } = await task;
+  const bank = Array.from({length:40}, (_,i)=>({id:'w'+i,cid:'a',en:'word'+i}));
+  for (const n of [1,17,30]) {
+    assert.equal(progressNewWords({newWordsPerDay:n},courses,bank,{}).ids.length,n);
+  }
+  assert.deepEqual(progressNewWords({newWordsPerDay:1,todayPlan:{wordIds:['w1','w2','w3']}},courses,bank,{}).ids,
+    ['w1','w2','w3']);
+});
+
 test('the app imports the current stamped module and index.html pins the current app', () => {
   const root = path.join(__dirname, '..');
   const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');

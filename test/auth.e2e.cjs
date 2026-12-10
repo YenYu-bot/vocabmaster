@@ -733,6 +733,64 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal((await rankReads()).length,rankBefore);
     assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []);
   });
+  await step('老師設定本班每日新字 1～30；其他班、複習及手動指定不變', async () => {
+    const cls='國中-國一', other='國中-國二';
+    const original=await page.evaluate(({cls,other})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], day=window.__vmTest.todayStr(), key=cls+'_'+day;
+      const old={settings:structuredClone(db.vm_class_settings[cls]),other:db.vm_class_settings[other]||null,
+        flag:db.vm_settings.class_progress_rollout||null,key,manual:db.vm_daily_plan?.[key]||null};
+      (db.vm_daily_plan??={})[key]={wordIds:['w0','w2']};
+      db.vm_class_settings[cls].futureField='keep';
+      db.vm_class_settings[other]={newWordsPerDay:19,dailyLimit:19};
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      return old;
+    },{cls,other});
+    await page.setViewportSize({width:390,height:844});
+    await go('settings');
+    const input=page.getByLabel('每日新單字數量',{exact:true});
+    const save=page.locator('[data-save-daily-settings]').first();
+    await page.waitForFunction(()=>!document.querySelector('[data-save-daily-settings]').disabled);
+    assert.equal(await input.inputValue(),'5');
+    for(const bad of ['0','31','2.5','']){
+      await input.fill(bad); await save.click();
+      await page.locator('#settings-msg').getByText('每日新單字請填 1～30 的整數。').waitFor();
+      assert.equal((await S()).vm_class_settings[cls].newWordsPerDay,5);
+    }
+    for(const n of [1,17,30]){
+      await input.fill(String(n));await save.click();
+      await page.locator('#settings-msg').getByText('已儲存。每日新單字 '+n+' 個。',{exact:true}).waitFor();
+      const db=await S(), c=db.vm_class_settings[cls];
+      assert.equal(c.newWordsPerDay,n);assert.equal(c.dailyLimit,n);
+      assert.equal(c.reviewCap,20);assert.equal(c.startDate,original.settings.startDate);
+      assert.equal(c.futureField,'keep');assert.equal(db.vm_class_settings[other].newWordsPerDay,19);
+      assert.deepEqual(db.vm_daily_plan[original.key].wordIds,['w0','w2']);
+    }
+    await go('classes');
+    await page.locator('#class-list').getByRole('button',{name:'升級條件',exact:true}).click();
+    const modalInput=page.locator('#tc-new-per-day');
+    assert.equal(await modalInput.inputValue(),'30');
+    await modalInput.fill('31');
+    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('#tc-msg').getByText('每日新單字請填 1～30 的整數。').waitFor();
+    assert.equal((await S()).vm_class_settings[cls].newWordsPerDay,30);
+    await modalInput.fill('13');
+    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('#tc-msg').getByText(/已儲存/).waitFor();
+    assert.equal((await S()).vm_class_settings[cls].dailyLimit,13);
+    assert.equal((await S()).vm_class_settings[cls].futureField,'keep');
+    await modalInput.waitFor({state:'detached'});
+    await page.evaluate(cid=>window.editClassThreshold(cid),other);
+    assert.equal(await modalInput.count(),0);
+    // Remove only the synthetic fixture changes before the other workflows run.
+    await page.evaluate(({cls,other,original})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      db.vm_class_settings[cls]=original.settings;
+      if(original.manual) db.vm_daily_plan[original.key]=original.manual; else delete db.vm_daily_plan[original.key];
+      if(original.other) db.vm_class_settings[other]=original.other; else delete db.vm_class_settings[other];
+      if(original.flag) db.vm_settings.class_progress_rollout=original.flag; else delete db.vm_settings.class_progress_rollout;
+    },{cls,other,original});
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('老師工作台：只列負責班級；未同步、已背完、0% 已完成與無任務分開', async () => {
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(()=>{
