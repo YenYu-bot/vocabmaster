@@ -32,6 +32,17 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
+    if (u.startsWith('https://vm.test/modules/vocab-file-readers.js') && !process.env.VM_PRIVATE_IMPORT_FILES) return route.fulfill({
+      contentType:'application/javascript',body:`export async function readVocabularyFile(file) {
+        if(file.name==='no-answers.doc')return [{title:'合成學用版',rows:[{zh:'測試',en:'',source:'第 1 題'}]}];
+        return [{title:'Unit 1',rows:[{en:'orchard',zh:'果園',source:'第 1 題'},{en:'orchard',zh:'果園',source:'第 2 題'},{en:'kid / child',zh:'小孩',source:'第 3 題'}]}];
+      }`});
+    if (/^https:\/\/vm.test\/modules\/vocab-[a-z-]+\.js\?v=[0-9a-f]+$/.test(u)) return js('..'+new URL(u).pathname);
+    if (process.env.VM_PRIVATE_IMPORT_FILES&&u.startsWith('https://cdn.jsdelivr.net/npm/')){
+      const relative=u.replace('https://cdn.jsdelivr.net/npm/','').replace(/@(?:5\.4\.530|0\.1\.3)(?=\/)/,'');
+      const file=path.join(process.env.VM_PARSER_DEPS,relative);
+      if(fs.existsSync(file))return route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},path:file});
+    }
     if (u.startsWith('https://vm.test/styles.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8') });
     if (u.startsWith('https://vm.test/monsters/') && !u.endsWith('/slime.png')) {
       const file=path.join(__dirname,'..','monsters',new URL(u).pathname.split('/').pop());
@@ -92,6 +103,52 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.getByRole('status').filter({hasText:'帳號或密碼錯誤'}).first().waitFor();
     await page.setViewportSize({width:420,height:900});
   });
+  const testVocabularyFile = ()=> step('教材檔匯入：先預覽不寫入、待核對不送、重複略過', async()=>{
+    await login('admin','adminpw');await waitScreen('s-admin');
+    await go('import');
+    const original=(await S()).vm_bundles;
+    const file=page.locator('#vm-file-input'), commit=page.locator('#vm-file-commit');
+    if(process.env.VM_PRIVATE_IMPORT_FILES){
+      const copies=JSON.parse(process.env.VM_PRIVATE_IMPORT_FILES);
+      for(const sample of copies){
+        await file.setInputFiles(sample.path);
+        try{await page.locator('#vm-file-preview').waitFor({timeout:10000});}
+        catch(e){throw new Error(await page.locator('#vm-file-status').innerText()+' '+problems.join(' | '));}
+        assert.equal(await page.locator('#vm-file-lesson option').count(),sample.groups);
+        assert.equal(await page.locator('#vm-file-rows fieldset').count(),sample.first);
+        console.log(await page.locator('#vm-file-count').innerText());
+        assert.deepEqual((await S()).vm_bundles,original);
+      }
+    }else{
+      await page.setViewportSize({width:390,height:844});
+      await file.setInputFiles({name:'no-answers.doc',mimeType:'application/msword',buffer:Buffer.from('synthetic')});
+      await page.getByText(/本段沒有英文答案/).waitFor();
+      assert.ok(await commit.isDisabled());
+      await file.setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('synthetic')});
+      await page.locator('#vm-file-preview').waitFor();
+      assert.ok(await commit.isDisabled());
+      assert.deepEqual((await S()).vm_bundles,original);
+      await checkViewport();
+      await page.setViewportSize({width:1280,height:844});
+      await checkViewport();
+      await page.selectOption('#vm-file-course','c1');
+      await page.check('#vm-file-ack');
+      await commit.click();
+      await page.getByText('已新增 1 筆，略過重複 1 筆、意思衝突 0 筆。',{exact:true}).waitFor();
+      const after=(await S()).vm_bundles;
+      assert.deepEqual(Object.values(after.w_c1.words).filter(w=>w.en==='orchard').map(w=>w.zh),['果園']);
+      assert.ok(!Object.values(after.w_c1.words).some(w=>w.en.includes('kid')));
+      assert.equal(after.w_c1.ver,after._index.w.c1);
+      await page.check('#vm-file-ack');
+      assert.ok(await commit.isDisabled());
+      await go('courses');await go('import');
+      assert.ok(!await page.locator('#vm-file-preview').isVisible());
+
+    }
+    await page.setViewportSize({width:420,height:900});
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+  });
+  if(process.env.VM_PRIVATE_IMPORT_FILES){await testVocabularyFile();await browser.close();return;}
   await step('錯誤密碼顯示訊息且不進入', async () => {
     await login('admin', 'wrong');
     await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
@@ -1685,6 +1742,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.equal(require('../tools/stamp.cjs').stamp(html), html, '改過 app.js 或 styles.css 之後要執行 node tools/stamp.cjs');
   });
+  await testVocabularyFile();
   await browser.close();
   if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exit(1); }
   console.log('ALL PASS');

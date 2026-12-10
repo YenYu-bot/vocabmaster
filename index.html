@@ -7,8 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=629ecf1411">
-<script type="module" src="app.js?v=569988afa2"></script>
+<link rel="stylesheet" href="styles.css?v=5967d2a43b">
+<script type="module" src="app.js?v=5a2841406e"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -399,7 +399,26 @@
   </div>
 
   <div id="at-import" style="display:none">
-    <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>匯入單字</h1><p>先選擇要放入的課程，再貼上單字列表。</p></div></header>
+    <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>匯入單字</h1><p>選擇教用檔，核對結果後再匯入。也可以手動貼上。</p></div></header>
+    <section id="vm-file-panel" class="card mb12" aria-labelledby="vm-file-title">
+      <h2 id="vm-file-title">從 PDF 或 Word 選檔</h2>
+      <p>支援含中英文答案的 PDF、DOC、DOCX。辨識在這台裝置進行，不會上傳原檔。</p>
+      <label for="vm-file-input">選擇教用檔（最多 10 MB）</label>
+      <input id="vm-file-input" type="file" accept=".pdf,.doc,.docx"/>
+      <p id="vm-file-status" role="status"></p>
+      <div id="vm-file-preview" hidden>
+        <div class="vm-import-fields">
+          <label>來源課次或頁面<select id="vm-file-lesson"></select></label>
+          <label>匯入到哪個課程<select id="vm-file-course"></select></label>
+        </div>
+        <p>請核對可能擷取錯誤的 PDF 字形。只會匯入這一段勾選的單字，已存在的單字不會覆蓋。</p>
+        <div id="vm-file-rows"></div>
+        <p id="vm-file-count" role="status"></p>
+        <label class="vm-import-include"><input type="checkbox" id="vm-file-ack"/>我已核對中英文與目標課程</label>
+        <button type="button" class="btn btn-p" id="vm-file-commit" disabled>確認匯入這一段</button>
+      </div>
+    </section>
+    <h2>手動貼上單字</h2>
     <div class="notice notice-i mb12">支援三種格式：<br>① <b>豎線格式（推薦）</b>：apple | 蘋果 | n. | 例句 | 音標<br>② 逗號格式：apple, 蘋果, n.<br>③ 連續貼上：1gender n.[U] 性別2gap...</div>
     <label for="import-course">所屬課程</label>
     <div class="flex gap8 mb12">

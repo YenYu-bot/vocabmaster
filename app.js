@@ -1,3 +1,5 @@
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=f37d3a5532';
+import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=1825a3910e';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -60,6 +62,32 @@ async function delOne(col, id) {
 // 瀏覽器用 IndexedDB 存一份，版本相同就不重抓。學生只抓自己班級的課程。
 // 程式其他地方照舊呼叫 getAll／setOne／updateOne／delOne('words'|'courses')，由這一層轉換。
 const BUNDLED = ['words', 'courses'];
+async function saveVocabularyImport(cid,rows){
+  const owner=CU, currentClass=CURRENT_CLASS;
+  const canWrite=()=>owner?.role==='admin'&&owner===CU&&currentClass===CURRENT_CLASS&&ADMIN_TAB==='import'&&AC.some(c=>c.id===cid);
+  if(!canWrite())throw new Error('課程或帳號已切換');
+  const ids=rows.map(()=> 'wi'+crypto.randomUUID().replaceAll('-',''));
+  const job=(B.chain||Promise.resolve()).then(()=>runTransaction(db,async tx=>{
+    if(!canWrite())throw new Error('課程或帳號已切換');
+    const cr=bundleRef('courses'), wr=bundleRef('w_'+cid), ir=bundleRef('_index');
+    const cs=await tx.get(cr), ws=await tx.get(wr), ix=await tx.get(ir);
+    if(!canWrite()||!Object.hasOwn(cs.data()?.items||{},cid))throw new Error('找不到指定課程');
+    const plan=planVocabularyRows(rows,Object.values(ws.data()?.words||{}));
+    if(!plan.added.length)return plan;
+    const ver=Math.max(Date.now(),(ws.data()?.ver||0)+1,(ix.data()?.w?.[cid]||0)+1);
+    const words=Object.fromEntries(plan.added.map((r,i)=>[ids[i],{...r,cid,pos:'',ex:'',createdAt:Date.now()}]));
+    tx.set(wr,{cid,ver,words},{merge:true});
+    tx.set(ir,{w:{[cid]:ver}},{merge:true});
+    return {...plan,saved:Object.entries(words).map(([id,w])=>({...w,id}))};
+  }));
+  B.chain=job.catch(()=>{});
+  const result=await job;
+  if(result.saved&&owner===CU){
+    B.idx=null;B.idxAt=0;delete B.words[cid];delete B.wordVer[cid];
+    AW=[...AW,...result.saved];
+  }
+  return result;
+}
 const bundleRef = id => doc(db, C('bundles'), id);
 const B = { idx: null, idxAt: 0, idxLoading: null,
             courses: null, coursesVer: null,        // Map 課程id → 資料
@@ -641,6 +669,7 @@ window.logout = async function() {
 function resetSession() {
   closeTeacherWrongReport();
   cancelGradeExport();
+  vocabularyFileImport?.clear();
   clearTeacherClassRead();
   studentListRequest++;
   teacherTodayView=null; teacherTodaySwitching=null; document.getElementById('teacher-today-detail')?.close();
@@ -3105,6 +3134,7 @@ window.adminTab=function(t){
   if(teacherTodaySwitching) return;
   if(t==='accounts'&&!isSuper()) t='settings';
   if(ADMIN_TAB==='students'&&t!=='students') cancelGradeExport();
+  if(ADMIN_TAB==='import'&&t!=='import')vocabularyFileImport?.clear();
   ADMIN_TAB=t;
   const teacherToday=t==='today'&&!isSuper();
   document.getElementById('s-admin').classList.toggle('teacher-today-active',teacherToday);
@@ -3163,7 +3193,7 @@ window.setAdminClass = async function(cid, rerender = true) {
   if(!cls) return;
   const previous=CURRENT_CLASS;
   CURRENT_CLASS=cls;
-  if(previous!==cls){closeTeacherWrongReport();cancelGradeExport();clearTeacherClassRead();}
+  if(previous!==cls){vocabularyFileImport?.clear();closeTeacherWrongReport();cancelGradeExport();clearTeacherClassRead();}
   // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
   const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
   if (sel0) { sel0.value = cid; sel0.disabled = true; }
@@ -4529,7 +4559,11 @@ function updateFC(){
   AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name+(CURRENT_CLASS?'':' ('+( ALL_CLASSES.find(x=>x.id===c.classId)||{level:'?',grade:'?'}).level+')');sel.appendChild(o);});
   sel.value=cur;
 }
+let vocabularyFileImport;
 function updateIC(){
+  if(!vocabularyFileImport)vocabularyFileImport=bindVocabularyImport(document.getElementById('vm-file-panel'),
+    cid=>AW.filter(w=>w.cid===cid),saveVocabularyImport);
+  vocabularyFileImport.syncCourses(AC);
   const sel=document.getElementById('import-course');if(!sel)return;
   sel.innerHTML='';
   AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
