@@ -3323,7 +3323,10 @@ let teacherClassRead=null, studentListRequest=0;
 const teacherHistoryReads=new Map();
 const TEACHER_HISTORY_TTL=30_000, TEACHER_HISTORY_CACHE_MAX=32;
 let historyViewRequest=0;
-function clearTeacherClassRead(){ teacherClassRead=null; teacherHistoryReads.clear(); }
+let teacherExportCache=null, teacherExportGeneration=0;
+const TEACHER_EXPORT_TTL=30_000;
+function clearTeacherExports(){ teacherExportCache=null; teacherExportGeneration++; }
+function clearTeacherClassRead(){ teacherClassRead=null; teacherHistoryReads.clear(); clearTeacherExports(); }
 async function teacherUsesSummaries(){
   if(isSuper()) return false;
   const snap=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
@@ -3402,7 +3405,7 @@ async function readClassRoster(cid){
 function readTeacherClass(cid,{fresh=false}={}){
   const owner=CU;
   if(CURRENT_CLASS?.id!==cid || !canReadTeacherClass(owner,cid)) return Promise.reject(new Error('沒有這個班的讀取權限'));
-  if(fresh) teacherHistoryReads.clear();
+  if(fresh){ teacherHistoryReads.clear(); clearTeacherExports(); }
   const day=todayStr(), old=teacherClassRead;
   if(!fresh && old?.owner===owner && old.cid===cid && old.day===day && (!old.at || Date.now()-old.at<30000)) return old.promise;
   const entry={owner,cid,day,at:0};
@@ -5237,30 +5240,58 @@ window.showStudentList=function(){
   document.getElementById('student-list-view').style.display='block';
   document.getElementById('student-detail-view').style.display='none';
 };
+// 每次都向伺服器確認名冊與今天進度。只有同一班、同一名冊的過去日期能短暫重用。
+async function readTeacherExport(owner,cls,dates,day,current){
+  const list=(await readClassRoster(cls.id)).sort((a,b)=>a.id.localeCompare(b.id));
+  if(!current()) return null;
+  const rosterKey=JSON.stringify(list.map(a=>a.id)), keep=new Set(list.map(a=>a.id));
+  const old=teacherExportCache, prior=old?.owner===owner&&old.cls===cls&&old.day===day&&old.rosterKey===rosterKey?old.entries:new Map();
+  const entries=new Map([...prior].filter(([,x])=>Date.now()-x.at<TEACHER_EXPORT_TTL));
+  const misses=dates.filter(date=>date===day||!entries.has(date));
+  const rowsByDay=new Map([...entries].map(([date,x])=>[date,x.rows]));
+  for(let i=0;i<misses.length;i+=5){
+    if(!current()) return null;
+    const read=await Promise.all(misses.slice(i,i+5).map(async date=>{
+      const snap=await classSummaryRows(cls.id,date);
+      const rows=new Map(snap.docs.filter(d=>keep.has(d.id)).map(d=>[d.id,d.data()]));
+      return {date,rows,at:Date.now()};
+    }));
+    if(!current()) return null;
+    for(const {date,rows,at} of read){
+      rowsByDay.set(date,rows);
+      if(date!==day) entries.set(date,{rows,at});
+    }
+  }
+  // 任一天失敗或途中離開就不下載、不保存這次查到的片段。
+  if(!current()) return null;
+  teacherExportCache={owner,cls,day,rosterKey,entries};
+  return {list,byDay:dates.map(date=>rowsByDay.get(date))};
+}
+
 window.exportGrades=async function(){
   const days=parseInt(prompt('匯出近幾天的每日任務記錄？（預設14天）','14')||'14');
   if(isNaN(days)||days<1){alert('請輸入有效天數');return;}
   const owner=CU, cls=CURRENT_CLASS, superView=isSuper();
   if(!owner || (!superView && !canReadTeacherClass(owner,cls?.id))){alert('請先選一個你負責的班級。');return;}
   let accounts,allUsers;
+  const generation=teacherExportGeneration;
+  const atExportView=()=>CU===owner&&CURRENT_CLASS===cls&&ADMIN_TAB==='students'&&generation===teacherExportGeneration;
   try{
     if(!superView && await teacherUsesSummaries()){
+      if(!atExportView()||!canReadTeacherClass(owner,cls.id)) return;
       if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
-      const dates=summaryDays(days), list=await readClassRoster(cls.id), byDay=[];
-      for(let i=0;i<dates.length;i+=5){
-        if(CU!==owner||CURRENT_CLASS!==cls||ADMIN_TAB!=='students') return;
-        const snaps=await Promise.all(dates.slice(i,i+5).map(date=>classSummaryRows(cls.id,date)));
-        byDay.push(...snaps.map(snap=>new Map(snap.docs.map(d=>[d.id,d.data()]))));
-      }
-      if(CU!==owner||CURRENT_CLASS!==cls||ADMIN_TAB!=='students') return;
+      const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
+      const result=await readTeacherExport(owner,cls,dates,day,()=>atExportView()&&canReadTeacherClass(owner,cls.id));
+      if(!result||!atExportView()) return;
+      const {list,byDay}=result;
       const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
-      const values=list.sort((a,b)=>a.id.localeCompare(b.id)).map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap(m=>{const d=m.get(a.id);return [summaryLabel(d),summaryAccuracy(d)];})]);
-      saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+todayStr()+'.csv');
+      const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap(m=>{const d=m.get(a.id);return [summaryLabel(d),summaryAccuracy(d)];})]);
+      saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+day+'.csv');
       return;
     }
     if(superView) [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
     else ({accounts,users:allUsers}=await readTeacherClass(cls.id));
-  }catch{if(CU===owner && CURRENT_CLASS===cls) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');return;}
+  }catch{if(atExportView()) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');return;}
   const allCourses = AC.length ? AC : await getAll('courses');
   const allWords   = AW.length ? AW : await getAll('words');
   const students=accounts.filter(a=>a.role==='student').sort((a,b)=>a.id.localeCompare(b.id));
