@@ -220,6 +220,10 @@ export async function runTransaction(db, fn) {
 }
 
 export async function getDocsFromServer(r) {
+  if(F.serverListGate===r.col){
+    delete F.serverListGate;
+    await new Promise(resolve=>{F.releaseServerList=resolve;});
+  }
   if (F.serverListFailure === r.col) throw Object.assign(new Error("test: server unavailable"),{code:"unavailable"});
   return getDocs(r);
 }
