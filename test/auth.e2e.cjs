@@ -1527,7 +1527,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await field.fill('test-7836');
     await modal.getByRole('button',{name:'建立帳號'}).click();
     await modal.getByText(/已建立 2 個帳號/).waitFor();
-    const created=Object.values((await S()).vm_accounts).filter(a=>a.name.startsWith('合成共用'));
+    const created=Object.values((await S()).vm_accounts).filter(a=>a.name?.startsWith('合成共用'));
     assert.equal(created.length,2);
     assert.ok(created.every(a=>!('pass' in a)&&!('password' in a)));
     const authPasswords=await page.evaluate(emails=>emails.map(e=>window.__FAKE.users[e]?.pass),created.map(a=>a.authEmail));
