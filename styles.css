@@ -295,7 +295,7 @@ body:has(#s-admin.active.teacher-today-active){background:#f6f3ed}
 .tw button[aria-pressed=true]{font-weight:800;background:var(--tw-pale);border-color:#d9ddee}
 .tw-cover{background:var(--tw-blue);color:white;border-radius:20px;padding:17px}
 .tw-cover>p{color:#eef0fb;font-size:.87rem}.tw-cover h2{font-size:clamp(1.3rem,3vw,1.9rem);margin:4px 0 12px}
-.tw-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.tw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 12px}
 .tw-stats div{display:grid;gap:2px;border-left:1px solid #8d99b4;padding-left:9px}.tw-stats strong{font-size:1.48rem;font-variant-numeric:tabular-nums}.tw-stats span{font-size:.86rem;color:#eef0fb}.tw-meta{font-size:.85rem;margin-top:8px}
 .tw-roster-head,.tw-detail-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .tw-filters{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.tw-copy{margin-top:7px}.tw-list{margin-top:8px}
@@ -306,7 +306,7 @@ body:has(#s-admin.active.teacher-today-active){background:#f6f3ed}
 #teacher-today-detail::backdrop{background:#21283870}
 #teacher-today-detail h2{font-size:1.5rem;margin:4px 0}#teacher-today-detail .tw-detail-top p{color:var(--tw-dim);font-size:.86rem}#teacher-today-detail dl{margin:8px 0 12px}#teacher-today-detail dl>div{border-top:1px solid var(--tw-rule);padding:7px 0}#teacher-today-detail dt{font-weight:800}
 @media(max-width:700px){#app:has(#s-admin.active.teacher-today-active){padding-inline:14px}.tw-heading{padding:9px 0 14px}.tw-grid{grid-template-columns:1fr;gap:11px}.tw-panel,.tw-cover{padding:13px}.tw-class-list{display:flex;flex-wrap:wrap}.tw-classes p{margin-top:4px}.tw-content{gap:10px}}
-@media(max-width:425px){.tw button.tw-row{grid-template-columns:30px minmax(0,1fr);column-gap:6px}.tw-row .tw-tag{grid-column:2;justify-self:start}.tw-avatar{width:29px;height:29px;grid-row:span 2}.tw-filters button{font-size:.9rem;padding-inline:8px}}
+@media(max-width:425px){.tw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tw button.tw-row{grid-template-columns:30px minmax(0,1fr);column-gap:6px}.tw-row .tw-tag{grid-column:2;justify-self:start}.tw-avatar{width:29px;height:29px;grid-row:span 2}.tw-filters button{font-size:.9rem;padding-inline:8px}}
 
 /* 百宏單字圖鑑：共同登入頁與學生的今日首頁。 */
 :root{--atlas-ink:#242947;--atlas-dim:#565667;--atlas-blue:#293962;--atlas-paper:#fffdf8;--atlas-base:#f6f3ed;--atlas-sand:#fae9cd;--atlas-line:#e6ded1}
