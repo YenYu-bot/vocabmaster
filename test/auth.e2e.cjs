@@ -35,6 +35,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u.startsWith('https://vm.test/modules/vocab-file-readers.js') && !process.env.VM_PRIVATE_IMPORT_FILES) return route.fulfill({
       contentType:'application/javascript',body:`export async function readVocabularyFile(file) {
         if(file.name==='no-answers.doc')return [{title:'合成學用版',rows:[{zh:'測試',en:'',source:'第 1 題'}]}];
+        if(file.name==='follow-up.pdf')return [
+          {title:'第一段',rows:[{en:'meadow',zh:'草地',source:'第 1 題'}]},
+          {title:'第二段',rows:[{en:'lantern',zh:'燈籠',source:'第 2 題'}]}
+        ];
+        if(file.name==='held-save.pdf')return [{title:'先前的課次',rows:[{en:'harbor',zh:'港口',source:'第 1 題'}]}];
         return [{title:'Unit 1',rows:[{en:'orchard',zh:'果園',source:'第 1 題'},{en:'orchard',zh:'果園',source:'第 2 題'},{en:'kid / child',zh:'小孩',source:'第 3 題'}]}];
       }`});
     if (/^https:\/\/vm.test\/modules\/vocab-[a-z-]+\.js\?v=[0-9a-f]+$/.test(u)) return js('..'+new URL(u).pathname);
@@ -144,6 +149,38 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       await go('courses');await go('import');
       assert.ok(!await page.locator('#vm-file-preview').isVisible());
 
+      // Simulate a committed write whose acknowledgement has not reached the UI.
+      await page.setViewportSize({width:390,height:844});
+      const chooseFile = name => file.setInputFiles({name,mimeType:'application/pdf',buffer:Buffer.from('synthetic')});
+      const lesson=page.locator('#vm-file-lesson'), course=page.locator('#vm-file-course');
+      await chooseFile('held-save.pdf');
+      await course.selectOption('c1');
+      await page.check('#vm-file-ack');
+      await page.evaluate(()=>{window.__FAKE.pauseVocabularyImportAck=true;});
+      await commit.click();
+      await page.waitForFunction(()=>typeof window.__FAKE.releaseVocabularyImportAck==='function');
+      assert.ok(await lesson.isDisabled() && await course.isDisabled());
+      await page.locator('#admin-sub-bar').getByRole('button',{name:'課程',exact:true}).click();
+      await page.locator('#admin-sub-bar').getByRole('button',{name:'匯入單字',exact:true}).click();
+      await chooseFile('follow-up.pdf');
+      await page.getByText(/follow-up\.pdf：已辨識 2 段/).waitFor();
+      assert.ok(await lesson.isEnabled() && await course.isEnabled(),'切頁後，新預覽的課次和課程必須可選');
+      assert.ok(await commit.isDisabled(),'新預覽不能沿用上次確認');
+      await lesson.selectOption('1');
+      await course.selectOption('c1');
+      await page.evaluate(async()=>{
+        window.__FAKE.releaseVocabularyImportAck();
+        await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+      });
+      assert.equal(await lesson.inputValue(),'1');
+      assert.equal(await course.inputValue(),'c1');
+      assert.match(await page.locator('#vm-file-status').innerText(),/請核對所選課次/);
+      await page.check('#vm-file-ack');
+      await commit.click();
+      await page.getByText('已新增 1 筆，略過重複 0 筆、意思衝突 0 筆。',{exact:true}).waitFor();
+      const imported=Object.values((await S()).vm_bundles.w_c1.words).map(w=>w.en);
+      for(const word of ['harbor','lantern']) assert.equal(imported.filter(en=>en===word).length,1);
+      assert.ok(!imported.includes('meadow'));
     }
     await page.setViewportSize({width:420,height:900});
     await page.evaluate(()=>window.logout());await waitScreen('s-login');

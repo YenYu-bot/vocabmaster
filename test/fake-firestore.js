@@ -233,6 +233,10 @@ export async function runTransaction(db, fn) {
     }
   } catch(e) { F.stores[db.name]=backup; throw e; }
   finally { delete F.txBefore; }
+  if (F.pauseVocabularyImportAck && ops.some(([,r])=>r.col==='vm_bundles'&&r.id.startsWith('w_'))) {
+    delete F.pauseVocabularyImportAck;
+    await new Promise(resolve=>{F.releaseVocabularyImportAck=()=>{delete F.releaseVocabularyImportAck;resolve();};});
+  }
   return out;
 }
 
