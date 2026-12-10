@@ -624,10 +624,12 @@ function renderClassSelector(classes) {
 
 function showErr(el, msg) { el.style.display='block'; el.style.color='var(--danger)'; el.textContent=msg; }
 window.logout = async function() {
+  cancelGradeExport();
   try { await signOut(auth); } catch(e) { console.warn(e); }
   resetSession();
 };
 function resetSession() {
+  cancelGradeExport();
   clearTeacherClassRead();
   studentListRequest++;
   teacherTodayView=null; teacherTodaySwitching=null; document.getElementById('teacher-today-detail')?.close();
@@ -3128,6 +3130,7 @@ window.adminNav = function(g) {
 window.adminTab=function(t){
   if(teacherTodaySwitching) return;
   if(t==='accounts'&&!isSuper()) t='settings';
+  if(ADMIN_TAB==='students'&&t!=='students') cancelGradeExport();
   ADMIN_TAB=t;
   const teacherToday=t==='today'&&!isSuper();
   document.getElementById('s-admin').classList.toggle('teacher-today-active',teacherToday);
@@ -3182,7 +3185,7 @@ window.setAdminClass = async function(cid, rerender = true) {
   if(!cls) return;
   const previous=CURRENT_CLASS;
   CURRENT_CLASS=cls;
-  if(previous!==cls) clearTeacherClassRead();
+  if(previous!==cls){cancelGradeExport();clearTeacherClassRead();}
   // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
   const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
   if (sel0) { sel0.value = cid; sel0.disabled = true; }
@@ -3387,6 +3390,7 @@ async function showScopedStudent(id,cid,name,{fresh=false}={}){
   const view=++historyViewRequest, listRequest=studentListRequest, day=todayStr();
   title.textContent=name+'（'+id+'）';
   document.getElementById('stu-back-btn').style.display='inline-flex';
+  cancelGradeExport();
   document.getElementById('stu-list-tools').style.display='none';
   document.getElementById('student-list-view').style.display='none';
   detail.style.display='block';
@@ -5282,34 +5286,65 @@ async function readTeacherExport(owner,cls,dates,day,current){
   return {list,byDay:dates.map(date=>rowsByDay.get(date))};
 }
 
+// One export at a time. Leaving the list invalidates this token even if the same data is reopened.
+let gradeExportRun=null;
+function setGradeExportBusy(busy){
+  const button=document.getElementById('grade-export-btn');
+  if(!button) return;
+  button.disabled=busy;
+  button.textContent=busy?'正在匯出，請稍候':'匯出成績 CSV';
+  button.setAttribute('aria-busy',String(busy));
+}
+function cancelGradeExport(){
+  if(!gradeExportRun) return;
+  gradeExportRun=null;
+  setGradeExportBusy(false);
+}
 window.exportGrades=async function(){
-  const days=parseInt(prompt('匯出近幾天的每日任務記錄？（預設14天）','14')||'14');
-  if(isNaN(days)||days<1){alert('請輸入有效天數');return;}
+  if(gradeExportRun||ADMIN_TAB!=='students'||document.getElementById('stu-list-tools').style.display==='none') return;
   const owner=CU, cls=CURRENT_CLASS, superView=isSuper();
-  if(!owner || (!superView && !canReadTeacherClass(owner,cls?.id))){alert('請先選一個你負責的班級。');return;}
+  if(!owner||(!superView&&!canReadTeacherClass(owner,cls?.id))){alert('請先選一個你負責的班級。');return;}
+  const raw=prompt('匯出近幾天的每日任務記錄？（預設14天）','14');
+  if(raw===null) return;
+  const days=parseInt(raw||'14');
+  if(isNaN(days)||days<1){alert('請輸入有效天數');return;}
+  const run={};
+  gradeExportRun=run;
+  setGradeExportBusy(true);
+  const atExportView=()=>gradeExportRun===run&&CU===owner&&CURRENT_CLASS===cls&&ADMIN_TAB==='students';
+  try{
+    await buildGradeExport(owner,cls,superView,days,atExportView);
+  }catch{
+    if(atExportView()) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');
+  }finally{
+    // An older request must not unlock a newer export in the same tab.
+    if(gradeExportRun===run) cancelGradeExport();
+  }
+};
+async function buildGradeExport(owner,cls,superView,days,atExportView){
   let accounts,allUsers;
   const generation=teacherExportGeneration;
-  const atExportView=()=>CU===owner&&CURRENT_CLASS===cls&&ADMIN_TAB==='students'&&generation===teacherExportGeneration;
-  try{
-    if(!superView && await teacherUsesSummaries()){
-      if(!atExportView()||!canReadTeacherClass(owner,cls.id)) return;
-      if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
-      const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
-      const result=await readTeacherExport(owner,cls,dates,day,()=>atExportView()&&canReadTeacherClass(owner,cls.id));
-      if(!result||!atExportView()) return;
-      const {list,byDay}=result;
-      const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
-      const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap((m,i)=>{const d=m.get(a.id);return [summaryLabel(d,dates[i]),summaryAccuracy(d)];})]);
-      saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+day+'.csv');
-      return;
-    }
-    if(superView) [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
-    else ({accounts,users:allUsers}=await readTeacherClass(cls.id));
-  }catch{if(atExportView()) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');return;}
+  const isolatedCurrent=()=>atExportView()&&generation===teacherExportGeneration&&canReadTeacherClass(owner,cls.id);
+  if(!superView && await teacherUsesSummaries()){
+    if(!isolatedCurrent()) return;
+    if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
+    const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
+    const result=await readTeacherExport(owner,cls,dates,day,isolatedCurrent);
+    if(!result||!isolatedCurrent()) return;
+    const {list,byDay}=result;
+    const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
+    const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap((m,i)=>{const d=m.get(a.id);return [summaryLabel(d,dates[i]),summaryAccuracy(d)];})]);
+    saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+day+'.csv');
+    return;
+  }
+  if(!atExportView()) return;
+  if(superView) [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
+  else ({accounts,users:allUsers}=await readTeacherClass(cls.id));
+  if(!atExportView()) return;
   const allCourses = AC.length ? AC : await getAll('courses');
   const allWords   = AW.length ? AW : await getAll('words');
   const students=accounts.filter(a=>a.role==='student').sort((a,b)=>a.id.localeCompare(b.id));
-  if(CU!==owner || CURRENT_CLASS!==cls || ADMIN_TAB!=='students') return;
+  if(!atExportView()) return;
   // build date headers using UTC+8
   const dateHeaders=[];
   for(let i=days-1;i>=0;i--){
@@ -5358,7 +5393,7 @@ window.exportGrades=async function(){
     rows.push(row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','));
   });
   saveGradeCsv(rows,'成績匯出_'+(superView?'':cls.id+'_')+todayStr()+'.csv');
-};
+}
 function saveGradeCsv(rows,filename){
   const blob=new Blob(['\uFEFF'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
   const url=URL.createObjectURL(blob), a=document.createElement('a');
@@ -5560,6 +5595,7 @@ async function showStudentDetail(u,account){
   const stuName=acctOfU?.name||u.name||u.id;
   document.getElementById('stu-panel-title').textContent=stuName+'（'+u.id+'）';
   document.getElementById('stu-back-btn').style.display='inline-flex';
+  cancelGradeExport();
   document.getElementById('stu-list-tools').style.display='none';
   document.getElementById('student-list-view').style.display='none';
   const detail=document.getElementById('student-detail-view');

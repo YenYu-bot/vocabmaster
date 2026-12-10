@@ -10,8 +10,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const problems = []; process.on('exit', c => { if (c && problems.length) console.log('PAGE PROBLEMS:\n' + problems.join('\n')); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|auth\/invalid-credential/.test(m.text())) problems.push('console: ' + m.text()); });
-  let nextPrompt = null;
-  page.on('dialog', d => d.type() === 'prompt' ? d.accept(nextPrompt ?? '') : d.accept());
+  let nextPrompt = null, dismissNextPrompt=false;
+  page.on('dialog', d => {
+    if(d.type()==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return d.dismiss();}
+    return d.type()==='prompt'?d.accept(nextPrompt??''):d.accept();
+  });
   await page.addInitScript(() => {
     const legacy = {
       classes: { '國中-國一': { id: '國中-國一', level: '國中', grade: '國一', createdAt: 1 } },
@@ -993,7 +996,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
-  await step('CSV 短時間重匯只重讀本班名冊與今日，失敗不匯出也不保存半份',async()=>{
+  await step('CSV 連按只匯出一次、離開不下載；重匯保留原本的查詢節省',async()=>{
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     const fixture=await page.evaluate(()=>{
       const f=window.__FAKE, db=f.stores['[DEFAULT]'], today=window.__vmTest.todayStr(), day=window.__vmTest.dayShift(today,-1);
@@ -1002,7 +1005,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const todayPath=col(today), yesterdayPath=col(day);
       db[todayPath]={bhcs00001:{status:'completed',accuracy:40}};
       db[yesterdayPath]={bhcs00001:{status:'completed',accuracy:61}};
-      return {todayPath,yesterdayPath};
+      return {todayPath,yesterdayPath,firstPath:col(window.__vmTest.dayShift(today,-30))};
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
     await go('students');
@@ -1019,6 +1022,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       return fs.readFileSync(await file.path(),'utf8');
     };
 
+    const cancelBefore=await count();
+    dismissNextPrompt=true;
+    await button.click();
+    assert.equal(await count(),cancelBefore,'取消天數選擇不發查詢');
+    assert.equal(await button.isEnabled(),true);
     await page.evaluate(({todayPath})=>{window.__FAKE.serverListFailure=todayPath;},fixture);
     let downloads=0;
     const sawDownload=()=>{downloads++;};
@@ -1027,10 +1035,26 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     nextPrompt='31'; await button.click();
     assert.equal((await blocked).message(),'無法確認班級名單或進度，這次沒有匯出。請再試一次。');
     assert.equal(downloads,0);
-    page.off('download',sawDownload);
-    await page.evaluate(()=>{delete window.__FAKE.serverListFailure;});
+    await button.waitFor();
+    assert.equal(await button.isEnabled(),true);
+    await page.evaluate(({firstPath})=>{delete window.__FAKE.serverListFailure;window.__FAKE.serverListGate=firstPath;},fixture);
 
-    const coldBefore=await count(), cold=await download(31);
+    const coldBefore=await count(), coldDownload=page.waitForEvent('download');
+    nextPrompt='31';
+    await button.click();
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseServerList==='function');
+    const busy=page.getByRole('button',{name:'正在匯出，請稍候',exact:true});
+    assert.equal(await busy.isDisabled(),true);
+    const firstReads=await count();
+    await busy.evaluate(async b=>{b.click();b.click();await window.exportGrades();});
+    assert.equal(await count(),firstReads,'連按及直接再次呼叫都不發查詢');
+    await page.evaluate(()=>{const f=window.__FAKE;const release=f.releaseServerList;delete f.releaseServerList;release();});
+    const cold=fs.readFileSync(await (await coldDownload).path(),'utf8');
+    await button.waitFor();
+    assert.equal(await button.isEnabled(),true);
+    assert.equal(downloads,1,'同一輪只下載一份');
+    page.off('download',sawDownload);
+    nextPrompt=null;
     assert.equal((await queries(coldBefore)).length,31,'先前匯出失敗，沒有留下不完整快取');
     assert.match(cold,/"已完成","61%".*"已完成","40%"/);
     assert.doesNotMatch(cold,/積分|高中/);
@@ -1042,7 +1066,21 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(reads.filter(x=>x.kind==='list'&&x.col==='vm_accounts').length,1);
     assert.equal(reads.filter(x=>x.kind==='get'&&x.col==='vm_settings').length,1);
     assert.ok(!reads.some(x=>x.col==='vm_users'));
-    console.log('    合成 Browser：重複匯出 31 天，逐日摘要查詢 31 → 1；另查名冊與隔離開關');
+    console.log('    合成 Browser：連按只查 31 天、下載一次；完成後重匯僅再查今天');
+
+    page.on('download',sawDownload);
+    await page.evaluate(({todayPath})=>{window.__FAKE.serverListGate=todayPath;},fixture);
+    nextPrompt='1';
+    await page.evaluate(()=>{window.__pendingExport=window.exportGrades();});
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseServerList==='function');
+    await go('today');
+    await go('students');
+    await button.waitFor();
+    assert.equal(await button.isEnabled(),true,'離開後回列表可重新匯出');
+    await page.evaluate(async()=>{const f=window.__FAKE;const release=f.releaseServerList;delete f.releaseServerList;release();await window.__pendingExport;delete window.__pendingExport;});
+    assert.equal(downloads,1,'離開再回來後，之前的匯出不可下載');
+    page.off('download',sawDownload);
+    nextPrompt=null;
 
     await page.evaluate(({yesterdayPath})=>{
       const db=window.__FAKE.stores['[DEFAULT]'];
