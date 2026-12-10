@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords } from "./modules/daily-task.js?v=383c53aea6";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -421,12 +422,6 @@ function monsterVisualHTML(monster){
 }
 // ────────────────────────────────────────────────────────────
 
-function todayStr() {
-  // UTC+8
-  const d = new Date(Date.now() + 8*3600000);
-  return d.toISOString().slice(0,10);
-}
-
 // ── account helpers ───────────────────────────────────────────
 // 領學號：用交易把流水號往後推 n 號，兩個人同時新增也不會領到同一號
 async function reserveStudentIds(n) {
@@ -747,52 +742,14 @@ async function loadAllForAdmin() {
 
 // ── daily words ───────────────────────────────────────────────
 function computeNewWordsForDate(dateStr) {
-  const startDate = APP_SETTINGS.startDate||dateStr;
-  const perDay = APP_SETTINGS.newWordsPerDay||20;
-  const dayIdx = Math.max(0, Math.floor((new Date(dateStr)-new Date(startDate))/86400000));
-  const ordered = [];
-  const seenEn = new Set();
-  AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
-    if(!seenEn.has(w.en)){seenEn.add(w.en);ordered.push(w.id);}
-  }));
-  return ordered.slice(dayIdx*perDay, (dayIdx+1)*perDay);
+  return calendarNewWordIds(dateStr, APP_SETTINGS, AC, AW);
 }
-// New words are now PROGRESS-BASED: give the next `perDay` unlearned words
-// in course order, regardless of calendar days. When the assigned word pool
-// is exhausted, notify the super admin (once).
+
+// Keep notification and class state in the app; the module only decides which words to assign.
 function getStudentTodayNewWordIds() {
-  const plan = APP_SETTINGS.todayPlan;
-  const perDay = APP_SETTINGS.newWordsPerDay||20;
-  if (plan?.wordIds?.length) {
-    const manualCap = Math.max(perDay * 3, 60);
-    return plan.wordIds.slice(0, manualCap);
-  }
-  const known = CU_DATA?.known || {};
-  // Course-ordered, de-duplicated word list for this class
-  const ordered = [];
-  const seenEn2 = new Set();
-  AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
-    if(!seenEn2.has(w.en)){seenEn2.add(w.en);ordered.push(w.id);}
-  }));
-  // CONTINUE from the furthest-learned position (don't go back to fill earlier gaps).
-  // Find the index of the last learned word in course order, then take the next
-  // `perDay` unlearned words AFTER it.
-  let lastLearnedIdx = -1;
-  for(let i=0;i<ordered.length;i++){ if(known[ordered[i]]) lastLearnedIdx=i; }
-  const afterTail = ordered.slice(lastLearnedIdx+1).filter(id=>!known[id]);
-  if(afterTail.length===0){
-    // No more words after the furthest-learned point.
-    // If there are also no earlier gaps, the whole pool is done → notify.
-    const anyUnlearned = ordered.some(id=>!known[id]);
-    if(!anyUnlearned && ordered.length>0){
-      notifyCourseCompleted();
-    }
-    // (If there ARE earlier gaps but nothing after the tail, we intentionally
-    //  do NOT serve them as new words — per design "don't go back". They remain
-    //  available via review/makeup or manual assignment.)
-    return [];
-  }
-  return afterTail.slice(0, perDay);
+  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {});
+  if (exhausted) notifyCourseCompleted();
+  return ids;
 }
 
 // Notify super admin when a student finishes all assigned words. Deduped per
@@ -1073,14 +1030,9 @@ function classTask(cid){
   const cap=APP_SETTINGS.reviewCap||20;
   [AC,AW,APP_SETTINGS,CURRENT_CLASS]=prev;
   const dp=(CU_DATA.daily_progress||{})[cid+'_'+todayStr()]||null;
-  const state=dp?.quizDone?'done':!daily.length?'none':dp?.studyDone?'quiz':'todo';
+  const state=dailyTaskState(dp,daily.length);
   return {cid,cls,label:cls.level+' '+cls.grade,daily,overdue,cap,reviewCount,newCount:daily.length-reviewCount,dp,state};
 }
-function dayDone(u,ds){const dp=u.daily_progress||{};return Object.keys(dp).some(k=>(k===ds||k.endsWith('_'+ds))&&dp[k]?.quizDone);}
-function dayShift(ds,n){const d=new Date(ds+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
-// 連續完成幾天（台灣時間；今天還沒做完就從昨天往回算）
-function streakDays(u){let ds=todayStr(),n=0;if(!dayDone(u,ds))ds=dayShift(ds,-1);while(n<400&&dayDone(u,ds)){n++;ds=dayShift(ds,-1);}return n;}
-function weekDoneDays(u){const t=todayStr();const wd=(new Date(t+'T00:00:00Z').getUTCDay()+6)%7;let n=0;for(let i=0;i<=wd;i++)if(dayDone(u,dayShift(t,-i)))n++;return n;}
 const IC={
   flame:'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.5.6-2.4 1.2-3.2C10 9 11.5 6.5 12 3z"/><path d="M6.5 14a5.5 5.5 0 0 0 11 0"/></svg>',
   clock:'<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -1248,8 +1200,7 @@ window.startDailyForClass=function(cid){
 
 // helper: get daily_progress key for current class+date
 function dpKey(dateStr) {
-  const cid = CURRENT_CLASS?.id || '';
-  return cid ? cid+'_'+dateStr : dateStr;
+  return progressKey(CURRENT_CLASS?.id || '', dateStr);
 }
 
 function renderCL() {
@@ -3235,7 +3186,6 @@ function missedStreak(u, cid) {
   }
   return n;
 }
-function yesterdayStr() { const d = new Date(todayStr() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
 // 名單上名字底下那行小字
 function todayNote(r, cid) {
   if (r.st === 'done') return '積分 ' + (r.u.score || 0);

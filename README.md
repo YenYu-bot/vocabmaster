@@ -64,7 +64,7 @@ bhcs-system 是免費方案（每天 5 萬次讀取，和教室日誌共用）�
 
 底部四個分頁：**今日**、**練習**（字卡、自由測驗、文法、打怪）、**單字本**（查單字、複習本）、**我的**（排名、成就、改密碼、登出）。
 
-每日任務是全螢幕的三步驟，程式在 `index.html` 的「每日任務：背誦 → 測驗 → 訂正 → 完成」區塊（`taskStart` 起）：
+每日任務是全螢幕的三步驟，程式在 `app.js` 的「每日任務：背誦 → 測驗 → 訂正 → 完成」區塊（`taskStart` 起）：
 
 1. **背誦**：按「還不熟」的字排到最後再出現一次。背完存一次檔（`studyDone`），中途離開可以直接接測驗。
 2. **測驗**：一半選意思、一半拼字。每題只算第一次作答。作答暫存在 `localStorage`（`vm_task_…`），重新整理後從下一題接著做。
@@ -97,8 +97,9 @@ bhcs-system 是免費方案（每天 5 萬次讀取，和教室日誌共用）�
 |---|---|
 | `index.html` | 版面（各畫面的 HTML） |
 | `styles.css` | 樣式 |
-| `app.js` | 全部程式（ES module） |
-| `tools/stamp.cjs` | 把 `app.js`、`styles.css` 的內容雜湊寫進 `index.html` 的 `?v=` |
+| `app.js` | 主程式（ES module） |
+| `modules/daily-task.js` | 台灣日期、任務狀態和出字判定；不讀寫資料庫 |
+| `tools/stamp.cjs` | 更新每日任務模組、`app.js`、`styles.css` 的快取版本 |
 | `test/` | 瀏覽器回歸測試與記憶體版 Firebase |
 
-改過 `app.js` 或 `styles.css` 之後要執行 `node tools/stamp.cjs`，瀏覽器才會抓到新檔；忘了的話測試會失敗。每個 PR 會由 GitHub Actions 自動跑 `test/auth.e2e.cjs`。
+改過 `modules/daily-task.js`、`app.js` 或 `styles.css` 之後要執行 `node tools/stamp.cjs`，瀏覽器才會抓到新檔；忘了的話測試會失敗。每個 PR 會由 GitHub Actions 自動跑 `test/auth.e2e.cjs`。
