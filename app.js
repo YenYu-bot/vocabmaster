@@ -3509,9 +3509,15 @@ function paintTeacherToday(v){
   const chips=opts.map((c,i)=>`<button type="button" data-class="${i}" aria-pressed="${c.id===cls?.id}">${esc(classLabel(c))}</button>`).join('');
   const todo=rows.filter(r=>r.status!=='done'&&r.status!=='none');
   const done=rows.filter(r=>r.status==='done');
-  const noTask=rows.length-todo.length-done.length, total=done.length+todo.length;
+  const noTask=rows.length-todo.length-done.length;
+  const inProgress=todo.filter(r=>r.status==='studied'||r.status==='partial').length;
+  const missing=todo.length-inProgress;
   const shown=v.filter==='all'?rows:v.filter==='done'?done:todo;
-  window._todayTodo=todo.length?`${classLabel(cls)} ${v.today} 待追蹤（${todo.length} 人）：${todo.map(r=>r.name).join('、')}`:'';
+  window._todayTodo=todo.length?[
+    `${classLabel(cls)} ${v.today} 待追蹤（${todo.length} 人）`,
+    ...todo.map(r=>`${r.name}：${TEACHER_BADGES[r.status]}`),
+    ...(missing?['未收到紀錄不代表未作答，請先確認是否已同步。']:[]),
+  ].join('\n'):'';
   box.innerHTML=`<section class="tw">
     <header class="tw-heading"><p>老師工作台 · ${v.today}</p><h1>今天，哪些學生需要跟進？</h1><div>選班後看名單，點學生就能查看已同步的紀錄。</div></header>
     <div class="tw-grid">
@@ -3522,9 +3528,9 @@ function paintTeacherToday(v){
         v.loading?'<div class="tw-panel" role="status">正在讀取班級名單…</div>':
         v.error?'<div class="tw-panel" role="status">無法確認這個班的名單、今日任務或進度，請重試。<button type="button" data-refresh>重新讀取</button></div>':
         `<div class="tw-cover"><p>${esc(classLabel(cls))} · 今日概況</p>
-        <h2>${!rows.length?'這班還沒有學生':total?`${done.length} / ${total} 人完成`:'今天沒有待完成的任務'}</h2>
-        <div class="tw-stats"><div><strong>${todo.length}</strong><span>待追蹤</span></div><div><strong>${done.length}</strong><span>已完成</span></div><div><strong>${noTask}</strong><span>無任務</span></div></div>
-        <p class="tw-meta">${v.courses} 個課程、${v.words} 個單字${total>0?' · 只把今日有任務的學生計入完成率':''}</p></div>
+        <h2>${!rows.length?'這班還沒有學生':noTask===rows.length?'今天沒有待完成的任務':'今日進度一覽'}</h2>
+        <div class="tw-stats"><div><strong>${done.length}</strong><span>已收到完成紀錄</span></div><div><strong>${inProgress}</strong><span>已有部分進度</span></div><div><strong>${missing}</strong><span>未收到紀錄</span></div><div><strong>${noTask}</strong><span>今日無任務</span></div></div>
+        <p class="tw-meta">${v.courses} 個課程、${v.words} 個單字</p></div>
         <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
           <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
           ${v.filter==='todo'&&todo.length?'<button type="button" id="today-copy" class="tw-copy" onclick="copyTodoNames()">複製待追蹤名單</button>':''}

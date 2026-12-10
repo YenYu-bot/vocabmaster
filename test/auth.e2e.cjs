@@ -44,6 +44,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const S = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]']);
   const login = async (id, pw) => { await page.fill('#login-id', id); await page.fill('#login-pw', pw); await page.click('#s-login button.btn-p'); };
   const waitScreen = id => page.waitForFunction(i => document.querySelector('.screen.active')?.id === i, id, { timeout: 5000 });
+  const waitTodayCounts = async (done, progress, missing, none) => {
+    const expected=[done, progress, missing, none];
+    await page.waitForFunction(nums=>JSON.stringify([...document.querySelectorAll('#at-today .tw-stats strong')].map(el=>Number(el.textContent)))===JSON.stringify(nums),expected);
+    assert.deepEqual(await page.locator('#at-today .tw-stats span').allTextContents(),['已收到完成紀錄','已有部分進度','未收到紀錄','今日無任務']);
+    assert.doesNotMatch(await page.locator('#at-today .tw-cover').innerText(),/完成率|\d+ \/ \d+ 人完成/);
+  };
   const go = tab => page.evaluate(x => window.adminTab(x), tab);
   const step = async (name, fn) => {
     try { await fn(); console.log('  ✓ ' + name); }
@@ -685,8 +691,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     assert.equal(await page.textContent('#admin-role-tag'), '老師');
     // 一進來就是「今日」，班級選單只有自己負責的班
-    await page.getByText('1 / 1 人完成',{exact:true}).waitFor();
-    assert.match(await page.textContent('#at-today'), /1\s*\/ 1 人完成/);   // 學生前面已經做完今天的任務
+    await waitTodayCounts(1,0,0,0); // 學生前面已經做完今天的任務
     assert.deepEqual(await page.$$eval('#admin-class-select option', o => o.map(x => x.value)), ['國中-國一']);
     // 設定底下沒有「帳號」，硬切也進不去
     await page.click('#admin-tab-bar .tab[data-group="manage"]');
@@ -732,7 +737,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
     const wide=page.locator('.tw');
     const bx=(name)=>wide.getByRole('button',{name,exact:true});
-    await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(2,1,2,1);
     assert.deepEqual(await wide.locator('[data-class]').allTextContents(),['國中 國一','國中 國二']);
     const scopedReads=async n=>page.evaluate(n=>window.__FAKE.measure.slice(n).filter(r=>r.col==='vm_accounts'||r.col==='vm_users'),n);
     const first=await scopedReads(readsAtLogin);
@@ -757,13 +762,24 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await page.locator('#student-detail-view').getByRole('button',{name:/重置今日測驗/}).count(),0);
 
     await go('today');
-    await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(2,1,2,1);
 
     assert.match(await wide.locator('.tw-row').filter({hasText:'合成尚未登入'}).innerText(),/未收到紀錄/);
     assert.match(await wide.locator('.tw-row').filter({hasText:'合成已背完'}).innerText(),/已背完，待測驗/);
     assert.match(await wide.locator('.tw-row').filter({hasText:'合成讀不到進度'}).innerText(),/未收到紀錄/);
     const readCount=await page.evaluate(()=>window.__FAKE.measure?.length||0);
     const changes=structuredClone((await S()).vm_users);
+    await page.evaluate(()=>{
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedToday=text;}}});
+    });
+    await bx('複製待追蹤名單').click();
+    const followUp=await page.evaluate(()=>window.__copiedToday);
+    assert.match(followUp,/合成尚未登入：未收到紀錄/);
+    assert.match(followUp,/合成讀不到進度：未收到紀錄/);
+    assert.match(followUp,/合成已背完：已背完，待測驗/);
+    assert.match(followUp,/不代表未作答/);
+    assert.doesNotMatch(followUp,/合成零分完成|合成已用完新字|其他班不顯示/);
+    await page.evaluate(()=>{delete navigator.clipboard;delete window.__copiedToday;});
     for(const width of [390,1280]){
       await page.setViewportSize({width,height:900});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
@@ -785,7 +801,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       (db.vm_daily_plan??={})[k]={wordIds:['w0']};
     },planKey);
     await bx('更新進度').click();
-    await wide.getByText('2 / 6 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(2,1,3,0);
     assert.match(await wide.locator('.tw-row').filter({hasText:'合成已用完新字'}).innerText(),/未收到紀錄/);
     const refreshed=await page.evaluate(n=>window.__FAKE.gets.slice(n),getsBefore);
     assert.ok(refreshed.includes('vm_daily_plan/'+planKey));
@@ -801,7 +817,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       delete window.__FAKE.serverReadFailure;
     },planKey);
     await bx('重新讀取').click();
-    await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(2,1,2,1);
     await page.evaluate(()=>{window.__FAKE.serverReadFailure='vm_users/bhcs04904';});
     await bx('更新進度').click();
     await wide.getByText(/無法確認這個班/).waitFor();
@@ -819,7 +835,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.locator('#student-list-view').getByText('合成尚未登入',{exact:true}).waitFor();
     assert.doesNotMatch(await page.locator('#student-list-view').innerText(),/合成讀不到進度/);
     await go('today');
-    await wide.getByText('2 / 4 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(2,1,1,1);
     await bx('國中 國二').click();
     await wide.getByText('今天沒有待完成的任務',{exact:true}).waitFor();
     assert.equal(await wide.locator('#today-copy').count(),0);
@@ -889,7 +905,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       return window.__FAKE.measure.length;
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
-    await page.locator('.tw').getByText('1 / 1 人完成',{exact:true}).waitFor();
+    await waitTodayCounts(1,0,0,0);
     await page.locator('.tw').getByRole('button',{name:'已完成 1',exact:true}).click();
     await page.locator('.tw-row').click();
     const detail=page.getByRole('dialog',{name:'王 小明'});
@@ -1073,6 +1089,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       };
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await waitTodayCounts(2,1,1,0);
     await page.locator('.tw').getByRole('button',{name:'全班 4',exact:true}).click();
     const row=n=>page.locator('.tw-row').filter({hasText:n});
     assert.match(await row('合成無摘要').innerText(),/未收到紀錄/);
