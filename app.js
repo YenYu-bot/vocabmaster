@@ -3766,13 +3766,15 @@ window.manageStudentClass=async function(id){
 };
 
 window.saveStudentClasses=async function(id,btn){
+  if(!isSuper())return;
+  const owner=CU;
   const modal=btn.closest('[style*=fixed]');
   const checked=[...modal.querySelectorAll('input[type=checkbox]:checked')];
   const newClasses=checked.map(c=>c.dataset.cid);
   const msg=modal.querySelector('#class-save-msg');
   msg.style.color='var(--muted)';msg.textContent='儲存中...';
   try{
-    await updateOne('accounts',id,{classes:newClasses});
+    await saveStudentClassChange(id,owner,null,()=>newClasses);
     // ensure class docs exist
     await Promise.all(newClasses.map(async cid=>{
       const exists=ALL_CLASSES.find(c=>c.id===cid);
@@ -3916,13 +3918,29 @@ async function drawRoster(){
       <button class="btn btn-sm" onclick="rosterRemove('${a.id}')">移出</button>
       ${!summariesOnly&&canDeleteStudent(a)?`<button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="rosterDelete('${a.id}')">刪除</button>`:''}</div>`).join('');
 }
+async function saveStudentClassChange(id, owner, formerClass, transform, details={}){
+  const acctRef=doc(db,C('accounts'),id), rankRef=doc(db,C('rank'),id);
+  const classes=await runTransaction(db,async tx=>{
+    if(!owner || CU!==owner) throw new Error('登入已切換，請重新操作。');
+    const acct=await tx.get(acctRef);
+    if(!acct.exists() || acct.data().role!=='student')throw new Error('學生名單已更新，請重新操作。');
+    const before=acct.data().classes||[];
+    if(formerClass!==null && !before.includes(formerClass))throw new Error('學生已不在原班，請重新載入。');
+    const rank=await tx.get(rankRef);
+    if(CU!==owner)throw new Error('登入已切換，請重新操作。');
+    const after=transform(before);
+    tx.update(acctRef,{...details,classes:after});
+    if(rank.exists())tx.update(rankRef,{classes:after});
+    return after;
+  });
+  clearTeacherClassRead(); clearRankCache(); window._cachedAccounts=null;
+  return classes;
+}
 window.rosterRemove=async function(id){
-  const cid=rosterClass(), a=await getOne('accounts',id); if(!a) return;
+  const cid=rosterClass(), owner=CU, a=await getOne('accounts',id); if(!a || CU!==owner) return;
   if(!confirm(`把 ${a.name||id} 移出這個班？\n帳號和學習紀錄都會留著。`)) return;
   try{
-    const classes=(a.classes||[]).filter(c=>c!==cid);
-    await updateOne('accounts',id,{classes});
-    updateDoc(doc(db,C('rank'),id),{classes}).catch(()=>{});
+    await saveStudentClassChange(id,owner,cid,classes=>classes.filter(c=>c!==cid));
     await drawRoster();
   }catch(e){ alert('移出失敗：'+authErrMsg(e)); }
 };
@@ -4045,6 +4063,7 @@ function openAddCustomClass(){
 }
 
 window.saveCustomClass=async function(btn){
+  if(!isSuper())return;
   const modal=btn.closest('[style*=fixed]');
   const level=modal.querySelector('#cc-level').value.trim();
   const grade=modal.querySelector('#cc-grade').value.trim();
@@ -4183,6 +4202,7 @@ window.saveClassThreshold=async function(cid,btn){
 };
 
 window.editClassName=async function(cid,currentName){
+  if(!isSuper())return;
   const newName=prompt(`修改班級顯示名稱（不影響系統ID）：`,currentName);
   if(newName===null)return;
   const displayName=newName.trim();
@@ -4208,7 +4228,7 @@ window.editClassName=async function(cid,currentName){
 window.ensureClass=async function(level,grade){
   const cid=level+'-'+grade;
   let cls=ALL_CLASSES.find(c=>c.id===cid);
-  if(!cls){
+  if(!cls && isSuper()){
     await setOne('classes',cid,{id:cid,level,grade,createdAt:Date.now()});
     ALL_CLASSES.push({id:cid,level,grade,createdAt:Date.now()});
     cls={id:cid,level,grade};
@@ -4221,6 +4241,7 @@ window.ensureClass=async function(level,grade){
 
 // ── data repair: assign classId to legacy courses/words ───────
 window.repairLegacyData = async function() {
+  if(!isSuper())return;
   const targetClassId = document.getElementById('repair-target-class').value;
   if (!targetClassId) { alert('請選擇要指派的班級'); return; }
   const msg = document.getElementById('repair-msg');
@@ -4984,9 +5005,9 @@ window.saveCourseClasses=async function(cid,btn){
   const msg=modal.querySelector('#cc-msg');
   msg.style.color='var(--muted)';msg.textContent='儲存中...';
   try{
-    // ensure all selected classes exist in Firebase
-    const existingClasses=await getAll('classes');
-    await Promise.all(classIds.map(async id=>{
+    // 老師可指派教材，不需建立或修改班級主檔。
+    const existingClasses=isSuper()?await getAll('classes'):[];
+    if(isSuper()) await Promise.all(classIds.map(async id=>{
       if(!existingClasses.find(c=>c.id===id)){
         const[level,grade]=id.split('-');
         await setOne('classes',id,{id,level,grade,createdAt:Date.now()});
@@ -5032,16 +5053,12 @@ async function execClassTransfer(uid, fromCid, toCid, resetLearning, prefetchedD
   const acct=await getOne('accounts',uid);
   if(!acct) throw new Error('找不到帳號 '+uid);
   if(!canTransferStudent(acct,fromCid,toCid)) throw new Error('跨到未負責的班級，或學生同時在其他老師的班，請由主管處理。');
-  const classes=acct.classes||[];
-  // Bug fix: deduplicate in case student already belongs to toCid
-  const newClasses=[...new Set([...classes.filter(c=>c!==fromCid),toCid])];
-  if(!ALL_CLASSES.find(c=>c.id===toCid)){
+  if(isSuper()&&!ALL_CLASSES.find(c=>c.id===toCid)){
     const[level,grade]=toCid.split('-');
     await setOne('classes',toCid,{id:toCid,level,grade,createdAt:Date.now()});
     ALL_CLASSES.push({id:toCid,level,grade});
   }
-  await updateOne('accounts',uid,{classes:newClasses,upgradedAt:Date.now(),upgradedFrom:fromCid});
-  updateDoc(doc(db,C('rank'),uid),{classes:newClasses}).catch(()=>{});
+  await saveStudentClassChange(uid,CU,fromCid,classes=>[...new Set([...classes.filter(c=>c!==fromCid),toCid])],{upgradedAt:Date.now(),upgradedFrom:fromCid});
   // update user learning data
   const userData=await getOne('users',uid);
   if(userData){

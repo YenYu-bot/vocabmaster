@@ -80,13 +80,21 @@ function allowed(op, col, id, nw, old, constraints=[]) {
       && (!d.includes('joinDate') || (!old.joinDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nw.joinDate)));
   }
   if (col === 'vm_rank') {
-    if (read) return isVmUser;
-    if (op === 'delete') return isAdmin || owns(id);
     const acct = g('vm_accounts', id) || {};
+    const isolated=S.vm_settings?.class_progress_rollout?.teacherSummariesOnly===true;
+    const before=F.txBefore?.vm_accounts?.[id];
+    if (op === 'list') return isAdmin || isVm;
+    if (op === 'get') return isAdmin || isVm || (acct.role==='student' && inClass(acct.classes));
+    if (op === 'delete') return isAdmin || (!isolated && owns(id));
     const sameClasses=JSON.stringify(nw.classes)===JSON.stringify(acct.classes??[]);
     const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt'].includes(k))
       && typeof nw.score === 'number' && nw.score===g('vm_users',id)?.score && [acct.name ?? '', id].includes(nw.name) && sameClasses;
-    return own || (op === 'update' && (isAdmin||(isTeacher&&stuId(id)&&sameClasses&&changed().every(k=>k==='classes'))));
+    const prior=before?.classes||[], after=acct.classes||[];
+    const rosterChange=stuId(id)&&before?.role==='student'&&inClass(prior)&&sameClasses
+      && JSON.stringify(prior)!==JSON.stringify(after)
+      && [...prior.filter(c=>!after.includes(c)),...after.filter(c=>!prior.includes(c))].every(c=>myClasses().includes(c))
+      && changed().every(k=>k==='classes');
+    return own || (op === 'update' && (isAdmin||rosterChange||(!isolated&&owns(id)&&changed().every(k=>['score','updatedAt'].includes(k)))));
   }
   if(col==='vm_class_settings'||col==='vm_daily_plan'){
     if(isAdmin) return true;
@@ -94,6 +102,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     const cid=col==='vm_daily_plan'?id?.match(/^(.+)_[0-9]{4}-[0-9]{2}-[0-9]{2}$/)?.[1]:id;
     return !!cid&&(inClass([cid])||(op==='get'&&isVm&&g('vm_accounts',me)?.classes?.includes(cid)));
   }
+  if (col==='vm_classes') return read ? isVmUser : isAdmin;
   if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
   if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
   if (col === 'vm_settings') {
@@ -188,8 +197,20 @@ export function writeBatch(db) {
 
 export async function runTransaction(db, fn) {
   const ops = [];
-  const out = await fn({ get: r => getDoc(r), update(r, d) { ops.push(() => updateDoc(r, d)); }, set(r, d, o) { ops.push(() => setDoc(r, d, o)); }, delete(r) { ops.push(() => deleteDoc(r)); } });
-  for (const op of ops) await op();
+  const out = await fn({
+    get: r => getDoc(r), update(r,d){ops.push(['u',r,d]);},
+    set(r,d,o){ops.push(['s',r,d,o]);}, delete(r){ops.push(['d',r]);}
+  });
+  const backup=clone(store(db)); F.txBefore=backup;
+  try {
+    for (const [kind,r,data,opts] of ops) {
+      if(F.rankUpdateFailure && r.col==='vm_rank')throw Object.assign(new Error('test: rank write failed'),{code:'unavailable'});
+      if(kind==='u')await updateDoc(r,data);
+      else if(kind==='s')await setDoc(r,data,opts);
+      else await deleteDoc(r);
+    }
+  } catch(e) { F.stores[db.name]=backup; throw e; }
+  finally { delete F.txBefore; }
   return out;
 }
 

@@ -853,6 +853,33 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
+  await step('隔離下移出本班：名冊與排名同步，排名失敗時名冊不變',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]']; db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      db.vm_accounts.bhcs00097={role:'student',name:'合成跨班移出',classes:['國中-國一','高中-高三']};
+      db.vm_rank.bhcs00097={name:'合成跨班移出',classes:['國中-國一','高中-高三'],score:7};
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await go('students');await page.click('#stu-list-tools button:has-text("管理名單")');
+    await page.locator('#roster-list').getByText('合成跨班移出',{exact:true}).waitFor();
+    await page.evaluate(()=>{window.__FAKE.rankUpdateFailure=true;});
+    await page.evaluate(()=>window.rosterRemove('bhcs00097'));
+    let db=await S();
+    assert.deepEqual(db.vm_accounts.bhcs00097.classes,['國中-國一','高中-高三']);
+    assert.deepEqual(db.vm_rank.bhcs00097.classes,db.vm_accounts.bhcs00097.classes);
+    await page.evaluate(()=>{delete window.__FAKE.rankUpdateFailure;});
+    await page.evaluate(()=>window.rosterRemove('bhcs00097'));
+    db=await S();
+    assert.deepEqual(db.vm_accounts.bhcs00097.classes,['高中-高三']);
+    assert.deepEqual(db.vm_rank.bhcs00097,{name:'合成跨班移出',classes:['高中-高三'],score:7});
+    await page.evaluate(()=>{window.closeRoster();return window.logout();});await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]']; delete db.vm_settings.class_progress_rollout;
+      delete db.vm_accounts.bhcs00097; delete db.vm_rank.bhcs00097;
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
   await step('老師在自己的班一次新增多位學生（貼名單），密碼只顯示一次', async () => {
     await go('students');
     await page.click('#stu-list-tools button:has-text("新增學生")');
