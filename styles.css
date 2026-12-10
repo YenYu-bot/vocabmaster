@@ -541,3 +541,28 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 .vm-import-include input[type=checkbox] { width:20px;height:20px;margin:0; }
 #vm-file-commit { width:100%;min-height:44px; }
 @media(max-width:540px){ .vm-import-fields {grid-template-columns:minmax(0,1fr);} }
+
+/* File-import workbench: keep the source, destination and commit visibly separate. */
+#vm-file-panel { padding:0; overflow:hidden; }
+.vm-import-intro { padding:18px; background:linear-gradient(130deg,#e5efff,#f7fbff); color:#193251; border-bottom:1px solid #d5e4f8; }
+#vm-file-panel .vm-import-eyebrow { margin:0 0 4px; font-size:.75rem; font-weight:800; letter-spacing:.12em; color:#28558b; }
+#vm-file-panel .vm-import-intro p:last-child { margin-bottom:0; }
+.vm-import-stage { padding:16px 18px; }
+#vm-file-preview .vm-import-stage { border-top:1px solid var(--border); }
+.vm-import-stage h3 { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:1rem; }
+.vm-import-stage h3 span { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#e5efff; color:#234a79; font-size:.82rem; }
+#vm-file-input::file-selector-button { min-height:34px; margin-right:8px; cursor:pointer; }
+.vm-import-filters { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 5px; }
+.vm-import-filters button { min-height:44px; font-size:.85rem; }
+#vm-file-panel .vm-import-filters button[aria-pressed="true"] { border-color:#275187; background:#275187; color:#fff; }
+#vm-file-rows { padding-inline:2px; }
+.vm-import-row.vm-import-needs-review { border-color:#ba7b28; border-inline-start-width:3px; }
+.vm-import-row [id^="vm-file-warning-"] { font-weight:650; }
+.vm-import-confirm { background:var(--surface, var(--card, #fff)); }
+#vm-file-next { font-weight:650; overflow-wrap:anywhere; }
+#vm-file-result:not(:empty) { padding:8px 10px; border-inline-start:3px solid #5484b5; }
+#vm-file-status:empty, #vm-file-result:empty { margin:0; }
+@media(max-width:540px) {
+  .vm-import-intro,.vm-import-stage { padding:14px 12px; }
+  .vm-import-fields :is(input,select) { min-height:44px; font-size:16px; }
+}
