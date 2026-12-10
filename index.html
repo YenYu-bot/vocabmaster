@@ -8,7 +8,7 @@
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <link rel="stylesheet" href="styles.css?v=cfb67952d8">
-<script type="module" src="app.js?v=f86642de4b"></script>
+<script type="module" src="app.js?v=32e51b7aaa"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -515,11 +515,9 @@
   <div id="at-settings" style="display:none">
     <h3 class="mb12">每日任務設定</h3>
     <div class="card mb12">
-      <label>每日新單字數量</label>
-      <select id="setting-new-per-day" class="mb8">
-        <option value="10">10 個</option><option value="15">15 個</option>
-        <option value="20" selected>20 個</option><option value="25">25 個</option><option value="30">30 個</option>
-      </select>
+      <label for="setting-new-per-day">每日新單字數量</label>
+      <input type="number" id="setting-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="20" class="mb8" aria-describedby="setting-new-per-day-help"/>
+      <p id="setting-new-per-day-help" class="text-muted text-sm mb12">輸入 1～30 個。只調整自動安排的新字，不含複習字，也不覆蓋已手動指定的單字。</p>
       <label>每日測驗題數（0 = 等於新單字數）</label>
       <select id="setting-quiz-count" class="mb8">
         <option value="0">等於每日新單字數</option>
@@ -542,8 +540,8 @@
       <label>課程起始日期</label>
       <input type="date" id="setting-start-date" class="mb8"/>
       <div id="settings-day-info" class="notice notice-i" style="font-size:12px;margin-bottom:12px"></div>
-      <button class="btn btn-p" style="width:100%;margin-bottom:8px" onclick="saveSettings()">儲存設定</button>
-      <div id="settings-msg" style="font-size:13px"></div>
+      <button class="btn btn-p" style="width:100%;margin-bottom:8px" data-save-daily-settings disabled onclick="saveSettings()">儲存設定</button>
+      <div id="settings-msg" role="status" style="font-size:13px"></div>
     </div>
     <h3 class="mb12">升級門檻設定</h3>
     <div class="card mb12">
@@ -553,7 +551,7 @@
       <label>測驗平均正確率門檻（%）</label>
       <input type="number" id="setting-upgrade-accuracy" min="0" max="100" placeholder="例：80" class="mb8"/>
       <div class="text-muted mb12" style="font-size:12px">兩個條件都達到才會顯示「達標」標記。設為 0 表示不設此條件。</div>
-      <button class="btn btn-p" style="width:100%;margin-bottom:8px" onclick="saveSettings()">儲存設定</button>
+      <button class="btn btn-p" style="width:100%;margin-bottom:8px" data-save-daily-settings disabled onclick="saveSettings()">儲存設定</button>
     </div>
     <h3 class="mb8">🔍 學生任務量診斷</h3>
     <div class="card mb12">
