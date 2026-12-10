@@ -759,9 +759,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await go('today');
     await wide.getByText('2 / 5 人完成',{exact:true}).waitFor();
 
-    assert.match(await wide.locator('.tw-row').filter({hasText:'合成尚未登入'}).innerText(),/尚無學生紀錄/);
-    assert.match(await wide.locator('.tw-row').filter({hasText:'合成已背完'}).innerText(),/已背完，還沒收到測驗結果/);
-    assert.match(await wide.locator('.tw-row').filter({hasText:'合成讀不到進度'}).innerText(),/尚未收到今日進度/);
+    assert.match(await wide.locator('.tw-row').filter({hasText:'合成尚未登入'}).innerText(),/未收到紀錄/);
+    assert.match(await wide.locator('.tw-row').filter({hasText:'合成已背完'}).innerText(),/已背完，待測驗/);
+    assert.match(await wide.locator('.tw-row').filter({hasText:'合成讀不到進度'}).innerText(),/未收到紀錄/);
     const readCount=await page.evaluate(()=>window.__FAKE.measure?.length||0);
     const changes=structuredClone((await S()).vm_users);
     for(const width of [390,1280]){
@@ -786,7 +786,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     },planKey);
     await bx('更新進度').click();
     await wide.getByText('2 / 6 人完成',{exact:true}).waitFor();
-    assert.match(await wide.locator('.tw-row').filter({hasText:'合成已用完新字'}).innerText(),/尚未收到今日進度/);
+    assert.match(await wide.locator('.tw-row').filter({hasText:'合成已用完新字'}).innerText(),/未收到紀錄/);
     const refreshed=await page.evaluate(n=>window.__FAKE.gets.slice(n),getsBefore);
     assert.ok(refreshed.includes('vm_daily_plan/'+planKey));
     assert.equal(refreshed.filter(k=>k.startsWith('vm_users/')).length,6);
@@ -1056,6 +1056,63 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const db=window.__FAKE.stores['[DEFAULT]']; delete db.vm_settings.class_progress_rollout;
       delete db[todayPath];delete db[yesterdayPath];
     },fixture);
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
+  await step('老師報表：沒收到紀錄、啟用前沒補登、已完成 0% 與未記錄答對率分開',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      window.__realNow=Date.now;Date.now=()=>Date.parse('2026-12-12T04:00:00Z');
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      db.vm_accounts.bhcs00091={role:'student',name:'合成無摘要',classes:['國中-國一']};
+      db.vm_accounts.bhcs00092={role:'student',name:'合成不明答對率',classes:['國中-國一']};
+      db.vm_accounts.bhcs00093={role:'student',name:'合成待測驗',classes:['國中-國一']};
+      db['vm_class_progress/國中-國一/days/2026-12-09/students']={bhcs00001:{status:'completed',accuracy:30}};
+      db['vm_class_progress/國中-國一/days/2026-12-12/students']={
+        bhcs00001:{status:'completed',accuracy:0},bhcs00092:{status:'completed'},bhcs00093:{status:'studied'}
+      };
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.locator('.tw').getByRole('button',{name:'全班 4',exact:true}).click();
+    const row=n=>page.locator('.tw-row').filter({hasText:n});
+    assert.match(await row('合成無摘要').innerText(),/未收到紀錄/);
+    assert.match(await row('合成待測驗').innerText(),/已背完，待測驗/);
+    await row('合成不明答對率').click();
+    const modal=page.getByRole('dialog',{name:'合成不明答對率'});
+    assert.match(await modal.innerText(),/已完成.*未記錄答對率/s);
+    assert.doesNotMatch(await modal.innerText(),/0%/);
+    await modal.getByRole('button',{name:'回到名單'}).click();
+
+    await go('students');
+    const list=page.locator('#student-list-view');
+    const noRecord=list.getByText('合成無摘要',{exact:true});
+    assert.match(await noRecord.locator('..').innerText(),/未收到紀錄/);
+    await list.getByText('王 小明',{exact:true}).click();
+    const history=page.locator('#student-detail-view');
+    await history.getByText('本班近 14 天的紀錄').waitFor();
+    const historical=d=>history.locator('.today-row').filter({hasText:d});
+    assert.match(await historical('2026-12-08').innerText(),/啟用前，未補登/);
+    assert.match(await historical('2026-12-09').innerText(),/已完成.*30%/s);
+    assert.match(await historical('2026-12-10').innerText(),/未收到紀錄/);
+    assert.match(await historical('2026-12-12').innerText(),/已完成.*0%/s);
+
+    await page.locator('#stu-back-btn').click();
+    const dl=page.waitForEvent('download');nextPrompt='5';
+    await page.getByRole('button',{name:/匯出成績 CSV/}).click();
+    const file=await dl;nextPrompt=null;
+    const csv=fs.readFileSync(await file.path(),'utf8');
+    const line=id=>csv.split('\n').find(x=>x.startsWith('"'+id+'"'));
+    assert.match(line('bhcs00001'),/"啟用前，未補登","","已完成","30%","未收到紀錄","","未收到紀錄","","已完成","0%"$/);
+    assert.match(line('bhcs00091'),/"未收到紀錄",""$/);
+    assert.match(line('bhcs00092'),/"已完成","未記錄答對率"$/);
+    assert.match(line('bhcs00093'),/"已背完，待測驗",""$/);
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      Date.now=window.__realNow;delete window.__realNow;delete db.vm_settings.class_progress_rollout;
+      for(const id of ['bhcs00091','bhcs00092','bhcs00093']) delete db.vm_accounts[id];
+      for(const day of ['2026-12-09','2026-12-12']) delete db['vm_class_progress/國中-國一/days/'+day+'/students'];
+    });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
   await step('隔離下移出本班：名冊與排名同步，排名失敗時名冊不變',async()=>{
