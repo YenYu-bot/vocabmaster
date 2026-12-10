@@ -1,4 +1,4 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=71488c2484';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5354173588';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=1825a3910e';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
