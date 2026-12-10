@@ -977,6 +977,87 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
   });
+  await step('CSV 短時間重匯只重讀本班名冊與今日，失敗不匯出也不保存半份',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    const fixture=await page.evaluate(()=>{
+      const f=window.__FAKE, db=f.stores['[DEFAULT]'], today=window.__vmTest.todayStr(), day=window.__vmTest.dayShift(today,-1);
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      const col=d=>'vm_class_progress/國中-國一/days/'+d+'/students';
+      const todayPath=col(today), yesterdayPath=col(day);
+      db[todayPath]={bhcs00001:{status:'completed',accuracy:40}};
+      db[yesterdayPath]={bhcs00001:{status:'completed',accuracy:61}};
+      return {todayPath,yesterdayPath};
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await go('students');
+    await page.locator('#student-list-view').getByText('王 小明',{exact:true}).waitFor();
+    const button=page.getByRole('button',{name:/匯出成績 CSV/});
+    const count=()=>page.evaluate(()=>window.__FAKE.measure.length);
+    const queries=n=>page.evaluate(n=>window.__FAKE.measure.slice(n).filter(r=>r.kind==='list'&&r.col.startsWith('vm_class_progress/')).map(r=>r.col),n);
+    const download=async(days)=>{
+      nextPrompt=String(days);
+      const event=page.waitForEvent('download');
+      await button.click();
+      const file=await event;
+      nextPrompt=null;
+      return fs.readFileSync(await file.path(),'utf8');
+    };
+
+    await page.evaluate(({todayPath})=>{window.__FAKE.serverListFailure=todayPath;},fixture);
+    let downloads=0;
+    const sawDownload=()=>{downloads++;};
+    page.on('download',sawDownload);
+    const blocked=page.waitForEvent('dialog',d=>d.type()==='alert');
+    nextPrompt='31'; await button.click();
+    assert.equal((await blocked).message(),'無法確認班級名單或進度，這次沒有匯出。請再試一次。');
+    assert.equal(downloads,0);
+    page.off('download',sawDownload);
+    await page.evaluate(()=>{delete window.__FAKE.serverListFailure;});
+
+    const coldBefore=await count(), cold=await download(31);
+    assert.equal((await queries(coldBefore)).length,31,'先前匯出失敗，沒有留下不完整快取');
+    assert.match(cold,/"已完成","61%".*"已完成","40%"/);
+    assert.doesNotMatch(cold,/積分|高中/);
+    await page.evaluate(({todayPath})=>{window.__FAKE.stores['[DEFAULT]'][todayPath].bhcs00001.accuracy=70;},fixture);
+    const warmBefore=await count(), warm=await download(31);
+    assert.deepEqual(await queries(warmBefore),[fixture.todayPath],'歷史 30 天重用，今天再查一次');
+    assert.match(warm,/"已完成","61%".*"已完成","70%"/);
+    const reads=await page.evaluate(n=>window.__FAKE.measure.slice(n),warmBefore);
+    assert.equal(reads.filter(x=>x.kind==='list'&&x.col==='vm_accounts').length,1);
+    assert.equal(reads.filter(x=>x.kind==='get'&&x.col==='vm_settings').length,1);
+    assert.ok(!reads.some(x=>x.col==='vm_users'));
+    console.log('    合成 Browser：重複匯出 31 天，逐日摘要查詢 31 → 1；另查名冊與隔離開關');
+
+    await page.evaluate(({yesterdayPath})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      db.vm_accounts.bhcs00096={role:'student',name:'剛加入同班',classes:['國中-國一']};
+      db[yesterdayPath].bhcs00096={status:'completed',accuracy:93};
+    },fixture);
+    const addedBefore=await count(), added=await download(31);
+    assert.equal((await queries(addedBefore)).length,31,'名單變更不能沿用上一次的名冊快取');
+    assert.match(added,/"剛加入同班".*"已完成","93%"/);
+    await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcs00096;});
+    const removed=await download(31);
+    assert.doesNotMatch(removed,/剛加入同班|93%/);
+    await page.evaluate(()=>{window.__realNow=Date.now;Date.now=()=>window.__realNow()+31_000;});
+    const expiredBefore=await count();
+    await download(31);
+    assert.equal((await queries(expiredBefore)).length,31,'逾時不可沿用歷史資料');
+    await page.evaluate(()=>{Date.now=window.__realNow;delete window.__realNow;});
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await go('students');
+    await page.locator('#student-list-view').getByText('王 小明',{exact:true}).waitFor();
+    const relogBefore=await count();
+    await download(31);
+    assert.equal((await queries(relogBefore)).length,31,'新登入不可沿用先前匯出的資料');
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({todayPath,yesterdayPath})=>{
+      const db=window.__FAKE.stores['[DEFAULT]']; delete db.vm_settings.class_progress_rollout;
+      delete db[todayPath];delete db[yesterdayPath];
+    },fixture);
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
   await step('隔離下移出本班：名冊與排名同步，排名失敗時名冊不變',async()=>{
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(()=>{
