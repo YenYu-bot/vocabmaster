@@ -251,7 +251,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('字卡已經背完了'));
     await tk('button:has-text("開始測驗")').click();
   });
-  await step('每日任務：測驗答錯 2 題 → 只訂正那 2 個字 → 完成', async () => {
+  await step('每日任務：續答、只訂正錯題，跨午夜重試存檔仍只加一次分', async () => {
     const wrongWords = [];
     for (let i = 0; i < 5; i++) {
       if (i < 2) { const h = await tk('.tk-qw h1').textContent(); const w = Object.values(await W()).find(x => x.en === h || x.zh === h); wrongWords.push(w.id); }
@@ -282,7 +282,13 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal((await S()).vm_users.bhcs00001.score,100,'批次被拒時不加分');
     assert.equal((await S()).vm_rank.bhcs00001.score,100,'連動存檔被拒時不更新排名');
     const beforeRank=(await rankReads()).length;
-    await page.evaluate(()=>{delete window.__FAKE.summaryWriteFailure; window.__FAKE.pauseRankAck=true;});
+    const retryDay=await page.evaluate(()=>{
+      delete window.__FAKE.summaryWriteFailure; window.__FAKE.pauseRankAck=true;
+      // Let the queued result cross Taiwan midnight without disturbing real browser timers.
+      window.__preRetryNow=Date.now;
+      Date.now=()=>window.__preRetryNow()+86400000;
+      return window.__vmTest.todayStr();
+    });
     await tk('button:has-text("再存一次")').click();
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res = await tk('.tk').textContent();
@@ -294,7 +300,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(savedSummary.status,'completed');
     assert.equal(savedSummary.accuracy,60);
     assert.deepEqual((await S()).vm_users.bhcs00001.classProgressReceipt,{classId:'國中-國一',day:k.slice(-10)});
-    await page.evaluate(()=>{delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;});
+    assert.notEqual(retryDay,k.slice(-10),'cross-day retry is saved to the original task date');
+    assert.equal(u.daily_progress['國中-國一_'+retryDay],undefined);
+    await page.evaluate(()=>{
+      Date.now=window.__preRetryNow; delete window.__preRetryNow;
+      delete window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout;
+    });
 
     await page.setViewportSize({width:390,height:844});
     const toast=page.locator('#achievement-toast');
@@ -308,7 +319,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(u.score, 130);                                                   // 只算第一次作答：3 題 × 10
     assert.ok(d.quizDone && d.finalPct === 60 && d.retries === 2 && d.quizCorrect === 3, JSON.stringify(d));
     assert.equal(Object.keys(u.known).length, 5);
-    const [d1, d2] = await page.evaluate(() => [1, 2].map(n => window.__vmTest.dayShift(window.__vmTest.todayStr(), n)));
+    const [d1, d2] = await page.evaluate(day => [1, 2].map(n => window.__vmTest.dayShift(day,n)),retryDay);
     const again = new Set([...wrongWords, globalThis.__studyForgot]);
     assert.equal(Object.keys(u.sr).length, 5);
     for (const [key, v] of Object.entries(u.sr)) {                               // 答錯或「還不熟」的字明天複習，其餘隔兩天

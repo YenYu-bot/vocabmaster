@@ -16,6 +16,11 @@ function deepMerge(old, data) {
 const denied = (op, col, id) => { F.denied.push(`${op} ${col}/${id ?? '*'}`); return Object.assign(new Error('permission-denied'), { code: 'permission-denied' }); };
 const store = db => (F.stores[db.name] ??= {});
 const CONTENT = ['vm_bundles','vm_classes','vm_courses','vm_words','vm_grammar_sets','vm_grammar_questions'];
+// Match the server's Taiwan-day window; Date.now() can be fixed by the browser tests.
+const vmDay = offset => new Date(Date.now() + (8 + 24 * offset) * 3600000).toISOString().slice(0, 10);
+const vmWritableDay = day => day === vmDay(0) || day === vmDay(-1);
+const emptyMap = v => v === undefined || (!!v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+const emptyList = v => v === undefined || (Array.isArray(v) && v.length === 0);
 function allowed(op, col, id, nw, old, constraints=[]) {
   const u = F.auths['[DEFAULT]']?.currentUser, S = store({ name: '[DEFAULT]' });
   const g = (c, i) => S[c]?.[i];
@@ -66,18 +71,24 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     if(op==='list') return isAdmin;
     if(op==='delete') return isAdmin||owns(id);
     if(isAdmin) return true;
-    if(op==='create') return own && only(nw,[...fields,'createdAt']) && nw.score===0;
+    if(op==='create') return own
+      && only(nw,['score','known','sr','completed_courses','daily_progress','quiz_stats','achievements','joinDate','createdAt'])
+      && (nw.score === undefined || nw.score === 0)
+      && ['known','sr','daily_progress','quiz_stats'].every(k=>emptyMap(nw[k]))
+      && ['completed_courses','achievements'].every(k=>emptyList(nw[k]))
+      && (nw.joinDate===undefined || (typeof nw.joinDate==='string' && /^\d{4}-\d{2}-\d{2}$/.test(nw.joinDate)))
+      && (nw.createdAt===undefined || Number.isInteger(nw.createdAt));
     const d=changed();
-    if(own && S.vm_settings?.class_progress_rollout?.teacherSummariesOnly && d.includes('daily_progress')){
+    if(own && S.vm_settings?.class_progress_rollout?.teacherSummariesOnly && d.includes('daily_progress') && !(old.daily_progress==null && nw.daily_progress!==undefined && emptyMap(nw.daily_progress))){
       const receipt=nw.classProgressReceipt;
       const key=receipt?.classId+'_'+receipt?.day;
       const rows=new Set([...Object.keys(old.daily_progress||{}),...Object.keys(nw.daily_progress||{})]);
-      if(!receipt || [...rows].some(k=>k!==key&&JSON.stringify(old.daily_progress?.[k])!==JSON.stringify(nw.daily_progress?.[k]))) return false;
+      if(!receipt || !a?.classes?.includes(receipt.classId) || !vmWritableDay(receipt.day) || old.daily_progress?.[key]?.quizDone===true || [...rows].some(k=>k!==key&&JSON.stringify(old.daily_progress?.[k])!==JSON.stringify(nw.daily_progress?.[k]))) return false;
     }
     if(!own) return owns(id) && d.every(k=>['daily_progress','upgradeHistory','known','sr','completed_courses'].includes(k));
     return d.every(k=>fields.includes(k))
-      && (!d.includes('score') || (Number.isInteger(nw.score)&&nw.score>=Math.max(0,old.score??0)&&nw.score-(old.score??0)<=10000))
-      && (!d.includes('joinDate') || (!old.joinDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nw.joinDate)));
+      && (!d.includes('score') || (Number.isInteger(nw.score)&&nw.score>=Math.max(0,old.score??0)&&nw.score-(old.score??0)<=5000))
+      && (!d.includes('joinDate') || ((old.joinDate==null||old.joinDate==='') && typeof nw.joinDate==='string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nw.joinDate)));
   }
   if (col === 'vm_rank') {
     const acct = g('vm_accounts', id) || {};
@@ -88,7 +99,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     if (op === 'delete') return isAdmin || (!isolated && owns(id));
     const sameClasses=JSON.stringify(nw.classes)===JSON.stringify(acct.classes??[]);
     const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt'].includes(k))
-      && typeof nw.score === 'number' && nw.score===g('vm_users',id)?.score && [acct.name ?? '', id].includes(nw.name) && sameClasses;
+      && typeof nw.score === 'number' && g('vm_users',id) && nw.score===(g('vm_users',id).score ?? 0) && [acct.name ?? '', id].includes(nw.name) && sameClasses;
     const prior=before?.classes||[], after=acct.classes||[];
     const rosterChange=stuId(id)&&before?.role==='student'&&inClass(prior)&&sameClasses
       && JSON.stringify(prior)!==JSON.stringify(after)
@@ -115,7 +126,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     const [_,cid,days,day,students]=col.split('/');
     if(read) return days==='days'&&students==='students'&&(isAdmin||inClass([cid])||(op==='get'&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid)));
     const source=g('vm_users',id)?.daily_progress?.[cid+'_'+day], exact=stuId(id)&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid);
-    if(!exact||days!=='days'||students!=='students'||!source) return false;
+    if(!exact||days!=='days'||students!=='students'||!vmWritableDay(day)||!source) return false;
     return only(nw,['status','accuracy','updatedAt']) && nw.status===(source.quizDone?'completed':source.studyDone?'studied':'study')
       && nw.accuracy===(source.quizDone&&Number.isInteger(source.finalPct)?source.finalPct:undefined);
   }
