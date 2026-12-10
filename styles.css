@@ -281,15 +281,15 @@ h2{font-size:18px;font-weight:700;margin-bottom:12px}h3{font-size:15px;font-weig
 /* 老師工作台：暖紙色、靛藍概況與可操作的班級名單。 */
 #app:has(#s-admin.active.teacher-today-active){max-width:1120px;padding-inline:24px}
 body:has(#s-admin.active.teacher-today-active){background:#f6f3ed}
-.tw,#teacher-today-detail{--tw-ink:#222843;--tw-dim:#555a6c;--tw-blue:#2e3c68;--tw-paper:#fffdf8;--tw-rule:#e6dfd4;--tw-pale:#e9ebf8;--tw-warm:#f6e5c9;--tw-green:#def0e2;color:var(--tw-ink);font:1rem/1.55 system-ui,-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif}
-.tw h1,.tw h2,#teacher-today-detail h2{overflow-wrap:anywhere;line-height:1.25;margin:0}
+.tw,:is(#teacher-today-detail,#teacher-wrong-report){--tw-ink:#222843;--tw-dim:#555a6c;--tw-blue:#2e3c68;--tw-paper:#fffdf8;--tw-rule:#e6dfd4;--tw-pale:#e9ebf8;--tw-warm:#f6e5c9;--tw-green:#def0e2;color:var(--tw-ink);font:1rem/1.55 system-ui,-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif}
+.tw h1,.tw h2,:is(#teacher-today-detail,#teacher-wrong-report) h2{overflow-wrap:anywhere;line-height:1.25;margin:0}
 .tw-heading{padding:14px 0 19px}.tw-heading p{font-weight:800;font-size:.84rem;color:#67516c}.tw-heading h1{font-size:clamp(1.65rem,4vw,2.7rem);letter-spacing:-.045em;margin:5px 0 7px}.tw-heading div{color:var(--tw-dim);font-size:.93rem}
 .tw-grid{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);gap:16px;align-items:start}
 .tw-content{display:grid;gap:12px;min-width:0}
 .tw-panel{background:var(--tw-paper);border:1px solid var(--tw-rule);border-radius:19px;padding:16px;min-width:0}.tw-panel h2{font-size:1.12rem}.tw-panel p{color:var(--tw-dim)}
-.tw button,#teacher-today-detail button{font:inherit;cursor:pointer;min-height:44px;max-width:100%;color:var(--tw-blue);border:1px solid #d9ddee;background:var(--tw-pale);border-radius:11px;padding:6px 11px;overflow-wrap:anywhere}
-.tw button:hover,#teacher-today-detail button:hover{background:#dfe3f4}.tw button:disabled{opacity:.55;cursor:wait}
-.tw :focus-visible,#teacher-today-detail :focus-visible{outline:2px solid #7357aa;outline-offset:3px}
+.tw button,:is(#teacher-today-detail,#teacher-wrong-report) button{font:inherit;cursor:pointer;min-height:44px;max-width:100%;color:var(--tw-blue);border:1px solid #d9ddee;background:var(--tw-pale);border-radius:11px;padding:6px 11px;overflow-wrap:anywhere}
+.tw button:hover,:is(#teacher-today-detail,#teacher-wrong-report) button:hover{background:#dfe3f4}.tw button:disabled{opacity:.55;cursor:wait}
+.tw :focus-visible,:is(#teacher-today-detail,#teacher-wrong-report) :focus-visible{outline:2px solid #7357aa;outline-offset:3px}
 .tw-classes p{font-size:.82rem;margin-top:9px}.tw-class-list{display:grid;gap:5px;margin-top:8px}
 .tw-class-list button,.tw-filters button{border-color:transparent;background:transparent;text-align:left}
 .tw button[aria-pressed=true]{font-weight:800;background:var(--tw-pale);border-color:#d9ddee}
@@ -302,9 +302,22 @@ body:has(#s-admin.active.teacher-today-active){background:#f6f3ed}
 .tw button.tw-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;text-align:left;color:var(--tw-ink);border:0;border-top:1px solid var(--tw-rule);border-radius:0;background:transparent;padding:9px 1px;min-height:52px}
 .tw button.tw-row:hover{background:#f7f1e7}.tw-avatar{width:32px;height:32px;border-radius:11px;display:grid;place-items:center;background:var(--tw-pale);color:var(--tw-blue);font-weight:850}
 .tw-tag{display:inline-block;background:#eeece7;border-radius:8px;font-size:.82rem;font-weight:750;padding:3px 7px;color:#494c59}.tw-tag.done{background:var(--tw-green);color:#265436}.tw-tag.studied,.tw-tag.partial{background:var(--tw-warm);color:#69451f}.tw-tag.unseen{background:var(--tw-pale);color:var(--tw-blue)}
-#teacher-today-detail{width:min(510px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;background:var(--tw-paper);border:1px solid var(--tw-rule);border-radius:19px;box-shadow:0 15px 70px #20273d55}
-#teacher-today-detail::backdrop{background:#21283870}
+:is(#teacher-today-detail,#teacher-wrong-report){width:min(510px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;background:var(--tw-paper);border:1px solid var(--tw-rule);border-radius:19px;box-shadow:0 15px 70px #20273d55}
+:is(#teacher-today-detail,#teacher-wrong-report)::backdrop{background:#21283870}
 #teacher-today-detail h2{font-size:1.5rem;margin:4px 0}#teacher-today-detail .tw-detail-top p{color:var(--tw-dim);font-size:.86rem}#teacher-today-detail dl{margin:8px 0 12px}#teacher-today-detail dl>div{border-top:1px solid var(--tw-rule);padding:7px 0}#teacher-today-detail dt{font-weight:800}
+#teacher-wrong-report{width:min(560px,calc(100% - 24px));overflow:auto}
+#teacher-wrong-report h2{font-size:1.5rem;margin:4px 0}
+#teacher-wrong-report p,.tw-wrong-entry p{color:var(--tw-dim);margin:.3rem 0}
+.tw-wrong-entry{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.tw-wrong-filters{display:flex;gap:8px;margin:12px 0}
+.tw-wrong-filters button[aria-pressed=true]{border-color:var(--tw-blue);font-weight:800}
+#teacher-wrong-report button:disabled{opacity:.55;cursor:wait}
+.tw-wrong-output{min-width:0;overflow-wrap:anywhere}
+.tw-wrong-period{font-size:.88rem}
+.tw-wrong-list{padding-left:1.7rem;margin:10px 0}
+.tw-wrong-list li{border-top:1px solid var(--tw-rule);padding:.55rem 0 .55rem .15rem}
+.tw-wrong-list li>b{display:inline-block;margin-left:.65rem;font-variant-numeric:tabular-nums;color:var(--tw-blue)}
+.tw-wrong-list small{margin-left:.55rem;color:var(--tw-dim)}
 @media(max-width:700px){#app:has(#s-admin.active.teacher-today-active){padding-inline:14px}.tw-heading{padding:9px 0 14px}.tw-grid{grid-template-columns:1fr;gap:11px}.tw-panel,.tw-cover{padding:13px}.tw-class-list{display:flex;flex-wrap:wrap}.tw-classes p{margin-top:4px}.tw-content{gap:10px}}
 @media(max-width:425px){.tw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tw button.tw-row{grid-template-columns:30px minmax(0,1fr);column-gap:6px}.tw-row .tw-tag{grid-column:2;justify-self:start}.tw-avatar{width:29px;height:29px;grid-row:span 2}.tw-filters button{font-size:.9rem;padding-inline:8px}}
 
