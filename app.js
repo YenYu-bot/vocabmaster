@@ -619,11 +619,13 @@ function renderClassSelector(classes) {
 
 function showErr(el, msg) { el.style.display='block'; el.style.color='var(--danger)'; el.textContent=msg; }
 window.logout = async function() {
+  closeTeacherWrongReport();
   cancelGradeExport();
   try { await signOut(auth); } catch(e) { console.warn(e); }
   resetSession();
 };
 function resetSession() {
+  closeTeacherWrongReport();
   cancelGradeExport();
   clearTeacherClassRead();
   studentListRequest++;
@@ -2294,6 +2296,9 @@ async function writeTaskProgress(owner, task, patch) {
   if(roll?.writeClassSummaries!==true && roll?.teacherSummariesOnly!==true) return updateOne('users',owner.id,patch);
   const summary={status:d.quizDone===true?'completed':d.studyDone===true?'studied':'study',updatedAt:serverTimestamp()};
   if(summary.status==='completed' && Number.isInteger(d.finalPct) && d.finalPct>=0 && d.finalPct<=100) summary.accuracy=d.finalPct;
+  if(summary.status==='completed' && roll?.teacherSummariesOnly===true && roll.writeClassWrongIds===true && validClassWrongIds(d.wrongWords)) {
+    summary.wrongIds=d.wrongWords;
+  }
   const batch=writeBatch(db);
   batch.update(doc(db,C('users'),owner.id),{...patch,classProgressReceipt:{classId:cls,day}});
   batch.set(doc(db,C('class_progress'),cls,'days',day,'students',owner.id),summary);
@@ -3085,7 +3090,7 @@ window.adminTab=function(t){
   ADMIN_TAB=t;
   const teacherToday=t==='today'&&!isSuper();
   document.getElementById('s-admin').classList.toggle('teacher-today-active',teacherToday);
-  if(!teacherToday) document.getElementById('teacher-today-detail')?.close();
+  if(!teacherToday){ document.getElementById('teacher-today-detail')?.close(); closeTeacherWrongReport(); }
   const g=adminGroupOf(t), subs=adminTabsOf(g);
   document.querySelectorAll('#admin-tab-bar .tab').forEach(x=>x.classList.toggle('active',x.dataset.group===g));
   const sub=document.getElementById('admin-sub-bar');
@@ -3136,7 +3141,7 @@ window.setAdminClass = async function(cid, rerender = true) {
   if(!cls) return;
   const previous=CURRENT_CLASS;
   CURRENT_CLASS=cls;
-  if(previous!==cls){cancelGradeExport();clearTeacherClassRead();}
+  if(previous!==cls){closeTeacherWrongReport();cancelGradeExport();clearTeacherClassRead();}
   // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
   const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
   if (sel0) { sel0.value = cid; sel0.disabled = true; }
@@ -3384,7 +3389,7 @@ function readTeacherClass(cid,{fresh=false}={}){
       for(const d of rows.docs){
         if(!keep.has(d.id)) continue;
         const x=d.data();
-        users.push({id:d.id,summary:x,daily_progress:{[key]:{quizDone:x.status==='completed',studyDone:x.status==='studied'||x.status==='completed',quizStarted:x.status==='study',finalPct:x.accuracy}}});
+        users.push({id:d.id,summary:{status:x.status,accuracy:x.accuracy},daily_progress:{[key]:{quizDone:x.status==='completed',studyDone:x.status==='studied'||x.status==='completed',quizStarted:x.status==='study',finalPct:x.accuracy}}});
       }
       entry.at=Date.now();
       return {accounts,users,isolated:true};
@@ -3428,6 +3433,7 @@ async function renderTeacherToday(reload=false){
   const box=document.getElementById('at-today');
   const owner=CU, cls=CURRENT_CLASS, today=todayStr(), settings=APP_SETTINGS;
   document.getElementById('teacher-today-detail').close();
+  closeTeacherWrongReport();
   window._todayTodo='';
   const v={owner,cls,today,filter:'todo',rows:null,loading:true};
   teacherTodayView=v; paintTeacherToday(v);
@@ -3485,6 +3491,7 @@ function paintTeacherToday(v){
         <h2>${!rows.length?'這班還沒有學生':noTask===rows.length?'今天沒有待完成的任務':'今日進度一覽'}</h2>
         <div class="tw-stats"><div><strong>${done.length}</strong><span>已收到完成紀錄</span></div><div><strong>${inProgress}</strong><span>已有部分進度</span></div><div><strong>${missing}</strong><span>未收到紀錄</span></div><div><strong>${noTask}</strong><span>今日無任務</span></div></div>
         <p class="tw-meta">${v.courses} 個課程、${v.words} 個單字</p></div>
+        ${v.isolated?'<div class="tw-panel tw-wrong-entry"><div><h2>全班易錯字</h2><p>依學生第一次作答的錯字，挑下堂課要複習的單字。</p></div><button type="button" data-wrong-report>查看全班易錯字</button></div>':''}
         <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
           <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
           ${v.filter==='todo'&&todo.length?'<button type="button" id="today-copy" class="tw-copy" onclick="copyTodoNames()">複製待追蹤名單</button>':''}
@@ -3494,6 +3501,7 @@ function paintTeacherToday(v){
     </div></section>`;
   box.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{v.filter=b.dataset.filter;paintTeacherToday(v);box.querySelector('[data-filter][aria-pressed="true"]')?.focus();});
   box.querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>openTeacherTodayDetail(v,rows[Number(b.dataset.row)],b));
+  box.querySelector('[data-wrong-report]')?.addEventListener('click',e=>openTeacherWrongReport(v,e.currentTarget));
   box.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=()=>renderTeacherToday(true));
   box.querySelectorAll('[data-class]').forEach(b=>b.onclick=async()=>{
     const choice=opts[Number(b.dataset.class)];
@@ -3510,6 +3518,119 @@ function paintTeacherToday(v){
     if(v.switchError && CURRENT_CLASS===cls){paintTeacherToday(v);return;}
     adminTab('today');
   });
+}
+// Wrong-word evidence comes only from the first scored attempt of a finished daily task.
+const CLASS_WRONG_ID_CAP=50, CLASS_WRONG_DAY_CAP=100, CLASS_WRONG_SAMPLE_MIN=3;
+function validClassWrongIds(ids){
+  return Array.isArray(ids)&&ids.length<=CLASS_WRONG_ID_CAP&&new Set(ids).size===ids.length
+    &&ids.every(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id));
+}
+let teacherWrongView=null;
+function closeTeacherWrongReport(restore=false){
+  const r=teacherWrongView, d=document.getElementById('teacher-wrong-report');
+  teacherWrongView=null;
+  if(d?.open) d.close();
+  if(d) d.replaceChildren();
+  if(restore&&r?.button.isConnected) r.button.focus();
+}
+function openTeacherWrongReport(v,button){
+  const d=document.getElementById('teacher-wrong-report');
+  if(d.open||!v.isolated||teacherTodayView!==v||CURRENT_CLASS!==v.cls||ADMIN_TAB!=='today'
+      ||!canReadTeacherClass(v.owner,v.cls?.id)) return;
+  const report={v,button,dialog:d,request:0};
+  teacherWrongView=report;
+  d.innerHTML=`<div class="tw-detail-top"><div><p>${esc(classLabel(v.cls))} · 課堂複習</p>
+    <h2 id="teacher-wrong-title" tabindex="-1">全班易錯字</h2></div>
+    <button type="button" data-wrong-close>關閉</button></div>
+    <p>只統計已完成的每日任務。每名學生同一天答錯同一個字，算 1 次；訂正不重複計，也不是錯誤率。</p>
+    <div class="tw-wrong-filters" role="group" aria-label="統計日期">
+      <button type="button" data-wrong-days="1" aria-pressed="true">今天</button>
+      <button type="button" data-wrong-days="7" aria-pressed="false">近 7 天</button>
+    </div>
+    <div class="tw-wrong-output" data-wrong-output aria-live="polite"></div>`;
+  d.querySelector('[data-wrong-close]').onclick=()=>closeTeacherWrongReport(true);
+  d.oncancel=e=>{e.preventDefault();closeTeacherWrongReport(true);};
+  d.querySelectorAll('[data-wrong-days]').forEach(b=>b.onclick=()=>readTeacherWrongReport(report,Number(b.dataset.wrongDays)));
+  d.showModal();
+  d.querySelector('h2').focus();
+  void readTeacherWrongReport(report,1);
+}
+function tallyClassWrongWords(snapshots,roster,catalog) {
+  const counts=new Map(), students=new Set();
+  let complete=0,evidence=0,unavailable=0;
+  for(const snap of snapshots){
+    for(const d of snap.docs){
+      if(!roster.has(d.id)) continue;
+      const row=d.data();
+      if(row.status!=='completed') continue;
+      complete++;
+      if(!validClassWrongIds(row.wrongIds)) continue;
+      evidence++; students.add(d.id);
+      for(const id of row.wrongIds){
+        if(!catalog.has(id)){ unavailable++; continue; }
+        counts.set(id,(counts.get(id)||0)+1);
+      }
+    }
+  }
+  const rows=[...counts].map(([id,n])=>({...catalog.get(id),id,n}));
+  rows.sort((a,b)=>b.n-a.n||a.en.localeCompare(b.en,'en')||a.id.localeCompare(b.id,'en'));
+  return {complete,evidence,participants:students.size,unavailable,rows};
+}
+async function readTeacherWrongReport(report,count){
+  if(teacherWrongView!==report||!report.dialog.open||![1,7].includes(count)||report.busy) return;
+  const {v,dialog:d}=report, owner=v.owner, cid=v.cls.id;
+  const results=d.querySelector('[data-wrong-output]'), days=summaryDays(count), req=++report.request;
+  const current=()=>teacherWrongView===report&&report.request===req&&d.open&&teacherTodayView===v
+    &&ADMIN_TAB==='today'&&CURRENT_CLASS===v.cls&&canReadTeacherClass(owner,cid);
+  const controls=[...d.querySelectorAll('[data-wrong-days]')];
+  const period=`${days[0]}${count>1?' 至 '+days.at(-1):''}（台灣時間）`;
+  report.busy=true;
+  controls.forEach(b=>{ b.disabled=true; b.setAttribute('aria-pressed',String(Number(b.dataset.wrongDays)===count)); });
+  results.setAttribute('aria-busy','true');
+  results.textContent='正在讀取本班統計…';
+  const show=html=>{results.innerHTML=`<p class="tw-wrong-period">${period}</p>`+html;};
+  try {
+    const flag=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
+    if(!current()) return;
+    if(!flag.exists()||flag.data().teacherSummariesOnly!==true||flag.data().writeClassWrongIds!==true){
+      show('<p>目前還未啟用錯字摘要。啟用前的任務不會補登。</p>');
+      return;
+    }
+    const tooLarge=()=>show('<p>本班的紀錄超過報表上限，不顯示不完整的排名。</p>');
+    const accounts=await getDocsFromServer(query(collection(db,C('accounts')),
+      where('classes','array-contains',cid),limit(CLASS_WRONG_DAY_CAP+1)));
+    if(!current()) return;
+    if(accounts.docs.length>CLASS_WRONG_DAY_CAP){tooLarge();return;}
+    const roster=new Set(accounts.docs.filter(a=>a.data().role==='student').map(a=>a.id));
+    if(!roster.size){ show('<p>這個班目前沒有學生。</p>'); return; }
+    const queries=days.map(day=>getDocsFromServer(query(
+      collection(db,C('class_progress'),cid,'days',day,'students'),limit(CLASS_WRONG_DAY_CAP+1))));
+    const snapshots=await Promise.all(queries);
+    if(!current()) return;
+    if(snapshots.some(s=>s.docs.length>CLASS_WRONG_DAY_CAP)){tooLarge();return;}
+    const courseIds=new Set(AC.filter(c=>Array.isArray(c.classIds)?c.classIds.includes(cid)
+      :c.classIds===undefined&&c.classId===cid).map(c=>c.id));
+    const catalog=new Map(AW.filter(w=>courseIds.has(w.cid)&&typeof w.en==='string'&&w.en.trim())
+      .map(w=>[w.id,{en:w.en,zh:w.zh||''}]));
+    const {complete,evidence,participants,unavailable,rows}=tallyClassWrongWords(snapshots,roster,catalog);
+    const coverage=`<p class="tw-wrong-sample">已記錄首次錯字的任務（含全對） <strong>${evidence} 筆</strong>／已收到的完成紀錄 ${complete} 筆（${participants} 名學生）。</p>`;
+    const missing=complete>evidence?`<p>${complete-evidence} 筆完成紀錄沒有錯字資料，不當成答錯 0 次。</p>`:'';
+    const gaps=unavailable?`<p>有 ${unavailable} 次錯字無法對應目前教材，不列入排名。</p>`:'';
+    const list=rows.slice(0,20).map(({en,zh,n})=>`<li><span><strong lang="en">${esc(en)}</strong><small>${esc(zh)}</small></span><b>${n} 次</b></li>`).join('');
+    const body=!complete?'<p>這段期間未收到完成紀錄。</p>':!evidence?'<p>這段期間的完成紀錄都還沒有錯字資料。</p>'
+      :participants<CLASS_WRONG_SAMPLE_MIN?'<p>至少要有 3 名學生提供錯字資料，才顯示單字排名。</p>'
+      :rows.length?`<ol class="tw-wrong-list" aria-label="易錯單字">${list}</ol>${rows.length>20?'<p>僅列前 20 個。</p>':''}`
+      :unavailable?'<p>沒有可以顯示的易錯字。</p>':'<p>有錯字資料的任務中，第一次作答沒有答錯的單字。</p>';
+    show(coverage+missing+gaps+body);
+  } catch {
+    if(current()) show('<p>這次無法讀完本班紀錄，未顯示部分排名。請再選一次日期重試。</p>');
+  } finally {
+    if(current()){
+      report.busy=false;
+      results.removeAttribute('aria-busy');
+      controls.forEach(b=>b.disabled=false);
+    }
+  }
 }
 function openTeacherTodayDetail(v,r,button){
   if(!r||teacherTodayView!==v||CU!==v.owner||CURRENT_CLASS!==v.cls) return;

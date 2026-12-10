@@ -223,7 +223,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
   });
   await step('每日任務：背誦（還不熟的字會再出現一次）', async () => {
-    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout={writeClassSummaries:true};});
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout={teacherSummariesOnly:true,writeClassWrongIds:true};});
     await page.click('#stu-nav button:has-text("今日")');
     await page.click('#daily-tasks-container .go');
     await page.waitForFunction(() => /word\d+/.test(document.querySelector('#s-task .tk-en')?.textContent || ''));
@@ -242,6 +242,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     globalThis.__studyForgot = d[k].forgotIds[0];
     const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
     assert.equal((await S())[summaryCol].bhcs00001.status,'studied');
+    assert.ok(!('wrongIds' in (await S())[summaryCol].bhcs00001),'背完但還沒測驗不存錯字摘要');
 
   });
   await step('背完離開再回來：直接接測驗，不用重背', async () => {
@@ -297,7 +298,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
     const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
     const savedSummary=(await S())[summaryCol].bhcs00001;
-    assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt']);
+    assert.deepEqual(Object.keys(savedSummary).sort(),['accuracy','status','updatedAt','wrongIds']);
+    assert.deepEqual([...savedSummary.wrongIds].sort(),[...wrongWords].sort(),'只記第一次答錯的字，不重計訂正，也不含讀卡片時按的不熟');
+    assert.deepEqual(savedSummary.wrongIds,d.wrongWords);
     assert.equal(savedSummary.status,'completed');
     assert.equal(savedSummary.accuracy,60);
     assert.deepEqual((await S()).vm_users.bhcs00001.classProgressReceipt,{classId:'國中-國一',day:k.slice(-10)});
@@ -1123,6 +1126,115 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       delete db[todayPath];delete db[yesterdayPath];
     },fixture);
     await login('bhcst0002','teachpw');await waitScreen('s-admin');
+  });
+  await step('全班易錯字：讀取有上限、單班、首次作答、舊紀錄與全對分開、桌機手機都可讀',async()=>{
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    const fixture=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], source='國中-國一', today=window.__vmTest.todayStr();
+      const path=(cid,day)=>'vm_class_progress/'+cid+'/days/'+day+'/students';
+      const todayPath=path(source,today), yesterdayPath=path(source,window.__vmTest.dayShift(today,-1)), outside=path('高中-高三',today);
+      const books=db.vm_bundles;
+      const oldCatalog={index:structuredClone(books._index),courses:structuredClone(books.courses)};
+      const ver=books._index.c+1;
+      books._index.c=books.courses.ver=books._index.w.otherCourse=ver;
+      books.courses.items.otherCourse={name:'Other Course',classId:source,classIds:['高中-高三']};
+      books.w_otherCourse={cid:'otherCourse',ver,words:{otherWord:{en:'Other Course Word',zh:'別班的字',cid:'otherCourse'}}};
+      const ids=['bhcs00080','bhcs00081','bhcs00082','bhcs00083'];
+      ids.forEach((id,i)=>{db.vm_accounts[id]={role:'student',name:'合成錯字樣本'+i,classes:[source]};});
+      db.vm_settings.class_progress_rollout={teacherSummariesOnly:true};
+      db[todayPath]={
+        bhcs00001:{status:'completed',accuracy:30,wrongIds:['w0','retiredWord','otherWord']},
+        bhcs00080:{status:'completed',accuracy:60,wrongIds:['w0','w1']},
+        bhcs00081:{status:'completed',accuracy:99,wrongIds:[]},
+        bhcs00082:{status:'completed',accuracy:100},
+        bhcs00083:{status:'studied'},
+        bhcs00079:{status:'completed',accuracy:50,wrongIds:['w11']},
+      };
+      db[yesterdayPath]={bhcs00001:{status:'completed',wrongIds:['w0']}};
+      db[outside]={bhcs00001:{status:'completed',wrongIds:['w11']}};
+      return {source,todayPath,yesterdayPath,outside,ids,oldCatalog};
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    const launch=page.getByRole('button',{name:'查看全班易錯字'});
+    const d=page.getByRole('dialog',{name:'全班易錯字'});
+    const report=page.locator('[data-wrong-output]');
+    const list=()=>d.getByRole('list',{name:'易錯單字'}).locator('li').allTextContents();
+    const close=()=>d.getByRole('button',{name:'關閉',exact:true}).click();
+    const total=()=>page.evaluate(()=>window.__FAKE.measure.length);
+    const measured=n=>page.evaluate(n=>window.__FAKE.measure.slice(n),n);
+    await launch.waitFor();
+    assert.equal(await d.count(),0);
+    const noFlag=await total();
+    await launch.click();
+    await report.getByText('目前還未啟用錯字摘要。啟用前的任務不會補登。').waitFor();
+    assert.deepEqual((await measured(noFlag)).map(x=>x.col),['vm_settings']);
+    await close();
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_settings.class_progress_rollout.writeClassWrongIds=true;});
+    const cold=await total();
+    await launch.click();
+    await report.getByText(/已收到的完成紀錄 4 筆/).waitFor();
+    assert.match(await report.innerText(),/3 筆.*4 筆（3 名學生）/s);
+    assert.match(await report.innerText(),/1 筆完成紀錄沒有錯字資料/);
+    assert.match(await report.innerText(),/有 2 次錯字無法對應目前教材/);
+    assert.deepEqual((await list()).map(x=>x.replace(/\s+/g,'')),['word0字02次','word1字11次']);
+    assert.doesNotMatch(await d.innerText(),/合成錯字樣本|王 小明|bhcs000|word11|retiredWord|Other Course Word|100%/);
+    const reads=await measured(cold);
+    assert.deepEqual(reads.map(r=>r.col),['vm_settings','vm_accounts',fixture.todayPath]);
+    for(const r of reads.slice(1)) assert.ok(r.constraints.some(q=>q.type==='limit'&&q.val===101));
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      const b=await d.boundingBox(), x=await d.getByRole('button',{name:'近 7 天'}).boundingBox();
+      assert.ok(b.x>=0&&b.x+b.width<=width && b.y>=0 && b.y+b.height<=844);
+      assert.ok(x.height>=44&&x.x>=b.x&&x.x+x.width<=b.x+b.width);
+    }
+    const weekly=await total();
+    await d.getByRole('button',{name:'近 7 天'}).click();
+    await report.getByText(/已收到的完成紀錄 5 筆/).waitFor();
+    assert.match((await list())[0],/word0.*3 次/);
+    const daysOnly=(await measured(weekly)).filter(r=>r.col.startsWith('vm_class_progress/'));
+    assert.equal(daysOnly.length,7);
+    assert.ok(daysOnly.every(r=>r.col.startsWith('vm_class_progress/'+fixture.source+'/days/')));
+    await page.evaluate(({yesterdayPath})=>{window.__FAKE.serverListFailure=yesterdayPath;},fixture);
+    await d.getByRole('button',{name:'近 7 天'}).click();
+    await report.getByText(/這次無法讀完本班紀錄/).waitFor();
+    assert.equal((await list()).length,0);
+    await page.evaluate(({todayPath})=>{
+      const f=window.__FAKE;
+      delete f.serverListFailure;
+      const c=f.stores['[DEFAULT]'][todayPath];
+      delete c.bhcs00081.wrongIds;
+    },fixture);
+    await d.getByRole('button',{name:'今天'}).click();
+    await report.getByText(/至少要有 3 名學生/).waitFor();
+    assert.equal((await list()).length,0);
+    await page.evaluate(({todayPath})=>{
+      const c=window.__FAKE.stores['[DEFAULT]'][todayPath];
+      for(let i=0;i<101;i++) c['overflow-'+i]={status:'completed',wrongIds:[]};
+    },fixture);
+    await d.getByRole('button',{name:'今天'}).click();
+    await report.getByText(/紀錄超過報表上限/).waitFor();
+    assert.equal((await list()).length,0);
+    await page.evaluate(({todayPath})=>{window.__FAKE.serverListGate=todayPath;},fixture);
+    await d.getByRole('button',{name:'今天'}).click();
+    await page.waitForFunction(()=>typeof window.__FAKE.releaseServerList==='function');
+    await d.press('Escape');
+    await launch.waitFor();
+    await page.evaluate(()=>{window.__FAKE.releaseServerList();delete window.__FAKE.releaseServerList;});
+    assert.equal(await d.count(),0,'已關閉的報表不能被較晚完成的查詢重開');
+    assert.ok(await launch.evaluate(el=>el===document.activeElement));
+    await page.setViewportSize({width:420,height:900});
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({todayPath,yesterdayPath,outside,ids,oldCatalog})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      delete db.vm_settings.class_progress_rollout;
+      db.vm_bundles._index=oldCatalog.index;
+      db.vm_bundles.courses=oldCatalog.courses;
+      delete db.vm_bundles.w_otherCourse;
+      for(const p of [todayPath,yesterdayPath,outside]) delete db[p];
+      for(const id of ids) delete db.vm_accounts[id];
+    },fixture);
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    assert.equal(await launch.count(),0,'未隔離的舊模式不顯示此入口，也不以完整學習紀錄替代');
   });
   await step('老師報表：沒收到紀錄、啟用前沒補登、已完成 0% 與未記錄答對率分開',async()=>{
     await page.evaluate(()=>window.logout());await waitScreen('s-login');

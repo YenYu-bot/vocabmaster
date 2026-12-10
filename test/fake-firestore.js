@@ -127,8 +127,14 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     if(read) return days==='days'&&students==='students'&&(isAdmin||inClass([cid])||(op==='get'&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid)));
     const source=g('vm_users',id)?.daily_progress?.[cid+'_'+day], exact=stuId(id)&&isVm&&me===id&&g('vm_accounts',id)?.classes?.includes(cid);
     if(!exact||days!=='days'||students!=='students'||!vmWritableDay(day)||!source) return false;
-    return only(nw,['status','accuracy','updatedAt']) && nw.status===(source.quizDone?'completed':source.studyDone?'studied':'study')
-      && nw.accuracy===(source.quizDone&&Number.isInteger(source.finalPct)?source.finalPct:undefined);
+    const flags=S.vm_settings?.class_progress_rollout;
+    const ids=nw.wrongIds;
+    return only(nw,['status','accuracy','updatedAt','wrongIds']) && nw.status===(source.quizDone?'completed':source.studyDone?'studied':'study')
+      && nw.accuracy===(source.quizDone&&Number.isInteger(source.finalPct)?source.finalPct:undefined)
+      && (!('wrongIds' in nw) || (flags?.teacherSummariesOnly===true && flags.writeClassWrongIds===true
+        && nw.status==='completed' && Array.isArray(ids) && ids.length<=50 && new Set(ids).size===ids.length
+        && ids.every(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id))
+        && JSON.stringify(ids)===JSON.stringify(source.wrongWords)));
   }
   if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
   return false;
