@@ -31,6 +31,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
     if (u.startsWith('https://vm.test/styles.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8') });
     if (u.startsWith('https://vm.test/monsters/') && !u.endsWith('/slime.png')) {
       const file=path.join(__dirname,'..','monsters',new URL(u).pathname.split('/').pop());
