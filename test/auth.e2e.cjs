@@ -985,6 +985,44 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
   });
+  await step('新批學生：空班不需要歷史摘要，首位新生完成後老師只讀本班摘要', async () => {
+    // reload 會重建完全獨立的合成資料庫，只帶老師／課程，不承接前面測試的學生或成績。
+    await page.reload(); await waitScreen('s-login');
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      db.vm_accounts={bhcst0002:{role:'admin',assignedClasses:['國中-國一']}};
+      db.vm_settings={class_progress_rollout:{teacherSummariesOnly:true},account_counter:{studentNext:41}};
+    });
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.locator('.tw').getByText('這班還沒有學生',{exact:true}).waitFor();
+    assert.equal((await S()).vm_bundles.courses.items.c1.name,'Unit 1');
+    await go('students');
+    await page.click('#stu-list-tools button:has-text("新增學生")');
+    await page.fill('#roster-names','新批合成生');
+    await page.click('#roster-go');
+    await page.waitForFunction(()=>document.querySelector('.vm-modal')?.textContent.includes('已建立 1 個帳號'));
+    const id='bhcs00041',made=(await S()).vm_accounts[id];
+    assert.deepEqual(made.classes,['國中-國一']);
+    const pw=await page.evaluate(email=>window.__FAKE.users[email].pass,made.authEmail);
+    assert.equal((await S()).vm_settings.account_counter.studentNext,42);
+    await page.click('.vm-modal button:has-text("完成")');
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await login(id,pw);await waitScreen('s-student');
+    await page.click('#daily-tasks-container .go');
+    for(let i=0;i<5;i++)await tk('button:has-text("記住了")').click();
+    await tk('button:has-text("開始測驗")').click();
+    for(let i=0;i<5;i++)await answer(true);
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
+    const data=await S(), day=await page.evaluate(()=>window.__vmTest.todayStr());
+    assert.equal(data['vm_class_progress/國中-國一/days/'+day+'/students'][id].accuracy,100);
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    const n=await page.evaluate(()=>window.__FAKE.measure.length);
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.locator('.tw').getByText('1 / 1 人完成',{exact:true}).waitFor();
+    const reads=await page.evaluate(n=>window.__FAKE.measure.slice(n),n);
+    assert.ok(!reads.some(r=>r.col==='vm_users'));
+    assert.ok(reads.some(r=>r.col==='vm_class_progress/國中-國一/days/'+day+'/students'));
+  });
   await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
     const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/index.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
     const calls = new Set();
