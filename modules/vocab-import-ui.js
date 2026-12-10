@@ -65,9 +65,15 @@ export function bindVocabularyImport(panel, getExisting, save){
     }
     update();
   }
+  function setBusy(value){
+    busy=value;
+    input.disabled=lessons.disabled=course.disabled=value;
+  }
   function clear(){
-    session++;groups=[];active=null;busy=false;input.value='';input.disabled=false;
-    preview.hidden=true;lessons.replaceChildren();list.replaceChildren();ack.checked=false;msg('');
+    session++;groups=[];active=null;
+    setBusy(false);
+    input.value='';preview.hidden=true;lessons.replaceChildren();course.value='';
+    list.replaceChildren();ack.checked=false;msg('');update();
   }
   function syncCourses(courses){
     available=courses;const current=active?.cid;
@@ -97,7 +103,7 @@ export function bindVocabularyImport(panel, getExisting, save){
     if(submit.disabled||!active||busy)return;
     const token=session,g=active,cid=course.value,rows=checkedRows().map(r=>({...r}));
     if(!available.some(c=>c.id===cid))return;
-    busy=true;ack.checked=false;update();input.disabled=true;lessons.disabled=true;course.disabled=true;
+    setBusy(true);ack.checked=false;update();
     msg('正在寫入這一段，請稍候。');
     try{
       const r=await save(cid,rows);
@@ -105,7 +111,7 @@ export function bindVocabularyImport(panel, getExisting, save){
       msg('已新增 '+r.added.length+' 筆，略過重複 '+r.duplicates+' 筆、意思衝突 '+r.conflicts+' 筆。');
       if(active===g)ack.checked=false;
     }catch{if(token===session)msg('未確認是否寫入成功。請留在這一頁再試，已寫入的單字不會重複新增。');}
-    finally{if(token===session){busy=false;input.disabled=false;course.disabled=false;lessons.disabled=false;update();}}
+    finally{if(token===session){setBusy(false);update();}}
   };
   return {clear,syncCourses};
 }
