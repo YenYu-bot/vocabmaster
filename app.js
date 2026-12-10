@@ -500,6 +500,7 @@ async function enterApp(user) {
       return;
     }
     clearRankCache();
+    clearTeacherClassRead();
     CU = account;
     if (CU.role === 'student') {
       CU_DATA = await getOne('users', CU.id);
@@ -3319,7 +3320,10 @@ window.openStudentFromToday = async function(id) {
 // 老師工作台只呈現目前班級；導覽不讀排名，也不要求變更規則。
 let teacherTodayView=null, teacherTodaySwitching=null;
 let teacherClassRead=null, studentListRequest=0;
-function clearTeacherClassRead(){ teacherClassRead=null; }
+const teacherHistoryReads=new Map();
+const TEACHER_HISTORY_TTL=30_000, TEACHER_HISTORY_CACHE_MAX=32;
+let historyViewRequest=0;
+function clearTeacherClassRead(){ teacherClassRead=null; teacherHistoryReads.clear(); }
 async function teacherUsesSummaries(){
   if(isSuper()) return false;
   const snap=await getDocFromServer(doc(db,C('settings'),'class_progress_rollout'));
@@ -3335,27 +3339,61 @@ function summaryLabel(d){
 function summaryAccuracy(d){
   return d?.status==='completed'&&Number.isInteger(d?.accuracy)?d.accuracy+'%':d?.status==='completed'?'未記錄答對率':'';
 }
-async function showScopedStudent(id,cid,name){
+const canReadTeacherClass=(owner,cid)=>!!cid && CU===owner && !isSuper() && owner?.assignedClasses?.includes(cid);
+// 只暫存在本次登入的記憶體；換班、登出、重新讀取名冊時清除。
+function readScopedHistory(owner,cid,id,day,{fresh=false}={}){
+  if(CURRENT_CLASS?.id!==cid||!canReadTeacherClass(owner,cid)) return Promise.reject(new Error('沒有這個班的讀取權限'));
+  const key=JSON.stringify([owner.id,cid,id,day]), old=teacherHistoryReads.get(key);
+  if(!fresh&&old?.owner===owner&&(!old.at||Date.now()-old.at<TEACHER_HISTORY_TTL)) return old.promise;
+  const entry={owner,at:0};
+  teacherHistoryReads.delete(key);
+  teacherHistoryReads.set(key,entry);
+  if(teacherHistoryReads.size>TEACHER_HISTORY_CACHE_MAX) teacherHistoryReads.delete(teacherHistoryReads.keys().next().value);
+  const check=()=>{
+    if(teacherHistoryReads.get(key)!==entry||CURRENT_CLASS?.id!==cid||!canReadTeacherClass(owner,cid))
+      throw new Error('讀取期間班級或登入已變更');
+  };
+  entry.promise=(async()=>{
+    const rows=[], days=Array.from({length:14},(_,i)=>dayShift(day,i-13));
+    for(let i=0;i<days.length;i+=7){
+      check();
+      rows.push(...await Promise.all(days.slice(i,i+7).map(async date=>{
+        const snap=await getDocFromServer(doc(db,C('class_progress'),cid,'days',date,'students',id));
+        return {date,data:snap.exists()?snap.data():null};
+      })));
+    }
+    check();
+    entry.at=Date.now();
+    return rows;
+  })().catch(e=>{
+    if(teacherHistoryReads.get(key)===entry) teacherHistoryReads.delete(key);
+    throw e;
+  });
+  return entry.promise;
+}
+
+async function showScopedStudent(id,cid,name,{fresh=false}={}){
   const owner=CU, detail=document.getElementById('student-detail-view'), title=document.getElementById('stu-panel-title');
+  if(ADMIN_TAB!=='students'||CURRENT_CLASS?.id!==cid||!canReadTeacherClass(owner,cid)) return;
+  const view=++historyViewRequest, listRequest=studentListRequest, day=todayStr();
   title.textContent=name+'（'+id+'）';
   document.getElementById('stu-back-btn').style.display='inline-flex';
   document.getElementById('stu-list-tools').style.display='none';
   document.getElementById('student-list-view').style.display='none';
   detail.style.display='block';
   detail.textContent='正在讀取本班近 14 天的進度…';
-  const current=()=>CU===owner&&CURRENT_CLASS?.id===cid&&ADMIN_TAB==='students'&&detail.style.display!=='none'&&title.textContent===name+'（'+id+'）';
+  const current=()=>view===historyViewRequest&&listRequest===studentListRequest&&canReadTeacherClass(owner,cid)
+    &&CURRENT_CLASS?.id===cid&&ADMIN_TAB==='students'&&detail.style.display!=='none';
   try{
-    const days=summaryDays(14), values=[];
-    for(let i=0;i<days.length;i+=7){
-      if(!current()) return;
-      values.push(...await Promise.all(days.slice(i,i+7).map(day=>getDocFromServer(doc(db,C('class_progress'),cid,'days',day,'students',id)))));
-    }
+    const rows=await readScopedHistory(owner,cid,id,day,{fresh});
     if(!current()) return;
-    detail.innerHTML='<div class="card"><div class="bold mb8">本班近 14 天的紀錄</div><p class="text-muted text-sm">全份紀錄需要由主管查看或重置。未收到紀錄不代表學生沒有開始。</p>'
-      +values.map((snap,i)=>{const d=snap.exists()?snap.data():null;return '<div class="today-row"><span>'+days[i]+'</span><strong>'+summaryLabel(d)+'</strong><span>'+summaryAccuracy(d)+'</span></div>';}).join('')+'</div>';
+    detail.innerHTML='<div class="card"><div class="flex gap8 mb8" style="flex-wrap:wrap;justify-content:space-between;align-items:center">'
+      +'<div class="bold">本班近 14 天的紀錄</div><button type="button" class="btn btn-sm" data-history-reload>重新讀取</button></div>'
+      +'<p class="text-muted text-sm">全份紀錄需要由主管查看或重置。未收到紀錄不代表學生沒有開始。</p>'
+      +rows.map(({date,data})=>'<div class="today-row"><span>'+date+'</span><strong>'+summaryLabel(data)+'</strong><span>'+summaryAccuracy(data)+'</span></div>').join('')+'</div>';
+    detail.querySelector('[data-history-reload]').onclick=()=>{if(current()) showScopedStudent(id,cid,name,{fresh:true});};
   }catch{if(current()) detail.textContent='無法讀取本班紀錄，請回到名單再試。';}
 }
-const canReadTeacherClass=(owner,cid)=>!!cid && CU===owner && !isSuper() && owner?.assignedClasses?.includes(cid);
 async function readClassRoster(cid){
   const snap=await getDocsFromServer(query(collection(db,C('accounts')),where('classes','array-contains',cid)));
   return snap.docs.filter(d=>d.data().role==='student').map(d=>({...d.data(),id:d.id}));
@@ -3364,6 +3402,7 @@ async function readClassRoster(cid){
 function readTeacherClass(cid,{fresh=false}={}){
   const owner=CU;
   if(CURRENT_CLASS?.id!==cid || !canReadTeacherClass(owner,cid)) return Promise.reject(new Error('沒有這個班的讀取權限'));
+  if(fresh) teacherHistoryReads.clear();
   const day=todayStr(), old=teacherClassRead;
   if(!fresh && old?.owner===owner && old.cid===cid && old.day===day && (!old.at || Date.now()-old.at<30000)) return old.promise;
   const entry={owner,cid,day,at:0};
