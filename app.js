@@ -3336,8 +3336,14 @@ const classSummaryRows=(cid,day)=>getDocsFromServer(collection(db,C('class_progr
 function summaryDays(count){
   return Array.from({length:count},(_,i)=>dayShift(todayStr(),i-count+1));
 }
-function summaryLabel(d){
-  return d?.status==='completed'?'已完成':d?.status==='studied'?'已背完，待測驗':d?.status==='study'?'已收到部分進度':'未收到紀錄';
+// 台灣時間正式啟用逐班隔離的日期；只用於顯示說明，不影響資料讀取及分類。
+const CLASS_SUMMARY_START_DAY='2026-12-10';
+const NO_PROGRESS_RECEIVED='未收到紀錄';
+function summaryLabel(d,date){
+  if(d?.status==='completed') return '已完成';
+  if(d?.status==='studied') return '已背完，待測驗';
+  if(d?.status==='study') return '已收到部分進度';
+  return !d&&date&&date<CLASS_SUMMARY_START_DAY?'啟用前，未補登':NO_PROGRESS_RECEIVED;
 }
 function summaryAccuracy(d){
   return d?.status==='completed'&&Number.isInteger(d?.accuracy)?d.accuracy+'%':d?.status==='completed'?'未記錄答對率':'';
@@ -3393,7 +3399,8 @@ async function showScopedStudent(id,cid,name,{fresh=false}={}){
     detail.innerHTML='<div class="card"><div class="flex gap8 mb8" style="flex-wrap:wrap;justify-content:space-between;align-items:center">'
       +'<div class="bold">本班近 14 天的紀錄</div><button type="button" class="btn btn-sm" data-history-reload>重新讀取</button></div>'
       +'<p class="text-muted text-sm">全份紀錄需要由主管查看或重置。未收到紀錄不代表學生沒有開始。</p>'
-      +rows.map(({date,data})=>'<div class="today-row"><span>'+date+'</span><strong>'+summaryLabel(data)+'</strong><span>'+summaryAccuracy(data)+'</span></div>').join('')+'</div>';
+      +'<p class="text-muted text-sm">班級摘要自 '+CLASS_SUMMARY_START_DAY+' 起啟用；啟用前沒有摘要的日期標為「啟用前，未補登」。</p>'
+      +rows.map(({date,data})=>'<div class="today-row"><span>'+date+'</span><strong>'+summaryLabel(data,date)+'</strong><span>'+summaryAccuracy(data)+'</span></div>').join('')+'</div>';
     detail.querySelector('[data-history-reload]').onclick=()=>{if(current()) showScopedStudent(id,cid,name,{fresh:true});};
   }catch{if(current()) detail.textContent='無法讀取本班紀錄，請回到名單再試。';}
 }
@@ -3440,10 +3447,10 @@ function readTeacherClass(cid,{fresh=false}={}){
 }
 const TEACHER_BADGES={
   done:'今日任務已完成',
-  studied:'已背完，還沒收到測驗結果',
+  studied:'已背完，待測驗',
   partial:'已收到部分進度',
-  unseen:'尚無學生紀錄',
-  waiting:'尚未收到今日進度',
+  unseen:NO_PROGRESS_RECEIVED,
+  waiting:NO_PROGRESS_RECEIVED,
   none:'今日無任務',
 };
 function teacherTaskEvidence(u,dp,today,validIds,ordered,cid,settings){
@@ -3480,9 +3487,10 @@ async function renderTeacherToday(reload=false){
       const snapshot=await getDocFromServer(doc(db,C('daily_plan'),cls.id+'_'+today));
       return snapshot.exists()?snapshot.data():null;
     };
-    const [{accounts,users},plan]=await Promise.all([readTeacherClass(cls.id,{fresh:reload}),readPlan()]);
+    const [{accounts,users,isolated},plan]=await Promise.all([readTeacherClass(cls.id,{fresh:reload}),readPlan()]);
     if(!current()) return;
     settings.todayPlan=plan; settings.todayPlanDay=today;
+    v.isolated=isolated;
     const byId=new Map(users.map(u=>[u.id,u])), validIds=new Set(AW.map(w=>w.id));
     const seen=new Set(), ordered=[];
     for(const w of AW){if(!seen.has(w.en)){seen.add(w.en);ordered.push(w.id);}}
@@ -3507,7 +3515,7 @@ function paintTeacherToday(v){
   box.innerHTML=`<section class="tw">
     <header class="tw-heading"><p>老師工作台 · ${v.today}</p><h1>今天，哪些學生需要跟進？</h1><div>選班後看名單，點學生就能查看已同步的紀錄。</div></header>
     <div class="tw-grid">
-      <aside class="tw-panel tw-classes"><h2>我的班級</h2><div class="tw-class-list" aria-label="班級">${chips||'<p>尚未分派班級</p>'}</div><p>未收到進度不代表學生沒有作答。未安排任務不算未完成。</p></aside>
+      <aside class="tw-panel tw-classes"><h2>我的班級</h2><div class="tw-class-list" aria-label="班級">${chips||'<p>尚未分派班級</p>'}</div><p>未收到紀錄不代表學生沒有作答。未安排任務不算未完成。</p></aside>
       <section class="tw-content" aria-label="班級工作台">
       ${v.switchError?'<div class="tw-panel" role="status">切換失敗，仍顯示原班級。請再點一次要看的班。</div>':''}
       ${!cls?'<div class="tw-panel"><h2>還沒有分派給你的班級</h2><p>請主管到「設定 → 帳號」分派負責的班級。</p></div>':
@@ -3547,7 +3555,7 @@ function openTeacherTodayDetail(v,r,button){
   if(!r||teacherTodayView!==v||CU!==v.owner||CURRENT_CLASS!==v.cls) return;
   const d=document.getElementById('teacher-today-detail');
   const done=r.status==='done', studied=done||r.status==='studied';
-  const score=done&&typeof r.dp?.finalPct==='number'&&Number.isFinite(r.dp.finalPct)?` · 紀錄答對率 ${r.dp.finalPct}%`:'';
+  const score=done&&typeof r.dp?.finalPct==='number'&&Number.isFinite(r.dp.finalPct)?` · 紀錄答對率 ${r.dp.finalPct}%`:done&&v.isolated?' · 未記錄答對率':'';
   d.innerHTML=`<div class="tw-detail-top"><div><p>${esc(classLabel(v.cls))} · ${v.today}</p><h2 id="tw-detail-name" tabindex="-1">${esc(r.name)}</h2></div><button type="button" data-close>關閉</button></div>
    <p><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></p>
    <dl><div><dt>背誦</dt><dd>${studied?'已完成':r.status==='none'?'今日無任務':r.dp?.doneIds?.length?'收到部分紀錄':'尚未收到完成紀錄'}</dd></div>
@@ -5285,7 +5293,7 @@ window.exportGrades=async function(){
       if(!result||!atExportView()) return;
       const {list,byDay}=result;
       const header=['學號','姓名','班級',...dates.flatMap(date=>[date+' 完成狀態',date+' 答對率'])];
-      const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap(m=>{const d=m.get(a.id);return [summaryLabel(d),summaryAccuracy(d)];})]);
+      const values=list.map(a=>[a.id,a.name||'',classLabel(cls),...byDay.flatMap((m,i)=>{const d=m.get(a.id);return [summaryLabel(d,dates[i]),summaryAccuracy(d)];})]);
       saveGradeCsv([header,...values].map(row=>row.map(v=>{const t=String(v);return '"'+(/^[=+@\-\t\r\n]/.test(t)?"'":"")+t.replace(/"/g,'""')+'"';}).join(',')),'班級進度_'+cls.id+'_'+day+'.csv');
       return;
     }
@@ -5511,7 +5519,7 @@ window.renderStudentList=async function(){
   const planEl=document.createElement('div');planEl.className='card mb12';
   planEl.innerHTML=`<div class="flex gap8 mb8"><span class="bold text-sm">今日新單字（${planWords.length} 個）</span><span class="tag ${isManualPlan?'tag-a':'tag-b'}">${isManualPlan?'手動指定':'系統自動'}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px">${planWords.map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:12px">${w.en}</span>`).join('')}</div>`;
   list.appendChild(planEl);
-  if(isolated) list.insertAdjacentHTML('beforeend','<p class="text-muted text-sm">這裡只顯示今日。日期明細請點學生，或用「匯出成績 CSV」。隔離模式下「未完成」只依今日已收到的紀錄篩選。</p>');
+  if(isolated) list.insertAdjacentHTML('beforeend','<p class="text-muted text-sm">這裡只顯示今日。「未收到紀錄」不代表學生沒有作答。點學生可看近 14 天；CSV 最多 31 天，啟用前沒有班級摘要的日期標為「啟用前，未補登」。</p>');
   all.forEach((u,i)=>{
     const todayDp=getStuDp(u,today);
     let dailyTag='';
