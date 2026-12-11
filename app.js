@@ -4083,25 +4083,36 @@ async function renderAccountList(){
     const el=document.getElementById('next-id-preview');if(el)el.textContent=next;
   });
 
-  // create new student form
+  // 新增學生：一位或多位都走同一個流程（貼姓名、選班級、選密碼方式）
   const form=document.createElement('div');form.className='card mb12';
-  form.innerHTML=`<div class="bold text-sm mb8">建立新學生帳號</div>
-    <label>顯示名稱</label><input id="new-stu-name" placeholder="例：王小明" class="mb8"/>
-    <label>指派班級</label><select id="new-stu-class" class="mb8"><option value="">-- 請選擇 --</option>${ALL_CLASSES.map(c=>`<option value="${c.id}">${c.level} ${c.grade}</option>`).join('')}</select>
-    <label>初始密碼（至少 ${PASS_MIN} 碼，學生登入後可自己改）</label><input id="new-stu-pass" type="text" autocomplete="off" placeholder="請設定一組初始密碼" class="mb8"/>
-    <button class="btn btn-p" style="width:100%" onclick="createStudent()">建立帳號</button>
-    <div id="create-stu-msg" style="margin-top:8px;font-size:13px"></div>`;
+  form.innerHTML=`<div class="bold text-sm mb4">新增學生帳號</div>
+    <p class="text-muted mb8" style="font-size:13px">一位或一整班都一樣：貼上姓名、選班級，帳號會依序編號。</p>
+    <button type="button" class="btn btn-p" style="width:100%" onclick="openAddStudents({pickClass:true})">新增學生</button>`;
   list.appendChild(form);
 
-  // student list
+  // student list（可以用姓名、學號或班級搜尋）
   const tableDiv=document.createElement('div');tableDiv.className='card';
   if(!students.length){tableDiv.innerHTML='<p class="text-muted text-sm" style="padding:8px">尚無學生帳號</p>';}
   else{
-    tableDiv.innerHTML='<div class="bold text-sm mb8">學生帳號列表</div>';
+    tableDiv.innerHTML=`<div class="bold text-sm mb8">學生帳號列表</div>
+      <input id="acct-search" type="search" class="mb8" placeholder="輸入姓名、學號或班級" autocomplete="off" aria-label="搜尋學生帳號" aria-describedby="acct-search-count"/>
+      <p id="acct-search-count" class="text-muted" role="status" style="font-size:12px;margin:0 0 4px">共 ${students.length} 位</p>
+      <p id="acct-search-empty" class="text-muted text-sm" style="padding:8px 0" hidden>找不到符合的學生</p>`;
+    const search=tableDiv.querySelector('#acct-search');
+    search.value=window._acctSearch||'';
+    const filterRows=()=>{
+      const q=normName(search.value).toLowerCase(); window._acctSearch=search.value;
+      let n=0;
+      tableDiv.querySelectorAll('[data-acct]').forEach(r=>{ const hit=!q||r.dataset.acct.includes(q); r.hidden=!hit; if(hit) n++; });
+      tableDiv.querySelector('#acct-search-count').textContent=q?`符合 ${n} / ${students.length} 位`:`共 ${students.length} 位`;
+      tableDiv.querySelector('#acct-search-empty').hidden=n>0;
+    };
+    search.addEventListener('input',filterRows);
     students.forEach(s=>{
       const row=document.createElement('div');
       row.style.cssText='display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)';
       const classes=(s.classes||[]).map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:'?';}).join('、');
+      row.dataset.acct=normName([s.id,s.name||'',classes,(s.classes||[]).join(' ')].join(' ')).toLowerCase();
       row.innerHTML=`<div style="flex:1">
         <div class="flex gap8"><span class="bold text-sm">${esc(s.id)}</span><span class="text-muted text-sm">${esc(s.name||'（無名稱）')}</span></div>
         <div class="text-muted" style="font-size:12px">班級：${esc(classes||'未指派')}</div>
@@ -4112,6 +4123,7 @@ async function renderAccountList(){
       <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteAccount('${s.id}')">刪除</button>`;
       tableDiv.appendChild(row);
     });
+    filterRows();
   }
   list.appendChild(tableDiv);
 
@@ -4180,24 +4192,6 @@ async function renderAccountList(){
     <div id="batch-transfer-msg" style="margin-top:8px;font-size:13px;white-space:pre-line"></div>`;
   list.appendChild(semesterDiv);
 }
-
-window.createStudent=async function(){
-  const name=document.getElementById('new-stu-name').value.trim();
-  const classId=document.getElementById('new-stu-class').value;
-  const pass=document.getElementById('new-stu-pass').value;
-  const msg=document.getElementById('create-stu-msg');
-  if(!name){msg.style.color='var(--danger)';msg.textContent='請輸入名稱';return;}
-  if(pass.length<PASS_MIN){msg.style.color='var(--danger)';msg.textContent=`初始密碼至少 ${PASS_MIN} 碼`;return;}
-  msg.style.color='var(--muted)';msg.textContent='建立中...';
-  try{
-    const id=await getNextAccountId();
-    await provisionStudent(id,pass,{role:'student',name,nameKey:normName(name),classes:classId?[classId]:[],createdAt:Date.now()});
-    renderAccountList().then(()=>{
-      const m=document.getElementById('create-stu-msg');
-      if(m){m.style.color='var(--success)';m.textContent=`✓ 帳號 ${id}（${name}）建立完成，請把初始密碼交給學生`;}
-    });
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='建立失敗：'+authErrMsg(e);console.error(e);}
-};
 
 // 建立（或重建）學生的登入：Auth 使用者 + vm_uids/{uid} + vm_accounts/{學號} + logins/{學號}
 // 重設密碼時 Firebase 不允許替別人改密碼，所以換一個新的 Auth 使用者，舊的那個從此對不回任何帳號。
@@ -4382,11 +4376,14 @@ function parseNames(text){
   });
   return out;
 }
-window.openAddStudents=function(){
-  const cid=rosterClass();
-  if(!cid){ uiAlert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
+// 新增學生只有這一個流程：學生分頁從目前的班開；帳號頁（主管）可以在視窗裡選班級
+window.openAddStudents=function(o={}){
+  const pick=!!o.pickClass&&isSuper();
+  const cid=pick?(rosterClass()||''):rosterClass();
+  if(!cid&&!pick){ uiAlert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
   const cls=ALL_CLASSES.find(c=>c.id===cid);
-  const modal=modalShell(`<div class="bold mb8" style="font-size:16px">新增學生到「${esc(classLabel(cls))}」</div>
+  const modal=modalShell(`<div class="bold mb8" style="font-size:16px">${pick?'新增學生':`新增學生到「${esc(classLabel(cls))}」`}</div>
+    ${pick?`<label for="roster-class">班級</label><select id="roster-class" class="mb8"><option value="">先不指派班級</option>${ALL_CLASSES.map(c=>`<option value="${esc(c.id)}"${c.id===cid?' selected':''}>${esc(classLabel(c))}</option>`).join('')}</select>`:''}
     <label for="roster-names">學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
     <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇"></textarea>
     <fieldset class="roster-password-options">
@@ -4411,7 +4408,8 @@ window.openAddStudents=function(){
   }));
 };
 window.submitAddStudents=async function(){
-  const cid=rosterClass(), modal=document.querySelector('.vm-modal'), msg=document.getElementById('roster-msg');
+  const modal=document.querySelector('.vm-modal'), msg=document.getElementById('roster-msg');
+  const picker=modal.querySelector('#roster-class'), cid=picker?picker.value:rosterClass();
   const say=(t,c)=>{msg.style.color=c||'var(--danger)';msg.textContent=t;};
   let names=parseNames(document.getElementById('roster-names').value);
   if(!names.length){ say('請至少輸入一位學生的姓名'); return; }
@@ -4422,25 +4420,26 @@ window.submitAddStudents=async function(){
   document.getElementById('roster-go').disabled=true;
   say('檢查名單…','var(--muted)');
   try{
-    const accounts=await readClassRoster(cid);
+    const accounts=cid?await readClassRoster(cid):[];
     const inClass=new Set(accounts.filter(a=>a.role==='student'&&(a.classes||[]).includes(cid)).map(a=>a.nameKey||normName(a.name)));
+    if(picker) picker.disabled=true;
     const dup=names.filter(n=>inClass.has(normName(n)));
     names=names.filter(n=>!inClass.has(normName(n)));
-    if(!names.length){ say('這些學生都已經在這個班裡了：'+dup.join('、')); document.getElementById('roster-go').disabled=false; return; }
+    if(!names.length){ say('這些學生都已經在這個班裡了：'+dup.join('、')); document.getElementById('roster-go').disabled=false; if(picker) picker.disabled=false; return; }
     const ids=await reserveStudentIds(names.length);
     const rows=[]; let stopped='';
     for(let i=0;i<names.length;i++){
       say(`建立中 ${i+1} / ${names.length}…`,'var(--muted)');
       const pass=same?samePass:randomPass();
       try{
-        await provisionStudent(ids[i],pass,{role:'student',name:names[i],nameKey:normName(names[i]),classes:[cid],createdAt:Date.now(),createdBy:CU.id});
+        await provisionStudent(ids[i],pass,{role:'student',name:names[i],nameKey:normName(names[i]),classes:cid?[cid]:[],createdAt:Date.now(),createdBy:CU.id});
         rows.push({id:ids[i],name:names[i],pass});
       }catch(e){ console.error(e); stopped=authErrMsg(e); break; }
     }
     window._rosterRows=rows;
     const left=names.slice(rows.length);
     const cls=ALL_CLASSES.find(c=>c.id===cid);
-    modal.firstElementChild.innerHTML=`<div class="bold mb8" style="font-size:16px">已建立 ${rows.length} 個帳號（${esc(classLabel(cls))}）</div>
+    modal.firstElementChild.innerHTML=`<div class="bold mb8" style="font-size:16px">已建立 ${rows.length} 個帳號（${cls?esc(classLabel(cls)):'未指派班級'}）</div>
       ${stopped?`<div class="mb8" style="background:var(--dl);color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px">建到第 ${rows.length+1} 位時停下來：${esc(stopped)}。還沒建立的有：${esc(left.join('、'))}</div>`:''}
       ${dup.length?`<div class="mb8 text-muted" style="font-size:13px">已經在班上、沒有重複建立：${esc(dup.join('、'))}</div>`:''}
       ${rows.length?`<div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">密碼只會顯示這一次，關掉就看不到了。請先複製或下載。</div>
@@ -4448,7 +4447,7 @@ window.submitAddStudents=async function(){
       ${rows.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:6px 0">${esc(r.id)}</td><td>${esc(r.name)}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(r.pass)}</td></tr>`).join('')}</table>
       <div class="flex gap8 mt12"><button class="btn btn-p" style="flex:1" onclick="copyRoster(this)">複製（可貼到 Excel）</button><button class="btn" style="flex:1" onclick="downloadRoster()">下載 CSV</button></div>`:''}
       <button class="btn" style="width:100%;margin-top:8px" onclick="closeRoster()">完成</button>`;
-  }catch(e){ console.error(e); say('建立失敗：'+authErrMsg(e)); document.getElementById('roster-go').disabled=false; }
+  }catch(e){ console.error(e); say('建立失敗：'+authErrMsg(e)); document.getElementById('roster-go').disabled=false; if(picker) picker.disabled=false; }
 };
 window.copyRoster=async function(btn){
   const text='學號\t姓名\t初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].join('\t')).join('\n');
@@ -4458,7 +4457,7 @@ window.downloadRoster=function(){
   const csv='﻿學號,姓名,初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='學生帳號_'+(CURRENT_CLASS?.id||'')+'_'+todayStr()+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
-window.closeRoster=function(){ window._rosterRows=null; document.querySelector('.vm-modal')?.remove(); renderStudentList(); if(ADMIN_TAB==='today') renderToday(); };
+window.closeRoster=function(){ window._rosterRows=null; document.querySelector('.vm-modal')?.remove(); if(ADMIN_TAB==='accounts') renderAccountList(); else renderStudentList(); if(ADMIN_TAB==='today') renderToday(); };
 
 window.openRoster=async function(){
   const cid=rosterClass();

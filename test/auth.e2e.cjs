@@ -324,20 +324,36 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => !document.getElementById('admin-notifications').textContent.trim());
     assert.ok(Object.values((await S()).vm_notifications).every(n => n.read === true));
   });
-  await step('建立學生帳號：太短的密碼被擋', async () => {
-    await page.waitForSelector('#new-stu-name');
-    await page.fill('#new-stu-name', '王 小明'); await page.selectOption('#new-stu-class', '國中-國一'); await page.fill('#new-stu-pass', '123');
-    await page.click('button:has-text("建立帳號")');
-    await page.waitForFunction(() => document.getElementById('create-stu-msg').textContent.includes('至少'));
+  await step('帳號頁新增學生：一位也走同一個流程，太短的密碼被擋', async () => {
+    await page.locator('#account-list').getByRole('button', { name: '新增學生', exact: true }).click();
+    const modal = page.locator('.vm-roster-enroll');
+    await modal.locator('#roster-class').selectOption('國中-國一');
+    await modal.locator('#roster-names').fill('王 小明');
+    await modal.getByRole('radio', { name: '全部用同一組密碼' }).check();
+    await modal.locator('#roster-pass').fill('123');
+    await modal.getByRole('button', { name: '建立帳號' }).click();
+    await modal.getByRole('status').getByText('共用密碼至少 6 碼').waitFor();
     assert.ok(!(await S()).vm_accounts);
   });
-  await step('建立學生帳號：資料庫不存密碼', async () => {
-    await page.fill('#new-stu-pass', 'abc123'); await page.click('button:has-text("建立帳號")');
-    await page.waitForFunction(() => document.getElementById('create-stu-msg')?.textContent.includes('bhcs00001'));
+  await step('建立學生帳號：資料庫不存密碼；帳號列表可搜尋', async () => {
+    const modal = page.locator('.vm-roster-enroll');
+    await modal.locator('#roster-pass').fill('abc123'); await modal.getByRole('button', { name: '建立帳號' }).click();
+    await modal.getByText(/已建立 1 個帳號（國中 國一）/).waitFor();
+    assert.ok((await modal.textContent()).includes('bhcs00001'));
     const s = await S(), a = s.vm_accounts.bhcs00001;
     assert.equal(a.role, 'student'); assert.equal(a.nameKey, '王小明'); assert.deepEqual(a.classes, ['國中-國一']);
     assert.ok(!('password' in a)); assert.ok(!JSON.stringify(s).includes('abc123'));
     assert.equal(s.logins.bhcs00001.authEmail, 'bhcs00001@stu.bhcs.local'); assert.equal(s.vm_uids[a.uid].accountId, 'bhcs00001');
+    await modal.getByRole('button', { name: '完成', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.vm-modal') && document.getElementById('acct-search'));
+    await page.fill('#acct-search', '小明');
+    assert.equal(await page.textContent('#acct-search-count'), '符合 1 / 1 位');
+    await page.fill('#acct-search', '國一');
+    assert.equal(await page.textContent('#acct-search-count'), '符合 1 / 1 位');
+    await page.fill('#acct-search', 'zzz');
+    assert.equal(await page.isVisible('#acct-search-empty'), true);
+    await page.fill('#acct-search', '');
+    assert.equal(await page.textContent('#acct-search-count'), '共 1 位');
     assert.equal(await active(), 's-admin');   // 建帳號沒有把主管踢掉
   });
   await step('分派老師負責班級', async () => {
