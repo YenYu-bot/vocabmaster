@@ -55,10 +55,13 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   if (col === 'vm_accounts') {
     if (op === 'get') return isAdmin || (isVm && me === id) || (isTeacher && g('teachers',u.uid).userId===id) || (stuId(id)&&inClass(g(col,id)?.classes));
     if (op === 'list') return isAdmin || constraints.some(q=>q.type==='where'&&q.field==='classes'&&q.op==='array-contains'&&inClass([q.val]));
-    if (op === 'create') return isAdmin || (isTeacher && stuId(id) && only(nw, ['role','name','nameKey','classes','uid','authEmail','createdAt','createdBy'])
+    if (op === 'create') return isAdmin || (isTeacher && stuId(id) && only(nw, ['role','name','nameKey','classes','uid','authEmail','createdAt','createdBy','mustChangePassword'])
+      && (!('mustChangePassword' in nw) || typeof nw.mustChangePassword === 'boolean')
       && nw.role === 'student' && typeof nw.name === 'string' && nw.name.length > 0 && nw.name.length <= 40
       && Array.isArray(nw.classes) && nw.classes.length > 0 && nw.classes.every(c => myClasses().includes(c)));
     if (op === 'delete') return isAdmin || owns(id);
+    // 學生換好密碼後，只能把自己帳號上的 mustChangePassword 改成 false
+    if (op === 'update' && isVm && me === id && changed().every(k => k === 'mustChangePassword') && nw.mustChangePassword === false) return true;
     return isAdmin || (old.role === 'student' && inClass(old.classes) && Array.isArray(nw.classes)
       && [...(old.classes||[]).filter(c=>!nw.classes.includes(c)),...nw.classes.filter(c=>!(old.classes||[]).includes(c))].every(c=>myClasses().includes(c))
       && changed().every(k => ['classes','upgradedAt','upgradedFrom'].includes(k)));
