@@ -975,7 +975,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     }
     for(const n of [1,17,30]){
       await input.fill(String(n));await save.click();
-      await page.locator('#settings-msg').getByText('已儲存。每日新單字 '+n+' 個。',{exact:true}).waitFor();
+      await page.locator('#settings-msg').getByText('已儲存。每日新單字 '+n+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。',{exact:true}).waitFor();
       const db=await S(), c=db.vm_class_settings[cls];
       assert.equal(c.newWordsPerDay,n);assert.equal(c.dailyLimit,n);
       assert.equal(c.reviewCap,20);assert.equal(c.startDate,original.settings.startDate);

@@ -3284,7 +3284,8 @@ async function renderToday() {
     box.innerHTML = `<div class="card" style="text-align:center;padding:28px 16px">
       <div style="font-size:32px;margin-bottom:8px">🧑‍🎓</div>
       <div class="bold mb8">${esc(classLabel(CURRENT_CLASS))} 還沒有學生</div>
-      <div class="text-muted text-sm">${isSuper() ? '到「設定 → 帳號」建立學生帳號並指派到這個班。' : '請主管建立學生帳號並指派到這個班。'}</div>
+      <div class="text-muted text-sm">貼上學生名單就能一次建立帳號，建立後學生用帳號密碼登入。</div>
+      <button type="button" class="btn btn-p mt8" onclick="adminTab('students');openAddStudents()">新增學生</button>
       <div class="text-muted text-sm mt8">這個班目前有 ${courseCount} 個課程、${wordCount} 個單字。</div>
     </div>`;
     return;
@@ -3544,11 +3545,12 @@ function paintTeacherToday(v){
         <div class="tw-stats"><div><strong>${done.length}</strong><span>已收到完成紀錄</span></div><div><strong>${inProgress}</strong><span>已有部分進度</span></div><div><strong>${missing}</strong><span>未收到紀錄</span></div><div><strong>${noTask}</strong><span>今日無任務</span></div></div>
         <div class="atlas-work-setup"><p class="tw-meta">${v.courses} 個課程 · ${v.words} 個教材單字</p>
         <button type="button" class="btn" onclick="adminTab('settings')">每日新字 ${v.newWordCount} 個 · 調整</button></div></div>
+        ${v.courses?'':'<div class="tw-panel" role="note"><h2>這個班還沒有課程</h2><p>學生今天不會有任務。先把現有課程指派給這班，或新增、匯入一個課程。</p><button type="button" class="btn btn-p" onclick="adminTab(\'courses\')">前往教材 › 課程</button></div>'}
         ${v.isolated?'<div class="tw-panel tw-wrong-entry"><div><h2>全班易錯字</h2><p>依學生第一次作答的錯字，挑下堂課要複習的單字。</p></div><button type="button" data-wrong-report>查看全班易錯字</button></div>':''}
         <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
           <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
           ${v.filter==='todo'&&todo.length?'<button type="button" id="today-copy" class="tw-copy" onclick="copyTodoNames()">複製待追蹤名單</button>':''}
-          <div class="tw-list">${shown.length?shown.map(r=>`<button type="button" class="tw-row" data-row="${rows.indexOf(r)}"><span class="tw-avatar" aria-hidden="true">${esc(r.name[0])}</span><strong>${esc(r.name)}</strong><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></button>`).join(''):`<p class="tw-meta">${!rows.length?'請主管建立或分派學生帳號。':v.filter==='done'?'還沒有完成紀錄。':'目前沒有待追蹤的學生。可切到「全班」查看。'}</p>`}</div>
+          <div class="tw-list">${shown.length?shown.map(r=>`<button type="button" class="tw-row" data-row="${rows.indexOf(r)}"><span class="tw-avatar" aria-hidden="true">${esc(r.name[0])}</span><strong>${esc(r.name)}</strong><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></button>`).join(''):`<p class="tw-meta">${!rows.length?'這班還沒有學生。<button type="button" class="btn btn-p" onclick="adminTab(\'students\');openAddStudents()">新增學生</button>':v.filter==='done'?'還沒有完成紀錄。':'目前沒有待追蹤的學生。可切到「全班」查看。'}</p>`}</div>
         </div>`}
       </section>
     </div></section>`;
@@ -4973,7 +4975,7 @@ async function renderAdminCourses(){
     list.appendChild(box);
   };
   if(!filtered.length){
-    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?'這個班還沒有指派課程':'尚無課程')}</p>`;
+    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?'這個班還沒有指派課程。要用現有課程，按上方「批次指派課程」選這個班；要新的課程，按「新增課程」或到「匯入單字」從教用檔建立。':'尚無課程')}</p>`;
     looseBox(); return;
   }
   looseBox();
@@ -6204,7 +6206,7 @@ window.saveSettings=async function(){
     if(!currentDailySettings(view)) return;
     Object.assign(APP_SETTINGS,settingsData);
     view.extraInputs=extra;view.needsStartDate=false;
-    showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個。','success');
+    showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。','success');
     refreshSettingsDayInfo();renderTodayPlanPreview();
   } catch {
     if(currentDailySettings(view)) showDailySettingsMessage('沒有儲存，請再試一次。','danger');
