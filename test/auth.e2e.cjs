@@ -525,7 +525,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('button:has-text("再存一次")').click();
     await page.waitForFunction(() => document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res = await tk('.tk').textContent();
-    assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('明天會複習的字'), res);
+    assert.ok(res.includes('3 / 5') && res.includes('5 / 5') && res.includes('+30') && res.includes('很快會再複習的字'), res);
     const u = (await S()).vm_users.bhcs00001; const k = Object.keys(u.daily_progress)[0]; const d = u.daily_progress[k];
     const summaryCol='vm_class_progress/國中-國一/days/'+k.slice(-10)+'/students';
     const savedSummary=(await S())[summaryCol].bhcs00001;

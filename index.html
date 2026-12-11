@@ -7,8 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-<link rel="stylesheet" href="styles.css?v=8e4b02a811">
-<script type="module" src="app.js?v=b86790a222"></script>
+<link rel="stylesheet" href="styles.css?v=78defb733e">
+<script type="module" src="app.js?v=18b1fa8796"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -570,7 +570,7 @@
       <div class="atlas-settings-grid"><div>
       <label for="setting-new-per-day">每日新單字數量</label>
       <input type="number" id="setting-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="20" class="mb8" aria-describedby="setting-new-per-day-help"/>
-      <p id="setting-new-per-day-help" class="text-muted text-sm mb12">輸入 1～30 個。只調整自動安排的新字，不含複習字，也不覆蓋已手動指定的單字。</p>
+      <p id="setting-new-per-day-help" class="text-muted text-sm mb12">輸入 1～30 個，是新字最多排幾個。預設依學部（國小 8、國中 12、高中 20）。複習多的日子會自動少排新字；不覆蓋已手動指定的單字。</p>
       </div><div><label for="setting-quiz-count">每日測驗題數</label>
       <select id="setting-quiz-count" class="mb8">
         <option value="0">等於每日新單字數</option>
@@ -581,15 +581,7 @@
         <option value="40">固定 40 題</option>
         <option value="50">固定 50 題</option>
       </select>
-      </div><div><label for="setting-review-cap">每日複習單字上限</label>
-      <select id="setting-review-cap" class="mb8">
-        <option value="10">最多 10 個</option>
-        <option value="20">最多 20 個（建議）</option>
-        <option value="30">最多 30 個</option>
-        <option value="50">最多 50 個</option>
-        <option value="0">不限制（不建議）</option>
-      </select>
-      <div class="text-muted mb12" style="font-size:12px">複習字超過上限時，最早到期的先複習，排不下的隔天排在最前面，不會被跳過。選「不限制」時，逾期的字一天最多補 20 個，避免單日暴增到上百個。<b>建議設 20</b>。</div>
+      </div><div id="setting-plan-fields">
       </div><div><label for="setting-start-date">課程起始日期</label>
       <input type="date" id="setting-start-date" class="mb8"/></div></div>
       <div id="settings-day-info" class="notice notice-i" style="font-size:12px;margin-bottom:12px"></div>
