@@ -6,9 +6,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
-<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <link rel="stylesheet" href="styles.css?v=78defb733e">
-<script type="module" src="app.js?v=18b1fa8796"></script>
+<script type="module" src="app.js?v=b56e8edd89"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -236,6 +235,7 @@
       <div style="font-size:13px;color:var(--brand-d);line-height:1.8">
         ・每日任務測驗，第一次作答就答對 1 題 <b>+10 分</b>（訂正不再加分）<br>
         ・自由測驗答對 1 題 <b>+10 分</b>，一天最多 100 分<br>
+        ・文法題組答對 1 題 <b>+5 分</b>，同一組一天只算第一次<br>
         ・打怪是純練習，不加分<br>
         ・完成一個課程所有單字 <b>+50 分</b>
       </div>
@@ -493,10 +493,10 @@
       <div class="atlas-roster-fields">
       <div><label for="filter-stu-search">搜尋學生</label><input id="filter-stu-search" type="search" class="mb0" placeholder="輸入學生姓名或帳號" oninput="debouncedStudentSearch()"/></div>
       <div><label for="filter-stu-sort">排序方式</label>
-        <select id="filter-stu-class" aria-label="篩選班級" class="mb0" style="display:none" onchange="renderStudentList()">
+        <select id="filter-stu-class" aria-label="篩選班級" class="mb0" style="display:none" onchange="renderStudentList({useCache:true})">
           <option value="">所有班級</option>
         </select>
-        <select id="filter-stu-sort" class="mb0" style="flex:1" onchange="renderStudentList()">
+        <select id="filter-stu-sort" class="mb0" style="flex:1" onchange="renderStudentList({useCache:true})">
           <option value="score">依積分排序</option>
           <option value="name">依姓名排序</option>
           <option value="progress">依完成課數</option>
@@ -504,14 +504,15 @@
         </select>
       </div></div>
       <label class="flex gap8 atlas-roster-check">
-        <input type="checkbox" id="filter-incomplete" style="width:16px;height:16px;accent-color:var(--brand);margin-bottom:0" onchange="renderStudentList()"/>
+        <input type="checkbox" id="filter-incomplete" style="width:16px;height:16px;accent-color:var(--brand);margin-bottom:0" onchange="renderStudentList({useCache:true})"/>
         <span class="text-sm">只顯示今日未完成的學生</span>
       </label>
+      <button type="button" class="btn btn-sm mb8" onclick="renderStudentList()" title="搜尋和排序用的是剛才讀到的名單，學生剛做完任務可以按這裡更新">重新讀取名單</button>
       <details id="stu-date-filter" class="atlas-disclosure">
         <summary>依日期範圍篩選</summary>
         <div class="flex gap8 mt8">
-          <div style="flex:1"><label for="filter-date-from">起始日期</label><input type="date" id="filter-date-from" class="mb0" onchange="renderStudentList()"/></div>
-          <div style="flex:1"><label for="filter-date-to">結束日期</label><input type="date" id="filter-date-to" class="mb0" onchange="renderStudentList()"/></div>
+          <div style="flex:1"><label for="filter-date-from">起始日期</label><input type="date" id="filter-date-from" class="mb0" onchange="renderStudentList({useCache:true})"/></div>
+          <div style="flex:1"><label for="filter-date-to">結束日期</label><input type="date" id="filter-date-to" class="mb0" onchange="renderStudentList({useCache:true})"/></div>
         </div>
       </details>
     </div>
