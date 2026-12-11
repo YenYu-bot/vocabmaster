@@ -328,6 +328,11 @@ async function getRankDocs(mode, student) {
   return promise;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
+// 搜尋字標黃：先在原文找、各段各自 esc 再包 <mark>，搜「amp」「<」不會切到 &amp; 之類的實體
+function escMark(s, q) {
+  s = String(s ?? ''); if (!q) return esc(s);
+  return s.split(new RegExp('(' + String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi')).map((t, i) => i % 2 ? '<mark style="background:var(--wl);border-radius:2px">' + esc(t) + '</mark>' : esc(t)).join('');
+}
 // ── 跳窗：和老師「今日」名單的明細一樣用 <dialog>。Esc 可以關、Tab 不會跑到後面、關掉後回到原本按的按鈕 ──
 // uiAlert／uiConfirm／uiPrompt 取代瀏覽器的 alert／confirm／prompt（手機上那種跳窗字小、按鈕難按，也不能統一樣式）。
 function uiDialog({message='',title='',input=null,okText='確定',cancelText=null,danger=false}){
@@ -728,7 +733,7 @@ function renderClassSelector(classes) {
     const btn = document.createElement('button');
     btn.className = 'btn btn-p';
     btn.style.cssText = 'width:100%;margin-bottom:8px;padding:14px';
-    btn.innerHTML = `<div><div class="bold">${c.level} ${c.grade}</div><div style="font-size:12px;opacity:0.8;margin-top:2px">${c.name||''}</div></div>`;
+    btn.innerHTML = `<div><div class="bold">${esc(c.level)} ${esc(c.grade)}</div><div style="font-size:12px;opacity:0.8;margin-top:2px">${esc(c.name||'')}</div></div>`;
     btn.onclick = () => selectClassAndEnter(c.id);
     list.appendChild(btn);
   });
@@ -1145,14 +1150,14 @@ function renderNotebook(){
     card.innerHTML=`<div class="flex gap8 mb8" style="justify-content:space-between;align-items:flex-start">
       <div style="flex:1">
         <div class="flex gap8 mb8">
-          <span class="bold" style="font-size:16px">${w.en}</span>
-          ${w.phonetic?`<span class="text-muted" style="font-size:12px">[${w.phonetic}]</span>`:''}
-          ${w.pos?`<span class="tag tag-a" style="font-size:11px">${w.pos}</span>`:''}
+          <span class="bold" style="font-size:16px">${esc(w.en)}</span>
+          ${w.phonetic?`<span class="text-muted" style="font-size:12px">[${esc(w.phonetic)}]</span>`:''}
+          ${w.pos?`<span class="tag tag-a" style="font-size:11px">${esc(w.pos)}</span>`:''}
         </div>
-        <div style="font-size:14px;color:var(--brand-d);margin-bottom:4px">${w.zh}</div>
-        ${w.ex?`<div class="text-muted" style="font-size:12px;line-height:1.5">${w.ex}</div>`:''}
+        <div style="font-size:14px;color:var(--brand-d);margin-bottom:4px">${esc(w.zh)}</div>
+        ${w.ex?`<div class="text-muted" style="font-size:12px;line-height:1.5">${esc(w.ex)}</div>`:''}
         <div class="flex gap8 mt8">
-          ${course?`<span class="text-muted" style="font-size:11px">📚 ${course.name}</span>`:''}
+          ${course?`<span class="text-muted" style="font-size:11px">📚 ${esc(course.name)}</span>`:''}
           ${acc!==null?`<span class="text-muted" style="font-size:11px">答題正確率 ${acc}%</span>`:''}
         </div>
       </div>
@@ -1240,9 +1245,7 @@ window.renderStuSearch=function(){
     const card=document.createElement('div');
     card.style.cssText='padding:12px 0;border-bottom:1px solid var(--border)';
     // highlight matching text
-    function escRe(s){return s.split('').map(function(c){return '.+*?^${}()|[]\\'.indexOf(c)>=0?'\\'+c:c;}).join('');}
-    const hiEn=esc(w.en).replace(new RegExp('('+escRe(esc(q))+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
-    const hiZh=esc(w.zh).replace(new RegExp('('+escRe(esc(q))+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
+    const hiEn=escMark(w.en,q), hiZh=escMark(w.zh,q);
     card.innerHTML=`<div class="flex gap8 mb8">
       <div style="flex:1">
         <span class="bold en-syllable" data-word="${esc(w.en)}" style="font-size:16px">${hiEn}</span>
@@ -1560,12 +1563,13 @@ async function renderAdminGrammar(){
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)';
     row.innerHTML = `<div style="flex:1">
-      <div class="bold text-sm">${gs.name}</div>
-      <div class="text-muted" style="font-size:12px">${gs.desc||''} · ${qCount} 題</div>
+      <div class="bold text-sm">${esc(gs.name)}</div>
+      <div class="text-muted" style="font-size:12px">${esc(gs.desc||'')} · ${qCount} 題</div>
     </div>
-    <button class="btn btn-sm btn-p" onclick="openGrammarImport('${gs.id}','${gs.name.replace(/'/g,"\'")}')">匯入題目</button>
+    <button class="btn btn-sm btn-p" data-gs-import>匯入題目</button>
     <button class="btn btn-sm" onclick="previewGrammarSet('${gs.id}')">查看題目</button>
     <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteGrammarSet('${gs.id}')">刪除</button>`;
+    row.querySelector('[data-gs-import]').onclick=()=>openGrammarImport(gs.id,gs.name);
     list.appendChild(row);
   }
 }
@@ -1703,12 +1707,13 @@ window.parseAndImportGrammar = async function(){
   // Preview
   preview.innerHTML = `<div class="notice notice-i mb8">解析到 ${parsed.length} 題，確認後點「確認匯入」</div>` +
     parsed.slice(0,3).map((q,i)=>`<div style="background:var(--bg);border-radius:6px;padding:8px;margin-bottom:6px;font-size:13px">
-      <div class="bold mb4">${i+1}. ${q.q}</div>
-      ${q.opts.map((o,j)=>`<span style="margin-right:8px;${j===q.ans?'color:var(--success);font-weight:700':''}">（${['Ａ','Ｂ','Ｃ','Ｄ'][j]}）${o}</span>`).join('')}
-      ${q.analysis?`<div class="text-muted mt4" style="font-size:11px">解析：${q.analysis}</div>`:''}
+      <div class="bold mb4">${i+1}. ${esc(q.q)}</div>
+      ${q.opts.map((o,j)=>`<span style="margin-right:8px;${j===q.ans?'color:var(--success);font-weight:700':''}">（${['Ａ','Ｂ','Ｃ','Ｄ'][j]}）${esc(o)}</span>`).join('')}
+      ${q.analysis?`<div class="text-muted mt4" style="font-size:11px">解析：${esc(q.analysis)}</div>`:''}
     </div>`).join('') +
     (parsed.length>3?`<div class="text-muted text-sm">...還有 ${parsed.length-3} 題</div>`:'') +
-    `<button class="btn btn-p mt8" onclick="confirmImportGrammar(${JSON.stringify(parsed).replace(/"/g,'&quot;')})">✓ 確認匯入 ${parsed.length} 題</button>`;
+    `<button class="btn btn-p mt8" data-gq-confirm>✓ 確認匯入 ${parsed.length} 題</button>`;
+  preview.querySelector('[data-gq-confirm]').onclick=()=>confirmImportGrammar(parsed);
   msg.textContent = '';
 };
 
@@ -1762,11 +1767,11 @@ window.previewGrammarSet = async function(sid){
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;max-width:600px;margin:0 auto">
     <div class="flex gap8 mb12"><div class="bold">共 ${qs.length} 題</div><button class="btn btn-sm" style="margin-left:auto" onclick="this.closest('[style*=fixed]').remove()">✕ 關閉</button></div>
     ${qs.map((q,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
-      <div class="bold text-sm mb4">${i+1}. ${q.q}</div>
-      ${q.opts.map((o,j)=>`<span style="display:inline-block;margin-right:8px;font-size:13px;${j===q.ans?'color:var(--success);font-weight:700':'color:var(--text)'}">（${['Ａ','Ｂ','Ｃ','Ｄ'][j]}）${o}</span>`).join('')}
-      ${q.analysis?`<div class="text-muted mt4" style="font-size:11px">解析：${q.analysis}</div>`:''}
+      <div class="bold text-sm mb4">${i+1}. ${esc(q.q)}</div>
+      ${q.opts.map((o,j)=>`<span style="display:inline-block;margin-right:8px;font-size:13px;${j===q.ans?'color:var(--success);font-weight:700':'color:var(--text)'}">（${['Ａ','Ｂ','Ｃ','Ｄ'][j]}）${esc(o)}</span>`).join('')}
+      ${q.analysis?`<div class="text-muted mt4" style="font-size:11px">解析：${esc(q.analysis)}</div>`:''}
       <div class="flex gap8 mt4">
-        <span class="tag" style="font-size:10px">${q.difficulty||'中'}</span>
+        <span class="tag" style="font-size:10px">${esc(q.difficulty||'中')}</span>
         <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger);font-size:11px;padding:1px 6px" onclick="deleteGrammarQuestion('${q.id}',this)">刪除</button>
       </div>
     </div>`).join('')}
@@ -2226,7 +2231,7 @@ function colorSyllableSpans(container){
 function syllableHTML(parts, fontSize){
   const fs = fontSize ? `font-size:${fontSize};` : '';
   return parts.map((s,i)=>
-    `<span style="${fs}color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]};font-weight:700">${s}</span>`
+    `<span style="${fs}color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]};font-weight:700">${esc(s)}</span>`
   ).join('');
 }
 
@@ -2698,9 +2703,9 @@ function taskResult(r){
   const again=T.words.filter(w=>r.forgot.has(w.id));
   const next=(CU.classes||[]).filter(c=>c!==T.cid).map(classTask).find(t=>t&&(t.state==='todo'||t.state==='quiz'));
   const mine=classTask(T.cid);
-  let primary, secondary='';
-  if(!od&&next){ primary=`<button type="button" class="tk-btn" onclick="taskGo('daily','${next.cid}')">接著做 ${esc(next.label)} 的任務</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
-  else if(mine&&mine.overdue>0){ primary=`<button type="button" class="tk-btn" onclick="taskGo('overdue','${T.cid}')">接著補複習（${Math.min(mine.overdue,mine.cap)} 個字）</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
+  let primary, secondary='', go=null;   // 班級 ID 可能是自訂的文字，不塞進 onclick 字串
+  if(!od&&next){ go=()=>taskGo('daily',next.cid); primary=`<button type="button" class="tk-btn" data-task-go>接著做 ${esc(next.label)} 的任務</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
+  else if(mine&&mine.overdue>0){ const cid=T.cid; go=()=>taskGo('overdue',cid); primary=`<button type="button" class="tk-btn" data-task-go>接著補複習（${Math.min(mine.overdue,mine.cap)} 個字）</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
   else primary='<button type="button" class="tk-btn" onclick="taskHome()">回到今日</button>';
   taskRender(`<div class="tk-done">${IC.okBig}</div>
     <h1 class="tk-h1" style="margin-top:18px;text-align:center">${od?'這批複習補完了':'今天的任務完成了'}</h1>
@@ -2717,6 +2722,7 @@ function taskResult(r){
     ${T.spotMissed?.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;font-size:13px;line-height:1.5">抽查沒記住的字回到複習：${T.spotMissed.map(w=>esc(w.en)).join('、')}</div>`:''}
     ${T.removable.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;display:flex;align-items:center;gap:12px"><div style="flex:1;font-size:13px;line-height:1.5">複習本裡有 ${T.removable.length} 個字這次答對了：${T.removable.map(w=>esc(w.en)).join('、')}</div><button type="button" class="btn btn-sm" id="tk-nb-rm" onclick="taskNbRemove()">移出複習本</button></div>`:''}
     <div class="tk-foot">${primary}${secondary}</div>`);
+  const gb=taskBox().querySelector('[data-task-go]'); if(gb) gb.onclick=go;
 }
 window.taskNbRemove=async function(){
   if(!T?.removable?.length) return;
@@ -2798,10 +2804,10 @@ function getSpellingHint(word, pos, battle=false){
     revealed=midLen>0?`${prefix} ${blanks} ${suffix}`:`${prefix} ${suffix}`;
   }
   if(battle) return `<div class="bt-hint"><strong>提示</strong> <span>${esc(revealed)}</span> <small>${len} 個字母${pos?' · '+esc(pos):''}</small></div>`;
-  const posTag=pos?`<span style="background:var(--brand-l);color:var(--brand-d);padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600">${pos}</span>`:'';
+  const posTag=pos?`<span style="background:var(--brand-l);color:var(--brand-d);padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600">${esc(pos)}</span>`:'';
   return `<div style="margin-bottom:10px;padding:8px 12px;background:var(--bg);border-radius:8px;border:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <span style="font-size:11px;color:var(--muted)">提示</span>
-    <span style="font-size:16px;font-family:monospace;letter-spacing:4px;font-weight:700;color:var(--brand)">${revealed}</span>
+    <span style="font-size:16px;font-family:monospace;letter-spacing:4px;font-weight:700;color:var(--brand)">${esc(revealed)}</span>
     <span style="font-size:11px;color:var(--muted)">${len} 個字母</span>
     ${posTag}
   </div>`;
@@ -3261,11 +3267,12 @@ function showResult(){
       suggestDiv.innerHTML=`<div style="background:var(--sl);border-radius:8px;padding:14px">
         <div class="bold text-sm mb8" style="color:var(--success)">這些複習本單字你答對了！</div>
         ${removableWords.map(w=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;background:#fff;border-radius:6px;margin-bottom:5px">
-          <span class="bold text-sm en-syllable" data-word="${w.en.replace(/"/g,'&quot;')}">${w.en}</span><span class="text-muted text-sm">${w.zh}</span>
+          <span class="bold text-sm en-syllable" data-word="${esc(w.en)}">${esc(w.en)}</span><span class="text-muted text-sm">${esc(w.zh)}</span>
           <button class="btn btn-sm" onclick="removeFromNotebookUI('${w.id}',this)" style="color:var(--success);border-color:var(--success);font-size:12px">移出</button>
         </div>`).join('')}
-        <button class="btn mt8" style="width:100%;font-size:13px" onclick="removeAllSuggested(${JSON.stringify(correctInQuiz)},this)">全部移出複習本</button>
+        <button class="btn mt8" style="width:100%;font-size:13px" data-remove-all>全部移出複習本</button>
       </div>`;
+      suggestDiv.querySelector('[data-remove-all]').onclick=function(){ removeAllSuggested(correctInQuiz,this); };
       container.appendChild(suggestDiv);
       colorSyllableSpans(suggestDiv);
     }
@@ -4281,7 +4288,7 @@ async function renderAccountList(){
         <label style="font-size:12px;color:var(--muted)">選擇來源班級</label>
         <select id="batch-from-class" style="width:100%;margin-top:4px" onchange="updateBatchTarget()">
           <option value="">-- 請選擇 --</option>
-          ${CLASS_PROGRESSION.map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);const lbl=c?(c.level+' '+c.grade):cid;return `<option value="${cid}">${lbl}</option>`;}).join('')}
+          ${CLASS_PROGRESSION.map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);const lbl=c?(c.level+' '+c.grade):cid;return `<option value="${esc(cid)}">${esc(lbl)}</option>`;}).join('')}
         </select>
       </div>
       <div style="flex:1;min-width:160px">
@@ -4353,8 +4360,8 @@ window.manageAdminClass=async function(id){
     grades.map(grade=>{
       const cid=level+'-'+grade;
       return `<label style="display:flex;align-items:center;gap:6px;padding:4px 0;font-size:13px;cursor:pointer">
-        <input type="checkbox" data-cid="${cid}" ${currentClasses.includes(cid)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
-        ${level} ${grade}
+        <input type="checkbox" data-cid="${esc(cid)}" ${currentClasses.includes(cid)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
+        ${esc(level)} ${esc(grade)}
       </label>`;
     }).join('')
   ).join('');
@@ -4435,15 +4442,15 @@ window.manageStudentClass=async function(id){
   const checkboxes=allClassOptions.map(cid=>{
     const cls=cid.split('-');
     return `<label style="display:flex;align-items:center;gap:6px;padding:4px 0;font-size:13px;cursor:pointer">
-      <input type="checkbox" data-cid="${cid}" ${currentClasses.includes(cid)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
-      ${cls[0]} ${cls[1]}
+      <input type="checkbox" data-cid="${esc(cid)}" ${currentClasses.includes(cid)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
+      ${esc(cls[0])} ${esc(cls[1])}
     </label>`;
   }).join('');
   // create modal
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:360px;max-height:80vh;overflow-y:auto">
-    <div class="bold mb12">管理 ${account.name||id} 的班級</div>
+    <div class="bold mb12">管理 ${esc(account.name||id)} 的班級</div>
     <div>${checkboxes}</div>
     <div class="flex gap8 mt12">
       <button class="btn btn-p" style="flex:1" onclick="saveStudentClasses('${id}',this)">儲存</button>
@@ -4705,7 +4712,7 @@ window.updateBatchTarget=function(){
     const lbl=c?(c.level+' '+c.grade):cid;
     const idx=CLASS_PROGRESSION.indexOf(cid);
     const hint=idx===fromIdx+1?' (升一級)':idx===fromIdx-1?' (降一級)':'';
-    return `<option value="${cid}"${idx===fromIdx+1?' selected':''}>${lbl}${hint}</option>`;
+    return `<option value="${esc(cid)}"${idx===fromIdx+1?' selected':''}>${esc(lbl)}${hint}</option>`;
   });
   toSel.innerHTML='<option value="">-- 請選擇 --</option>'+opts.join('');
   document.getElementById('batch-student-list').style.display='none';
@@ -4725,8 +4732,8 @@ window.previewBatchTransfer=async function(){
   if(!students.length){listEl.innerHTML='<span style="color:var(--muted)">此班級目前沒有學生</span>';return;}
   const fromCls=ALL_CLASSES.find(c=>c.id===fromCid)||{level:fromCid.split('-')[0],grade:fromCid.split('-')[1]};
   const toCls=ALL_CLASSES.find(c=>c.id===toCid)||{level:toCid.split('-')[0],grade:toCid.split('-')[1]};
-  listEl.innerHTML=`<div class="bold mb6" style="font-size:12px">共 ${students.length} 名學生（${fromCls.level} ${fromCls.grade} → ${toCls.level} ${toCls.grade}）</div>`
-    +students.map(s=>`<div style="padding:3px 0;border-bottom:1px solid var(--border);font-size:12px">${s.name||s.id} <span style="color:var(--muted)">${s.id}</span></div>`).join('');
+  listEl.innerHTML=`<div class="bold mb6" style="font-size:12px">共 ${students.length} 名學生（${esc(fromCls.level)} ${esc(fromCls.grade)} → ${esc(toCls.level)} ${esc(toCls.grade)}）</div>`
+    +students.map(s=>`<div style="padding:3px 0;border-bottom:1px solid var(--border);font-size:12px">${esc(s.name||s.id)} <span style="color:var(--muted)">${esc(s.id)}</span></div>`).join('');
 };
 
 window.execBatchTransfer=async function(){
@@ -4784,7 +4791,7 @@ function openAddCustomClass(){
       <span class="text-muted text-sm" style="line-height:36px;white-space:nowrap">或選現有：</span>
       <select id="cc-level-sel" class="mb0" style="width:auto" onchange="document.getElementById('cc-level').value=this.value">
         <option value="">--</option>
-        ${Object.keys(CLASS_STRUCTURE).map(l=>`<option value="${l}">${l}</option>`).join('')}
+        ${Object.keys(CLASS_STRUCTURE).map(l=>`<option value="${esc(l)}">${esc(l)}</option>`).join('')}
       </select>
     </div>
     <label>班級名稱</label>
@@ -4859,30 +4866,35 @@ async function renderClassList(){
     if(myClasses) grades=grades.filter(g=>myClasses.includes(level+'-'+g));
     if(!grades.length) return;
     const section=document.createElement('div');section.className='card mb12';
-    let html=`<div class="bold mb8">${level}</div>`;
-    grades.forEach(grade=>{
+    let html=`<div class="bold mb8">${esc(level)}</div>`;
+    grades.forEach((grade,gi)=>{
       const cid=level+'-'+grade;
       const cls=ALL_CLASSES.find(c=>c.id===cid);
       const isCustom=CUSTOM_CLASSES.some(cc=>cc.id===cid);
       const courseCount=[...(B.courses||new Map()).values()].filter(c=>courseInClass(c,cid)).length;
-      const classCid=`${level}-${grade}`;
-      html+=`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
+      html+=`<div data-grade="${gi}" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1">
           <div class="flex gap8">
-            <div class="bold text-sm">${cls?.displayName||grade}</div>
-            ${cls?.displayName&&cls.displayName!==grade?`<span class="text-muted" style="font-size:11px">（${grade}）</span>`:''}
+            <div class="bold text-sm">${esc(cls?.displayName||grade)}</div>
+            ${cls?.displayName&&cls.displayName!==grade?`<span class="text-muted" style="font-size:11px">（${esc(grade)}）</span>`:''}
             ${isCustom?`<span class="tag" style="background:#fef3c7;color:#d97706;font-size:10px">自訂</span>`:''}
           </div>
-          <div class="text-muted" style="font-size:12px">${courseCount} 個課程${cls?.startDate?' · 起始 '+cls.startDate:''}</div>
+          <div class="text-muted" style="font-size:12px">${courseCount} 個課程${cls?.startDate?' · 起始 '+esc(cls.startDate):''}</div>
         </div>
         ${cls?`<span class="tag tag-g">已建立</span>`:`<span class="tag" style="background:#f1f5f9;color:#94a3b8">未建立</span>`}
-        ${isSuper()?`<button class="btn btn-sm" onclick="editClassName('${classCid}','${cls?.displayName||grade}')">改名</button>`:''}
-        <button class="btn btn-sm" onclick="editClassThreshold('${classCid}')">升級條件</button>
-        ${CURRENT_CLASS?.id===cid?`<span class="tag tag-b" style="padding:6px 10px">目前班級</span>`:`<button class="btn btn-sm btn-p" onclick="ensureClass('${level}','${grade}')">切換到這班</button>`}
-        ${isCustom&&isSuper()?`<button class="btn btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger)" onclick="deleteCustomClass('${cid}')">刪除</button>`:''}
+        ${isSuper()?`<button class="btn btn-sm" data-act="rename">改名</button>`:''}
+        <button class="btn btn-sm" data-act="threshold">升級條件</button>
+        ${CURRENT_CLASS?.id===cid?`<span class="tag tag-b" style="padding:6px 10px">目前班級</span>`:`<button class="btn btn-sm btn-p" data-act="switch">切換到這班</button>`}
+        ${isCustom&&isSuper()?`<button class="btn btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger)" data-act="delete">刪除</button>`:''}
       </div>`;
     });
     section.innerHTML=html;list.appendChild(section);
+    // 班級名稱可能有引號，不塞進 onclick 字串；按下去再依列找回班級
+    section.querySelectorAll('[data-act]').forEach(b=>{
+      const grade=grades[b.closest('[data-grade]').dataset.grade], cid=level+'-'+grade;
+      b.onclick={rename:()=>editClassName(cid,ALL_CLASSES.find(c=>c.id===cid)?.displayName||grade),threshold:()=>editClassThreshold(cid),
+        switch:()=>ensureClass(level,grade),delete:()=>deleteCustomClass(cid)}[b.dataset.act];
+    });
   });
 }
 
@@ -4936,11 +4948,12 @@ window.editClassThreshold=async function(cid){
       ${[0,10,15,20,30,40,50].map(n=>`<option value="${n}" ${(s.quizCount||0)===n?'selected':''}>${n===0?'等於新單字數':n+' 題'}</option>`).join('')}
     </select>
     <div class="flex gap8 mt8">
-      <button class="btn btn-p" style="flex:1" onclick="saveClassThreshold('${cid}',this)">儲存</button>
+      <button class="btn btn-p" style="flex:1" data-tc-save>儲存</button>
       <button class="btn" style="flex:1" onclick="this.closest('[style*=fixed]').remove()">取消</button>
     </div>
     <div id="tc-msg" role="status" style="margin-top:8px;font-size:13px"></div>
   </div>`;
+  modal.querySelector('[data-tc-save]').onclick=function(){ saveClassThreshold(cid,this); };
   document.body.appendChild(modal); modalA11y(modal);
 };
 
@@ -5129,7 +5142,7 @@ window.renderWords=function(){
     header.appendChild(cb);
     const rest=document.createElement('div');rest.style.cssText='display:flex;align-items:center;gap:8px;flex:1';
     rest.innerHTML=`<span style="flex-shrink:0;font-size:13px;color:var(--muted);transition:transform .15s;transform:rotate(${collapsed?'0':'90'}deg)">▸</span>
-      <span class="bold text-sm" style="flex:1">${cname}</span>
+      <span class="bold text-sm" style="flex:1">${esc(cname)}</span>
       <span class="text-muted" style="font-size:12px">${groupSelCount>0?groupSelCount+'/':''}${ws.length} 字</span>`;
     header.appendChild(rest);
     list.appendChild(header);
@@ -5142,7 +5155,7 @@ window.renderWords=function(){
       wcb.onchange=()=>{ if(wcb.checked)sel.add(w.id);else sel.delete(w.id); updateBatchBar(); updateGroupHeaderCount(cid); };
       row.appendChild(wcb);
       const body=document.createElement('div');body.style.cssText='flex:1';
-      body.innerHTML=`<div class="flex gap8" style="align-items:center"><span class="en-word bold text-sm" data-word="${w.en.replace(/"/g,'&quot;')}">${w.en}</span><span class="tag tag-a" style="font-size:11px">${w.pos||''}</span></div><div class="text-muted" style="font-size:12px">${w.zh}</div>`;
+      body.innerHTML=`<div class="flex gap8" style="align-items:center"><span class="en-word bold text-sm" data-word="${esc(w.en)}">${esc(w.en)}</span><span class="tag tag-a" style="font-size:11px">${esc(w.pos||'')}</span></div><div class="text-muted" style="font-size:12px">${esc(w.zh)}</div>`;
       row.appendChild(body);
       const editBtn=document.createElement('button');editBtn.className='btn btn-sm';editBtn.style.flexShrink='0';editBtn.textContent='編輯';editBtn.onclick=()=>editWord(w.id);
       const delBtn=document.createElement('button');delBtn.className='btn btn-sm';delBtn.style.cssText='color:var(--danger);border-color:var(--danger);flex-shrink:0';delBtn.textContent='刪除';delBtn.onclick=()=>deleteWord(w.id);
@@ -5200,11 +5213,11 @@ window.editWord=function(id){
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:400px">
     <div class="bold mb12">✏️ 編輯單字</div>
-    <label>英文</label><input id="edit-en" value="${w.en||''}" class="mb8"/>
-    <label>中文</label><input id="edit-zh" value="${w.zh||''}" class="mb8"/>
-    <label>詞性</label><input id="edit-pos" value="${w.pos||''}" placeholder="例：n. / vt. / adj." class="mb8"/>
-    <label>例句</label><textarea id="edit-ex" rows="2" style="margin-bottom:10px">${w.ex||''}</textarea>
-    <label>音標（選填）</label><input id="edit-phonetic" value="${w.phonetic||''}" placeholder="例：ˈæpl" class="mb8"/>
+    <label>英文</label><input id="edit-en" value="${esc(w.en)}" class="mb8"/>
+    <label>中文</label><input id="edit-zh" value="${esc(w.zh)}" class="mb8"/>
+    <label>詞性</label><input id="edit-pos" value="${esc(w.pos)}" placeholder="例：n. / vt. / adj." class="mb8"/>
+    <label>例句</label><textarea id="edit-ex" rows="2" style="margin-bottom:10px">${esc(w.ex)}</textarea>
+    <label>音標（選填）</label><input id="edit-phonetic" value="${esc(w.phonetic)}" placeholder="例：ˈæpl" class="mb8"/>
     <div class="flex gap8 mt8">
       <button class="btn btn-p" style="flex:1" onclick="saveEditWord('${id}',this)">儲存</button>
       <button class="btn" style="flex:1" onclick="this.closest('[style*=fixed]').remove()">取消</button>
@@ -5271,7 +5284,7 @@ window.importWords=async function(){
   const duplicates=rows.filter(r=>AW.some(w=>w.cid===cid&&w.en.toLowerCase()===r.en.toLowerCase()));
   const newRows=rows.filter(r=>!AW.some(w=>w.cid===cid&&w.en.toLowerCase()===r.en.toLowerCase()));
   if(duplicates.length&&!newRows.length){
-    msg.innerHTML=`<div class="notice notice-i">⚠️ 全部 ${duplicates.length} 個單字在此課程中已存在（${duplicates.map(r=>r.en).join('、')}），未匯入任何單字。</div>`;
+    msg.innerHTML=`<div class="notice notice-i">⚠️ 全部 ${duplicates.length} 個單字在此課程中已存在（${esc(duplicates.map(r=>r.en).join('、'))}），未匯入任何單字。</div>`;
     return;
   }
   if(duplicates.length){
@@ -5283,7 +5296,7 @@ ${duplicates.map(r=>r.en).join('、')}
   }
   try{await Promise.all(newRows.map(r=>setOne('words',r.id,r)));AW=[...AW,...newRows];document.getElementById('import-text').value='';
   msg.innerHTML=`<div class="notice notice-s">✓ 成功匯入 ${newRows.length} 個單字${duplicates.length?' （略過 '+duplicates.length+' 個重複）':''}！</div>`;window.renderWords();}
-  catch(e){msg.innerHTML=`<div class="notice notice-e">匯入失敗：${e.message}</div>`;}
+  catch(e){msg.innerHTML=`<div class="notice notice-e">匯入失敗：${esc(e.message)}</div>`;}
 };
 window.toggleBox=function(id){const b=document.getElementById(id);b.style.display=b.style.display==='none'?'block':'none';};
 window.addCourse=async function(inputId){
@@ -5340,18 +5353,18 @@ window.diagnoseCourseClasses=async function(){
       }
     });
     if(!matched.length){
-      body.innerHTML=`<div style="color:var(--success);font-weight:600;padding:8px 0">✅ ${filterCid?'「'+filterCid+'」沒有被指派任何課程。':'所有課程都沒有班級指派。'}</div>`;
+      body.innerHTML=`<div style="color:var(--success);font-weight:600;padding:8px 0">✅ ${filterCid?'「'+esc(filterCid)+'」沒有被指派任何課程。':'所有課程都沒有班級指派。'}</div>`;
       return;
     }
-    let html=`<div style="font-size:13px;margin-bottom:10px;color:#374151">找到 <strong>${matched.length}</strong> 個課程被指派到「${filterCid||'（全部）'}」：</div>`;
+    let html=`<div style="font-size:13px;margin-bottom:10px;color:#374151">找到 <strong>${matched.length}</strong> 個課程被指派到「${esc(filterCid||'（全部）')}」：</div>`;
     matched.forEach(({c,newIds,legacyId,allIds})=>{
-      const newLabels=newIds.map(id=>{const cls=allClasses.find(x=>x.id===id);return`<span style="background:#e0f2fe;color:#0369a1;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:3px">${cls?.displayName||id}</span>`;}).join('');
-      const legacyBadge=legacyId?`<div style="margin-top:3px"><span style="font-size:10px;color:#6b7280">舊欄位 classId：</span><span style="background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:4px;font-size:11px">${legacyId}</span></div>`:'';
+      const newLabels=newIds.map(id=>{const cls=allClasses.find(x=>x.id===id);return`<span style="background:#e0f2fe;color:#0369a1;padding:1px 6px;border-radius:4px;font-size:11px;margin-right:3px">${esc(cls?.displayName||id)}</span>`;}).join('');
+      const legacyBadge=legacyId?`<div style="margin-top:3px"><span style="font-size:10px;color:#6b7280">舊欄位 classId：</span><span style="background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:4px;font-size:11px">${esc(legacyId)}</span></div>`:'';
       const hasConflict=legacyId&&!newIds.includes(legacyId);
       html+=`<div style="border:1px solid ${hasConflict?'#fbbf24':'#e5e7eb'};border-radius:8px;padding:10px 12px;margin-bottom:6px;background:${hasConflict?'#fffbeb':'#fff'}">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
           <div style="flex:1">
-            <div class="bold text-sm">${c.name}</div>
+            <div class="bold text-sm">${esc(c.name)}</div>
             <div style="margin-top:4px">${newLabels||'<span style="font-size:11px;color:#9ca3af">（classIds 陣列為空）</span>'}</div>
             ${legacyBadge}
             ${hasConflict?`<div style="color:#dc2626;font-size:11px;margin-top:4px">⚠️ 舊欄位 classId 未同步到 classIds 陣列，可能造成誤顯示</div>`:''}
@@ -5415,17 +5428,20 @@ function makeCourseRow(c,container,orderCid,pos){
   const cat=getCourseCategory(c);
   const catIsCustom=!!(c.category&&c.category.trim());
   const name=esc(c.name);
-  const mover=orderCid&&pos?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} onclick="moveCourse('${c.id}','${orderCid}',-1)">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} onclick="moveCourse('${c.id}','${orderCid}',1)">↓</button></div>`:'';
+  const mover=orderCid&&pos?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
   row.innerHTML=`${mover}
     <div class="course-main"><div class="bold text-sm">${esc(c.name)}</div>
     <div class="text-muted" style="font-size:12px">${ws.length} 個單字${classLabels?' · '+esc(classLabels):''} · <span style="color:${catIsCustom?'var(--brand)':'var(--muted)'}">📚 ${esc(cat)}</span></div></div>
     <div class="course-actions">
     ${isSA?`<button class="btn btn-sm" onclick="editCourseCategory('${c.id}')">分類</button>`:''}
-    ${isSA?`<button class="btn btn-sm" onclick="editCourseName('${c.id}','${c.name.replace(/'/g,"\\'")}')">改名</button>`:''}
+    ${isSA?`<button class="btn btn-sm" data-rename>改名</button>`:''}
     <button class="btn btn-sm" onclick="manageCourseClasses('${c.id}')">指派班級</button>
     <button class="btn btn-sm" onclick="openWordSort('${c.id}')">排序單字</button>
     <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">${courseClassIds(c).length>1?'刪除（'+courseClassIds(c).length+' 個班在用）':'刪除'}</button>
     </div>`;
+  // 課程名、班級 ID 可能有引號，不塞進 onclick 字串；改名時拿最新的名稱
+  row.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>moveCourse(c.id,orderCid,Number(b.dataset.move)));
+  const rn=row.querySelector('[data-rename]'); if(rn) rn.onclick=()=>editCourseName(c.id,(AC.find(x=>x.id===c.id)||c).name);
   return row;
 }
 // 在某個班裡把課程往上或往下移一格：只寫這個班的順序（classOrder[班]），別班不受影響
@@ -5537,9 +5553,10 @@ async function renderAdminCourses(){
       const hdr=document.createElement('div');
       hdr.style.cssText='display:flex;align-items:center;gap:8px;padding:9px 10px;cursor:pointer;background:var(--bg);border-radius:8px;margin-bottom:4px;user-select:none';
       hdr.innerHTML=`<span style="display:inline-block;transform:rotate(${isCollapsed?'-90deg':'0deg'});transition:transform 0.2s;font-size:13px">▾</span>
-        <span class="bold text-sm">${label}</span>
+        <span class="bold text-sm">${esc(label)}</span>
         <span class="tag tag-b" style="font-size:11px">${courses.length} 個</span>
-        ${courseGroupMode==='category'?`<button class="btn btn-sm" style="margin-left:auto;flex-shrink:0;font-size:11px" onclick="event.stopPropagation();assignCategoryToClass('${gkey.replace(/'/g,"\\'")}')">整類指派 →</button>`:''}`;
+        ${courseGroupMode==='category'?`<button class="btn btn-sm" style="margin-left:auto;flex-shrink:0;font-size:11px" data-assign-cat>整類指派 →</button>`:''}`;
+      const ab=hdr.querySelector('[data-assign-cat]'); if(ab) ab.onclick=e=>{e.stopPropagation();assignCategoryToClass(gkey);};
       hdr.onclick=(e)=>{if(e.target.tagName==='BUTTON')return;collapsedGroups.has(gkey)?collapsedGroups.delete(gkey):collapsedGroups.add(gkey);renderAdminCourses();};
       list.appendChild(hdr);
       if(!isCollapsed){
@@ -5630,7 +5647,7 @@ window.openBatchAssign=async function(){
   const allCourses=await getAll('courses');
   const classOpts=CLASS_PROGRESSION.map(cid=>{
     const c=ALL_CLASSES.find(x=>x.id===cid);
-    return `<option value="${cid}">${c?(c.displayName||c.level+' '+c.grade):cid}</option>`;
+    return `<option value="${esc(cid)}">${esc(c?(c.displayName||c.level+' '+c.grade):cid)}</option>`;
   }).join('');
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
@@ -5652,14 +5669,14 @@ window.openBatchAssign=async function(){
       ${catKeys.map(cat=>`
         <div style="margin-bottom:6px">
           <div style="display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--bg);border-radius:6px">
-            <input type="checkbox" class="batch-cat-cb" data-cat="${cat.replace(/"/g,'&quot;')}" style="width:15px;height:15px;accent-color:var(--brand)" onchange="toggleBatchCategory(this)"/>
-            <span class="bold text-sm" style="flex:1">📚 ${cat}</span>
+            <input type="checkbox" class="batch-cat-cb" data-cat="${esc(cat)}" style="width:15px;height:15px;accent-color:var(--brand)" onchange="toggleBatchCategory(this)"/>
+            <span class="bold text-sm" style="flex:1">📚 ${esc(cat)}</span>
             <span class="text-muted" style="font-size:11px">${byCat[cat].length} 課</span>
           </div>
           ${byCat[cat].map(c=>`
-            <label class="batch-course-item" data-name="${c.name.toLowerCase().replace(/"/g,'&quot;')}" data-cat="${cat.replace(/"/g,'&quot;')}" style="display:flex;align-items:center;gap:8px;padding:6px 8px 6px 24px;cursor:pointer;font-size:13px">
+            <label class="batch-course-item" data-name="${esc(c.name.toLowerCase())}" data-cat="${esc(cat)}" style="display:flex;align-items:center;gap:8px;padding:6px 8px 6px 24px;cursor:pointer;font-size:13px">
               <input type="checkbox" class="batch-course-cb" data-id="${c.id}" style="width:15px;height:15px;accent-color:var(--brand)"/>
-              <span style="flex:1">${c.name}</span>
+              <span style="flex:1">${esc(c.name)}</span>
               <span class="text-muted" style="font-size:11px">${(c.wordCount!=null?c.wordCount:'')}</span>
             </label>`).join('')}
         </div>`).join('')}
@@ -5764,19 +5781,19 @@ window.manageCourseClasses=async function(cid){
   const currentLabels=currentIds.map(id=>{const cls=allClasses.find(c=>c.id===id);return cls?.displayName||id;});
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px;max-height:85vh;overflow-y:auto">
     <div class="bold mb8">📚 指派課程到班級</div>
-    <div class="text-muted mb12" style="font-size:13px">課程「${course.name}」可同時指派給多個班級</div>
-    ${currentIds.length?`<div style="background:#fef3c7;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><div class="bold mb4" style="color:#92400e">⚠️ 目前已指派的班級</div><div style="display:flex;flex-wrap:wrap;gap:6px">${currentIds.map((id,i)=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #fbbf24;border-radius:6px;padding:2px 8px;font-size:12px">${currentLabels[i]}<button onclick="(function(){const cb=document.querySelector('input[data-cid=\\'${id}\\']');if(cb)cb.checked=false;this.closest('span').style.opacity='0.4';this.closest('span').style.textDecoration='line-through';}).call(this)" style="border:none;background:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;line-height:1">×</button></span>`).join('')}</div></div>`:''}
+    <div class="text-muted mb12" style="font-size:13px">課程「${esc(course.name)}」可同時指派給多個班級</div>
+    ${currentIds.length?`<div style="background:#fef3c7;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><div class="bold mb4" style="color:#92400e">⚠️ 目前已指派的班級</div><div style="display:flex;flex-wrap:wrap;gap:6px">${currentIds.map((id,i)=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #fbbf24;border-radius:6px;padding:2px 8px;font-size:12px">${esc(currentLabels[i])}<button type="button" data-unassign="${i}" style="border:none;background:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;line-height:1">×</button></span>`).join('')}</div></div>`:''}
 
     <div style="margin-bottom:12px">
       ${Object.entries(CLASS_STRUCTURE).map(([level,grades])=>`
-        <div class="bold text-sm mb8" style="color:var(--muted);margin-top:8px">${level}</div>
+        <div class="bold text-sm mb8" style="color:var(--muted);margin-top:8px">${esc(level)}</div>
         ${grades.map(grade=>{
           const id=level+'-'+grade;
           const cls=allClasses.find(c=>c.id===id);
           const label=cls?.displayName||grade;
           return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer">
-            <input type="checkbox" data-cid="${id}" ${currentIds.includes(id)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
-            ${label}
+            <input type="checkbox" data-cid="${esc(id)}" ${currentIds.includes(id)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
+            ${esc(label)}
           </label>`;
         }).join('')}`).join('')}
     </div>
@@ -5786,6 +5803,10 @@ window.manageCourseClasses=async function(cid){
     </div>
     <div id="cc-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
+  modal.querySelectorAll('[data-unassign]').forEach(b=>b.onclick=()=>{
+    const id=currentIds[b.dataset.unassign], cb=[...modal.querySelectorAll('input[data-cid]')].find(x=>x.dataset.cid===id);
+    if(cb) cb.checked=false; const s=b.closest('span'); s.style.opacity='0.4'; s.style.textDecoration='line-through';
+  });
   document.body.appendChild(modal); modalA11y(modal);
 };
 
@@ -5962,7 +5983,7 @@ function openTransferModal(uid,fromCid,toCid,type,triggerBtn){
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px">
     <div class="bold mb4" style="font-size:16px">${isUp?'🎓 升級確認':'⬇️ 降級確認'}</div>
-    <div class="text-muted mb12" style="font-size:13px">${fromLabel} → ${toLabel}</div>
+    <div class="text-muted mb12" style="font-size:13px">${esc(fromLabel)} → ${esc(toLabel)}</div>
     <div style="background:${isUp?'#f0fdf4':'#fff7ed'};border:1px solid ${isUp?'#86efac':'#fdba74'};border-radius:8px;padding:12px;margin-bottom:12px">
       <div class="bold text-sm mb8" style="color:${isUp?'#15803d':'#c2410c'}">重置學習紀錄</div>
       <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;margin-bottom:6px">
@@ -6503,7 +6524,7 @@ async function showStudentDetail(u,account){
       const canUpgrade=meetsCompletion&&meetsAccuracy&&showUpgrade;
       upgradeHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
         <div class="flex gap8 mb8">
-          <span class="bold text-sm">${cls?cls.level+' '+cls.grade:cid}</span>
+          <span class="bold text-sm">${esc(cls?cls.level+' '+cls.grade:cid)}</span>
           ${canUpgrade?'<span class="tag tag-g">✅ 達標可升級</span>':'<span class="tag" style="background:#f1f5f9;color:#94a3b8">未達標</span>'}
         </div>
         <div class="text-muted mb8" style="font-size:12px">
@@ -6511,8 +6532,8 @@ async function showStudentDetail(u,account){
           測驗正確率：${accuracyPct}%${threshold.accuracy>0?' (門檻 '+threshold.accuracy+'%)':' (無門檻)'}
         </div>
         <div class="flex gap8" style="flex-wrap:wrap">
-          ${showUpgrade?`<button class="btn btn-sm ${canUpgrade?'btn-p':''}" onclick="upgradeStudent('${u.id}','${cid}','${nextCid}',this)">升級 → ${nextCls?nextCls.level+' '+nextCls.grade:nextCid}</button>`:'<span class="text-muted" style="font-size:12px">跨班異動請由主管處理；沒有下一班時不用調整。</span>'}
-          ${showDemote?`<button class="btn btn-sm" style="color:#b45309;border-color:#d97706" onclick="demoteStudent('${u.id}','${cid}','${prevCid}',this)">降級 ↓ ${prevCls?prevCls.level+' '+prevCls.grade:prevCid}</button>`:''}
+          ${showUpgrade?`<button class="btn btn-sm ${canUpgrade?'btn-p':''}" data-dir="up" data-from="${esc(cid)}" data-to="${esc(nextCid)}">升級 → ${esc(nextCls?nextCls.level+' '+nextCls.grade:nextCid)}</button>`:'<span class="text-muted" style="font-size:12px">跨班異動請由主管處理；沒有下一班時不用調整。</span>'}
+          ${showDemote?`<button class="btn btn-sm" style="color:#b45309;border-color:#d97706" data-dir="down" data-from="${esc(cid)}" data-to="${esc(prevCid)}">降級 ↓ ${esc(prevCls?prevCls.level+' '+prevCls.grade:prevCid)}</button>`:''}
         </div>
       </div>`;
     }
@@ -6523,11 +6544,12 @@ async function showStudentDetail(u,account){
       hist.forEach(h=>{
         const typeLabel=h.type==='downgrade'?'⬇️ 降級':'🎓 升級';
         const resetBadge=h.reset?'<span style="background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:4px;font-size:10px;margin-left:4px">重置紀錄</span>':'';
-        upgradeHTML+=`<div style="font-size:12px;padding:3px 0;color:var(--muted)">${typeLabel} ${h.from} → ${h.to} <span style="opacity:0.7">${h.date}</span>${resetBadge}</div>`;
+        upgradeHTML+=`<div style="font-size:12px;padding:3px 0;color:var(--muted)">${typeLabel} ${esc(h.from)} → ${esc(h.to)} <span style="opacity:0.7">${esc(h.date)}</span>${resetBadge}</div>`;
       });
       upgradeHTML+=`</div>`;
     }
     upgradeDiv.innerHTML=upgradeHTML;
+    upgradeDiv.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>(b.dataset.dir==='up'?upgradeStudent:demoteStudent)(u.id,b.dataset.from,b.dataset.to,b));
     detail.appendChild(upgradeDiv);
   }
   const totalAttempts=Object.values(qs).reduce((s,v)=>s+(v.attempts||0),0);
@@ -6550,11 +6572,11 @@ async function showStudentDetail(u,account){
       const isComp = compList.includes(c.id);
       const pct = ws.length ? Math.round(learned/ws.length*100) : 0;
       if(isComp){
-        return `<div style="display:inline-flex;align-items:center;gap:4px;background:var(--sl);color:var(--success);border:1px solid var(--success);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600">✓ ${c.name}</div>`;
+        return `<div style="display:inline-flex;align-items:center;gap:4px;background:var(--sl);color:var(--success);border:1px solid var(--success);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600">✓ ${esc(c.name)}</div>`;
       } else if(learned > 0){
-        return `<div style="display:inline-flex;align-items:center;gap:4px;background:var(--wl);color:var(--warn);border:1px solid #fcd34d;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:500" title="${learned}/${ws.length}">◐ ${c.name} <span style="opacity:.7">${pct}%</span></div>`;
+        return `<div style="display:inline-flex;align-items:center;gap:4px;background:var(--wl);color:var(--warn);border:1px solid #fcd34d;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:500" title="${learned}/${ws.length}">◐ ${esc(c.name)} <span style="opacity:.7">${pct}%</span></div>`;
       } else {
-        return `<div style="display:inline-flex;align-items:center;gap:4px;background:#f8fafc;color:#94a3b8;border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px">○ ${c.name}</div>`;
+        return `<div style="display:inline-flex;align-items:center;gap:4px;background:#f8fafc;color:#94a3b8;border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px">○ ${esc(c.name)}</div>`;
       }
     }).join('');
     const ringPct = totalCourses ? Math.round(doneCourses/totalCourses*100) : 0;
@@ -6664,7 +6686,7 @@ async function showStudentDetail(u,account){
       if(!_getBestDp(dp,ds,stuClasses)?.quizDone) incDays.push(ds);
     }
     if(incDays.length){
-      incEl.innerHTML=`<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 未完成日期（${filterFrom} ～ ${filterTo}）</div>
+      incEl.innerHTML=`<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 未完成日期（${esc(filterFrom)} ～ ${esc(filterTo)}）</div>
         <div style="display:flex;flex-wrap:wrap;gap:4px">
           ${incDays.map(ds=>{
             const dd=new Date(ds);
@@ -6709,7 +6731,7 @@ async function showStudentDetail(u,account){
     const nbEl=document.createElement('div');nbEl.className='card mb12';
     nbEl.innerHTML=`<div class="bold text-sm mb8">📌 複習本（${nbWords.length} 個單字）</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px">
-        ${nbWords.map(w=>`<div style="background:var(--wl);color:var(--warn);border-radius:4px;padding:3px 8px;font-size:12px;font-weight:500">${w.en}</div>`).join('')}
+        ${nbWords.map(w=>`<div style="background:var(--wl);color:var(--warn);border-radius:4px;padding:3px 8px;font-size:12px;font-weight:500">${esc(w.en)}</div>`).join('')}
       </div>`;
     detail.appendChild(nbEl);
   }
@@ -6718,7 +6740,7 @@ async function showStudentDetail(u,account){
   const cdId='cd-'+Math.random().toString(36).slice(2,8);
   let courseHTML=`<div class="flex gap8 mb8" style="align-items:center;cursor:pointer;justify-content:space-between" onclick="(function(el){var b=el.parentElement.querySelector('#${cdId}');b.style.display=b.style.display==='none'?'block':'none';el.querySelector('.cd-arrow').textContent=b.style.display==='none'?'▸':'▾';})(this)"><span class="bold text-sm">📚 課程單字詳情（逐字）</span><span class="cd-arrow text-muted">▸</span></div><div id="${cdId}" style="display:none">`;
   if(!stuAC.length){courseHTML+='<p class="text-muted text-sm">尚無課程</p>';}
-  else{stuAC.forEach(c=>{const ws=stuAW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;const pct=ws.length?Math.round(done/ws.length*100):0;const isComp=comp.includes?.(c.id)||false;courseHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="flex gap8 mb8"><span class="bold text-sm">${c.name}</span><span class="tag ${isComp?'tag-g':'tag-a'}" style="font-size:11px">${isComp?'✓ 完成':'進行中'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${done}/${ws.length} (${pct}%)</span></div><div class="progress-bar mb8"><div class="progress-fill" style="width:${pct}%"></div></div><div style="display:flex;flex-wrap:wrap;gap:4px">${ws.map(w=>{const isKnown=!!known[w.id];const wqs=qs[w.id];const srLv=srOf(sr,w.id,stuClasses)?.level;let bg,color;if(!isKnown){bg='#f1f5f9';color='#94a3b8';}else if(srLv>=4){bg='var(--sl)';color='var(--success)';}else if(srLv>=2){bg='var(--brand-l)';color='var(--brand-d)';}else{bg='var(--wl)';color='var(--warn)';}const acc=wqs&&wqs.attempts?Math.round(wqs.correct/wqs.attempts*100)+'%':'';return`<div title="${w.en}${wqs?' (答題'+wqs.attempts+'次 正確'+wqs.correct+'次)':''}" style="background:${bg};color:${color};border-radius:4px;padding:3px 7px;font-size:11px;font-weight:500;cursor:default">${w.en}${acc?'<span style="opacity:0.7;font-size:10px"> '+acc+'</span>':''}</div>`;}).join('')}</div></div>`;});}
+  else{stuAC.forEach(c=>{const ws=stuAW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;const pct=ws.length?Math.round(done/ws.length*100):0;const isComp=comp.includes?.(c.id)||false;courseHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="flex gap8 mb8"><span class="bold text-sm">${esc(c.name)}</span><span class="tag ${isComp?'tag-g':'tag-a'}" style="font-size:11px">${isComp?'✓ 完成':'進行中'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${done}/${ws.length} (${pct}%)</span></div><div class="progress-bar mb8"><div class="progress-fill" style="width:${pct}%"></div></div><div style="display:flex;flex-wrap:wrap;gap:4px">${ws.map(w=>{const isKnown=!!known[w.id];const wqs=qs[w.id];const srLv=srOf(sr,w.id,stuClasses)?.level;let bg,color;if(!isKnown){bg='#f1f5f9';color='#94a3b8';}else if(srLv>=4){bg='var(--sl)';color='var(--success)';}else if(srLv>=2){bg='var(--brand-l)';color='var(--brand-d)';}else{bg='var(--wl)';color='var(--warn)';}const acc=wqs&&wqs.attempts?Math.round(wqs.correct/wqs.attempts*100)+'%':'';return`<div title="${esc(w.en)}${wqs?' (答題'+wqs.attempts+'次 正確'+wqs.correct+'次)':''}" style="background:${bg};color:${color};border-radius:4px;padding:3px 7px;font-size:11px;font-weight:500;cursor:default">${esc(w.en)}${acc?'<span style="opacity:0.7;font-size:10px"> '+acc+'</span>':''}</div>`;}).join('')}</div></div>`;});}
   courseHTML+='</div>';
   courseEl.innerHTML=courseHTML;detail.appendChild(courseEl);
 }
@@ -6811,14 +6833,14 @@ function renderTodayPlanPreview(){
   const isManual=!!(plan?.wordIds?.length);
   const perDay=APP_SETTINGS.newWordsPerDay||20;
   const isExcessive=isManual&&plan.wordIds.length>perDay*2;
-  el.innerHTML=`<div class="flex gap8 mb8"><span class="bold text-sm">今日（${today}）新單字</span><span class="tag ${isManual?'tag-a':'tag-b'}">${isManual?'手動指定':'系統自動'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${words.length} 個</span></div>${isExcessive?`<div class="mb8" style="font-size:12px;background:var(--wl);border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;color:#92400e">⚠️ 手動指定了 ${plan.wordIds.length} 個單字，遠超過每日 ${perDay} 個的設定。學生會一次面對大量單字。<button class="btn btn-sm mt8" style="width:100%" onclick="clearTodayPlan()">清除手動指定，恢復自動排程</button></div>`:''}<div style="display:flex;flex-wrap:wrap;gap:4px">${words.slice(0,80).map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:12px">${w.en}</span>`).join('')}${words.length>80?`<span style="font-size:12px;color:var(--muted)">...等 ${words.length} 個</span>`:''}</div>`;
+  el.innerHTML=`<div class="flex gap8 mb8"><span class="bold text-sm">今日（${today}）新單字</span><span class="tag ${isManual?'tag-a':'tag-b'}">${isManual?'手動指定':'系統自動'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${words.length} 個</span></div>${isExcessive?`<div class="mb8" style="font-size:12px;background:var(--wl);border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;color:#92400e">⚠️ 手動指定了 ${plan.wordIds.length} 個單字，遠超過每日 ${perDay} 個的設定。學生會一次面對大量單字。<button class="btn btn-sm mt8" style="width:100%" onclick="clearTodayPlan()">清除手動指定，恢復自動排程</button></div>`:''}<div style="display:flex;flex-wrap:wrap;gap:4px">${words.slice(0,80).map(w=>`<span style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:12px">${esc(w.en)}</span>`).join('')}${words.length>80?`<span style="font-size:12px;color:var(--muted)">...等 ${words.length} 個</span>`:''}</div>`;
 }
 function renderManualWordPicker(){
   const el=document.getElementById('manual-word-picker');if(!el)return;
   const plan=APP_SETTINGS.todayPlan;const selected=new Set(plan?.wordIds||[]);el.innerHTML='';
   AC.forEach(c=>{const ws=AW.filter(w=>w.cid===c.id);if(!ws.length)return;
     const header=document.createElement('div');header.style.cssText='font-size:12px;font-weight:600;color:var(--muted);padding:4px 0 2px';header.textContent=c.name;el.appendChild(header);
-    ws.forEach(w=>{const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px;cursor:pointer';row.innerHTML=`<input type="checkbox" data-wid="${w.id}" ${selected.has(w.id)?'checked':''} style="accent-color:var(--brand)"/> ${w.en} <span style="color:var(--muted);font-size:11px">${w.zh}</span>`;el.appendChild(row);});
+    ws.forEach(w=>{const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px;cursor:pointer';row.innerHTML=`<input type="checkbox" data-wid="${w.id}" ${selected.has(w.id)?'checked':''} style="accent-color:var(--brand)"/> ${esc(w.en)} <span style="color:var(--muted);font-size:11px">${esc(w.zh)}</span>`;el.appendChild(row);});
   });
 }
 window.diagnoseStudentLoad=async function(){
@@ -6843,7 +6865,7 @@ window.diagnoseStudentLoad=async function(){
     const known=user.known||{};
     // Per-class breakdown
     let html=`<div style="background:var(--bg);border-radius:8px;padding:10px 12px;line-height:1.8">`;
-    html+=`<div class="bold">${user.name||sid}（${classes.join(', ')||'無班級'}）</div>`;
+    html+=`<div class="bold">${esc(user.name||sid)}（${esc(classes.join(', ')||'無班級')}）</div>`;
     html+=`<div>已學單字：${Object.keys(known).length}　SR 複習項目：${Object.keys(sr).length}</div>`;
     // Count SR by due status; getDailyWords schedules every due/overdue review, oldest first
     const graceStr=dayShift(todayStr(),-7);
@@ -6862,7 +6884,7 @@ window.diagnoseStudentLoad=async function(){
     // Show the date distribution of overdue items
     const sortedDates=Object.keys(dueDates).sort();
     if(sortedDates.length){
-      html+=`<div style="margin-top:6px;font-size:12px;color:var(--muted)">到期日分布：${sortedDates.slice(0,10).map(d=>`${d}(${dueDates[d]})`).join('、')}${sortedDates.length>10?' …':''}</div>`;
+      html+=`<div style="margin-top:6px;font-size:12px;color:var(--muted)">到期日分布：${esc(sortedDates.slice(0,10).map(d=>`${d}(${dueDates[d]})`).join('、'))}${sortedDates.length>10?' …':''}</div>`;
     }
     // Check today's daily_plan for each class
     html+=`<div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px"><b>各班今日計畫：</b></div>`;
@@ -6871,7 +6893,7 @@ window.diagnoseStudentLoad=async function(){
       const settingsDoc=await getOne('class_settings', cid);
       const plan=studyPlan(settingsDoc||{},ALL_CLASSES.find(c=>c.id===cid)?.level);
       const startDate=settingsDoc?.startDate||'(未設)';
-      html+=`<div style="font-size:12px;margin-top:4px">・${cid}：每日 ${plan.total} 字、新字 ${plan.newMin}～${plan.newMax}、抽查 ${plan.spots}、${plan.graduation==='strict'?'60':'30'} 天畢業、起始日 ${startDate}`;
+      html+=`<div style="font-size:12px;margin-top:4px">・${esc(cid)}：每日 ${plan.total} 字、新字 ${plan.newMin}～${plan.newMax}、抽查 ${plan.spots}、${plan.graduation==='strict'?'60':'30'} 天畢業、起始日 ${esc(startDate)}`;
       if(planDoc?.wordIds?.length) html+=`　<span style="color:var(--danger)">手動計畫 ${planDoc.wordIds.length} 字</span>`;
       else html+='　(自動排程)';
       html+='</div>';
@@ -6886,7 +6908,7 @@ window.diagnoseStudentLoad=async function(){
     }
     out.innerHTML=html+verdict;
   }catch(e){
-    out.innerHTML='<span style="color:var(--danger)">診斷失敗：'+e.message+'</span>';
+    out.innerHTML='<span style="color:var(--danger)">診斷失敗：'+esc(e.message)+'</span>';
   }
 };
 window.saveTodayPlan=async function(){
