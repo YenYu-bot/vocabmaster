@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <link rel="stylesheet" href="styles.css?v=708a4113fb">
-<script type="module" src="app.js?v=5c199a7452"></script>
+<script type="module" src="app.js?v=ddf234932c"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -424,8 +424,15 @@
           <h3><span>2</span> 選課程並核對單字</h3>
           <div class="vm-import-fields">
             <label>原檔的課次或頁面<select id="vm-file-lesson"></select></label>
-            <label>要匯入的單字庫課程<select id="vm-file-course"></select></label>
+            <label>要匯入的單字庫課程<select id="vm-file-course" aria-describedby="vm-file-course-help"></select></label>
           </div>
+          <p id="vm-file-course-help" class="text-sm" role="status"></p>
+          <form id="vm-file-create" hidden>
+            <label for="vm-file-course-name">新課程名稱</label>
+            <input id="vm-file-course-name" type="text" maxlength="100" required/>
+            <button id="vm-file-create-button" type="submit" class="btn btn-sm">在本班新增課程</button>
+            <p id="vm-file-create-status" class="text-sm" role="status"></p>
+          </form>
           <p class="text-sm text-muted">標示「待核對」的單字不會自動匯入。可對照原檔修正，再勾選要新增的單字。切換篩選不會取消已勾選的單字。</p>
           <div class="vm-import-filters" role="group" aria-label="篩選預覽單字">
             <button type="button" class="btn" id="vm-file-all" aria-pressed="true" aria-controls="vm-file-rows">全部單字</button>

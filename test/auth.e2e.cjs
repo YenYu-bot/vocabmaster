@@ -135,6 +135,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.setViewportSize({width:420,height:900});
   });
   const testVocabularyFile = ()=> step('教材檔匯入：先預覽不寫入、待核對不送、重複略過', async()=>{
+    await page.evaluate(()=>{
+      const classes=window.__FAKE.stores['[DEFAULT]'].vm_classes;
+      classes['高中-高三']??={id:'高中-高三',level:'高中',grade:'高三'};
+    });
     await login('admin','adminpw');await waitScreen('s-admin');
     await go('import');
     const original=(await S()).vm_bundles;
@@ -281,6 +285,52 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       assert.deepEqual(zhOf('spring'),['春天；彈簧']);
       assert.deepEqual(zhOf('color / colour'),['顏色']);
       assert.deepEqual([zhOf('woman'),zhOf('women'),zhOf('river')],[['女人'],['女人'],['河流']]);
+      // A recognized PDF remains usable when the selected class has no courses.
+      const cls=page.locator('#admin-class-select');
+      const beforeCourses=(await S()).vm_bundles.courses.items;
+      const initialClass=await cls.inputValue();
+      await chooseFile('follow-up.pdf');
+      await lesson.selectOption('1');
+      await course.selectOption('c1');
+      await page.check('#vm-file-ack');
+      const cn=page.locator('#vm-file-course-name');
+      const create=page.getByRole('button',{name:'在本班新增課程'});
+      for(const width of [390,1280]){
+        await page.setViewportSize({width,height:844});
+        await cls.selectOption('高中-高三');
+        await page.getByText(/高中 高三.*沒有可匯入的課程/).waitFor();
+        assert.ok(await course.isDisabled() && await commit.isDisabled());
+        assert.equal(await course.locator('option').count(),1);
+        assert.ok(await create.isVisible());
+        assert.equal(await lesson.inputValue(),'1');
+        assert.equal(await rows.first().getByLabel('英文').inputValue(),'lantern');
+        assert.equal(await page.locator('#vm-file-ack').isChecked(),false);
+        assert.deepEqual((await S()).vm_bundles.courses.items,beforeCourses);
+        await checkViewport();
+        await captureUI('import-no-destination-'+width);
+        if(width===390){
+          await cls.selectOption(initialClass);
+          await page.waitForFunction(()=>!document.getElementById('vm-file-course').disabled);
+          assert.equal(await course.inputValue(),'','切班後不可沿用先前選的課程');
+          assert.equal(await lesson.inputValue(),'1');
+          await course.selectOption('c1');
+          await page.check('#vm-file-ack');
+        }
+      }
+      await cn.fill('合成匯入課程');
+      await create.click();
+      await page.getByText(/已新增並選取「合成匯入課程」。單字尚未匯入/).waitFor();
+      const created=await course.inputValue(), b=(await S()).vm_bundles;
+      assert.ok(created&&created!=='c1');
+      assert.deepEqual(b.courses.items[created].classIds,['高中-高三']);
+      assert.ok(!b['w_'+created],'新增課程不能順便匯入單字');
+      assert.equal(await lesson.inputValue(),'1');
+      assert.ok(await commit.isDisabled());
+      await page.check('#vm-file-ack');
+      await commit.click();
+      await page.getByText('已新增 1 筆，略過重複 0 筆、意思衝突 0 筆。',{exact:true}).waitFor();
+      assert.deepEqual(Object.values((await S()).vm_bundles['w_'+created].words).map(w=>w.en),['lantern']);
+
     }
     await page.setViewportSize({width:420,height:900});
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
