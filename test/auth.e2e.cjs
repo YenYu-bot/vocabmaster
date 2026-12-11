@@ -13,7 +13,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   let nextPrompt = null, dismissNextPrompt=false;
   page.on('dialog', d => { problems.push('native dialog: '+d.type()+' '+d.message()); return d.accept(); });   // 應該都改成 uiDialog 了
   // App 的跳窗（<dialog class="ui-dialog">）自動回答：confirm 按確定、prompt 填 nextPrompt；dismissNextPrompt 時按取消
-  await page.exposeFunction('__e2eDialog', type => {
+  const uiDialogs = [];   // 每個自動回答過的跳窗：{type, message}
+  const nextUiDialog = async (type, from) => { for (let t = 0; t < 300; t++) { const d = uiDialogs.slice(from).find(x => x.type === type); if (d) return d; await new Promise(r => setTimeout(r, 100)); } throw new Error('等不到 ' + type + ' 跳窗'); };
+  await page.exposeFunction('__e2eDialog', (type, message) => {
+    uiDialogs.push({ type, message });
     if(type==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return {ok:false};}
     return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
   });
@@ -23,7 +26,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       if(window.__e2eManualDialogs) return;
       document.querySelectorAll('dialog.ui-dialog[open]').forEach(async d=>{
         if(seen.has(d)) return; seen.add(d);
-        const a=await window.__e2eDialog(d.dataset.type);
+        const a=await window.__e2eDialog(d.dataset.type,d.querySelector('.ui-msg')?.textContent||'');
         if(!d.isConnected||!d.open) return;
         if(!a.ok){ d.querySelector('[data-cancel]').click(); return; }
         const box=d.querySelector('.ui-input'); if(box&&!box.readOnly) box.value=a.value;
@@ -1435,9 +1438,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     let downloads=0;
     const sawDownload=()=>{downloads++;};
     page.on('download',sawDownload);
-    const blocked=page.waitForEvent('dialog',d=>d.type()==='alert');
+    const dlg0=uiDialogs.length;
     nextPrompt='31'; await button.click();
-    assert.equal((await blocked).message(),'無法確認班級名單或進度，這次沒有匯出。請再試一次。');
+    assert.equal((await nextUiDialog('alert',dlg0)).message,'無法確認班級名單或進度，這次沒有匯出。請再試一次。');
     assert.equal(downloads,0);
     await button.waitFor();
     assert.equal(await button.isEnabled(),true);
