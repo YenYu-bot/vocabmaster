@@ -122,3 +122,98 @@ test('reviews: a word squeezed out today is first in line tomorrow', async () =>
   assert.deepEqual(second.slice(0, 5), ['w20', 'w21', 'w22', 'w23', 'w24']);
   assert.equal(second.length, 15);
 });
+
+test('study plan: defaults by school level, class overrides, legacy new-word cap', async () => {
+  const { studyPlan } = await task;
+  const p = (s, l) => { const { total, newMax, newMin, spots, graduation } = studyPlan(s, l); return { total, newMax, newMin, spots, graduation }; };
+  assert.deepEqual(p({}, '國小'), { total:20, newMax:8, newMin:2, spots:2, graduation:'standard' });
+  assert.deepEqual(p({}, '國中'), { total:30, newMax:12, newMin:3, spots:3, graduation:'standard' });
+  assert.deepEqual(p({}, '高中'), { total:40, newMax:20, newMin:5, spots:3, graduation:'standard' });
+  assert.deepEqual(p({}, '未知'), p({}, '國中'));
+  // 舊的每日新單字數量比學部預設少，以少的為準；比較多就照學部預設
+  assert.equal(studyPlan({ newWordsPerDay:5 }, '國中').newMax, 5);
+  assert.equal(studyPlan({ newWordsPerDay:20 }, '國小').newMax, 8);
+  assert.equal(studyPlan({ newWordsPerDay:2 }, '高中').newMin, 2);
+  // 老師在班級設定填的蓋過預設；不合理的值忽略
+  assert.deepEqual(p({ planTotal:25, planNewMax:10, planSpots:0, planGrad:'strict', newWordsPerDay:5 }, '國小'),
+    { total:25, newMax:10, newMin:2, spots:0, graduation:'strict' });
+  assert.deepEqual(p({ planTotal:500, planNewMax:-1, planSpots:9, planGrad:'x' }, '國小'), p({}, '國小'));
+  assert.equal(studyPlan({ planTotal:10, planNewMax:30 }, '高中').newMax, 10);
+  assert.deepEqual(studyPlan({ planGrad:'strict' }, '國中').intervals, [1,2,4,7,15,30,60]);
+  assert.deepEqual(studyPlan({}, '國中').intervals, [1,2,4,7,15,30]);
+});
+
+test('daily plan: spot checks and reviews first, new words fill the rest, floor pauses on a big backlog', async () => {
+  const { studyPlan, planDailyWords } = await task;
+  const today = '2027-03-10', plan = studyPlan({}, '國小'); // 20 total, new 2-8, 2 spots
+  const rev = (n, date = today, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: 'r' + i, nextDate: date, level: 1, ...extra }));
+  // 沒有複習：新字排滿上限
+  assert.equal(planDailyWords([], today, plan).newCount, 8);
+  // 少量複習：複習全排，新字補到上限
+  let r = planDailyWords(rev(5), today, plan);
+  assert.equal(r.reviews.length, 5); assert.equal(r.newCount, 8);
+  // 複習多：複習先排，新字保底 2 個
+  r = planDailyWords(rev(25), today, plan);
+  assert.equal(r.reviews.length, 18); assert.equal(r.newCount, 2); assert.equal(r.backlog, 7);
+  // 複習欠超過一天的量：先暫停新字
+  r = planDailyWords(rev(45), today, plan);
+  assert.equal(r.reviews.length, 20); assert.equal(r.newCount, 0); assert.equal(r.backlog, 25);
+  // 畢業的字不當複習；到抽查日的最多抽 2 個，最早的先
+  const grads = [
+    { id:'g1', grad:true, level:5, nextDate:'2027-03-01' },
+    { id:'g2', grad:true, level:5, nextDate:'2027-02-01' },
+    { id:'g3', grad:true, level:5, nextDate:'2027-03-05' },
+    { id:'g4', grad:true, level:5, nextDate:'2027-04-01' },
+  ];
+  r = planDailyWords([...grads, ...rev(3)], today, plan);
+  assert.deepEqual(r.spots.map(e => e.id), ['g2', 'g1']);
+  assert.equal(r.reviews.length, 3); assert.equal(r.newCount, 8);
+  assert.ok(r.reviews.every(e => !e.grad));
+  // 逾期最久的先排，同一天先排等級低的；還沒到期的不排
+  r = planDailyWords([{ id:'a', nextDate:today, level:3 }, { id:'b', nextDate:'2027-03-01', level:2 }, { id:'c', nextDate:today, level:0 }, { id:'d', nextDate:'2027-03-11', level:0 }], today, plan);
+  assert.deepEqual(r.reviews.map(e => e.id), ['b', 'c', 'a']);
+  // 抽查數 0：不抽
+  assert.equal(planDailyWords(grads, today, studyPlan({ planSpots:0 }, '國小')).spots.length, 0);
+});
+
+test('next review: only checked words move up, a correct 30-day review graduates, spot checks keep it honest', async () => {
+  const { nextSR, GRAD_INTERVALS } = await task;
+  const t = '2027-03-10', S = GRAD_INTERVALS.standard, X = GRAD_INTERVALS.strict;
+  // 新字：答對 2 天後、答錯或沒考到明天
+  assert.deepEqual(nextSR(null, 'ok', t, S), { level:1, nextDate:'2027-03-12' });
+  assert.deepEqual(nextSR(null, 'miss', t, S), { level:0, nextDate:'2027-03-11' });
+  assert.deepEqual(nextSR({ level:-1 }, 'skip', t, S), { level:0, nextDate:'2027-03-11' });
+  // 複習答對升一格；答錯回 2 天；沒考到不升級、明天再排
+  assert.deepEqual(nextSR({ level:2, nextDate:t }, 'ok', t, S), { level:3, nextDate:'2027-03-17' });
+  assert.deepEqual(nextSR({ level:4, nextDate:t }, 'ok', t, S), { level:5, nextDate:'2027-04-09' });
+  assert.deepEqual(nextSR({ level:4, nextDate:t }, 'miss', t, S), { level:1, nextDate:'2027-03-12' });
+  assert.deepEqual(nextSR({ level:0, nextDate:t }, 'miss', t, S), { level:0, nextDate:'2027-03-11' });
+  assert.deepEqual(nextSR({ level:3, nextDate:t }, 'skip', t, S), { level:3, nextDate:'2027-03-11' });
+  // 30 天那格答對就畢業，60 天後才可能被抽查
+  assert.deepEqual(nextSR({ level:5, nextDate:t }, 'ok', t, S), { level:5, grad:true, gradDate:t, nextDate:'2027-05-09' });
+  // 嚴格：30 天答對還要再過 60 天那一關
+  assert.deepEqual(nextSR({ level:5, nextDate:t }, 'ok', t, X), { level:6, nextDate:'2027-05-09' });
+  assert.equal(nextSR({ level:6, nextDate:t }, 'ok', t, X).grad, true);
+  // 嚴格改回標準：已在 60 天那格的字答對就畢業
+  assert.equal(nextSR({ level:6, nextDate:t }, 'ok', t, S).grad, true);
+  // 抽查：答對保持畢業、畢業日不變；答錯回 4 天那格；沒抽到原樣留著
+  const g = { level:5, grad:true, gradDate:'2026-12-01', nextDate:t };
+  assert.deepEqual(nextSR(g, 'ok', t, S), { level:5, grad:true, gradDate:'2026-12-01', nextDate:'2027-05-09' });
+  assert.deepEqual(nextSR(g, 'miss', t, S), { level:2, nextDate:'2027-03-14' });
+  assert.deepEqual(nextSR(g, 'skip', t, S), g);
+});
+
+test('new-word count from the plan, including zero, and manual plans unchanged', async () => {
+  const { progressNewWords } = await task;
+  const courses = [{ id:'c' }], words = Array.from({ length: 30 }, (_, i) => ({ id:'w' + i, cid:'c', en:'e' + i }));
+  assert.equal(progressNewWords({ newWordsPerDay:20 }, courses, words, {}, 8).ids.length, 8);
+  assert.equal(progressNewWords({ newWordsPerDay:20 }, courses, words, {}, 0).ids.length, 0);
+  assert.equal(progressNewWords({ newWordsPerDay:20 }, courses, words, {}).ids.length, 20);
+  assert.equal(progressNewWords({ newWordsPerDay:20, todayPlan:{ wordIds:['w1','w2','w3'] } }, courses, words, {}, 0).ids.length, 3);
+});
+
+test('old pickReviewWords never returns graduated words', async () => {
+  const { pickReviewWords } = await task;
+  const t = '2027-03-10';
+  assert.deepEqual(pickReviewWords([{ id:'g', grad:true, nextDate:t }, { id:'r', nextDate:t }], t, 0).map(e => e.id), ['r']);
+});

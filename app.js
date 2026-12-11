@@ -3,7 +3,7 @@ import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords, pickReviewWords } from "./modules/daily-task.js?v=38759b3aa4";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS } from "./modules/daily-task.js?v=f558d2c02c";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -347,7 +347,6 @@ function authErrMsg(e) {
 }
 
 // ── constants ─────────────────────────────────────────────────
-const SR_INTERVALS = [1, 2, 4, 7, 15];
 const PASS_THRESHOLD = 0.9;
 const FREE_QUIZ_DAILY_CAP = 100;   // 自由測驗一天最多拿幾分
 let CLASS_STRUCTURE = {
@@ -628,7 +627,7 @@ async function selectClass(cid) {
         return false;
       }).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
       const otherAW = ws.filter(w=>otherAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
-      const settings = sDoc ? { newWordsPerDay: sDoc.newWordsPerDay||20, startDate: sDoc.startDate||todayStr(), dailyLimit: sDoc.dailyLimit||20, reviewCap: (sDoc.reviewCap===undefined?20:sDoc.reviewCap), quizCount: sDoc.quizCount||0 } : { newWordsPerDay:20, startDate:todayStr(), dailyLimit:20, reviewCap:20, quizCount:0 };
+      const settings = sDoc ? { newWordsPerDay: sDoc.newWordsPerDay||20, startDate: sDoc.startDate||todayStr(), dailyLimit: sDoc.dailyLimit||20, reviewCap: (sDoc.reviewCap===undefined?20:sDoc.reviewCap), quizCount: sDoc.quizCount||0, ...planFields(sDoc) } : { newWordsPerDay:20, startDate:todayStr(), dailyLimit:20, reviewCap:20, quizCount:0 };
       settings.todayPlan = pDoc||null;
       CLASS_DATA_CACHE[otherId] = { AC: otherAC, AW: otherAW, settings };
     }
@@ -750,7 +749,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
   });
   if (settingsDoc) {
-    APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0 };
+    APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0, ...planFields(settingsDoc) };
     if (initializeSettings && !settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
   } else {
     const init = { dailyLimit:20, newWordsPerDay:20, startDate:todayStr(), reviewCap:20 };
@@ -784,13 +783,17 @@ async function loadAllForAdmin() {
 }
 
 // ── daily words ───────────────────────────────────────────────
+// 學習計畫：學部預設＋班級設定（老師填的蓋過預設）。複習間隔、畢業、每日總量都看這個。
+const PLAN_KEYS=['planTotal','planNewMax','planGrad','planSpots'];
+function planFields(d){ const o={}; PLAN_KEYS.forEach(k=>{ if(d&&d[k]!=null&&d[k]!=='') o[k]=d[k]; }); return o; }
+function currentPlan(){ return studyPlan(APP_SETTINGS||{}, CURRENT_CLASS?.level||''); }
 function computeNewWordsForDate(dateStr) {
   return calendarNewWordIds(dateStr, APP_SETTINGS, AC, AW);
 }
 
 // Keep notification and class state in the app; the module only decides which words to assign.
-function getStudentTodayNewWordIds() {
-  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {});
+function getStudentTodayNewWordIds(pick=todayPlanPick()) {
+  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {}, pick.newCount);
   if (exhausted) notifyCourseCompleted();
   return ids;
 }
@@ -843,17 +846,22 @@ function getSR(wid) {
 // Daily task = new words + reviews due EXACTLY today.
 // 今天的任務＝新字＋要複習的字。到期與之前漏掉（逾期）的複習一起排，最早到期的先上，
 // 總數照班級的複習上限；排不下的明天繼續排在最前面（pickReviewWords）。
-function getDailyWords() {
-  const today=todayStr();
-  const newIds=getStudentTodayNewWordIds();
-  const newWords=newIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
+// 抽查（畢業滿 60 天的字）和複習先排，剩下的位置給新字；新字數量照學習計畫（planDailyWords）。
+function todayPlanPick(){
   const entries=[];
   AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
     const srEntry=getSR(w.id);
-    if(srEntry&&srEntry.nextDate&&!newIds.includes(w.id)) entries.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0});
+    if(srEntry&&srEntry.nextDate) entries.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0,grad:!!srEntry.grad});
   }));
-  const reviews=pickReviewWords(entries,today,APP_SETTINGS.reviewCap||0);
-  return [...newWords,...reviews.map(r=>r.w)];
+  return planDailyWords(entries,todayStr(),currentPlan());
+}
+function getDailyWords() {
+  const pick=todayPlanPick();
+  const newIds=getStudentTodayNewWordIds(pick);
+  const newWords=newIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
+  const seen=new Set(newIds);
+  const rest=[...pick.reviews,...pick.spots].map(r=>r.w).filter(w=>!seen.has(w.id)&&seen.add(w.id));
+  return [...newWords,...rest];
 }
 
 // 今天任務裡的字：已完成就沒有（那批字已重新排好複習日）；背完還沒測驗用當時存下的那批。
@@ -873,7 +881,7 @@ function getOverdueReviewWords() {
   let overdue=[];
   AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
     const srEntry=getSR(w.id);
-    if(srEntry&&srEntry.nextDate&&srEntry.nextDate<today&&!newIds.includes(w.id)&&!inTask.has(w.id)){
+    if(srEntry&&srEntry.nextDate&&!srEntry.grad&&srEntry.nextDate<today&&!newIds.includes(w.id)&&!inTask.has(w.id)){
       overdue.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0});
     }
   }));
@@ -1038,7 +1046,8 @@ window.renderStuSearch=function(){
     const srLv=sr[w.id]?.level;
     let statusTag='';
     if(isKnown){
-      if(srLv>=4) statusTag='<span class="tag tag-g" style="font-size:11px">熟練</span>';
+      if(sr[w.id]?.grad) statusTag='<span class="tag tag-g" style="font-size:11px">畢業</span>';
+      else if(srLv>=4) statusTag='<span class="tag tag-g" style="font-size:11px">熟練</span>';
       else if(srLv>=2) statusTag='<span class="tag tag-b" style="font-size:11px">複習中</span>';
       else statusTag='<span class="tag tag-a" style="font-size:11px">學習中</span>';
     } else {
@@ -1079,7 +1088,7 @@ function classTask(cid){
   const daily=getDailyWords();
   const overdue=getOverdueReviewWords().length;
   const reviewCount=daily.filter(w=>getSR(w.id)).length;
-  const cap=APP_SETTINGS.reviewCap||20;
+  const cap=currentPlan().total;
   [AC,AW,APP_SETTINGS,CURRENT_CLASS]=prev;
   const dp=(CU_DATA.daily_progress||{})[cid+'_'+todayStr()]||null;
   const state=dailyTaskState(dp,daily.length);
@@ -1136,12 +1145,12 @@ function renderReviewSchedule(){
   const u=CU_DATA; const sr=u.sr||{};
   const today=todayStr();
   // Count words by their next review date bucket
-  const buckets={due:0, tomorrow:0, week:0, later:0, mastered:0};
+  const buckets={due:0, tomorrow:0, week:0, later:0, graduated:0};
   const tomorrow=new Date(Date.now()+8*3600000+86400000).toISOString().slice(0,10);
   const weekLater=new Date(Date.now()+8*3600000+7*86400000).toISOString().slice(0,10);
   Object.keys(sr).forEach(key=>{
     const e=sr[key]; if(!e||!e.nextDate)return;
-    if((e.level||0)>=SR_INTERVALS.length-1 && e.nextDate>weekLater){ buckets.mastered++; return; }
+    if(e.grad){ buckets.graduated++; return; }   // 畢業的字不再排進每日任務，只會偶爾抽查
     if(e.nextDate<=today) buckets.due++;   // 今天到期與逾期的都會依序排進每日任務
     else if(e.nextDate===tomorrow) buckets.tomorrow++;
     else if(e.nextDate<=weekLater) buckets.week++;
@@ -1150,7 +1159,7 @@ function renderReviewSchedule(){
   const totalSR=Object.keys(sr).length;
   if(totalSR===0){ el.innerHTML=''; return; }
   const dueNow=buckets.due;
-  const cap=APP_SETTINGS.reviewCap||0;
+  const plan=currentPlan(), cap=plan.total;
   const cappedToday=(cap>0&&dueNow>cap)?cap:dueNow;
   const deferred=dueNow-cappedToday;
   el.innerHTML=`
@@ -1160,9 +1169,9 @@ function renderReviewSchedule(){
         ? `<div style="background:var(--wl);border-radius:8px;padding:10px 12px;margin-bottom:10px"><span style="color:var(--warn);font-weight:600;font-size:14px">⏰ 今天要複習 ${cappedToday} 個字</span><div class="text-muted" style="font-size:12px;margin-top:2px">${deferred>0?`另有 ${deferred} 個順延後續幾天（避免一次太多）。`:'已融入今日任務，完成即可複習。'}</div></div>`
         : `<div style="background:var(--sl);border-radius:8px;padding:10px 12px;margin-bottom:10px"><span style="color:var(--success);font-weight:600;font-size:14px">✓ 今天沒有待複習的字</span></div>`}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        ${[['⏰ 待複習',dueNow,'var(--warn)'],['📅 明天',buckets.tomorrow,'var(--brand)'],['📆 本週',buckets.week,'var(--brand)'],['🗓️ 之後',buckets.later,'var(--muted)'],['🏆 已熟練',buckets.mastered,'var(--success)']].map(([label,n,color])=>`<div style="flex:1;min-width:56px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center"><div class="text-muted" style="font-size:10px">${label}</div><div style="font-size:18px;font-weight:700;color:${color};margin-top:2px">${n}</div></div>`).join('')}
+        ${[['⏰ 待複習',dueNow,'var(--warn)'],['📅 明天',buckets.tomorrow,'var(--brand)'],['📆 本週',buckets.week,'var(--brand)'],['🗓️ 之後',buckets.later,'var(--muted)'],['🎓 畢業',buckets.graduated,'var(--success)']].map(([label,n,color])=>`<div style="flex:1;min-width:56px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center"><div class="text-muted" style="font-size:10px">${label}</div><div style="font-size:18px;font-weight:700;color:${color};margin-top:2px">${n}</div></div>`).join('')}
       </div>
-      <div class="text-muted" style="font-size:11px;margin-top:8px;line-height:1.5">💡 答對的字會依 ${SR_INTERVALS.join('、')} 天間隔安排複習；答錯則重新計算。間隔越拉越長，記得越牢。</div>
+      <div class="text-muted" style="font-size:11px;margin-top:8px;line-height:1.5">💡 答對的字會依 ${plan.intervals.join('、')} 天間隔安排複習，${plan.intervals.at(-1)} 天那次也答對就畢業，不再排進每日任務，之後偶爾抽查。答錯會回到 2 天後再複習。</div>
     </div>`;
 }
 
@@ -1180,7 +1189,7 @@ window.startOverdueReview=function(cid){
   if(!setClassContext(cid)) return;
   let words=getOverdueReviewWords();
   if(!words.length){ alert('沒有待補複習的字了！'); refreshHome(); return; }
-  const cap=APP_SETTINGS.reviewCap||20;
+  const cap=currentPlan().total;
   if(cap>0 && words.length>cap) words=words.slice(0,cap);
   taskStart({kind:'overdue', key:cid+'_od_'+todayStr(), words});
 };
@@ -2098,7 +2107,7 @@ window.studyNav=function(d){
 // 全螢幕、一次只做一件事。規則：
 //   ・測驗每題只算第一次作答（積分、答對率都看這一次）
 //   ・答錯的字最後只重考那幾個字，全對才算完成，不用整份重考
-//   ・背誦按「還不熟」或測驗答錯的字，隔天就會再複習
+//   ・背誦按「還不熟」或測驗答錯的字很快再複習（新字隔天、複習字 2 天後）；只有考到的字會升級，30 天那格答對就畢業
 //   ・整個任務只在「背完」和「完成」各存一次檔
 // ══════════════════════════════════════════════════════════════
 let T=null;
@@ -2150,9 +2159,9 @@ function taskSyll(w){ const p=getSyllables(w.en); return p.length>1&&p.join('').
 // ── 1 背誦 ──
 function taskStudyStart(){ T.phase='study'; T.peek=false; T.queue=[...T.words]; T.si=0; T.again=new Set(); T.revealed=false; taskStudyShow(); }
 function taskStudyShow(){
-  const w=T.queue[T.si], second=T.si>=T.words.length&&!T.peek, isRev=!!getSR(w.id);
+  const w=T.queue[T.si], second=T.si>=T.words.length&&!T.peek, srNow=getSR(w.id), isRev=!!srNow, isSpot=!!srNow?.grad;
   const open=T.peek||T.revealed||(!isRev&&!second);
-  const tag=T.peek?'<div class="tk-tag rev">訂正</div>':second?'<div class="tk-tag rev">再看一次</div>':isRev?'<div class="tk-tag rev">複習</div>':'<div class="tk-tag">新單字</div>';
+  const tag=T.peek?'<div class="tk-tag rev">訂正</div>':second?'<div class="tk-tag rev">再看一次</div>':isSpot?'<div class="tk-tag rev">抽查</div>':isRev?'<div class="tk-tag rev">複習</div>':'<div class="tk-tag">新單字</div>';
   const sub=[taskSyll(w),w.phonetic?'['+w.phonetic+']':'',w.pos||''].filter(Boolean).map(esc).join('　');
   const inNb=getNotebook().has(w.id);
   const mean=open?`<div class="tk-mean"><div class="tk-zh">${esc(w.zh)}</div>${w.ex?`<div class="tk-ex">${esc(w.ex)}</div>`:''}</div>`
@@ -2375,7 +2384,7 @@ function taskFixIntro(){
     <div class="tk-p">只考答錯的這 ${k} 個字，全部答對就完成，不用整份重考。</div>
     <div class="tk-list">${wrong.map(x=>`<div><div style="flex:1;min-width:0"><div class="en num">${esc(x.w.en)}</div><div class="zh">${esc(x.w.zh)}</div></div>
       <div class="miss">${x.type==='mc'?'選成「'+esc(x.given)+'」':'拼成 '+esc(x.given)}</div></div>`).join('')}</div>
-    <div class="tk-info">這 ${k} 個字明天會排進複習，其他的字照正常間隔複習。</div>
+    <div class="tk-info">這 ${k} 個字很快會再排進複習，其他的字照正常間隔複習。</div>
     <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskFixBegin()">開始訂正（${k} 題）</button>
     <button type="button" class="tk-btn text" onclick="taskFixCards()">先再看一次這 ${k} 張字卡</button></div>`);
 }
@@ -2401,11 +2410,17 @@ async function taskFinish(){
   const pct=total?Math.round(okN/total*100):100;
   const wrong=taskWrongList();
   const forgot=new Set([...T.forgot,...wrong.map(x=>x.w.id)]);
-  const sr={...(u.sr||{})};
+  const sr={...(u.sr||{})}, today=todayStr(), intervals=currentPlan().intervals;
+  // 只有考到的字會升級；答錯或按了「還不熟」算沒記住；考到 30 天那格答對就畢業。
+  const quizzed=new Set(T.quiz.map(q=>q.w.id));
+  T.graduated=[]; T.spotMissed=[];
   T.words.forEach(w=>{
-    const k=T.cid?T.cid+'_'+w.id:w.id, cur=sr[k]||sr[w.id]||{level:-1};
-    const lv=forgot.has(w.id)?0:Math.min((cur.level<0?0:cur.level)+1,SR_INTERVALS.length-1);
-    sr[k]={level:lv,nextDate:dayShift(todayStr(),SR_INTERVALS[lv])};
+    const k=T.cid?T.cid+'_'+w.id:w.id, cur=sr[k]||sr[w.id]||null;
+    const outcome=forgot.has(w.id)?'miss':quizzed.has(w.id)?'ok':'skip';
+    const next=nextSR(cur,outcome,today,intervals);
+    if(next.grad&&!cur?.grad) T.graduated.push(w);
+    if(cur?.grad&&!next.grad) T.spotMissed.push(w);
+    sr[k]=next;
   });
   const qs={...(u.quiz_stats||{})};
   T.quiz.forEach((q,i)=>{ const e={attempts:0,correct:0,...(qs[q.w.id]||{})}; e.attempts++; if(T.ans[i].ok) e.correct++; qs[q.w.id]=e; });
@@ -2467,8 +2482,10 @@ function taskResult(r){
       <div><div class="k">這次積分</div><div class="v num" style="color:var(--brand-d)">+${r.gain}</div></div>
     </div>
     <div class="tk-note">積分只算第一次作答，訂正不重複加分${T.bonus?.length?'・完成「'+esc(T.bonus.join('、'))+'」多 '+T.bonus.length*50+' 分':''}</div>
-    <div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">明天會複習的字</div>
+    <div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">很快會再複習的字</div>
       ${again.length?`<div class="tk-chips">${again.map(w=>`<span>${esc(w.en)}</span>`).join('')}</div>`:'<div style="margin-top:6px;font-size:13px;color:var(--muted)">沒有。這次的字都記住了，會照間隔慢慢拉長複習。</div>'}</div>
+    ${T.graduated?.length?`<div class="panel" style="margin-top:12px;margin-bottom:0"><div style="font-size:15px;font-weight:700">🎓 ${T.graduated.length===1?'這個字畢業了':'這 '+T.graduated.length+' 個字畢業了'}</div><div class="tk-chips ok">${T.graduated.map(w=>`<span>${esc(w.en)}</span>`).join('')}</div><div style="margin-top:6px;font-size:13px;color:var(--muted)">隔 30 天還記得，之後不會再排進每日任務，只會偶爾抽查。</div></div>`:''}
+    ${T.spotMissed?.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;font-size:13px;line-height:1.5">抽查沒記住的字回到複習：${T.spotMissed.map(w=>esc(w.en)).join('、')}</div>`:''}
     ${T.removable.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;display:flex;align-items:center;gap:12px"><div style="flex:1;font-size:13px;line-height:1.5">複習本裡有 ${T.removable.length} 個字這次答對了：${T.removable.map(w=>esc(w.en)).join('、')}</div><button type="button" class="btn btn-sm" id="tk-nb-rm" onclick="taskNbRemove()">移出複習本</button></div>`:''}
     <div class="tk-foot">${primary}${secondary}</div>`);
 }
@@ -4408,6 +4425,24 @@ async function renderClassList(){
 }
 
 const validDailyWordCount=n=>Number.isInteger(n)&&n>=1&&n<=30;
+// 學習計畫的班級設定欄位（每日總量、畢業標準、抽查）。選「依學部」存 null，之後跟著學部預設走。
+function planSettingsHTML(prefix,s,level){
+  const base=LEVEL_PLANS[level]||LEVEL_PLANS['國中'], lv=LEVEL_PLANS[level]?level:'國中';
+  const opt=(v,label,cur)=>`<option value="${v}" ${String(cur??'')===String(v)?'selected':''}>${label}</option>`;
+  const totals=[10,15,20,25,30,35,40,50,60].filter(n=>n>=PLAN_LIMITS.total[0]&&n<=PLAN_LIMITS.total[1]);
+  return `<label for="${prefix}-plan-total">每日任務總字數（複習＋新字）</label>
+    <select id="${prefix}-plan-total" class="mb8">${opt('',`依學部（${lv} ${base.total} 個）`,s.planTotal)}${totals.map(n=>opt(n,n+' 個',s.planTotal)).join('')}</select>
+    <label for="${prefix}-plan-grad">畢業標準</label>
+    <select id="${prefix}-plan-grad" class="mb8">${opt('standard','標準：隔 30 天答對就畢業',s.planGrad==='strict'?'':'standard')}${opt('strict','嚴格：隔 60 天也答對才畢業',s.planGrad)}</select>
+    <label for="${prefix}-plan-spots">每天抽查畢業的字</label>
+    <select id="${prefix}-plan-spots" class="mb8">${opt('',`依學部（${lv} ${base.spots} 個）`,s.planSpots)}${[0,1,2,3,4,5].map(n=>opt(n,n?n+' 個':'不抽查',s.planSpots)).join('')}</select>
+    <div class="text-muted mb12" style="font-size:12px;line-height:1.5">每天先排該複習的字，剩下的位置才給新字；複習很多時新字會自動變少，最少 ${base.newMin} 個，積太多時先暫停新字。</div>`;
+}
+function readPlanSettings(root,prefix){
+  const v=id=>root.querySelector('#'+prefix+'-plan-'+id)?.value??'';
+  const num=x=>x===''?null:Number(x);
+  return {planTotal:num(v('total')),planGrad:v('grad')==='strict'?'strict':'standard',planSpots:num(v('spots'))};
+}
 const dailyWordCountError='每日新單字請填 1～30 的整數。';
 const canEditDailySettings=(owner,cid)=>!!cid&&CU===owner&&owner?.role==='admin'
   &&(isSuper()||owner.assignedClasses?.includes(cid));
@@ -4423,7 +4458,8 @@ window.editClassThreshold=async function(cid){
   const label=cls?(cls.displayName||cls.level+' '+cls.grade):cid;
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
-  modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px">
+  modal.dataset.newMax=String(studyPlan({...s,newWordsPerDay:s.newWordsPerDay??20},cls?.level).newMax);
+  modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px;max-height:calc(100vh - 32px);overflow-y:auto">
     <div class="bold mb8">🎓 ${esc(label)} 升級門檻設定</div>
     <div class="text-muted mb12" style="font-size:13px">設為 0 表示不設此條件</div>
     <label>課程完成率門檻（%）</label>
@@ -4431,7 +4467,8 @@ window.editClassThreshold=async function(cid){
     <label>測驗平均正確率門檻（%）</label>
     <input type="number" id="tc-accuracy" min="0" max="100" value="${s.upgradeAccuracy||0}" class="mb8"/>
     <label for="tc-new-per-day">每日新單字數量（1～30 個）</label>
-    <input type="number" id="tc-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="${esc(s.newWordsPerDay??20)}" class="mb8" aria-describedby="tc-msg"/>
+    <input type="number" id="tc-new-per-day" min="1" max="30" step="1" inputmode="numeric" required value="${esc(studyPlan({...s,newWordsPerDay:s.newWordsPerDay??20},cls?.level).newMax)}" class="mb8" aria-describedby="tc-msg"/>
+    ${planSettingsHTML('tc',s,cls?.level)}
     <label>每日測驗題數（0 = 等於新單字數）</label>
     <select id="tc-quiz-count" class="mb8">
       ${[0,10,15,20,30,40,50].map(n=>`<option value="${n}" ${(s.quizCount||0)===n?'selected':''}>${n===0?'等於新單字數':n+' 題'}</option>`).join('')}
@@ -4457,8 +4494,11 @@ window.saveClassThreshold=async function(cid,btn){
   btn.disabled=true;
   msg.style.color='var(--muted)';msg.textContent='儲存中…';
   try{
+    const plan=readPlanSettings(modal,'tc');
+    // 新字數有改才存成這個班自己的上限；沒改就繼續跟著學部預設
+    if(String(newPerDay)!==modal.dataset.newMax) plan.planNewMax=newPerDay;
     await setDoc(doc(db,C('class_settings'),cid),{upgradeCompletion:completion,upgradeAccuracy:accuracy,
-      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount},{merge:true});
+      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount,...plan},{merge:true});
     if(!canEditDailySettings(owner,cid)||!modal.isConnected) return;
     // update APP_SETTINGS if this is current class
     if(CURRENT_CLASS?.id===cid){
@@ -4466,6 +4506,7 @@ window.saveClassThreshold=async function(cid,btn){
       APP_SETTINGS.upgradeAccuracy=accuracy;
       APP_SETTINGS.newWordsPerDay=newPerDay;APP_SETTINGS.dailyLimit=newPerDay;
       APP_SETTINGS.quizCount=quizCount;
+      Object.assign(APP_SETTINGS,planFields(plan)); PLAN_KEYS.forEach(k=>{ if(plan[k]===null) delete APP_SETTINGS[k]; });
     }
     msg.style.color='var(--success)';msg.textContent='✓ 已儲存！';
     setTimeout(()=>modal.remove(),800);
@@ -5659,7 +5700,7 @@ window.renderStudentList=async function(){
       return false;
     }).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
     const cAW = ws2.filter(w=>cAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
-    const cSettings = sDoc2 ? {newWordsPerDay:sDoc2.newWordsPerDay||20, startDate:sDoc2.startDate||today, dailyLimit:sDoc2.dailyLimit||20} : {newWordsPerDay:20, startDate:today, dailyLimit:20};
+    const cSettings = sDoc2 ? {newWordsPerDay:sDoc2.newWordsPerDay||20, startDate:sDoc2.startDate||today, dailyLimit:sDoc2.dailyLimit||20, ...planFields(sDoc2)} : {newWordsPerDay:20, startDate:today, dailyLimit:20};
     cSettings.todayPlan = pDoc2||null;
     if(!mine()) return;
     CLASS_DATA_CACHE[targetCid] = {AC:cAC, AW:cAW, settings:cSettings};
@@ -6111,21 +6152,24 @@ async function showStudentDetail(u,account){
     detail.appendChild(incEl);
   }
 
-  const srLevels=[0,0,0,0,0];
-  let dueNowCount=0;
+  // 每個字現在在哪一格（1、2、4…天），畢業的另外算一欄
+  const srIntervals=[1,2,4,7,15,30,60], srLevels=srIntervals.map(()=>0);
+  let dueNowCount=0, gradCount=0;
   const todayDs=todayStr();
   Object.keys(sr).forEach(wid=>{
-    srLevels[Math.min(sr[wid]?.level||0,4)]++;
-    if(sr[wid]?.nextDate&&sr[wid].nextDate<=todayDs) dueNowCount++;
+    const e=sr[wid]; if(!e) return;
+    if(e.grad){ gradCount++; return; }
+    srLevels[Math.max(0,Math.min(e.level||0,srIntervals.length-1))]++;
+    if(e.nextDate&&e.nextDate<=todayDs) dueNowCount++;
   });
+  const srCols=srIntervals.map((d,i)=>[d+' 天',srLevels[i],'var(--brand)']).filter((c,i)=>i<6||c[1]>0).concat([['🎓 畢業',gradCount,'var(--success)']]);
   const srEl=document.createElement('div');srEl.className='card mb12';
-  const intervalLabels=['初學','第2次','第3次','第4次','熟練'];
   srEl.innerHTML=`<div class="flex gap8 mb8" style="align-items:center;justify-content:space-between">
       <span class="bold text-sm">🧠 遺忘曲線進度</span>
-      <span class="text-muted" style="font-size:12px">${Object.keys(sr).length} 字複習中${dueNowCount>0?` · <span style="color:var(--warn);font-weight:600">${dueNowCount} 待複習</span>`:''}</span>
+      <span class="text-muted" style="font-size:12px">${Object.keys(sr).length-gradCount} 字複習中${gradCount?' · '+gradCount+' 字畢業':''}${dueNowCount>0?` · <span style="color:var(--warn);font-weight:600">${dueNowCount} 待複習</span>`:''}</span>
     </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">${intervalLabels.map((label,i)=>`<div style="flex:1;min-width:52px;background:var(--bg);border-radius:8px;padding:8px;text-align:center;border:1px solid var(--border)"><div class="text-muted" style="font-size:10px">${label}</div><div style="font-size:18px;font-weight:700;color:var(--brand);margin-top:2px">${srLevels[i]}</div><div style="font-size:9px;color:var(--muted);margin-top:1px">${i<SR_INTERVALS.length?'+'+SR_INTERVALS[i]+'天':''}</div></div>`).join('')}</div>
-    <div class="text-muted" style="font-size:11px;margin-top:8px">答對升級、間隔拉長（${SR_INTERVALS.join('/')} 天）；答錯則退回初學重來。階段越右代表記得越牢。</div>`;
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${srCols.map(([label,n,color])=>`<div style="flex:1;min-width:44px;background:var(--bg);border-radius:8px;padding:8px;text-align:center;border:1px solid var(--border)"><div class="text-muted" style="font-size:10px">${label}</div><div style="font-size:18px;font-weight:700;color:${color};margin-top:2px">${n}</div></div>`).join('')}</div>
+    <div class="text-muted" style="font-size:11px;margin-top:8px">「幾天」是下一次複習隔多久，越右記得越牢。${currentPlan().intervals.at(-1)} 天那次答對就畢業，不再排進每日任務，之後偶爾抽查；答錯會回到 2 天。</div>`;
   detail.appendChild(srEl);
   // notebook section
   const nbWords=(u.notebook||[]).map(wid=>AW.find(w=>w.id===wid)).filter(Boolean);
@@ -6155,7 +6199,6 @@ const extraDailySettingsInputs={
   quizCount:'setting-quiz-count',
   upgradeCompletion:'setting-upgrade-completion',
   upgradeAccuracy:'setting-upgrade-accuracy',
-  reviewCap:'setting-review-cap',
 };
 function readExtraDailySettingsInputs(){
   return Object.fromEntries(Object.entries(extraDailySettingsInputs).map(([key,id])=>[key,document.getElementById(id).value]));
@@ -6182,12 +6225,14 @@ window.loadSettings=async function(){
   try{s=await getOne('class_settings',cid)||{};}
   catch{if(currentDailySettings(view)) showDailySettingsMessage('無法讀取班級設定，請重新開啟每日任務。','danger');return;}
   if(!currentDailySettings(view)) return;
-  document.getElementById('setting-new-per-day').value=s.newWordsPerDay??20;
+  const newMax=studyPlan({...s,newWordsPerDay:s.newWordsPerDay??20},CURRENT_CLASS?.level).newMax;
+  document.getElementById('setting-new-per-day').value=newMax;
+  document.getElementById('setting-plan-fields').innerHTML=planSettingsHTML('setting',s,CURRENT_CLASS?.level);
+  view.newMax=String(newMax);
   document.getElementById('setting-start-date').value=s.startDate||todayStr();
   document.getElementById('setting-quiz-count').value=s.quizCount||0;
   document.getElementById('setting-upgrade-completion').value=s.upgradeCompletion||0;
   document.getElementById('setting-upgrade-accuracy').value=s.upgradeAccuracy||0;
-  document.getElementById('setting-review-cap').value=s.reviewCap??20;
   view.extraInputs=readExtraDailySettingsInputs();
   view.needsStartDate=!s.startDate;
   view.ready=true;
@@ -6202,7 +6247,8 @@ window.saveSettings=async function(){
   const input=document.getElementById('setting-new-per-day'), perDay=input.valueAsNumber;
   if(!validDailyWordCount(perDay)){showDailySettingsMessage(dailyWordCountError,'danger');input.focus();return;}
   const extra=readExtraDailySettingsInputs();
-  const settingsData={newWordsPerDay:perDay,dailyLimit:perDay};
+  const settingsData={newWordsPerDay:perDay,dailyLimit:perDay,...readPlanSettings(document,'setting')};
+  if(String(perDay)!==view.newMax) settingsData.planNewMax=perDay;   // 有改才變成這個班自己的新字上限
   for(const [key,value] of Object.entries(extra)){
     if(value===view.extraInputs[key] && !(key==='startDate'&&view.needsStartDate)) continue;
     settingsData[key]=key==='startDate'?(value||todayStr()):Number(value);
@@ -6214,6 +6260,7 @@ window.saveSettings=async function(){
     await setDoc(doc(db,C('class_settings'),view.cid),settingsData,{merge:true});
     if(!currentDailySettings(view)) return;
     Object.assign(APP_SETTINGS,settingsData);
+    if(settingsData.planNewMax!=null) view.newMax=String(perDay);
     view.extraInputs=extra;view.needsStartDate=false;
     showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。','success');
     refreshSettingsDayInfo();renderTodayPlanPreview();
@@ -6291,10 +6338,9 @@ window.diagnoseStudentLoad=async function(){
     for(const cid of classes){
       const planDoc=await getOne('daily_plan', cid+'_'+today);
       const settingsDoc=await getOne('class_settings', cid);
-      const perDay=settingsDoc?.newWordsPerDay||20;
-      const reviewCap=settingsDoc?.reviewCap||0;
+      const plan=studyPlan(settingsDoc||{},ALL_CLASSES.find(c=>c.id===cid)?.level);
       const startDate=settingsDoc?.startDate||'(未設)';
-      html+=`<div style="font-size:12px;margin-top:4px">・${cid}：每日新字 ${perDay}、複習上限 ${reviewCap===0?'不限':reviewCap}、起始日 ${startDate}`;
+      html+=`<div style="font-size:12px;margin-top:4px">・${cid}：每日 ${plan.total} 字、新字 ${plan.newMin}～${plan.newMax}、抽查 ${plan.spots}、${plan.graduation==='strict'?'60':'30'} 天畢業、起始日 ${startDate}`;
       if(planDoc?.wordIds?.length) html+=`　<span style="color:var(--danger)">手動計畫 ${planDoc.wordIds.length} 字</span>`;
       else html+='　(自動排程)';
       html+='</div>';
