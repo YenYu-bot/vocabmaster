@@ -24,3 +24,13 @@ jobs:
       - run: node --check app.js
       - run: node --test test/*.test.cjs
       - run: node test/auth.e2e.cjs
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
+      # 手機與桌機畫面截圖，審 PR 時可下載對照
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14

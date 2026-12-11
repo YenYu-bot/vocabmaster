@@ -82,9 +82,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const checkViewport = async () => {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
   };
-  const captureUI = async name => {
+  const captureUI = async (name,opts={}) => {
     const dir=process.env.VM_UI_SCREENSHOTS;
-    if(dir){fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png')});}
+    if(dir){fs.mkdirSync(dir,{recursive:true});await page.screenshot({path:path.join(dir,name+'.png'),...opts});}
   };
 
   await page.goto('https://vm.test/');
@@ -988,6 +988,32 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     }
     await page.setViewportSize({width:420,height:900});
   });
+  await step('老師手機完整流程：選班、加學生、指派教材、每日新字、今日進度都找得到', async () => {
+    await page.setViewportSize({width:390,height:844});
+    const nav=label=>page.locator('#admin-tab-bar').getByRole('button',{name:label,exact:true});
+    const shot=async name=>{await page.evaluate(()=>window.scrollTo(0,0));await captureUI('flow-'+name,{fullPage:true});};
+    await nav('今日').click();
+    await page.locator('#at-today').getByRole('button',{name:/每日新字.*調整/}).waitFor();
+    await shot('1-today');
+    await nav('學生').click();
+    await page.locator('#student-list-view').getByRole('button',{name:/王 小明/}).waitFor();
+    await shot('2-students');
+    await page.click('#stu-list-tools button:has-text("新增學生")');
+    await page.locator('#roster-names').waitFor();
+    await shot('3-add-students');
+    await page.locator('.vm-modal').getByRole('button',{name:'取消',exact:true}).click();
+    await nav('教材').click();
+    await page.locator('#at-courses').waitFor();
+    await page.waitForTimeout(300);
+    await shot('4-courses');
+    await nav('設定').click();
+    await page.getByLabel('每日新單字數量',{exact:true}).waitFor();
+    await shot('5-daily-words');
+    await nav('今日').click();
+    await page.locator('#at-today').getByRole('button',{name:/每日新字.*調整/}).waitFor();
+    await checkViewport();
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('老師設定本班每日新字 1～30；其他班、複習及手動指定不變', async () => {
     const cls='國中-國一', other='國中-國二';
     const original=await page.evaluate(({cls,other})=>{
@@ -1013,7 +1039,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     }
     for(const n of [1,17,30]){
       await input.fill(String(n));await save.click();
-      await page.locator('#settings-msg').getByText('已儲存。每日新單字 '+n+' 個。',{exact:true}).waitFor();
+      await page.locator('#settings-msg').getByText('已儲存。每日新單字 '+n+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。',{exact:true}).waitFor();
       const db=await S(), c=db.vm_class_settings[cls];
       assert.equal(c.newWordsPerDay,n);assert.equal(c.dailyLimit,n);
       assert.equal(c.reviewCap,20);assert.equal(c.startDate,original.settings.startDate);
