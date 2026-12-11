@@ -21,6 +21,11 @@ const vmDay = offset => new Date(Date.now() + (8 + 24 * offset) * 3600000).toISO
 const vmWritableDay = day => day === vmDay(0) || day === vmDay(-1);
 const emptyMap = v => v === undefined || (!!v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
 const emptyList = v => v === undefined || (Array.isArray(v) && v.length === 0);
+// 跟 bhcs-system firestore.rules 的 vmRankName()／vmRankWeek()／vmRankWeekOk() 一樣
+const rankName = n => { const c=[...String(n||'')]; return c.length<=1 ? c.join('') : c.length===2 ? c[0]+'○' : c[0]+'○'+c.at(-1); };
+const rankWeekNow = () => Math.floor((Date.now() - 316800000) / 604800000);
+const rankWeekOk = (d, prev) => !('week' in d) || (Number.isInteger(d.week) && [rankWeekNow(), rankWeekNow()-1].includes(d.week)
+  && typeof d.weekBase === 'number' && d.weekBase === (!prev ? d.score : (prev.week ?? -1) === d.week ? (prev.weekBase ?? -1) : prev.score));
 function allowed(op, col, id, nw, old, constraints=[]) {
   const u = F.auths['[DEFAULT]']?.currentUser, S = store({ name: '[DEFAULT]' });
   const g = (c, i) => S[c]?.[i];
@@ -97,12 +102,15 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     const acct = g('vm_accounts', id) || {};
     const isolated=S.vm_settings?.class_progress_rollout?.teacherSummariesOnly===true;
     const before=F.txBefore?.vm_accounts?.[id];
-    if (op === 'list') return isAdmin || isVm;
+    // 學生：只能查自己班（array-contains 自己的班）或全校前 30 筆
+    if (op === 'list') return isAdmin || (isVm && (constraints.some(q=>q.type==='where'&&q.field==='classes'&&q.op==='array-contains'&&(g('vm_accounts',me)?.classes||[]).includes(q.val))
+      || constraints.some(q=>q.type==='limit'&&q.val<=30)));
     if (op === 'get') return isAdmin || isVm || (acct.role==='student' && inClass(acct.classes));
     if (op === 'delete') return isAdmin || (!isolated && owns(id));
     const sameClasses=JSON.stringify(nw.classes)===JSON.stringify(acct.classes??[]);
-    const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt'].includes(k))
-      && typeof nw.score === 'number' && g('vm_users',id) && nw.score===(g('vm_users',id).score ?? 0) && [acct.name ?? '', id].includes(nw.name) && sameClasses;
+    const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt','week','weekBase'].includes(k))
+      && typeof nw.score === 'number' && g('vm_users',id) && nw.score===(g('vm_users',id).score ?? 0) && [rankName(acct.name ?? ''), id].includes(nw.name) && sameClasses
+      && rankWeekOk(nw, op==='create'||!old ? null : old);
     const prior=before?.classes||[], after=acct.classes||[];
     const rosterChange=stuId(id)&&before?.role==='student'&&inClass(prior)&&sameClasses
       && JSON.stringify(prior)!==JSON.stringify(after)
