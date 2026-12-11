@@ -24,7 +24,8 @@ label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin-bot
 .seg.active{background:var(--brand);border-color:var(--brand);color:#fff}
 .course-row{flex-wrap:wrap}.course-main{flex:1;min-width:0}
 .course-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-@media(max-width:560px){.course-actions{flex-basis:100%;justify-content:flex-start;padding:6px 0 2px 30px}}
+.course-move{display:flex;flex-direction:column;gap:4px}.course-move .btn{min-width:40px;min-height:40px;padding:0;font-size:16px}.course-move .btn:disabled{opacity:.35}
+@media(max-width:560px){.course-actions{flex-basis:100%;justify-content:flex-start;padding:6px 0 2px 50px}}
 .today-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer}
 .today-row:last-child{border-bottom:none}
 .today-bar{height:8px;border-radius:999px;background:var(--border);overflow:hidden;display:flex;margin:12px 0 4px}

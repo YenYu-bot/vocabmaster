@@ -397,7 +397,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(mammothRequests, 0, '學生開頁不該載入 docx 解析器');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '25');
     const hero = await page.textContent('#daily-tasks-container');
-    assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
+    assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0・大約 2 分鐘') && hero.includes('開始今天的任務'), hero);
     assert.equal(await page.locator('#stu-nav button').count(), 4);
     assert.ok((await S()).vm_rank.bhcs00001);
     assert.deepEqual((await rankReads()).map(x=>[x.n,x.constraints]), [[25,[{type:'where',field:'classes',op:'array-contains',val:'國中-國一'}]]]);
@@ -484,7 +484,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok((await tk('.tk-card').textContent()).includes('新單字'));
     const first = await tk('.tk-en').textContent();
     await tk('button:has-text("還不熟")').click();
-    for (let i = 0; i < 4; i++) await tk('button:has-text("記住了")').click();
+    for (let i = 0; i < 2; i++) await tk('button:has-text("記住了")').click();
+    const fourth = await tk('.tk-en').textContent();
+    const beforeExit = structuredClone((await S()).vm_users.bhcs00001);
+    await tk('.tk-x').click();                                                    // 背到一半離開：位置和「還不熟」都留著
+    await page.waitForFunction(() => document.getElementById('s-task').style.display === 'none');
+    const mid = await page.textContent('#daily-tasks-container');
+    assert.ok(mid.includes('接著背單字') && mid.includes('字卡背到 3 / 6') && mid.includes('大約 1 分鐘') && mid.includes('接著背第 4 張'), mid);
+    assert.deepEqual((await S()).vm_users.bhcs00001, beforeExit, '背到一半只存在這台裝置，不寫資料庫');
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 6');
+    assert.equal(await tk('.tk-en').textContent(), fourth);
+    for (let i = 0; i < 2; i++) await tk('button:has-text("記住了")').click();
     assert.equal(await tk('.tk-en').textContent(), first);                        // 排到最後再出現
     assert.ok((await tk('.tk-card').textContent()).includes('再看一次'));
     assert.equal(await tk('.tk-zh').count(), 0);                                  // 第二次先遮住意思
@@ -2018,6 +2029,61 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => { window.__e2eManualDialogs = false; });
     await page.evaluate(async () => { await window.__vmTest.delCourse('cSort'); });
     await page.setViewportSize({ width: 420, height: 900 });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
+  await step('刪課程：別班在用只能從自己班移除；刪前備份可還原；各班自己排順序', async () => {
+    // 等不到時說清楚卡在哪一步，並附上當下的課程列與資料
+    let waitNo = 0;
+    const wf = async (fn, arg) => { waitNo++; try { await page.waitForFunction(fn, arg, { timeout: 8000 }); } catch (e) {
+      const st = await page.evaluate(() => { const b = window.__FAKE.stores['[DEFAULT]'].vm_bundles; return { rows: [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id), items: Object.fromEntries(Object.entries(b.courses.items).map(([k, v]) => [k, { classIds: v.classIds, classOrder: v.classOrder, sortOrder: v.sortOrder }])), trash: b.trash, trashBox: document.getElementById('course-trash')?.textContent, denied: window.__FAKE.denied.slice(-3), modals: [...document.querySelectorAll('dialog[open],.vm-modal')].map(m => m.textContent.slice(0, 80)) }; });
+      throw new Error('第 ' + waitNo + ' 個等待逾時：' + JSON.stringify(st)); } };
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcst0002.assignedClasses=['國中-國一'];});
+    await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
+    const denied0 = await page.evaluate(() => window.__FAKE.denied.length);
+    await page.evaluate(async () => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cShared', { name: '共用課', classIds: ['國中-國一', '國中-國二'], classId: '國中-國一', createdAt: 20 }),
+        t.setCourse('cMine', { name: '本班課', classIds: ['國中-國一'], classId: '國中-國一', createdAt: 21 }),
+        t.setWord('wm1', { cid: 'cMine', en: 'mango', zh: '芒果', pos: 'n.', createdAt: 1 })]);
+      await t.reloadAdmin();
+    });
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    const rowIds = () => page.evaluate(() => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id));
+    await wf(() => ['c1', 'cShared', 'cMine'].every(id => document.querySelector(`#admin-course-list .course-row[data-id="${id}"]`)));
+    const before = await rowIds(), n = before.length;
+    assert.ok(before.indexOf('c1') < before.indexOf('cShared') && before.indexOf('cShared') < before.indexOf('cMine'), before.join());
+    assert.ok(await page.locator('#admin-course-list .course-row').first().locator('.course-move button').first().isDisabled());
+    assert.match(await page.locator('.course-row[data-id="cShared"] .course-actions').innerText(), /2 個班在用/);
+    await page.getByRole('button', { name: '本班課 往上移' }).click();
+    const expected = [...before]; const mi = expected.indexOf('cMine'); [expected[mi - 1], expected[mi]] = [expected[mi], expected[mi - 1]];
+    await wf(i => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cMine.classOrder?.['國中-國一'] === i, mi - 1);
+    let s = await S(); const items = s.vm_bundles.courses.items;
+    expected.forEach((id, i) => assert.equal(items[id].classOrder?.['國中-國一'], i, id));
+    assert.equal(items.c1.sortOrder, undefined, '不再改全校共用的 sortOrder');
+    assert.ok(!('國中-國二' in (items.cShared.classOrder || {})), '別班的順序不動');
+    await wf(ids => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id).join() === ids, expected.join());
+    // 別班也在用：只從自己班移除，課程和別班不動
+    await page.evaluate(() => window.deleteCourse('cShared'));
+    await wf(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cShared?.classIds?.join() === '國中-國二');
+    s = await S(); assert.ok(!s.vm_bundles.trash_cShared); assert.equal(s.vm_bundles.courses.items.cShared.name, '共用課');
+    // 只在自己班用：先備份再刪
+    await page.evaluate(() => window.deleteCourse('cMine'));
+    await wf(() => !('cMine' in window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items));
+    s = await S();
+    assert.equal(s.vm_bundles.trash_cMine.words.wm1.en, 'mango'); assert.deepEqual(s.vm_bundles.trash_cMine.course.classIds, ['國中-國一']);
+    assert.equal(s.vm_bundles.trash.items.cMine.n, 1); assert.ok(!s.vm_bundles.w_cMine);
+    await wf(() => document.getElementById('course-trash')?.textContent.includes('本班課'));
+    await page.click('#course-trash summary');
+    // 前面刪掉的「暫時課程」也在清單裡（測試時鐘固定，刪除時間一樣），要按本班課那一列的還原
+    await page.locator('#course-trash > div').filter({ hasText: '本班課' }).getByRole('button', { name: '還原' }).click();
+    await wf(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cMine && window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_cMine?.words?.wm1);
+    s = await S();
+    assert.deepEqual(s.vm_bundles.courses.items.cMine.classIds, ['國中-國一']); assert.equal(s.vm_bundles.w_cMine.words.wm1.zh, '芒果');
+    assert.ok(!s.vm_bundles.trash_cMine && !('cMine' in s.vm_bundles.trash.items));
+    // 前面刪掉的「暫時課程」也在最近刪除裡，所以只檢查本班課已經不在了
+    await wf(n => !(document.getElementById('course-trash')?.textContent || '').includes('本班課') && document.querySelectorAll('#admin-course-list .course-row').length === n - 1, n);
+    assert.deepEqual(await page.evaluate(n => window.__FAKE.denied.slice(n), denied0), []);
+    await page.evaluate(async () => { await Promise.all([window.__vmTest.delCourse('cMine'), window.__vmTest.delCourse('cShared')]); });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {

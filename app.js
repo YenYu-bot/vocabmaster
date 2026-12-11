@@ -781,6 +781,18 @@ function dayRange(from, to){
   for(let ds=from; ds<=to && out.length<3700; ds=dayShift(ds,1)) out.push(ds);
   return out;
 }
+// 課程在某個班的順序：老師在這個班排過就照 classOrder[班]，沒排過的接在後面照舊的 sortOrder。
+// 每個班各排各的，老師調自己班的順序不會動到別班。
+function courseOrderCmp(cid){
+  return (a,b)=>{
+    const x=a.classOrder?.[cid], y=b.classOrder?.[cid];
+    if(x!=null&&y!=null) return x-y;
+    if(x!=null) return -1;
+    if(y!=null) return 1;
+    return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
+  };
+}
+const courseClassIds=c=>Array.isArray(c?.classIds)?c.classIds:(c?.classId?[c.classId]:[]);
 // 一個班的課程和單字：課程照老師排的順序，單字先照課程順序、再照課程內的順序。
 // 目前的班和多班學生預先載入的其他班都用這一套，每日新字才會照老師排的順序出。
 function classCoursesWords(cs, ws, cid) {
@@ -789,7 +801,7 @@ function classCoursesWords(cs, ws, cid) {
     if(Array.isArray(c.classIds)) return c.classIds.includes(cid);
     if(c.classIds === undefined) return c.classId === cid;
     return false;
-  }).sort((a,b) => (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
+  }).sort(courseOrderCmp(cid));
   const order = new Map(ac.map((c,i)=>[c.id,i]));
   const aw = ws.filter(w => order.has(w.cid)).sort((a,b)=>{
     const ca=order.get(a.cid), cb=order.get(b.cid);
@@ -1262,6 +1274,8 @@ window.startOverdueReview=function(cid){
   taskStart({kind:'overdue', key:cid+'_od_'+todayStr(), words});
 };
 
+// 大概要幾分鐘：字卡一張約 10 秒、測驗一題約 8 秒、訂正一個字約 15 秒，至少 1 分鐘
+function taskMinutes(cards,questions,fixes=0){ return Math.max(1,Math.round((cards*10+questions*8+fixes*15)/60)); }
 // 今日分頁最上面：每個班一張任務卡，底下接「該複習的字」
 function renderMultiClassTasks() {
   const box=document.getElementById('daily-tasks-container');
@@ -1294,10 +1308,13 @@ function renderMultiClassTasks() {
       const scored=quiz&&qn>0&&an===qn;
       const wrongN=scored?new Set(answers.slice(0,qn).flatMap((a,i)=>a?.ok===false&&sv.quiz[i]?.[0]?[sv.quiz[i][0]]:[])).size:0;
       const fixing=scored&&wrongN>0,midQuiz=quiz&&an>0&&an<qn;
+      const sq=!quiz&&Array.isArray(sv?.study?.q)?sv.study.q.length:0, si=sq?Math.min(sv.study.si|0,sq):0, midStudy=si>0&&si<sq;
       const phase=fixing?2:quiz?1:0;
-      const heading=fixing?'還差一點，來訂正':quiz?'接著完成測驗':'今天的單字任務';
-      const label=fixing?`繼續訂正 ${wrongN} 個字`:scored?'繼續看結果':midQuiz?`繼續第 ${an+1} 題`:quiz?'接著測驗':'開始今天的任務';
-      const detail=quiz?`已背完 ${t.dp?.doneIds?.length||t.dp?.total||n} 個單字`:`新字 ${t.newCount}・複習 ${t.reviewCount}`;
+      const quizTotal=APP_SETTINGS.quizCount>0?APP_SETTINGS.quizCount:n;
+      const mins=fixing?taskMinutes(0,0,wrongN):scored?0:quiz?taskMinutes(0,qn?qn-an:quizTotal):taskMinutes(midStudy?sq-si:n,quizTotal);
+      const heading=fixing?'還差一點，來訂正':quiz?'接著完成測驗':midStudy?'接著背單字':'今天的單字任務';
+      const label=fixing?`繼續訂正 ${wrongN} 個字`:scored?'繼續看結果':midQuiz?`繼續第 ${an+1} 題`:quiz?'接著測驗':midStudy?`接著背第 ${si+1} 張`:'開始今天的任務';
+      const detail=(quiz?`已背完 ${t.dp?.doneIds?.length||t.dp?.total||n} 個單字`:midStudy?`字卡背到 ${si} / ${sq}`:`新字 ${t.newCount}・複習 ${t.reviewCount}`)+(mins?`・大約 ${mins} 分鐘`:'');
       h=`<section class="atlas-quest"><div class="atlas-quest-copy">${title}
         <h2>${heading}</h2>${quiz?'':`<p class="atlas-count"><strong class="num">${n}</strong> 個單字</p>`}
         <p>${detail}</p>
@@ -2204,7 +2221,13 @@ let T=null;
 const taskStudyWrites=new Map();
 const taskBox=()=>document.getElementById('s-task');
 function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
-function taskSave(){ try{ localStorage.setItem(taskStoreKey(),JSON.stringify({quiz:T.quiz.map(q=>[q.w.id,q.type]),ans:T.ans,forgot:[...T.forgot]})); }catch(e){} }
+function taskSave(){
+  const o={quiz:T.phase==='intro'?[]:T.quiz.map(q=>[q.w.id,q.type]),ans:T.phase==='intro'?[]:T.ans,forgot:[...T.forgot]};
+  // 字卡背到一半：記下這一輪的順序、背到第幾張、哪些字按了「還不熟」，下次接著背
+  if(T.phase==='study'&&!T.peek&&T.queue) o.study={q:T.queue.map(w=>w.id),si:T.si,again:[...(T.again||[])]};
+  else if(T.studied) o.studied=true;
+  try{ localStorage.setItem(taskStoreKey(),JSON.stringify(o)); }catch(e){}
+}
 function taskLoad(){ try{ return JSON.parse(localStorage.getItem(taskStoreKey())||'null'); }catch(e){ return null; } }
 function taskClear(){ try{ localStorage.removeItem(taskStoreKey()); }catch(e){} }
 function taskSweep(){ // 清掉前幾天沒做完留下的作答暫存
@@ -2218,7 +2241,7 @@ function taskClose(){
 }
 window.taskExit=async function(){
   if(!T) return;
-  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!await uiConfirm('要先離開嗎？\n字卡背到一半不會保留，下次要從第一張開始。')) return; }
+  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!await uiConfirm(`要先離開嗎？\n背到第 ${T.si+1} 張，下次在這台裝置打開會接著背。`)) return; }
   else if(T.phase==='quiz'||T.phase==='fix'){ if(!await uiConfirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
   taskClose(); stuTab('home');
 };
@@ -2234,7 +2257,16 @@ function taskStart(o){
       taskQuizShow(); return;
     }
     taskClear();
-  }
+  } else if(saved?.study?.q?.length){
+    const queue=saved.study.q.map(id=>T.words.find(w=>w.id===id));
+    const si=saved.study.si|0;
+    if(queue.every(Boolean)&&si>=0&&si<queue.length){
+      (saved.forgot||[]).forEach(id=>T.forgot.add(id));
+      T.phase='study'; T.peek=false; T.queue=queue; T.si=si; T.again=new Set(saved.study.again||[]); T.revealed=false;
+      taskStudyShow(); return;
+    }
+    taskClear();
+  } else if(saved?.studied&&!o.studyDone){ (saved.forgot||[]).forEach(id=>T.forgot.add(id)); T.studied=true; taskQuizIntro(true); return; }
   if(o.studyDone) taskQuizIntro(true); else taskStudyStart();
 }
 function taskRender(html){ const b=taskBox(); b.innerHTML='<div class="tk">'+html+'</div>'; b.scrollTop=0; }
@@ -2281,7 +2313,8 @@ window.taskStudyMark=function(ok){
   const w=T.queue[T.si];
   if(!ok){ T.forgot.add(w.id); if(!T.again.has(w.id)){ T.again.add(w.id); T.queue.push(w); } }
   T.si++; T.revealed=false;
-  if(T.si<T.queue.length){ taskStudyShow(); return; }
+  if(T.si<T.queue.length){ taskSave(); taskStudyShow(); return; }
+  T.studied=true;
   if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
     const u=CU_DATA, dp={...(u.daily_progress||{})};
     dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
@@ -2305,7 +2338,7 @@ function taskBuildQuiz(){
   T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[];
 }
 function taskQuizIntro(resumed){
-  T.phase='intro'; taskBuildQuiz();
+  T.phase='intro'; taskBuildQuiz(); taskSave();
   const n=T.quiz.length;
   taskRender(taskHead(2,0,n)+`
     <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
@@ -5200,15 +5233,17 @@ function getCourseCategory(c){
   return (c.category&&c.category.trim())?c.category.trim():inferCourseCategory(c.name);
 }
 
-function makeCourseRow(c,container,dragRef){
+function makeCourseRow(c,container,orderCid,pos){
   const ws=AW.filter(w=>w.cid===c.id);
-  const row=document.createElement('div');row.className='course-row';row.draggable=true;row.dataset.id=c.id;
+  const row=document.createElement('div');row.className='course-row';row.dataset.id=c.id;
   const isSA=isSuper();
   const classIds=Array.isArray(c.classIds)?c.classIds:(c.classId?[c.classId]:[]);
   const classLabels=classIds.map(cid=>{const cls=ALL_CLASSES.find(x=>x.id===cid);return cls?(cls.displayName||cls.grade):cid;}).join('、');
   const cat=getCourseCategory(c);
   const catIsCustom=!!(c.category&&c.category.trim());
-  row.innerHTML=`<div style="padding:0 8px 0 2px;cursor:grab;color:var(--muted);font-size:18px;user-select:none">☰</div>
+  const name=esc(c.name);
+  const mover=orderCid&&pos?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} onclick="moveCourse('${c.id}','${orderCid}',-1)">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} onclick="moveCourse('${c.id}','${orderCid}',1)">↓</button></div>`:'';
+  row.innerHTML=`${mover}
     <div class="course-main"><div class="bold text-sm">${esc(c.name)}</div>
     <div class="text-muted" style="font-size:12px">${ws.length} 個單字${classLabels?' · '+esc(classLabels):''} · <span style="color:${catIsCustom?'var(--brand)':'var(--muted)'}">📚 ${esc(cat)}</span></div></div>
     <div class="course-actions">
@@ -5216,19 +5251,29 @@ function makeCourseRow(c,container,dragRef){
     ${isSA?`<button class="btn btn-sm" onclick="editCourseName('${c.id}','${c.name.replace(/'/g,"\\'")}')">改名</button>`:''}
     <button class="btn btn-sm" onclick="manageCourseClasses('${c.id}')">指派班級</button>
     <button class="btn btn-sm" onclick="openWordSort('${c.id}')">排序單字</button>
-    <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">刪除</button>
+    <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">${courseClassIds(c).length>1?'刪除（'+courseClassIds(c).length+' 個班在用）':'刪除'}</button>
     </div>`;
-  row.addEventListener('dragstart',e=>{dragRef.v=row;e.dataTransfer.effectAllowed='move';row.style.opacity='0.4';});
-  row.addEventListener('dragend',()=>{row.style.opacity='1';document.querySelectorAll('.course-row').forEach(r=>r.style.borderTop='');});
-  row.addEventListener('dragover',e=>{e.preventDefault();document.querySelectorAll('.course-row').forEach(r=>r.style.borderTop='');if(row!==dragRef.v)row.style.borderTop='2px solid var(--brand)';});
-  row.addEventListener('dragleave',()=>{row.style.borderTop='';});
-  row.addEventListener('drop',async e=>{e.preventDefault();row.style.borderTop='';if(!dragRef.v||dragRef.v===row)return;
-    const si=AC.findIndex(x=>x.id===dragRef.v.dataset.id);const di=AC.findIndex(x=>x.id===row.dataset.id);
-    const[m]=AC.splice(si,1);AC.splice(di,0,m);
-    await Promise.all(AC.map((x,i)=>updateOne('courses',x.id,{sortOrder:i})));
-    renderAdminCourses();updateFC();updateIC();});
   return row;
 }
+// 在某個班裡把課程往上或往下移一格：只寫這個班的順序（classOrder[班]），別班不受影響
+window.moveCourse=async function(id,cid,dir){
+  const list=AC.filter(c=>courseClassIds(c).includes(cid)).sort(courseOrderCmp(cid));
+  const i=list.findIndex(c=>c.id===id), j=i+dir;
+  if(i<0||j<0||j>=list.length) return;
+  [list[i],list[j]]=[list[j],list[i]];
+  const jobs=[];
+  list.forEach((c,k)=>{
+    if(c.classOrder?.[cid]===k) return;
+    c.classOrder={...(c.classOrder||{}),[cid]:k};
+    jobs.push(updateOne('courses',c.id,{classOrder:c.classOrder}));
+  });
+  CLASS_DATA_CACHE={};
+  document.querySelectorAll('.course-move button').forEach(b=>b.disabled=true);
+  try{ await Promise.all(jobs); }
+  catch(e){ uiAlert('順序沒有存起來：'+authErrMsg(e)); await loadAllForAdmin(); }
+  await renderAdminCourses(); updateFC(); updateIC();
+  document.querySelector(`.course-row[data-id="${CSS.escape(id)}"] .course-move button:not([disabled])`)?.focus();
+};
 // 這幾個會被 HTML 上的 onclick／oninput 直接呼叫，模組裡的函式要掛到 window 才叫得到
 window.renderAdminCourses=()=>renderAdminCourses();
 window.renderNotebook=()=>renderNotebook();
@@ -5259,7 +5304,7 @@ async function renderAdminCourses(){
     baseList=AC.filter(c=>{
       if(Array.isArray(c.classIds))return c.classIds.includes(cid);
       return c.classId===cid;
-    });
+    }).sort(courseOrderCmp(cid));
   } else {
     baseList=AC;
   }
@@ -5282,13 +5327,12 @@ async function renderAdminCourses(){
   };
   if(!filtered.length){
     list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?'這個班還沒有指派課程。要用現有課程，按上方「批次指派課程」選這個班；要新的課程，按「新增課程」或到「匯入單字」從教用檔建立。':'尚無課程')}</p>`;
-    looseBox(); return;
+    looseBox(); await renderCourseTrash(list); return;
   }
   looseBox();
   const hint=document.createElement('p');hint.className='text-muted text-sm mb8';
   hint.textContent=`共 ${filtered.length} 個課程${q?' · 搜尋：「'+q+'」':''}`;
   list.appendChild(hint);
-  const dragRef={v:null};
   if(grouped){
     const groups={};
     let orderedKeys=[];
@@ -5327,13 +5371,19 @@ async function renderAdminCourses(){
       list.appendChild(hdr);
       if(!isCollapsed){
         const grp=document.createElement('div');grp.style.cssText='margin-bottom:10px;padding-left:10px;border-left:3px solid var(--border)';
-        courses.forEach(c=>grp.appendChild(makeCourseRow(c,grp,dragRef)));
+        const orderCid=courseGroupMode==='class'&&gkey!=='未分類'&&!q&&(isSuper()||(CU.assignedClasses||[]).includes(gkey))?gkey:null;
+        if(orderCid) courses.sort(courseOrderCmp(orderCid));
+        courses.forEach((c,i)=>grp.appendChild(makeCourseRow(c,grp,orderCid,{i,n:courses.length})));
         list.appendChild(grp);
       }
     });
   } else {
-    filtered.forEach(c=>list.appendChild(makeCourseRow(c,list,dragRef)));
+    // 排順序要看到整個班的課程，搜尋時先不給移動
+    const orderCid=CURRENT_CLASS&&!q?CURRENT_CLASS.id:null;
+    filtered.forEach((c,i)=>list.appendChild(makeCourseRow(c,list,orderCid,{i,n:filtered.length})));
+    if(!orderCid&&!q&&filtered.length>1){ const p=document.createElement('p');p.className='text-muted text-sm';p.style.marginTop='8px';p.textContent='課程順序是各班分開排的：先在上方選一個班，就能調整那個班的順序。';list.appendChild(p); }
   }
+  await renderCourseTrash(list);
 }
 
 window.openWordSort=function(cid){
@@ -5605,13 +5655,79 @@ window.editCourseName=async function(id,currentName){
   }catch(e){uiAlert('修改失敗：'+e.message);}
 };
 
+// ── 刪課程 ──
+// 一個課程可以指派給好幾個班。老師只能刪「只在自己班用」的課程；別的班也在用，就只能從自己的班移除。
+// 刪之前先把課程和全部單字備份到 vm_bundles/trash_{課程id}，「最近刪除的課程」可以還原。
+const classNameOf=cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?(c.displayName||c.level+' '+c.grade):cid.split('-').join(' ');};
+function canDeleteCourse(c){
+  if(isSuper()) return true;
+  const mine=CU.assignedClasses||[];
+  return courseClassIds(c).every(cid=>mine.includes(cid));
+}
+let COURSE_TRASH=null;   // vm_bundles/trash 的 items：課程id → {name,n,classIds,deletedAt,by}
+async function loadCourseTrash(force){
+  if(COURSE_TRASH&&!force) return COURSE_TRASH;
+  const snap=await getDoc(bundleRef('trash')).catch(()=>null);
+  COURSE_TRASH=snap?.exists()?(snap.data().items||{}):{};
+  return COURSE_TRASH;
+}
 window.deleteCourse=async function(id){
-  if(!await uiConfirm('刪除課程將同時刪除所有相關單字，確定繼續？'))return;
-  const ws=AW.filter(w=>w.cid===id);
+  const c=AC.find(x=>x.id===id)||(await getAll('courses')).find(x=>x.id===id); if(!c) return;
+  const used=courseClassIds(c), ws=AW.filter(w=>w.cid===id);
+  if(!canDeleteCourse(c)){
+    const mine=used.filter(cid=>(CU.assignedClasses||[]).includes(cid)), others=used.filter(cid=>!mine.includes(cid));
+    if(!mine.length){ uiAlert(`「${c.name}」不在你負責的班，只有主管能處理。`); return; }
+    if(!await uiConfirm(`「${c.name}」還有 ${others.length} 個別的班在用（${others.map(classNameOf).join('、')}），只有主管能整個刪除。\n\n要把它從你的班（${mine.map(classNameOf).join('、')}）移除嗎？單字和別班都不受影響。`)) return;
+    const left=used.filter(cid=>!mine.includes(cid));
+    try{
+      await updateOne('courses',id,{classIds:left,classId:left[0]||null});
+      CLASS_DATA_CACHE={}; await loadAllForAdmin(); renderAdminCourses(); updateFC(); updateIC();
+    }catch(e){ uiAlert('移除失敗：'+authErrMsg(e)); }
+    return;
+  }
+  const usedText=used.length?`${used.length} 個班在用：${used.map(classNameOf).join('、')}。`:'目前沒有指派給任何班。';
+  if(!await uiConfirm(`要刪除「${c.name}」和裡面 ${ws.length} 個單字嗎？\n${usedText}\n\n刪除前會先備份，之後可以在教材頁最下面「最近刪除的課程」還原。`)) return;
+  // 先備份，備份寫不進去就不刪
+  const {id:_c,...course}=c, now=Date.now();
+  const words=Object.fromEntries(ws.map(({id:wid,...w})=>[wid,w]));
+  const meta={name:c.name||'',n:ws.length,classIds:used,deletedAt:now,by:CU.name||CU.id};
+  try{
+    await setDoc(bundleRef('trash_'+id),{course,words,...meta});
+    await setDoc(bundleRef('trash'),{items:{[id]:meta}},{merge:true});
+  }catch(e){ uiAlert('備份失敗，課程沒有刪除：'+authErrMsg(e)); return; }
+  if(COURSE_TRASH) COURSE_TRASH[id]=meta;
   await Promise.all([delOne('courses',id),...ws.map(w=>delOne('words',w.id))]);
-  AC=AC.filter(c=>c.id!==id);AW=AW.filter(w=>w.cid!==id);
+  AC=AC.filter(x=>x.id!==id);AW=AW.filter(w=>w.cid!==id);
+  CLASS_DATA_CACHE={};
   renderAdminCourses();updateFC();updateIC();window.renderWords();
 };
+window.restoreCourse=async function(id,btn){
+  if(btn){btn.disabled=true;btn.textContent='還原中…';}
+  try{
+    const snap=await getDoc(bundleRef('trash_'+id));
+    if(!snap.exists()) throw new Error('找不到備份');
+    const t=snap.data();
+    if(AC.some(c=>c.id===id)||(await getAll('courses')).some(c=>c.id===id)) throw new Error('同一個課程已經在教材裡了');
+    await Promise.all([setOne('courses',id,t.course||{name:t.name}),...Object.entries(t.words||{}).map(([wid,w])=>setOne('words',wid,{...w,cid:id}))]);
+    await Promise.all([deleteDoc(bundleRef('trash_'+id)),setDoc(bundleRef('trash'),{items:{[id]:deleteField()}},{merge:true})]);
+    if(COURSE_TRASH) delete COURSE_TRASH[id];
+    CLASS_DATA_CACHE={}; await loadAllForAdmin(); renderAdminCourses(); updateFC(); updateIC(); window.renderWords?.();
+  }catch(e){ if(btn){btn.disabled=false;btn.textContent='還原';} uiAlert('還原失敗：'+(e.code?authErrMsg(e):e.message)); }
+};
+// 教材頁最下面：最近刪除、自己看得到的課程（老師只看跟自己班有關的）
+async function renderCourseTrash(list){
+  const items=await loadCourseTrash();
+  const mine=CU.assignedClasses||[];
+  const rows=Object.entries(items).filter(([,m])=>isSuper()||(m.classIds||[]).every(cid=>mine.includes(cid)))
+    .sort((a,b)=>(b[1].deletedAt||0)-(a[1].deletedAt||0)).slice(0,10);
+  if(!rows.length||!list.isConnected) return;
+  const box=document.createElement('details'); box.className='card'; box.id='course-trash'; box.style.marginTop='12px';
+  box.innerHTML=`<summary class="bold text-sm" style="cursor:pointer">最近刪除的課程（${rows.length}）</summary>`+rows.map(([id,m])=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border)">
+    <div style="flex:1;min-width:0;font-size:13px"><div class="bold">${esc(m.name)}</div><div class="text-muted" style="font-size:12px">${m.n} 個單字・${new Date(m.deletedAt).toLocaleDateString('zh-TW')} ${esc(m.by||'')} 刪除</div></div>
+    <button type="button" class="btn btn-sm" onclick="restoreCourse('${esc(id)}',this)">還原</button></div>`).join('');
+  list.querySelector('#course-trash')?.remove();
+  list.appendChild(box);
+}
 
 // ── student progress (admin) ──────────────────────────────────
 // ── core promote/demote helper (used by individual + batch) ──
@@ -5939,7 +6055,7 @@ window.renderStudentList=async function(opts){
       if(Array.isArray(c.classIds)) return c.classIds.includes(targetCid);
       if(c.classIds===undefined) return c.classId===targetCid;
       return false;
-    }).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
+    }).sort(courseOrderCmp(targetCid));
     const cAW = ws2.filter(w=>cAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
     const cSettings = sDoc2 ? {newWordsPerDay:sDoc2.newWordsPerDay||20, startDate:sDoc2.startDate||today, dailyLimit:sDoc2.dailyLimit||20, ...planFields(sDoc2)} : {newWordsPerDay:20, startDate:today, dailyLimit:20};
     cSettings.todayPlan = pDoc2||null;
