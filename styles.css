@@ -577,3 +577,18 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
   .vm-import-intro,.vm-import-stage { padding:14px 12px; }
   .vm-import-fields :is(input,select) { min-height:44px; font-size:16px; }
 }
+
+/* 單字排序：每列右邊的上下按鈕 */
+.ws-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);background:#fff}
+.ws-item .btn{min-width:40px;min-height:40px;padding:0;font-size:16px}.ws-item .btn:disabled{opacity:.35}
+/* 共用跳窗：取代 alert／confirm／prompt，樣式跟老師今日名單的明細一樣 */
+.ui-dialog{width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;background:#fffdf8;border:1px solid #e6dfd4;border-radius:19px;box-shadow:0 15px 70px #20273d55;color:#222843;font:1rem/1.55 system-ui,-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif;overflow:auto}
+.ui-dialog::backdrop{background:#21283870}
+.ui-dialog h2{font-size:1.2rem;margin:0 0 6px}
+.ui-dialog .ui-msg{margin:0 0 12px;white-space:pre-line;overflow-wrap:anywhere}
+.ui-dialog .ui-input{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border:1px solid #d9ddee;border-radius:11px;font:inherit;margin-bottom:12px}
+.ui-dialog .ui-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.ui-dialog button{font:inherit;cursor:pointer;min-height:44px;min-width:88px;color:#2e3c68;border:1px solid #d9ddee;background:#e9ebf8;border-radius:11px;padding:6px 14px}
+.ui-dialog button.primary{background:#2e3c68;border-color:#2e3c68;color:#fff}
+.ui-dialog button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
+.ui-dialog :focus-visible{outline:2px solid #7357aa;outline-offset:3px}
