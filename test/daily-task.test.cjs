@@ -38,6 +38,22 @@ test('consecutive and weekly counts include legacy dates but never count two cla
   assert.equal(streakDays(student, '2026-12-31'), 0);
 });
 
+test('total and perfect task days count each date once, legacy keys included', async () => {
+  const { doneDayCount } = await task;
+  const student = { daily_progress: {
+    '2026-12-01':{quizDone:true,finalPct:100},
+    '甲_2026-12-02':{quizDone:true,finalPct:80},
+    '乙_2026-12-02':{quizDone:true,finalPct:100},
+    '甲_2026-12-03':{quizDone:true,finalPct:100},
+    '乙_2026-12-03':{quizDone:true,finalPct:100},
+    '甲_2026-12-04':{studyDone:true},
+  } };
+  assert.equal(doneDayCount(student), 3);
+  assert.equal(doneDayCount(student, true), 3);
+  assert.equal(doneDayCount({ daily_progress: { '甲_2026-12-02':{quizDone:true,finalPct:90} } }, true), 0);
+  assert.equal(doneDayCount({}), 0);
+});
+
 const courses = [{id:'b'}, {id:'a'}];
 const words = [
   {id:'a1',cid:'a',en:'same'},

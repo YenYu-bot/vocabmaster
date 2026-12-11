@@ -46,6 +46,16 @@ export function weekDoneDays(u, today = todayStr()) {
   return n;
 }
 
+// 累積幾天完成每日任務（同一天做完多班只算一天）；perfect 只算第一次作答就全對的日子。
+export function doneDayCount(u, perfect = false) {
+  const dp = u.daily_progress || {}, days = new Set();
+  Object.keys(dp).forEach(k => {
+    const d = dp[k];
+    if (d?.quizDone && (!perfect || d.finalPct === 100)) days.add(k.slice(-10));
+  });
+  return days.size;
+}
+
 function orderedWordIds(courses, words) {
   const ordered = [];
   const seenEn = new Set();

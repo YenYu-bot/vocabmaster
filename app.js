@@ -3,7 +3,7 @@ import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS } from "./modules/daily-task.js?v=f558d2c02c";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS } from "./modules/daily-task.js?v=736533889d";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -484,22 +484,70 @@ const BATTLE_MONSTERS = [
   {name:'魔王',hp:1,img:'demon_lord.webp'}
 ];
 const MONSTER_IMG_DIR = 'monsters/'; // relative path on GitHub Pages
+let battleLineup = [];          // 這一場前面幾關的怪（最後一關固定魔王）
 function getBattleMonster(stageIdx){
   // Final stage = Boss (always 魔王)
   if(typeof battleTotalStages==='number' && battleTotalStages>0 && stageIdx===battleTotalStages-1){
     return {name:'魔王',hp:1,img:'demon_lord.webp',isBoss:true};
   }
-  return BATTLE_MONSTERS[stageIdx % BATTLE_MONSTERS.length];
+  const lineup=battleLineup.length?battleLineup:BATTLE_MONSTERS;
+  return lineup[stageIdx % lineup.length];
+}
+// 還沒打倒過的怪先出場，圖鑑才收得齊；全收過了就派打倒次數最少的。
+function pickBattleLineup(){
+  const dex=monsterDex(CU_DATA);
+  battleLineup=BATTLE_MONSTERS.filter(m=>m.img!=='demon_lord.webp').sort((a,b)=>(dex[monsterKey(a)]?.n||0)-(dex[monsterKey(b)]?.n||0));
 }
 // The vector silhouette remains visible if the illustrated monster fails to load.
-function monsterVisualHTML(monster){
-  return `<div class="bt-enemy-spot" aria-hidden="true">
-    <svg class="bt-fallback" viewBox="0 0 84 74" fill="none">
+const MONSTER_SILHOUETTE=`<svg class="bt-fallback" viewBox="0 0 84 74" fill="none">
       <path d="M16 33 9 13l20 9a34 34 0 0 1 26 0l20-9-7 20c18 29-2 35-26 35S-2 62 16 33Z" fill="currentColor"/>
       <path d="M27 45h7m16 0h7" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
-    </svg>
+    </svg>`;
+function monsterVisualHTML(monster){
+  return `<div class="bt-enemy-spot" aria-hidden="true">
+    ${MONSTER_SILHOUETTE}
     <img id="bt-monster-main" src="${MONSTER_IMG_DIR + monster.img}" alt="" onerror="this.hidden=true"/>
   </div>`;
+}
+
+// ── 怪物圖鑑 ──
+// 學生只能寫入既有欄位，所以圖鑑放在 achievements 陣列裡，一種怪一筆：'dex:<圖檔名>:<第一次打倒的日期>:<打倒次數>'
+const DEX_PREFIX='dex:';
+const monsterKey=m=>m.img.replace(/\.webp$/,'');
+const isDexEntry=a=>typeof a==='string'&&a.startsWith(DEX_PREFIX);
+function monsterDex(u){
+  const dex={};
+  (u?.achievements||[]).filter(isDexEntry).forEach(a=>{
+    const [,key,first,n]=a.split(':');
+    if(key) dex[key]={first:first||'',n:Math.max(1,parseInt(n,10)||1)};
+  });
+  return dex;
+}
+const dexKinds=u=>{ const dex=monsterDex(u); return BATTLE_MONSTERS.filter(m=>dex[monsterKey(m)]).length; };
+const dexDefeats=u=>Object.values(monsterDex(u)).reduce((n,e)=>n+e.n,0);
+// 通關時記下這一場打倒的怪，回傳第一次收進圖鑑的
+function recordMonsterDex(u,monsters){
+  const dex=monsterDex(u), today=todayStr(), fresh=[];
+  monsters.forEach(m=>{
+    const k=monsterKey(m);
+    if(!dex[k]){ dex[k]={first:today,n:0}; fresh.push(m); }
+    dex[k].n++;
+  });
+  u.achievements=(u.achievements||[]).filter(a=>!isDexEntry(a)).concat(Object.entries(dex).map(([k,e])=>DEX_PREFIX+k+':'+e.first+':'+e.n));
+  return fresh;
+}
+function dexArtHTML(m){
+  return `<span class="dex-art" aria-hidden="true">${MONSTER_SILHOUETTE}${m?`<img src="${MONSTER_IMG_DIR+m.img}" alt="" onerror="this.hidden=true"/>`:''}</span>`;
+}
+function renderDex(){
+  const box=document.getElementById('dex-list'), dex=monsterDex(CU_DATA);
+  box.innerHTML=`<div class="bold text-sm mb8">已收集 ${dexKinds(CU_DATA)} / ${BATTLE_MONSTERS.length} 種怪物</div>
+    <p class="text-muted" style="font-size:12px;margin:0 0 12px">到「練習」打怪，全部通關後，這一場打倒的怪物會收進圖鑑。</p>
+    <ul class="dex-grid">${BATTLE_MONSTERS.map(m=>{
+      const e=dex[monsterKey(m)];
+      return e?`<li class="dex-card">${dexArtHTML(m)}<b>${m.name}</b><span>打倒 ${e.n} 次</span>${e.first?`<small>${esc(e.first.slice(5).replace('-','/'))} 第一次打倒</small>`:''}</li>`
+        :`<li class="dex-card dex-locked">${dexArtHTML(null)}<b>？？？</b><span>還沒打倒</span></li>`;
+    }).join('')}</ul>`;
 }
 // ────────────────────────────────────────────────────────────
 
@@ -1033,9 +1081,9 @@ function getOverdueReviewWords() {
 }
 
 // ── student tabs ──────────────────────────────────────────────
-const STU_SECTIONS=['home','practice','study','quiz','grammar','search','notebook','me','rank','badges'];
-const STU_GROUP={home:'home',practice:'practice',study:'practice',quiz:'practice',grammar:'practice',search:'book',notebook:'book',me:'me',rank:'me',badges:'me'};
-const STU_SUB={study:['練習','字卡'],quiz:['練習','自由測驗'],grammar:['練習','文法'],rank:['我的','排名'],badges:['我的','成就']};
+const STU_SECTIONS=['home','practice','study','quiz','grammar','search','notebook','me','rank','badges','dex'];
+const STU_GROUP={home:'home',practice:'practice',study:'practice',quiz:'practice',grammar:'practice',search:'book',notebook:'book',me:'me',rank:'me',badges:'me',dex:'me'};
+const STU_SUB={study:['練習','字卡'],quiz:['練習','自由測驗'],grammar:['練習','文法'],rank:['我的','排名'],badges:['我的','成就'],dex:['我的','怪物圖鑑']};
 let _stuTab='home', _bookTab='search';
 // 底部四個分頁：今日／練習／單字本／我的。其餘畫面是它們底下的子頁（左上角有返回）。
 window.stuTab = function(t) {
@@ -1060,6 +1108,7 @@ window.stuTab = function(t) {
   if(t==='rank') { setRankMode('class'); renderRank(); }
   if(t==='home'){dailyMode=false;refreshHome();}
   if(t==='badges') renderBadges();
+  if(t==='dex') renderDex();
   if(t==='search'){renderStuSearch();setTimeout(()=>document.getElementById('stu-search-input')?.focus(),100);}
   if(t==='notebook') renderNotebook();
   if(t==='grammar') renderGrammarSets();
@@ -2721,9 +2770,12 @@ function finishDailyTask(){   // 打怪通關
   if(!battleMode || !CU) return;
   battleMode=false;
   const n=(window._battleAllWords||[]).length;
-  // Save practice accuracy and the wordbook only. Do not add points or change today's task.
-  battleDirty=true; saveBattleProgress();
-  renderBattleResult('win','全部打倒了',`魔王倒下了！全 ${battleTotalStages} 關通關，${n} 個字全部答對${battleGameOverCount?'，重試 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。`);
+  // Save practice accuracy, the wordbook and the monster collection only. Do not add points or change today's task.
+  const fresh=recordMonsterDex(CU_DATA,Array.from({length:battleTotalStages},(_,i)=>getBattleMonster(i)));
+  const badges=earnAchievements(CU_DATA);
+  battleDirty=true; battleDexDirty=true; saveBattleProgress();
+  renderBattleResult('win','全部打倒了',`魔王倒下了！全 ${battleTotalStages} 關通關，${n} 個字全部答對${battleGameOverCount?'，重試 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。${fresh.length?'<br>圖鑑新收集：'+fresh.map(m=>m.name).join('、')+'。':''}`);
+  showAchievementToast(badges);
 }
 function renderBattleResult(kind,title,description){
   const failed=kind==='retry';
@@ -2791,6 +2843,7 @@ function startBattleMode(words, totalCount){
   battleGameOverCount = 0;
   battleStage = 0;
   battleTotalStages = Math.ceil(words.length / BATTLE_PER_STAGE);
+  pickBattleLineup();
   // split words into stages
   window._battleAllWords = words;
   window._battleTotalCount = totalCount;
@@ -2962,7 +3015,7 @@ async function handleBattleAnswer(correct, wid, btn, userAns){
 }
 
 // 打怪的答題紀錄和複習本先記在記憶體，通關、體力用完或離開時才一次寫回，不逐題寫入。
-let battleDirty=false;
+let battleDirty=false, battleDexDirty=false;
 function recordBattleProgress(wid, correct){
   const u = CU_DATA;
   const qs = u.quiz_stats || {};
@@ -2981,8 +3034,8 @@ function battleNotebook(wid, add){
 }
 function saveBattleProgress(){
   if(!battleDirty||!CU||!CU_DATA) return;
-  battleDirty=false;
-  return updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{},notebook:CU_DATA.notebook||[]}).catch(()=>{ battleDirty=true; });
+  const dex=battleDexDirty; battleDirty=false; battleDexDirty=false;
+  return updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{},notebook:CU_DATA.notebook||[],...(dex?{achievements:CU_DATA.achievements||[]}:{})}).catch(()=>{ battleDirty=true; battleDexDirty||=dex; });
 }
 
 window.battleNext = function(){
@@ -3305,16 +3358,37 @@ const ACHIEVEMENTS=[
   {id:'words_50',icon:'⭐',name:'初學者',desc:'學習 50 個單字',check:u=>Object.keys(u.known||{}).length>=50},
   {id:'words_200',icon:'🌟',name:'進階學習者',desc:'學習 200 個單字',check:u=>Object.keys(u.known||{}).length>=200},
   {id:'words_500',icon:'💎',name:'單字達人',desc:'學習 500 個單字',check:u=>Object.keys(u.known||{}).length>=500},
-  {id:'perfect_quiz',icon:'🎯',name:'完美測驗',desc:'每日測驗全部答對',check:u=>Object.values(u.daily_progress||{}).some(d=>d.quizDone&&d.finalPct===100)},
-  {id:'first_try',icon:'🏹',name:'一次過關',desc:'每日測驗一次通過',check:u=>Object.values(u.daily_progress||{}).some(d=>d.quizDone&&(d.retries||0)===0&&(d.finalPct||0)>=90)},
+  // 一次過關＝某一天第一次作答就全對（不用訂正）；完美測驗＝累積 5 天這樣。舊的 id 不變，已拿到的人照樣保留。
+  {id:'first_try',icon:'🏹',name:'一次過關',desc:'每日測驗第一次作答就全部答對，不用訂正',check:u=>doneDayCount(u,true)>=1},
+  goalBadge({id:'perfect_quiz',icon:'🎯',name:'完美測驗',desc:'累積 5 天每日測驗第一次就全部答對',goal:5,label:'已完成',unit:'天',prog:u=>doneDayCount(u,true)}),
   {id:'score_100',icon:'💰',name:'百分達人',desc:'累積 100 分',check:u=>(u.score||0)>=100},
   {id:'score_500',icon:'🤑',name:'積分高手',desc:'累積 500 分',check:u=>(u.score||0)>=500},
+  // 長期成就：都從已存的資料算，成就頁顯示進度
+  ...[
+    {id:'days_100',icon:'📅',name:'百日修行',desc:'累積 100 天完成每日任務',goal:100,label:'已完成',unit:'天',prog:u=>doneDayCount(u)},
+    {id:'streak_60',icon:'⚡',name:'六十天不間斷',desc:'連續 60 天完成每日任務',goal:60,label:'目前連續',unit:'天',prog:u=>streakDays(u)},
+    {id:'streak_100',icon:'👑',name:'百日連勝',desc:'連續 100 天完成每日任務',goal:100,label:'目前連續',unit:'天',prog:u=>streakDays(u)},
+    {id:'words_1000',icon:'🚀',name:'千字達人',desc:'學習 1000 個單字',goal:1000,label:'已學',unit:'個字',prog:u=>Object.keys(u.known||{}).length},
+    {id:'words_2000',icon:'🏰',name:'兩千字大師',desc:'學習 2000 個單字',goal:2000,label:'已學',unit:'個字',prog:u=>Object.keys(u.known||{}).length},
+    {id:'grad_100',icon:'🧠',name:'百字畢業',desc:'100 個字複習到畢業',goal:100,label:'已畢業',unit:'個字',prog:u=>Object.values(u.sr||{}).filter(e=>e?.grad).length},
+    {id:'score_1000',icon:'💵',name:'千分富翁',desc:'累積 1000 分',goal:1000,label:'已累積',unit:'分',prog:u=>u.score||0},
+    {id:'score_3000',icon:'🏦',name:'積分大亨',desc:'累積 3000 分',goal:3000,label:'已累積',unit:'分',prog:u=>u.score||0},
+    {id:'monsters_50',icon:'⚔️',name:'怪物獵人',desc:'打怪通關，累積打倒 50 隻怪物',goal:50,label:'已打倒',unit:'隻',prog:dexDefeats},
+    {id:'dex_all',icon:'📖',name:'圖鑑全收集',desc:`打倒全部 ${BATTLE_MONSTERS.length} 種怪物`,goal:BATTLE_MONSTERS.length,label:'已收集',unit:'種',prog:dexKinds},
+  ].map(a=>goalBadge({...a,long:true})),
 ];
+function goalBadge(a){ return {...a,check:u=>a.prog(u)>=a.goal}; }
 function checkStreak(u,days){ return streakDays(u)>=days; }
-function checkAchievements(u){
+// 新達成的成就加進 u.achievements（只改記憶體），回傳新解鎖的
+function earnAchievements(u){
   const earned=new Set(u.achievements||[]);const newBadges=[];
   ACHIEVEMENTS.forEach(a=>{if(!earned.has(a.id)&&a.check(u)){earned.add(a.id);newBadges.push(a);}});
-  if(newBadges.length){u.achievements=[...earned];updateOne('users',CU.id,{achievements:u.achievements});}
+  if(newBadges.length) u.achievements=[...earned];
+  return newBadges;
+}
+function checkAchievements(u){
+  const newBadges=earnAchievements(u);
+  if(newBadges.length) updateOne('users',CU.id,{achievements:u.achievements});
   return newBadges;
 }
 let achievementToastTimer;
@@ -3336,8 +3410,15 @@ function getEarnedAchievements(u){const earned=new Set(u.achievements||[]);retur
 function renderBadges(){
   const list=document.getElementById('badges-list');const u=CU_DATA;
   const all=getEarnedAchievements(u);const earned=all.filter(a=>a.done).length;
-  list.innerHTML=`<div class="bold text-sm mb12">${earned} / ${all.length} 個成就已解鎖</div><div class="progress-bar mb12"><div class="progress-fill" style="width:${Math.round(earned/all.length*100)}%"></div></div>`;
-  all.forEach(a=>{const row=document.createElement('div');row.style.cssText=`display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);opacity:${a.done?1:0.4}`;row.innerHTML=`<div style="font-size:28px;width:36px;text-align:center">${a.icon}</div><div style="flex:1"><div class="bold text-sm">${a.name}${a.done?' <span style="color:var(--success)">✓</span>':''}</div><div class="text-muted" style="font-size:12px">${a.desc}</div></div>`;list.appendChild(row);});
+  const row=a=>{
+    const n=a.goal&&!a.done?Math.min(a.prog(u),a.goal):null;
+    return `<div class="bdg-row${a.done?'':' locked'}"><div class="bdg-ic" aria-hidden="true">${a.icon}</div><div style="flex:1;min-width:0"><div class="bold text-sm">${a.name}${a.done?' <span style="color:var(--success)">✓</span>':''}</div><div class="text-muted" style="font-size:12px">${a.desc}</div>
+      ${n===null?'':`<div class="bdg-prog"><progress max="${a.goal}" value="${n}" aria-label="${a.name}進度"></progress><span>${a.label} ${n} / ${a.goal} ${a.unit}</span></div>`}</div></div>`;
+  };
+  list.innerHTML=`<div class="bold text-sm mb12">${earned} / ${all.length} 個成就已解鎖</div><div class="progress-bar mb12"><div class="progress-fill" style="width:${Math.round(earned/all.length*100)}%"></div></div>
+    ${all.filter(a=>!a.long).map(row).join('')}
+    <h3 class="bdg-h">長期成就</h3><p class="text-muted" style="font-size:12px;margin:0 0 4px">要花好幾個月慢慢累積的目標。</p>
+    ${all.filter(a=>a.long).map(row).join('')}`;
 }
 
 // ── image ─────────────────────────────────────────────────────
