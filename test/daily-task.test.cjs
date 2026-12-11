@@ -90,3 +90,35 @@ test('the app imports the current stamped module and index.html pins the current
   assert.equal(stampApp(staleApp), app);
   assert.equal(stamp(html), html);
 });
+
+test('reviews: overdue words come back oldest first, so words over the cap are not dropped', async () => {
+  const { pickReviewWords } = await task;
+  const today = '2027-01-10';
+  const e = (id, nextDate, level) => ({ id, nextDate, level });
+  const entries = [
+    e('today-high', today, 4), e('today-low', today, 0),
+    e('late-3', '2027-01-07', 4), e('late-1', '2027-01-09', 2),
+    e('future', '2027-01-11', 1), e('no-date', '', 0), null,
+  ];
+  assert.deepEqual(pickReviewWords(entries, today, 3).map(x => x.id), ['late-3', 'late-1', 'today-low']);
+  assert.deepEqual(pickReviewWords(entries, today, 20).map(x => x.id), ['late-3', 'late-1', 'today-low', 'today-high']);
+  // 不限（0）：今天到期全收，逾期最多再加 overdueCap 個
+  assert.deepEqual(pickReviewWords(entries, today, 0, 1).map(x => x.id), ['late-3', 'today-low', 'today-high']);
+  assert.deepEqual(pickReviewWords([], today, 20), []);
+});
+
+test('reviews: a word squeezed out today is first in line tomorrow', async () => {
+  const { pickReviewWords, dayShift } = await task;
+  const day1 = '2027-01-10', day2 = dayShift(day1, 1);
+  // 25 words due on day 1 with a cap of 20: the five highest levels miss day 1
+  const entries = Array.from({ length: 25 }, (_, i) => ({ id: 'w' + i, nextDate: day1, level: i < 20 ? 0 : 4 }));
+  const first = pickReviewWords(entries, day1, 20).map(x => x.id);
+  assert.equal(first.length, 20);
+  assert.ok(!first.includes('w24'));
+  // Day 2: the 20 reviewed words moved forward; 10 new reviews are due on day 2
+  const left = entries.filter(x => !first.includes(x.id));
+  const fresh = Array.from({ length: 10 }, (_, i) => ({ id: 'n' + i, nextDate: day2, level: 0 }));
+  const second = pickReviewWords([...left, ...fresh], day2, 20).map(x => x.id);
+  assert.deepEqual(second.slice(0, 5), ['w20', 'w21', 'w22', 'w23', 'w24']);
+  assert.equal(second.length, 15);
+});

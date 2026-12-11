@@ -136,7 +136,16 @@ function allowed(op, col, id, nw, old, constraints=[]) {
         && ids.every(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id))
         && JSON.stringify(ids)===JSON.stringify(source.wrongWords)));
   }
-  if (col === 'vm_notifications') return op === 'create' ? (isVm && nw.studentId === me) : isAdmin;
+  if (col === 'vm_notifications') {
+    if (op !== 'create') return isAdmin;
+    const acct = g('vm_accounts', me) || {}, keys = ['type','studentId','studentName','classId','className','learnedCount','createdAt','read'];
+    return isVm && only(nw, keys) && keys.every(k => k in nw) && nw.type === 'course_completed' && nw.studentId === me
+      && [acct.name ?? '', me].includes(nw.studentName)
+      && typeof nw.classId === 'string' && (acct.classes || []).includes(nw.classId) && id === me + '_' + nw.classId + '_coursedone'
+      && typeof nw.className === 'string' && nw.className.length <= 40 && !/[<>&"']/.test(nw.className)
+      && Number.isInteger(nw.learnedCount) && nw.learnedCount >= 0 && nw.learnedCount <= 100000
+      && Number.isInteger(nw.createdAt) && nw.read === false;
+  }
   return false;
 }
 const guard = (db, op, col, id, nw, old, constraints) => { if (db.name === '[DEFAULT]' && !allowed(op, col, id, nw, old, constraints)) throw denied(op, col, id); };

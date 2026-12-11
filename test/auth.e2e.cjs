@@ -39,6 +39,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
           {title:'第一段',rows:[{en:'meadow',zh:'草地',source:'第 1 題'}]},
           {title:'第二段',rows:[{en:'lantern',zh:'燈籠',source:'第 2 題'}]}
         ];
+        if(file.name==='conflicts.pdf')return [{title:'Unit 5',rows:[
+          {en:'spring',zh:'春天',source:'題 A'},{en:'spring',zh:'彈簧',source:'題 B'},{en:'word0',zh:'別的意思',source:'題 C'},
+          {en:'woman / women',zh:'女人',source:'題 D'},{en:'color/colour',zh:'顏色',source:'題 E'},{en:'river',zh:'河流',source:'題 F'}]}];
         if(file.name==='held-save.pdf')return [{title:'先前的課次',rows:[{en:'harbor',zh:'港口',source:'第 1 題'}]}];
         return [{title:'Unit 1',rows:[{en:'orchard',zh:'果園',source:'第 1 題'},{en:'orchard',zh:'果園',source:'第 2 題'},{en:'kid / child',zh:'小孩',source:'第 3 題'}]}];
       }`});
@@ -215,6 +218,46 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const imported=Object.values((await S()).vm_bundles.w_c1.words).map(w=>w.en);
       for(const word of ['harbor','lantern']) assert.equal(imported.filter(en=>en===word).length,1);
       assert.ok(!imported.includes('meadow'));
+
+      // 意思衝突要逐筆列出並說明；斜線多答案由老師選拆分或接受兩種拼法；都不覆蓋原資料。
+      await chooseFile('conflicts.pdf');
+      await page.getByText(/conflicts\.pdf：已辨識 1 段/).waitFor();
+      await course.selectOption('c1');
+      const row=name=>page.locator('#vm-file-rows fieldset').filter({has:page.locator('legend',{hasText:name})});
+      await page.getByRole('button',{name:'只看待核對（5）'}).click();
+      assert.equal(await rows.count(),5);
+      assert.match(await row('題 A').innerText(),/意思不同（春天／彈簧）/);
+      assert.match(await row('題 C').innerText(),/課程裡已有「word0＝字0」/);
+      assert.ok(await row('題 C').getByRole('checkbox').isEnabled(),'衝突的字可以取消勾選');
+      assert.ok(await row('題 D').getByRole('checkbox').isDisabled(),'多答案要先選處理方式');
+      await checkViewport();
+      await captureUI('import-conflicts-390');
+      await row('題 D').getByRole('button',{name:'拆成 2 筆（例如單數、複數）'}).click();
+      await page.getByText(/已拆成多筆/).waitFor();
+      for(const part of ['題 D · 拆分 1/2','題 D · 拆分 2/2']){
+        const r=row(part);
+        assert.ok(!await r.getByRole('checkbox').isChecked(),'拆開後仍須明確勾選');
+        await r.getByRole('checkbox').check();
+      }
+      assert.equal(await row('題 D · 拆分 2/2').getByLabel('英文').inputValue(),'women');
+      await row('題 E').getByRole('button',{name:'同一題接受這 2 種拼法'}).click();
+      assert.equal(await row('題 E').getByLabel('英文').inputValue(),'color / colour');
+      await row('題 E').getByRole('checkbox').check();
+      await row('題 A').getByLabel('中文').fill('春天；彈簧');
+      await row('題 B').getByRole('checkbox').uncheck();
+      await row('題 A').getByRole('checkbox').check();
+      await row('題 C').getByRole('checkbox').uncheck();
+      await page.locator('#vm-file-ack').focus();
+      await page.getByRole('button',{name:'只看待核對（0）'}).waitFor();
+      await page.check('#vm-file-ack');
+      await commit.click();
+      await page.getByText('已新增 5 筆，略過重複 0 筆、意思衝突 0 筆。',{exact:true}).waitFor();
+      const words=Object.values((await S()).vm_bundles.w_c1.words);
+      const zhOf=en=>words.filter(w=>w.en===en).map(w=>w.zh);
+      assert.deepEqual(zhOf('word0'),['字0']);
+      assert.deepEqual(zhOf('spring'),['春天；彈簧']);
+      assert.deepEqual(zhOf('color / colour'),['顏色']);
+      assert.deepEqual([zhOf('woman'),zhOf('women'),zhOf('river')],[['女人'],['女人'],['河流']]);
     }
     await page.setViewportSize({width:420,height:900});
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
@@ -237,6 +280,27 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await go('accounts');
     assert.equal(await page.locator('button:has-text("開始匯入")').count(), 0);
     assert.ok(!(await page.content()).includes('english-vocabu'));
+  });
+  await step('主管通知：學生寫入的內容只當文字顯示，不會執行', async () => {
+    await page.evaluate(() => {
+      const s = window.__FAKE.stores['[DEFAULT]'];
+      s.vm_notifications = { 'bhcs09999_國中-國一_coursedone': { type:'course_completed', studentId:'bhcs09999',
+        studentName:'<img src=x data-xss="1" onerror="window.__xss=1">', className:'<b data-xss="2">國中</b>',
+        classId:'國中-國一', learnedCount:'<i data-xss="3">9</i>', createdAt:Date.now(), read:false },
+        legacy_other: { type:'custom', studentId:'bhcs09999', message:'<img src=x data-xss="4" onerror="window.__xss=4">', createdAt:1, read:false } };
+    });
+    await go('today'); await go('accounts');
+    const box = page.locator('#admin-notifications');
+    await box.getByText('通知（2）').waitFor();
+    assert.equal(await box.locator('[data-xss]').count(), 0);
+    assert.match(await box.innerText(), /<img src=x data-xss="1"/);
+    assert.match(await box.innerText(), /共 0 字/);
+    assert.equal(await page.evaluate(() => window.__xss), undefined);
+    await box.getByRole('button', { name: '標為已讀', exact: true }).first().click();
+    await box.getByText('通知（1）').waitFor();
+    await box.getByRole('button', { name: '標為已讀', exact: true }).first().click();
+    await page.waitForFunction(() => !document.getElementById('admin-notifications').textContent.trim());
+    assert.ok(Object.values((await S()).vm_notifications).every(n => n.read === true));
   });
   await step('建立學生帳號：太短的密碼被擋', async () => {
     await page.waitForSelector('#new-stu-name');

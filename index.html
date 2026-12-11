@@ -8,7 +8,7 @@
 <title>VocabMaster</title>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
 <link rel="stylesheet" href="styles.css?v=8e4b02a811">
-<script type="module" src="app.js?v=2461df9653"></script>
+<script type="module" src="app.js?v=b86790a222"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -589,7 +589,7 @@
         <option value="50">最多 50 個</option>
         <option value="0">不限制（不建議）</option>
       </select>
-      <div class="text-muted mb12" style="font-size:12px">複習字超過上限時，優先複習「最久沒複習、最快遺忘」的字，其餘順延。逾期超過 7 天仍排不進的字會自動分散到後續幾天，避免單日暴增到上百個。<b>建議設 20</b>。</div>
+      <div class="text-muted mb12" style="font-size:12px">複習字超過上限時，最早到期的先複習，排不下的隔天排在最前面，不會被跳過。選「不限制」時，逾期的字一天最多補 20 個，避免單日暴增到上百個。<b>建議設 20</b>。</div>
       </div><div><label for="setting-start-date">課程起始日期</label>
       <input type="date" id="setting-start-date" class="mb8"/></div></div>
       <div id="settings-day-info" class="notice notice-i" style="font-size:12px;margin-bottom:12px"></div>

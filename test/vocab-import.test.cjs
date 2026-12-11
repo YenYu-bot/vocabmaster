@@ -34,3 +34,32 @@ test('import plan rejects invalid/uncertain rows and never overwrites an existin
     {en:'van',zh:'<不允許>'}], [{en:'apple',zh:'蘋果'}]);
   assert.deepEqual(r,{added:[{en:'TAXI',zh:'計程車'}],duplicates:2,conflicts:2,invalid:3});
 });
+
+test('conflicting meanings are listed row by row, the same way the import plan blocks them',async()=>{
+  const {conflictNotes,planRows}=await f;
+  const spring1={en:'spring',zh:'春天',selected:true}, spring2={en:'Spring',zh:'彈簧',selected:true};
+  const apple={en:'apple',zh:'蘋果果',selected:true}, pear={en:'pear',zh:'梨',selected:true}, off={en:'kite',zh:'鳥',selected:false};
+  const existing=[{en:'apple',zh:'蘋果'},{en:'kite',zh:'風箏'}];
+  const rows=[spring1,spring2,apple,pear,off];
+  const notes=conflictNotes(rows,existing);
+  assert.deepEqual([...notes.keys()],[apple,spring1,spring2]);
+  assert.deepEqual(notes.get(spring1),{kind:'file',meanings:['春天','彈簧']});
+  assert.deepEqual(notes.get(apple),{kind:'existing',zh:'蘋果'});
+  // 計數和逐筆清單一致：三筆衝突、只新增 pear；取消勾選其中一個 spring 後另一個就能新增
+  assert.equal(planRows(rows.filter(r=>r.selected),existing).conflicts,notes.size);
+  spring2.selected=false;
+  assert.ok(!conflictNotes(rows,existing).has(spring1));
+  assert.deepEqual(planRows(rows.filter(r=>r.selected),existing).added.map(r=>r.en),['spring','pear']);
+});
+
+test('slash answers wait for the teacher to choose split or accept both spellings',async()=>{
+  const {quality,splitRow,variantAnswer,planRows}=await f;
+  assert.match(quality({en:'woman / women',zh:'女人'}),/有 2 個英文答案/);
+  assert.equal(quality({en:'color/colour',zh:'顏色',multi:'variants'}),'');
+  assert.equal(quality({en:'color / ',zh:'顏色',multi:'variants'}),'字形或配對需確認');
+  assert.equal(variantAnswer('color/ colour'),'color / colour');
+  const parts=splitRow({en:'woman / women',zh:'女人',source:'第 3 題',selected:true});
+  assert.deepEqual(parts.map(r=>[r.en,r.zh,r.source,r.selected]),[['woman','女人','第 3 題 · 拆分 1/2',false],['women','女人','第 3 題 · 拆分 2/2',false]]);
+  assert.deepEqual(planRows([{en:'color / colour',zh:'顏色',multi:'variants'},{en:'woman / women',zh:'女人'}],[]),
+    {added:[{en:'color / colour',zh:'顏色'}],duplicates:0,conflicts:0,invalid:1});
+});
