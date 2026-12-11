@@ -529,6 +529,49 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await step('登出回到登入頁', async () => { await page.evaluate(() => window.logout()); await waitScreen('s-login'); });
 
+  await step('老師登入只讀本班單字包，切班才讀新班，切回用快取', async () => {
+    const state = await page.evaluate(() => {
+      const db=window.__FAKE.stores['[DEFAULT]'], books=db.vm_bundles, first='國中-國一', second='國中-國二';
+      const old={index:structuredClone(books._index),courses:structuredClone(books.courses),assigned:db.vm_accounts.bhcst0002.assignedClasses,secondClass:db.vm_classes[second]||null,last:localStorage.getItem('vm_admin_class')};
+      localStorage.setItem('vm_admin_class',first);
+      db.vm_accounts.bhcst0002.assignedClasses=[first,second];
+      db.vm_classes[second]={level:'國中',grade:'國二'};
+      const ids=Array.from({length:9},(_,i)=>'readScope'+i);
+      const ver=books._index.c+10000;
+      books._index.c=books.courses.ver=ver;
+      ids.forEach((id,i)=>{
+        const classIds=i===0?[first]:i===1?[first,second]:i<6?[second]:[];
+        books.courses.items[id]={name:'Read Scope '+i,classId:first,classIds};
+        books._index.w[id]=ver;
+        books['w_'+id]={cid:id,ver,words:{['word'+i]:{cid:id,en:'scopeword'+i,zh:'合成'}}};
+      });
+      window.__FAKE.gets.length=0;
+      return {old,ids,first,second};
+    });
+    const read=()=>page.evaluate(()=>window.__FAKE.gets.filter(x=>x.startsWith('vm_bundles/w_readScope')).map(x=>x.split('_').at(-1)).sort());
+    const reset=()=>page.evaluate(()=>{window.__FAKE.gets.length=0;});
+    await login('bhcst0002','teachpw');await waitScreen('s-admin');
+    await page.waitForFunction(()=>document.getElementById('at-class-label').textContent.trim()==='國中 國一');
+    const cold=await read();
+    console.log('    teacher scope cold fixture: '+cold.length+' word bundles');
+    assert.deepEqual(cold,state.ids.slice(0,2));
+    await reset();
+    await page.evaluate(cid=>window.setAdminClass(cid),state.second);
+    assert.deepEqual(await read(),state.ids.slice(2,6),'跨班共用教材不重讀');
+    await reset();
+    await page.evaluate(cid=>window.setAdminClass(cid),state.first);
+    assert.deepEqual(await read(),[]);
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({old,ids,second})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], books=db.vm_bundles;
+      db.vm_accounts.bhcst0002.assignedClasses=old.assigned;
+      if(old.secondClass)db.vm_classes[second]=old.secondClass;else delete db.vm_classes[second];
+      books._index=old.index;books.courses=old.courses;
+      ids.forEach(id=>delete books['w_'+id]);
+      if(old.last==null)localStorage.removeItem('vm_admin_class');else localStorage.setItem('vm_admin_class',old.last);
+    },state);
+  });
+
   const W = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_c1.words);
   const tk = sel => page.locator('#s-task ' + sel);
   // 回答目前這一題。right=false 時故意答錯

@@ -198,11 +198,18 @@ async function bundledCourses() {
   const m = await loadCourses();
   return [...m.entries()].map(([id, c]) => ({ ...c, id }));
 }
-async function bundledWords() {
-  const cids = await loadWords(), out = [];
+async function bundledWordsForClass(cid) {
+  const idx = await bundleIndex(), courses = await loadCourses();
+  const cids = [...courses].filter(([, c]) => courseInClass(c, cid)).map(([id]) => id);
+  await Promise.all(cids.map(id => loadWordBundle(id, idx)));
+  return wordsFromBundles(cids);
+}
+function wordsFromBundles(cids) {
+  const out = [];
   for (const cid of cids) for (const [id, w] of B.words[cid] || []) out.push({ ...w, id });
   return out;
 }
+async function bundledWords() { return wordsFromBundles(await loadWords()); }
 // 寫入：把同一瞬間的多筆改動合併成每份文件一次寫入（匯入一批單字、拖曳排序都會一次送出
 // 幾十到幾百筆）。data 為 null 表示刪除。回傳的 Promise 在寫入完成、記憶體也更新後才結束。
 async function bundleWrite(col, id, data) {
@@ -736,7 +743,7 @@ async function enterApp(user) {
       document.getElementById('admin-name').textContent = CU.name + ' (' + CU.id + ')';
       document.getElementById('admin-role-tag').textContent = isSA ? '主管' : '老師';
       document.getElementById('admin-role-tag').className = isSA ? 'tag tag-a' : 'tag tag-b';
-      await loadAllForAdmin();
+      await loadAllForAdmin({preloadWords:isSA});
       showScreen('s-admin');
       document.getElementById('admin-sub').textContent = isSA ? '主管・可管理所有班級' : '老師';
       // 進來先選好班級：上次看的那一班，沒有就第一個
@@ -988,8 +995,9 @@ function classCoursesWords(cs, ws, cid) {
 }
 async function loadAllForClass(cid, initializeSettings=true) {
   const planDay=todayStr();
+  const teacher=CU?.role==='admin'&&!isSuper();
   const [cs, ws, settingsDoc, planDoc] = await Promise.all([
-    getAll('courses'), getAll('words'),
+    getAll('courses'), teacher ? bundledWordsForClass(cid) : getAll('words'),
     getOne('class_settings', cid),
     getOne('daily_plan', cid + '_' + planDay)
   ]);
@@ -1019,9 +1027,10 @@ async function fixRankNames(){
   try{localStorage.setItem(RANK_NAMES_KEY,'1');}catch{}
   return jobs.length;
 }
-async function loadAllForAdmin() {
+async function loadAllForAdmin({preloadWords=true}={}) {
   if(isSuper()){ let done=false; try{done=localStorage.getItem(RANK_NAMES_KEY)==='1';}catch{} if(!done) fixRankNames().catch(()=>{}); }
-  const [cs, ws, customClassDocs] = await Promise.all([getAll('courses'), getAll('words'), getAll('custom_classes')]);
+  // 老師登入會接著選班，再讀該班教材；主管及需全庫的維護流程照舊。
+  const [cs, ws, customClassDocs] = await Promise.all([getAll('courses'), preloadWords ? getAll('words') : [], getAll('custom_classes')]);
   CUSTOM_CLASSES = customClassDocs;
   applyCustomClasses();
   // merge custom classes into ALL_CLASSES
