@@ -319,6 +319,15 @@ body:has(#s-admin.active.teacher-today-active){background:#f6f3ed}
 .tw-wrong-list li{border-top:1px solid var(--tw-rule);padding:.55rem 0 .55rem .15rem}
 .tw-wrong-list li>b{display:inline-block;margin-left:.65rem;font-variant-numeric:tabular-nums;color:var(--tw-blue)}
 .tw-wrong-list small{margin-left:.55rem;color:var(--tw-dim)}
+.tw-wrong-actions{display:flex;flex-wrap:wrap;gap:8px}
+#teacher-today-detail{overflow:auto}
+.tw-recent{border-top:1px solid var(--tw-rule);padding-top:8px;margin-bottom:12px}
+.tw-recent h3{font-size:1rem;margin:10px 0 6px}.tw-recent p{margin:.3rem 0}.tw-recent .tw-meta{color:var(--tw-dim);font-size:.88rem}
+.tw-week{list-style:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:0;margin:0 0 6px}
+.tw-day{border-radius:9px;padding:5px 2px;text-align:center;font-size:.78rem;background:#f1efea;color:var(--tw-dim)}
+.tw-day span,.tw-day b{display:block}.tw-day b{font-size:.8rem}
+.tw-day.done{background:var(--tw-green);color:#265436}.tw-day.part{background:var(--tw-warm);color:#69451f}.tw-day.none{background:var(--tw-pale);color:var(--tw-blue)}
+.tw-missed{color:#8a3a1f!important;font-weight:750}
 @media(max-width:700px){#app:has(#s-admin.active.teacher-today-active){padding-inline:14px}.tw-heading{padding:9px 0 14px}.tw-grid{grid-template-columns:1fr;gap:11px}.tw-panel,.tw-cover{padding:13px}.tw-class-list{display:flex;flex-wrap:wrap}.tw-classes p{margin-top:4px}.tw-content{gap:10px}}
 @media(max-width:425px){.tw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tw button.tw-row{grid-template-columns:30px minmax(0,1fr);column-gap:6px}.tw-row .tw-tag{grid-column:2;justify-self:start}.tw-avatar{width:29px;height:29px;grid-row:span 2}.tw-filters button{font-size:.9rem;padding-inline:8px}}
 
