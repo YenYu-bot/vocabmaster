@@ -1,6 +1,8 @@
 import {quality,planRows,conflictNotes,splitRow,variantAnswer,tidy} from './vocab-import.js?v=8f8c4c85fd';
 import {readVocabularyFile} from './vocab-file-readers.js?v=2ce22ae7b2';
 
+const MAX_PREVIEW_ROWS=300;
+
 export function bindVocabularyImport(panel, getExisting, save){
   const $=id=>panel.querySelector('#vm-file-'+id);
   const input=$('input'), status=$('status'), preview=$('preview'), lessons=$('lesson'), course=$('course'),
@@ -8,6 +10,8 @@ export function bindVocabularyImport(panel, getExisting, save){
   const all=$('all'), issues=$('issues'), empty=$('empty'), next=$('next'), result=$('result');
   const help=$('course-help'), createToggle=$('create-toggle'), createForm=$('create'), createName=$('course-name'),
     createButton=$('create-button'), createStatus=$('create-status');
+  const addWord=$('add-word'), addHelp=$('add-help');
+  const addHint=addHelp.textContent;
   let destination={}, showCreate=false;
   let session=0, groups=[], active=null, busy=false, available=[], onlyIssues=false;
   let reviewRows=[], conflicts=new Map();
@@ -53,6 +57,10 @@ export function bindVocabularyImport(panel, getExisting, save){
     createForm.hidden=!canCreate||(destination.prep?!showCreate:!!available.length);
     createButton.textContent=destination.prep?'建立未指派課程':'在本班新增課程';
     course.disabled=busy||!available.length;
+    const atLimit=(active?.rows.length||0)>=MAX_PREVIEW_ROWS;
+    addWord.disabled=busy||!active||atLimit;
+    addHelp.textContent=atLimit?'這一段已達 '+MAX_PREVIEW_ROWS+' 筆。其餘單字可用下方「手動貼上單字」補入。':addHint;
+    for(const btn of list.querySelectorAll('[data-remove-manual]'))btn.disabled=busy;
     createName.disabled=createButton.disabled=busy;
     help.textContent=destination.loading?'正在讀取新班級的課程，請稍候。'
       :selected?.unassigned?'這是未指派課程。備課完成後，到「教材 → 課程」指派班級。'
@@ -73,6 +81,17 @@ export function bindVocabularyImport(panel, getExisting, save){
       :!ack.checked?'核對完成後，勾選下方確認欄再匯入。'
       :'將新增 '+tally.added.length+' 筆到「'+(available.find(c=>c.id===current)?.name||current)+'」。已存在的單字不會覆蓋。'+(selected?.unassigned?' 本次只匯入，不會指派班級。':'');
   }
+  function updateLessonLabel(){
+    const label=lessons.selectedOptions[0];
+    if(label&&active)label.textContent=active.title+'（'+active.rows.length+' 筆）';
+  }
+  addWord.onclick=()=>{
+    if(addWord.disabled||!active||busy||active.rows.length>=MAX_PREVIEW_ROWS)return;
+    active.rows.unshift({en:'',zh:'',source:'手動補入',manual:true,selected:false});
+    updateLessonLabel();
+    render();
+    list.querySelector('[data-manual-row] input[type="text"]')?.focus();
+  };
   function render(){
     active=groups[Number(lessons.value)]||null;
     list.replaceChildren();reviewRows=[];onlyIssues=false;ack.checked=false;result.textContent='';
@@ -84,6 +103,7 @@ export function bindVocabularyImport(panel, getExisting, save){
     for(const [i,row] of active.rows.entries()){
       const el=add(list,'fieldset','');
       el.className='vm-import-row';
+      if(row.manual)el.dataset.manualRow='';
       const sample=add(el,'legend',row.source);
       sample.className='text-sm text-muted';
       const include=document.createElement('input');
@@ -104,6 +124,20 @@ export function bindVocabularyImport(panel, getExisting, save){
         });
       }
       const warning=add(el,'p','');warning.className='text-sm';
+      if(row.manual){
+        const remove=add(el,'button','移除此筆預覽');
+        remove.type='button';remove.className='btn btn-sm';remove.dataset.removeManual='';
+        remove.title='只移除預覽，不刪除已匯入的單字';
+        remove.onclick=()=>{
+          if(busy||!active)return;
+          const at=active.rows.indexOf(row);
+          if(at<0)return;
+          active.rows.splice(at,1);
+          updateLessonLabel();
+          render();
+          addWord.focus();
+        };
+      }
       let verify;
       if(row.note){
         verify=add(el,'button','已和原檔核對這筆');
@@ -120,8 +154,7 @@ export function bindVocabularyImport(panel, getExisting, save){
         const at=active.rows.indexOf(row);
         if(at<0)return;
         active.rows.splice(at,1,...splitRow(row));
-        const label=lessons.selectedOptions[0];
-        if(label)label.textContent=active.title+'（'+active.rows.length+' 筆）';
+        updateLessonLabel();
         ack.checked=false;
         render();
         msg('已拆成多筆，顯示全部單字。中文相同時可加註（例如單數、複數），核對後再勾選。');
@@ -148,7 +181,7 @@ export function bindVocabularyImport(panel, getExisting, save){
         if(paint){updateFilter();update();}
       }
       function paintWarning(){
-        const issue=quality(row)||conflictText(row);
+        const issue=row.manual&&(!row.en||!row.zh)?'請填上英文和中文':quality(row)||conflictText(row);
         el.classList.toggle('vm-import-needs-review',!!issue);
         warning.textContent=issue?'待核對：'+issue:'';
         warning.hidden=!issue;
@@ -220,7 +253,7 @@ export function bindVocabularyImport(panel, getExisting, save){
     try{
       const parsed=await readVocabularyFile(file);
       if(token!==session)return;
-      if(!parsed.length||parsed.some(g=>g.rows.length>300))throw new Error('沒有可預覽的內容，或單段超過 300 筆。');
+      if(!parsed.length||parsed.some(g=>g.rows.length>MAX_PREVIEW_ROWS))throw new Error('沒有可預覽的內容，或單段超過 300 筆。');
       groups=parsed.map(g=>({...g,rows:g.rows.map(r=>({...r,selected:!quality(r)}))}));
       groups.forEach((x,i)=>option(lessons,String(i),x.title+'（'+x.rows.length+' 筆）'));
       preview.hidden=false;msg(file.name+'：已辨識 '+groups.length+' 段。請逐段選課程並核對。');

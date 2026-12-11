@@ -1,4 +1,4 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=801af78f62';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";

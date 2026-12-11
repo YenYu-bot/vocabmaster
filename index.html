@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <link rel="stylesheet" href="styles.css?v=708a4113fb">
-<script type="module" src="app.js?v=f97bc96527"></script>
+<script type="module" src="app.js?v=bcd298299e"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -438,6 +438,10 @@
           <div class="vm-import-filters" role="group" aria-label="篩選預覽單字">
             <button type="button" class="btn" id="vm-file-all" aria-pressed="true" aria-controls="vm-file-rows">全部單字</button>
             <button type="button" class="btn" id="vm-file-issues" aria-pressed="false" aria-controls="vm-file-rows">只看待核對</button>
+          </div>
+          <div class="vm-import-filters">
+            <button type="button" class="btn btn-sm" id="vm-file-add-word" aria-describedby="vm-file-add-help" aria-controls="vm-file-rows">補一筆單字</button>
+            <p id="vm-file-add-help" class="text-sm text-muted">原檔有漏抓的單字？補上中英文後，勾選「匯入這筆」，就能和這一段一起匯入。</p>
           </div>
           <p id="vm-file-empty" class="text-sm" hidden>這一段沒有待核對的單字。</p>
           <div id="vm-file-rows"></div>
