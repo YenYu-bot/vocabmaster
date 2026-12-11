@@ -1953,6 +1953,50 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     s = await S(); assert.ok(!(tmp in s.vm_bundles._index.w)); assert.ok(!s.vm_bundles['w_' + tmp]); assert.ok(s.vm_bundles.courses.items.c1);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
+  await step('刪課程：別班在用只能從自己班移除；刪前備份可還原；各班自己排順序', async () => {
+    await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcst0002.assignedClasses=['國中-國一'];});
+    await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
+    const denied0 = await page.evaluate(() => window.__FAKE.denied.length);
+    await page.evaluate(async () => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cShared', { name: '共用課', classIds: ['國中-國一', '國中-國二'], classId: '國中-國一', createdAt: 20 }),
+        t.setCourse('cMine', { name: '本班課', classIds: ['國中-國一'], classId: '國中-國一', createdAt: 21 }),
+        t.setWord('wm1', { cid: 'cMine', en: 'mango', zh: '芒果', pos: 'n.', createdAt: 1 })]);
+      await t.reloadAdmin();
+    });
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    const rowIds = () => page.evaluate(() => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id));
+    await page.waitForFunction(() => document.querySelectorAll('#admin-course-list .course-row').length === 3);
+    assert.deepEqual(await rowIds(), ['c1', 'cShared', 'cMine']);
+    assert.ok(await page.getByRole('button', { name: 'Unit 1 往上移' }).isDisabled());
+    assert.match(await page.locator('.course-row[data-id="cShared"] .course-actions').innerText(), /2 個班在用/);
+    await page.getByRole('button', { name: '本班課 往上移' }).click();
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cMine.classOrder?.['國中-國一'] === 1);
+    let s = await S(); const items = s.vm_bundles.courses.items;
+    assert.deepEqual([items.c1.classOrder, items.cMine.classOrder, items.cShared.classOrder], [{ '國中-國一': 0 }, { '國中-國一': 1 }, { '國中-國一': 2 }]);
+    assert.equal(items.c1.sortOrder, undefined, '不再改全校共用的 sortOrder');
+    await page.waitForFunction(() => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id).join() === 'c1,cMine,cShared');
+    // 別班也在用：只從自己班移除，課程和別班不動
+    await page.evaluate(() => window.deleteCourse('cShared'));
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cShared?.classIds?.join() === '國中-國二');
+    s = await S(); assert.ok(!s.vm_bundles.trash_cShared); assert.equal(s.vm_bundles.courses.items.cShared.name, '共用課');
+    // 只在自己班用：先備份再刪
+    await page.evaluate(() => window.deleteCourse('cMine'));
+    await page.waitForFunction(() => !('cMine' in window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items));
+    s = await S();
+    assert.equal(s.vm_bundles.trash_cMine.words.wm1.en, 'mango'); assert.deepEqual(s.vm_bundles.trash_cMine.course.classIds, ['國中-國一']);
+    assert.equal(s.vm_bundles.trash.items.cMine.n, 1); assert.ok(!s.vm_bundles.w_cMine);
+    await page.waitForFunction(() => document.getElementById('course-trash')?.textContent.includes('本班課'));
+    await page.click('#course-trash summary'); await page.click('#course-trash button:has-text("還原")');
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cMine && window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_cMine?.words?.wm1);
+    s = await S();
+    assert.deepEqual(s.vm_bundles.courses.items.cMine.classIds, ['國中-國一']); assert.equal(s.vm_bundles.w_cMine.words.wm1.zh, '芒果');
+    assert.ok(!s.vm_bundles.trash_cMine && !('cMine' in s.vm_bundles.trash.items));
+    await page.waitForFunction(() => !document.getElementById('course-trash') && document.querySelectorAll('#admin-course-list .course-row').length === 2);
+    assert.deepEqual(await page.evaluate(n => window.__FAKE.denied.slice(n), denied0), []);
+    await page.evaluate(async () => { await Promise.all([window.__vmTest.delCourse('cMine'), window.__vmTest.delCourse('cShared')]); });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
     const scoreBeforeReset = String((await S()).vm_users.bhcs00001.score);
     await login('admin', 'adminpw'); await waitScreen('s-admin');
