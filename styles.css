@@ -578,6 +578,24 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
   .vm-import-fields :is(input,select) { min-height:44px; font-size:16px; }
 }
 
+/* 重設密碼視窗沿用新增學生的選項樣式 */
+.vm-reset-pw .roster-password-options{padding:0;margin:0 0 12px;border:0;min-width:0}
+.vm-reset-pw .roster-password-options legend{font-size:.9rem;font-weight:700;margin-bottom:5px}
+.vm-reset-pw .roster-password-option{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 5px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;color:var(--text);cursor:pointer}
+.vm-reset-pw .roster-password-option input[type=radio]{width:18px;height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:var(--brand)}
+/* 登入單：只在列印時出現，一人一張 */
+#print-slips{display:none}
+@media print{
+  body.printing-slips>*:not(#print-slips){display:none!important}
+  body.printing-slips #print-slips{display:block;color:#000;background:#fff}
+  .login-slip{break-inside:avoid;page-break-inside:avoid;border:1px dashed #000;border-radius:6px;padding:12px 16px;margin:0 0 14px;font-size:13pt}
+  .login-slip-title{font-weight:700;font-size:14pt;margin-bottom:6px}
+  .login-slip table{border-collapse:collapse;margin-bottom:6px}
+  .login-slip th{text-align:left;font-weight:400;padding:2px 14px 2px 0}
+  .login-slip td{font-weight:700}
+  .login-slip-pass{font-family:ui-monospace,Menlo,monospace;letter-spacing:.06em}
+  .login-slip p{margin:4px 0;font-size:11pt}
+}
 /* 單字排序：每列右邊的上下按鈕 */
 .ws-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);background:#fff}
 .ws-item .btn{min-width:40px;min-height:40px;padding:0;font-size:16px}.ws-item .btn:disabled{opacity:.35}

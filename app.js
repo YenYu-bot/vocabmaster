@@ -561,7 +561,7 @@ async function resolveAccount(user) {
     if (!link.exists()) return null;                             // 帳號已被刪除或重設密碼（舊登入失效）
     const acct = await getOne('accounts', link.data().accountId);
     if (!acct || acct.role !== 'student') return null;
-    return { id: acct.id, role: 'student', name: acct.name || acct.id, classes: acct.classes || [], uid: user.uid };
+    return { id: acct.id, role: 'student', name: acct.name || acct.id, classes: acct.classes || [], uid: user.uid, mustChangePassword: acct.mustChangePassword === true };
   }
   // 老師：teachers/{uid} 存在才算（非職員讀這份文件會被規則擋下）
   const t = await getDoc(doc(db, 'teachers', user.uid)).catch(() => null);
@@ -591,6 +591,14 @@ async function enterApp(user) {
     clearRankCache();
     clearTeacherClassRead();
     CU = account;
+    // 共用密碼或被重設的密碼：先換一組自己的才能進去
+    if (CU.role === 'student' && CU.mustChangePassword && !(await forcePasswordChange())) {
+      CU = null;
+      await signOut(auth).catch(() => {});
+      showScreen('s-login');
+      err.style.display = 'none';
+      return;
+    }
     if (CU.role === 'student') {
       CU_DATA = await getOne('users', CU.id);
       if (!CU_DATA) {
@@ -769,6 +777,68 @@ window.changeMyPassword = function() {
   };
   $('cp-old').focus();
 };
+// 第一次登入（老師給的是共用密碼或剛重設的密碼）：一定要換一組自己的密碼才能進入，不能按 Esc 關掉。
+// 剛登入通常不必再輸入舊密碼；如果 Firebase 要求重新驗證，才請學生再輸入一次老師給的密碼。
+function forcePasswordChange() {
+  return new Promise(resolve => {
+    const m = document.createElement('div');
+    m.className = 'vm-force-pw';
+    m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'fp-title');
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px';
+    m.innerHTML = `<div style="background:var(--surface,#fff);color:var(--text);border-radius:12px;padding:20px;width:100%;max-width:360px">
+      <h2 id="fp-title" class="bold mb8" style="font-size:17px;margin:0 0 8px">先換一組你自己的密碼</h2>
+      <p class="text-muted mb12" style="font-size:13px">老師給的是臨時密碼。換好之後，下次就用新密碼登入。</p>
+      <div id="fp-old-box" hidden><label for="fp-old">老師給的密碼</label><input id="fp-old" type="password" autocomplete="current-password" class="mb8"/></div>
+      <label for="fp-new">新密碼（至少 ${PASS_MIN} 碼）</label><input id="fp-new" type="password" autocomplete="new-password" class="mb8"/>
+      <label for="fp-new2">再輸入一次新密碼</label><input id="fp-new2" type="password" autocomplete="new-password" class="mb8"/>
+      <div id="fp-msg" role="alert" style="font-size:13px;min-height:18px;margin-bottom:8px;color:var(--danger)"></div>
+      <div class="flex gap8">
+        <button type="button" class="btn btn-p" style="flex:1" id="fp-save">換好了，進入</button>
+        <button type="button" class="btn" style="flex:1" id="fp-out">先登出</button>
+      </div>
+    </div>`;
+    document.body.appendChild(m);
+    const $ = id => m.querySelector('#' + id);
+    const say = t => { $('fp-msg').textContent = t; };
+    const done = ok => { m.remove(); resolve(ok); };
+    $('fp-out').onclick = () => done(false);
+    m.addEventListener('keydown', e => {
+      if (e.key === 'Escape') e.preventDefault();
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('fp-save').click(); }
+      if (e.key === 'Tab') {   // 焦點留在視窗裡
+        const f = [...m.querySelectorAll('input,button')].filter(x => !x.closest('[hidden]'));
+        const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+      }
+    });
+    $('fp-save').onclick = async () => {
+      const p1 = $('fp-new').value, p2 = $('fp-new2').value, needOld = !$('fp-old-box').hidden, oldPw = $('fp-old').value;
+      if (needOld && !oldPw) { say('請再輸入一次老師給的密碼'); $('fp-old').focus(); return; }
+      if (p1.length < PASS_MIN) { say(`新密碼至少 ${PASS_MIN} 碼`); $('fp-new').focus(); return; }
+      if (p1 !== p2) { say('兩次輸入的新密碼不一樣'); $('fp-new2').focus(); return; }
+      $('fp-save').disabled = true; say('');
+      const user = auth.currentUser;
+      try {
+        if (needOld) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, oldPw));
+        // 新密碼能直接驗證成功，就代表和老師給的一樣
+        const same = await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, p1)).then(() => true, () => false);
+        if (same) { say('新密碼不能和老師給的一樣'); $('fp-save').disabled = false; $('fp-new').focus(); return; }
+        await updatePassword(user, p1);
+      } catch (e) {
+        $('fp-save').disabled = false;
+        if (/requires-recent-login/.test(e?.code || '')) { $('fp-old-box').hidden = false; say('請再輸入一次老師給的密碼'); $('fp-old').focus(); return; }
+        say(/wrong-password|invalid-credential|invalid-login-credentials/.test(e?.code || '') ? '老師給的密碼不正確' : authErrMsg(e));
+        return;
+      }
+      // 密碼已經換好；標記清不掉也先讓學生進去，下次登入會再請他換一次
+      await updateOne('accounts', CU.id, { mustChangePassword: false }).catch(e => console.warn('清除改密碼標記失敗', e?.code || e));
+      CU.mustChangePassword = false;
+      done(true);
+    };
+    $('fp-new').focus();
+  });
+}
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
@@ -4090,6 +4160,15 @@ async function renderAccountList(){
     <button type="button" class="btn btn-p" style="width:100%" onclick="openAddStudents({pickClass:true})">新增學生</button>`;
   list.appendChild(form);
 
+  // 共用密碼和重設的密碼：學生第一次登入要不要先換密碼（主管設定，預設關閉）
+  const policy=document.createElement('div');policy.className='card mb12';policy.id='pw-policy';
+  policy.innerHTML=`<label class="flex gap8" style="align-items:flex-start;cursor:pointer"><input type="checkbox" id="pw-force" style="width:18px;height:18px;margin-top:2px;flex:none" onchange="setPasswordPolicy(this)" disabled/>
+    <span><span class="bold text-sm">共用密碼、重設的密碼：第一次登入要先換密碼</span><br>
+    <span class="text-muted" style="font-size:12px">打開後，用「全部同一組密碼」建立，或被重設密碼的學生，登入時要先換一組自己的密碼才能進去。需要先發布新版資料庫規則。</span></span></label>
+    <div id="pw-policy-msg" role="status" style="font-size:12px;min-height:16px;margin-top:4px"></div>`;
+  list.appendChild(policy);
+  passwordPolicy().then(on=>{ const cb=document.getElementById('pw-force'); if(cb){ cb.checked=on; cb.disabled=false; } });
+
   // student list（可以用姓名、學號或班級搜尋）
   const tableDiv=document.createElement('div');tableDiv.className='card';
   if(!students.length){tableDiv.innerHTML='<p class="text-muted text-sm" style="padding:8px">尚無學生帳號</p>';}
@@ -4114,7 +4193,7 @@ async function renderAccountList(){
       const classes=(s.classes||[]).map(cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?c.level+' '+c.grade:'?';}).join('、');
       row.dataset.acct=normName([s.id,s.name||'',classes,(s.classes||[]).join(' ')].join(' ')).toLowerCase();
       row.innerHTML=`<div style="flex:1">
-        <div class="flex gap8"><span class="bold text-sm">${esc(s.id)}</span><span class="text-muted text-sm">${esc(s.name||'（無名稱）')}</span></div>
+        <div class="flex gap8"><span class="bold text-sm">${esc(s.id)}</span><span class="text-muted text-sm">${esc(s.name||'（無名稱）')}</span>${s.mustChangePassword?'<span class="tag tag-b" style="font-size:11px">還沒換密碼</span>':''}</div>
         <div class="text-muted" style="font-size:12px">班級：${esc(classes||'未指派')}</div>
       </div>
       ${isSuperAdmin?`<button class="btn btn-sm" onclick="editAccountName('${s.id}')">改名</button>`:''}
@@ -4271,13 +4350,39 @@ window.saveAdminClasses=async function(id,btn){
 window.resetPassword=async function(id){
   const account=await getOne('accounts',id);
   if(!account||account.role!=='student'){uiAlert('找不到這個學生帳號');return;}
-  const pass=await uiPrompt(`替 ${id}（${account.name||''}）設定新密碼（至少 ${PASS_MIN} 碼）：`);
-  if(pass===null)return;
-  if(pass.length<PASS_MIN){uiAlert(`密碼至少 ${PASS_MIN} 碼`);return;}
-  try{
-    await provisionStudent(id,pass,{},account.uid);
-    uiAlert(`✓ ${id} 的密碼已重設，舊密碼和還開著的登入都已失效`);
-  }catch(e){uiAlert('重設失敗：'+authErrMsg(e));console.error(e);}
+  const m=modalShell(`<h2 class="bold mb8" style="font-size:16px;margin:0 0 8px">重設 ${esc(id)}（${esc(account.name||'')}）的密碼</h2>
+    <fieldset class="roster-password-options">
+      <legend>新密碼</legend>
+      <label class="roster-password-option"><input type="radio" name="reset-pw" value="random" checked/><span>產生一組隨機密碼</span></label>
+      <label class="roster-password-option"><input type="radio" name="reset-pw" value="own" aria-controls="reset-own"/><span>自己設定一組</span></label>
+    </fieldset>
+    <div id="reset-own" hidden><label for="reset-pass">新密碼</label><input id="reset-pass" type="password" autocomplete="new-password" minlength="${PASS_MIN}" placeholder="至少 ${PASS_MIN} 碼" class="mb8" disabled/></div>
+    <p class="text-muted mb8" style="font-size:13px">舊密碼和還開著的登入會馬上失效，學習紀錄不受影響。</p>
+    <div class="flex gap8"><button type="button" class="btn btn-p" style="flex:1" id="reset-go">重設密碼</button><button type="button" class="btn" style="flex:1" id="reset-cancel">取消</button></div>
+    <div id="reset-msg" role="status" class="mt8 text-sm"></div>`);
+  m.classList.add('vm-reset-pw');
+  const $=x=>m.querySelector('#'+x), say=(t,c)=>{ $('reset-msg').style.color=c||'var(--danger)'; $('reset-msg').textContent=t; };
+  const close=()=>{ m.remove(); window._rosterRows=null; document.getElementById('print-slips')?.remove(); };
+  $('reset-cancel').onclick=close;
+  m.querySelectorAll('input[name=reset-pw]').forEach(r=>r.addEventListener('change',()=>{ const own=r.value==='own'; $('reset-own').hidden=!own; $('reset-pass').disabled=!own; if(own) $('reset-pass').focus(); }));
+  $('reset-go').onclick=async()=>{
+    const own=m.querySelector('input[name=reset-pw]:checked').value==='own';
+    const pass=own?$('reset-pass').value:randomPass();
+    if(pass.length<PASS_MIN){ say(`密碼至少 ${PASS_MIN} 碼`); $('reset-pass').focus(); return; }
+    $('reset-go').disabled=true; say('重設中…','var(--muted)');
+    try{
+      const force=await passwordPolicy();
+      await provisionStudent(id,pass,force?{mustChangePassword:true}:{},account.uid);
+      window._rosterRows=[{id,name:account.name||'',pass,force}];
+      m.firstElementChild.innerHTML=`<h2 class="bold mb8" style="font-size:16px;margin:0 0 8px">✓ ${esc(id)} 的密碼已重設</h2>
+        <p class="text-muted mb8" style="font-size:13px">舊密碼和還開著的登入都已失效。${force?'學生登入後要先換一組自己的密碼。':''}</p>
+        <div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">新密碼只會顯示這一次：<span id="reset-new" style="font-family:ui-monospace,Menlo,monospace;font-weight:700">${esc(pass)}</span></div>
+        <div class="flex gap8"><button type="button" class="btn btn-p" style="flex:1" onclick="printLoginSlips()">列印登入單</button><button type="button" class="btn" style="flex:1" id="reset-done">完成</button></div>`;
+      m.querySelector('#reset-done').onclick=close;
+      m.querySelector('#reset-done').focus();
+    }catch(e){ console.error(e); say('重設失敗：'+authErrMsg(e)); $('reset-go').disabled=false; }
+  };
+  $('reset-go').focus();
 };
 
 window.manageStudentClass=async function(id){
@@ -4365,6 +4470,38 @@ function modalShell(html){
   document.body.appendChild(m); modalA11y(m); return m;
 }
 const ROSTER_MAX=50;
+// 主管在帳號頁打開後（vm_settings/password_policy.forceChange），共用密碼和重設的密碼都會要求學生第一次登入時換掉
+async function passwordPolicy(){
+  try{ const snap=await getDocFromServer(doc(db,C('settings'),'password_policy')); return snap.exists()&&snap.data().forceChange===true; }
+  catch(e){ return false; }
+}
+window.setPasswordPolicy=async function(cb){
+  const on=cb.checked, msg=document.getElementById('pw-policy-msg');
+  if(on&&!await uiConfirm('打開之後，用共用密碼建立或被重設密碼的學生，第一次登入要先換一組自己的密碼。確定要打開嗎？')){ cb.checked=false; return; }
+  cb.disabled=true; msg.style.color='var(--muted)'; msg.textContent='儲存中…';
+  try{
+    await setDoc(doc(db,C('settings'),'password_policy'),{forceChange:on,updatedAt:Date.now(),updatedBy:CU.id},{merge:true});
+    msg.style.color='var(--success)'; msg.textContent=on?'已打開：之後的共用密碼和重設密碼都要先換。':'已關閉。';
+  }catch(e){ cb.checked=!on; msg.style.color='var(--danger)'; msg.textContent='儲存失敗：'+authErrMsg(e); }
+  cb.disabled=false;
+};
+// 登入單：一人一張，印出來剪開發給學生。不另外存成檔案，密碼不會留在電腦裡。
+window.printLoginSlips=function(){
+  const rows=window._rosterRows||[]; if(!rows.length) return;
+  document.getElementById('print-slips')?.remove();
+  const url=location.origin+location.pathname;
+  const box=document.createElement('div'); box.id='print-slips';
+  box.innerHTML=rows.map(r=>`<section class="login-slip">
+    <div class="login-slip-title">VocabMaster 登入單</div>
+    <table><tr><th>姓名</th><td>${esc(r.name)}</td></tr><tr><th>學號</th><td>${esc(r.id)}</td></tr><tr><th>密碼</th><td class="login-slip-pass">${esc(r.pass)}</td></tr></table>
+    <p>網址：${esc(url)}</p>
+    <p>${r.force?'第一次登入時，系統會請你換一組自己的新密碼。':'登入後可以到「我的 → 修改密碼」換成自己的密碼。'}這張單子請收好，不要給別人看。</p>
+  </section>`).join('');
+  document.body.appendChild(box); document.body.classList.add('printing-slips');
+  const done=()=>{ document.body.classList.remove('printing-slips'); box.remove(); window.removeEventListener('afterprint',done); };
+  window.addEventListener('afterprint',done);
+  window.print();
+};
 function randomPass(){ const cs='abcdefghjkmnpqrstuvwxyz23456789'; const a=new Uint32Array(PASS_MIN); crypto.getRandomValues(a); return [...a].map(n=>cs[n%cs.length]).join(''); }
 // 一行一個名字。從 Excel 貼上多欄時，取第一個不是純數字的欄位（略過座號）
 function parseNames(text){
@@ -4420,6 +4557,7 @@ window.submitAddStudents=async function(){
   document.getElementById('roster-go').disabled=true;
   say('檢查名單…','var(--muted)');
   try{
+    const force=same&&await passwordPolicy();
     const accounts=cid?await readClassRoster(cid):[];
     const inClass=new Set(accounts.filter(a=>a.role==='student'&&(a.classes||[]).includes(cid)).map(a=>a.nameKey||normName(a.name)));
     if(picker) picker.disabled=true;
@@ -4432,8 +4570,8 @@ window.submitAddStudents=async function(){
       say(`建立中 ${i+1} / ${names.length}…`,'var(--muted)');
       const pass=same?samePass:randomPass();
       try{
-        await provisionStudent(ids[i],pass,{role:'student',name:names[i],nameKey:normName(names[i]),classes:cid?[cid]:[],createdAt:Date.now(),createdBy:CU.id});
-        rows.push({id:ids[i],name:names[i],pass});
+        await provisionStudent(ids[i],pass,{role:'student',name:names[i],nameKey:normName(names[i]),classes:cid?[cid]:[],createdAt:Date.now(),createdBy:CU.id,...(force?{mustChangePassword:true}:{})});
+        rows.push({id:ids[i],name:names[i],pass,force});
       }catch(e){ console.error(e); stopped=authErrMsg(e); break; }
     }
     window._rosterRows=rows;
@@ -4442,22 +4580,19 @@ window.submitAddStudents=async function(){
     modal.firstElementChild.innerHTML=`<div class="bold mb8" style="font-size:16px">已建立 ${rows.length} 個帳號（${cls?esc(classLabel(cls)):'未指派班級'}）</div>
       ${stopped?`<div class="mb8" style="background:var(--dl);color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px">建到第 ${rows.length+1} 位時停下來：${esc(stopped)}。還沒建立的有：${esc(left.join('、'))}</div>`:''}
       ${dup.length?`<div class="mb8 text-muted" style="font-size:13px">已經在班上、沒有重複建立：${esc(dup.join('、'))}</div>`:''}
-      ${rows.length?`<div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">密碼只會顯示這一次，關掉就看不到了。請先複製或下載。</div>
+      ${rows.length?`<div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">密碼只會顯示這一次，關掉就看不到了。請先列印登入單發給學生。${force?'學生第一次登入時要先換一組自己的密碼。':''}</div>
       <table id="roster-result" style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:var(--muted)"><th style="padding:4px 0">學號</th><th>姓名</th><th>初始密碼</th></tr>
       ${rows.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:6px 0">${esc(r.id)}</td><td>${esc(r.name)}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(r.pass)}</td></tr>`).join('')}</table>
-      <div class="flex gap8 mt12"><button class="btn btn-p" style="flex:1" onclick="copyRoster(this)">複製（可貼到 Excel）</button><button class="btn" style="flex:1" onclick="downloadRoster()">下載 CSV</button></div>`:''}
+      <div class="flex gap8 mt12"><button class="btn btn-p" style="flex:1" onclick="printLoginSlips()">列印登入單</button><button class="btn" style="flex:1" onclick="copyRoster(this)">複製學號和姓名</button></div>`:''}
       <button class="btn" style="width:100%;margin-top:8px" onclick="closeRoster()">完成</button>`;
   }catch(e){ console.error(e); say('建立失敗：'+authErrMsg(e)); document.getElementById('roster-go').disabled=false; if(picker) picker.disabled=false; }
 };
+// 只複製學號和姓名（可貼到 Excel 當名冊）；密碼不進剪貼簿、不存成檔案
 window.copyRoster=async function(btn){
-  const text='學號\t姓名\t初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].join('\t')).join('\n');
-  try{ await navigator.clipboard.writeText(text); btn.textContent='已複製'; }catch(e){ uiAlert('這個瀏覽器不能自動複製，請直接選取表格複製，或改用下載 CSV。'); }
+  const text='學號\t姓名\n'+(window._rosterRows||[]).map(r=>[r.id,r.name].join('\t')).join('\n');
+  try{ await navigator.clipboard.writeText(text); btn.textContent='已複製學號和姓名'; }catch(e){ uiAlert('這個瀏覽器不能自動複製，請直接選取表格的學號和姓名。'); }
 };
-window.downloadRoster=function(){
-  const csv='﻿學號,姓名,初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='學生帳號_'+(CURRENT_CLASS?.id||'')+'_'+todayStr()+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-window.closeRoster=function(){ window._rosterRows=null; document.querySelector('.vm-modal')?.remove(); if(ADMIN_TAB==='accounts') renderAccountList(); else renderStudentList(); if(ADMIN_TAB==='today') renderToday(); };
+window.closeRoster=function(){ window._rosterRows=null; document.getElementById('print-slips')?.remove(); document.querySelector('.vm-modal')?.remove(); if(ADMIN_TAB==='accounts') renderAccountList(); else renderStudentList(); if(ADMIN_TAB==='today') renderToday(); };
 
 window.openRoster=async function(){
   const cid=rosterClass();
