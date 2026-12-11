@@ -1995,7 +1995,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(s.vm_bundles.trash_cMine.words.wm1.en, 'mango'); assert.deepEqual(s.vm_bundles.trash_cMine.course.classIds, ['國中-國一']);
     assert.equal(s.vm_bundles.trash.items.cMine.n, 1); assert.ok(!s.vm_bundles.w_cMine);
     await wf(() => document.getElementById('course-trash')?.textContent.includes('本班課'));
-    await page.click('#course-trash summary'); await page.click('#course-trash button:has-text("還原")');
+    await page.click('#course-trash summary');
+    // 前面刪掉的「暫時課程」也在清單裡（測試時鐘固定，刪除時間一樣），要按本班課那一列的還原
+    await page.locator('#course-trash > div').filter({ hasText: '本班課' }).getByRole('button', { name: '還原' }).click();
     await wf(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cMine && window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_cMine?.words?.wm1);
     s = await S();
     assert.deepEqual(s.vm_bundles.courses.items.cMine.classIds, ['國中-國一']); assert.equal(s.vm_bundles.w_cMine.words.wm1.zh, '芒果');
