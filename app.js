@@ -4524,7 +4524,7 @@ function openPrintDialog({title,words,list=true,sub=''}){
   const back=document.activeElement, n=quizzable(words).length, hasEx=list&&words.some(w=>String(w.ex||'').trim());
   const id='print-dlg-'+Math.random().toString(36).slice(2,8);
   const d=document.createElement('dialog'); d.className='print-dialog'; d.setAttribute('aria-labelledby',id+'-t');
-  const opt=(k,label,on)=>`<label class="print-opt"><input type="checkbox" data-p="${k}"${on?' checked':''}> ${label}</label>`;
+  const opt=(k,label,on)=>`<label class="print-opt"><input type="checkbox" data-p="${k}"${on?' checked':''}>${label}</label>`;
   d.innerHTML=`<h2 id="${id}-t">列印「${esc(title)}」</h2>
     <fieldset><legend>要印哪些</legend>
       ${opt('list',`單字表（${words.length} 個字）`,list)}${hasEx?opt('ex','單字表附例句',false):''}

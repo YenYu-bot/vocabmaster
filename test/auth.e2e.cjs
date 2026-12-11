@@ -1617,7 +1617,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await d.getByRole('button',{name:'用這 2 個字出考卷'}).click();
     const pd=page.locator('dialog.print-dialog');
     await pd.waitFor();
-    assert.equal(await pd.getByLabel(/^單字表/).isChecked(),false);
+    assert.equal(await pd.locator('[data-p="list"]').isChecked(),false);
     await pd.getByRole('button',{name:'列印',exact:true}).click();
     await page.waitForFunction(()=>window.__printed===1);
     await pd.waitFor({state:'detached'});
