@@ -623,7 +623,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await page.locator('.bt-fallback').isVisible(),true);
     assert.equal(await page.locator('.bt-vital label').first().evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)');
     await compact('#dq-options button');
+    const firstPrompt=await page.textContent('#dq-word');
     await answer(false);
+    // 選中文的題目答錯，要告訴學生正確的中文，不是英文
+    assert.ok((await page.textContent('#bt-feedback')).includes('正確答案：'+firstPrompt.replace('word','字')),await page.textContent('#bt-feedback'));
+    assert.deepStrictEqual((await S()).vm_users.bhcs00001.notebook,before.notebook,'打怪答錯不逐題寫入複習本');
     assert.equal(await page.textContent('#bt-hp'),'2 / 3');
     assert.equal(await page.textContent('#bt-mhp-text'),'5 / 5');
     await page.click('#dq-next');
@@ -634,6 +638,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await answer(false); assert.equal(await page.textContent('#bt-hp'),'0 / 3');
     await page.click('#dq-next');
     assert.equal(await page.locator('.bt-result h2').textContent(),'這關再試一次');
+    // 體力用完時一次存下答錯紀錄和複習本
+    const missed=await page.waitForFunction(old=>{
+      const qs=window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.quiz_stats||{};
+      const ids=Object.keys(qs).filter(id=>qs[id].attempts===(old[id]?.attempts||0)+1&&qs[id].correct===(old[id]?.correct||0));
+      return ids.length===3&&ids;
+    },before.quiz_stats||{}).then(h=>h.jsonValue());
+    const nbAfterLoss=(await S()).vm_users.bhcs00001.notebook||[];
+    assert.ok(missed.every(id=>nbAfterLoss.includes(id)),'答錯的字要進複習本');
     assert.equal(await page.getByRole('button',{name:'回到練習',exact:true}).isVisible(),true);
     await page.getByRole('button',{name:'再打一場',exact:true}).click();
     assert.equal(await page.textContent('#bt-hp'),'3 / 3');
@@ -1126,6 +1138,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const csv=fs.readFileSync(await download.path(),'utf8');
     assert.match(csv,/合成尚未登入|王 小明/);
     assert.doesNotMatch(csv,/其他班不顯示|合成無教材/);
+    assert.match(csv.split('\n')[0],/完成狀態.*答對率/);
     assert.deepEqual(await scopedReads(endFirst),[],'師生分頁與匯出共用近期的班級資料');
     await page.locator('#student-list-view').getByText('合成零分完成',{exact:true}).click();
     await page.locator('#student-detail-view').getByText(/跨班異動請由主管處理/).first().waitFor();

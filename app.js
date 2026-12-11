@@ -621,12 +621,7 @@ async function selectClass(cid) {
         getOne('class_settings', otherId),
         getOne('daily_plan', otherId+'_'+todayStr())
       ]);
-      const otherAC = cs.filter(c=>{
-        if(Array.isArray(c.classIds)) return c.classIds.includes(otherId);
-        if(c.classIds === undefined) return c.classId===otherId;
-        return false;
-      }).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
-      const otherAW = ws.filter(w=>otherAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+      const {AC:otherAC, AW:otherAW} = classCoursesWords(cs, ws, otherId);
       const settings = sDoc ? { newWordsPerDay: sDoc.newWordsPerDay||20, startDate: sDoc.startDate||todayStr(), dailyLimit: sDoc.dailyLimit||20, reviewCap: (sDoc.reviewCap===undefined?20:sDoc.reviewCap), quizCount: sDoc.quizCount||0, ...planFields(sDoc) } : { newWordsPerDay:20, startDate:todayStr(), dailyLimit:20, reviewCap:20, quizCount:0 };
       settings.todayPlan = pDoc||null;
       CLASS_DATA_CACHE[otherId] = { AC: otherAC, AW: otherAW, settings };
@@ -662,6 +657,7 @@ window.logout = async function() {
   resetLoginPasswordVisibility();
   closeTeacherWrongReport();
   cancelGradeExport();
+  await saveBattleProgress();   // 打怪中登出：先把答錯的字存起來
   try { await signOut(auth); } catch(e) { console.warn(e); }
   resetSession();
 };
@@ -725,6 +721,29 @@ function showScreen(id) {
 }
 
 // ── load data ─────────────────────────────────────────────────
+// 台灣日期 from 到 to（含）的每一天，用字串算，不受瀏覽器時區或早上 8 點前影響。
+function dayRange(from, to){
+  const out=[]; if(!from||!to) return out;
+  for(let ds=from; ds<=to && out.length<3700; ds=dayShift(ds,1)) out.push(ds);
+  return out;
+}
+// 一個班的課程和單字：課程照老師排的順序，單字先照課程順序、再照課程內的順序。
+// 目前的班和多班學生預先載入的其他班都用這一套，每日新字才會照老師排的順序出。
+function classCoursesWords(cs, ws, cid) {
+  const ac = cs.filter(c => {
+    // classIds（陣列）優先；若欄位不存在或非陣列才 fallback 到舊 classId
+    if(Array.isArray(c.classIds)) return c.classIds.includes(cid);
+    if(c.classIds === undefined) return c.classId === cid;
+    return false;
+  }).sort((a,b) => (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
+  const order = new Map(ac.map((c,i)=>[c.id,i]));
+  const aw = ws.filter(w => order.has(w.cid)).sort((a,b)=>{
+    const ca=order.get(a.cid), cb=order.get(b.cid);
+    if(ca!==cb) return ca-cb;
+    return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
+  });
+  return {AC: ac, AW: aw};
+}
 async function loadAllForClass(cid, initializeSettings=true) {
   const planDay=todayStr();
   const [cs, ws, settingsDoc, planDoc] = await Promise.all([
@@ -732,22 +751,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     getOne('class_settings', cid),
     getOne('daily_plan', cid + '_' + planDay)
   ]);
-  AC = cs.filter(c => {
-    // classIds（陣列）優先；若欄位不存在或非陣列才 fallback 到舊 classId
-    if(Array.isArray(c.classIds)) return c.classIds.includes(cid);
-    // classIds 欄位不存在（舊資料）：才用 classId
-    if(c.classIds === undefined) return c.classId === cid;
-    // classIds 是 null 或其他型別：視為無指派
-    return false;
-  }).sort((a,b) => (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
-  // Sort words by: (1) their course's position in AC, then (2) in-course sortOrder.
-  // This guarantees a stable course-by-course ordering for progress-based daily words.
-  const _acIndex = {}; AC.forEach((c,i)=>{ _acIndex[c.id]=i; });
-  AW = ws.filter(w => AC.some(c=>c.id===w.cid)).sort((a,b)=>{
-    const ca=_acIndex[a.cid]??9999, cb=_acIndex[b.cid]??9999;
-    if(ca!==cb) return ca-cb;
-    return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
-  });
+  ({AC, AW} = classCoursesWords(cs, ws, cid));
   if (settingsDoc) {
     APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0, ...planFields(settingsDoc) };
     if (initializeSettings && !settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
@@ -1022,31 +1026,41 @@ window.jumpToStudyWord=function(wid,cid){
   stuTab('study');
 };
 
+// 複習紀錄存在「班級_單字」底下（舊資料是單字本身）。依序找這些班，找到就用。
+function srOf(sr, wid, cids){
+  for(const cid of cids||[]) if(cid&&sr[cid+'_'+wid]) return sr[cid+'_'+wid];
+  return sr[wid]||null;
+}
+// 每個班的單字只整理一次（班級資料重新載入才重做），打字搜尋時不用每次重建。
+let stuSearchIndex=null, stuSearchTimer=null;
+function stuSearchWords(){
+  const sources=[...Object.entries(CLASS_DATA_CACHE).map(([cid,cd])=>[cid,cd]),[CURRENT_CLASS?.id||'',{AC,AW}]];
+  if(stuSearchIndex&&stuSearchIndex.sources.length===sources.length&&stuSearchIndex.sources.every((x,i)=>x[1].AW===sources[i][1].AW)) return stuSearchIndex.words;
+  const byId=new Map();
+  sources.forEach(([cid,cd])=>cd.AW.forEach(w=>{ if(!byId.has(w.id)) byId.set(w.id,{...w,_ac:cd.AC,_cid:cid}); }));
+  stuSearchIndex={sources,words:[...byId.values()]};
+  return stuSearchIndex.words;
+}
+window.queueStuSearch=function(){ clearTimeout(stuSearchTimer); stuSearchTimer=setTimeout(()=>window.renderStuSearch(),150); };
 window.renderStuSearch=function(){
+  clearTimeout(stuSearchTimer);
   const q=(document.getElementById('stu-search-input')?.value||'').toLowerCase().trim();
   const results=document.getElementById('stu-search-results');
   if(!q){results.innerHTML='<p class="text-muted text-sm" style="text-align:center;padding:24px">輸入關鍵字開始搜尋</p>';return;}
   // search across all classes
-  const allWords=[];
-  Object.values(CLASS_DATA_CACHE).forEach(cd=>{
-    cd.AW.forEach(w=>{
-      if(!allWords.find(x=>x.id===w.id)) allWords.push({...w,_ac:cd.AC});
-    });
-  });
-  // also include current AW
-  AW.forEach(w=>{if(!allWords.find(x=>x.id===w.id))allWords.push({...w,_ac:AC});});
+  const allWords=stuSearchWords();
   const matched=allWords.filter(w=>w.en.toLowerCase().includes(q)||w.zh.includes(q)||(w.ex||'').toLowerCase().includes(q));
   if(!matched.length){results.innerHTML='<p class="text-muted text-sm" style="text-align:center;padding:24px">找不到符合的單字</p>';return;}
   const known=CU_DATA?.known||{};const sr=CU_DATA?.sr||{};
   results.innerHTML='';
-  const _searchCards=[];
   matched.slice(0,50).forEach(w=>{
     const course=(w._ac||AC).find(c=>c.id===w.cid);
     const isKnown=!!known[w.id];
-    const srLv=sr[w.id]?.level;
+    const srw=srOf(sr,w.id,[w._cid,CURRENT_CLASS?.id,...(CU?.classes||[])]);
+    const srLv=srw?.level;
     let statusTag='';
     if(isKnown){
-      if(sr[w.id]?.grad) statusTag='<span class="tag tag-g" style="font-size:11px">畢業</span>';
+      if(srw?.grad) statusTag='<span class="tag tag-g" style="font-size:11px">畢業</span>';
       else if(srLv>=4) statusTag='<span class="tag tag-g" style="font-size:11px">熟練</span>';
       else if(srLv>=2) statusTag='<span class="tag tag-b" style="font-size:11px">複習中</span>';
       else statusTag='<span class="tag tag-a" style="font-size:11px">學習中</span>';
@@ -1057,20 +1071,20 @@ window.renderStuSearch=function(){
     card.style.cssText='padding:12px 0;border-bottom:1px solid var(--border)';
     // highlight matching text
     function escRe(s){return s.split('').map(function(c){return '.+*?^${}()|[]\\'.indexOf(c)>=0?'\\'+c:c;}).join('');}
-    const hiEn=w.en.replace(new RegExp('('+escRe(q)+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
-    const hiZh=w.zh.replace(new RegExp('('+escRe(q)+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
+    const hiEn=esc(w.en).replace(new RegExp('('+escRe(esc(q))+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
+    const hiZh=esc(w.zh).replace(new RegExp('('+escRe(esc(q))+')','gi'),'<mark style="background:var(--wl);border-radius:2px">$1</mark>');
     card.innerHTML=`<div class="flex gap8 mb8">
       <div style="flex:1">
-        <span class="bold en-syllable" data-word="${w.en.replace(/"/g,'&quot;')}" style="font-size:16px">${hiEn}</span>
-        ${w.phonetic?`<span class="text-muted" style="font-size:12px"> [${w.phonetic}]</span>`:''}
-        ${w.pos?`<span class="tag tag-a" style="font-size:11px;margin-left:4px">${w.pos}</span>`:''}
+        <span class="bold en-syllable" data-word="${esc(w.en)}" style="font-size:16px">${hiEn}</span>
+        ${w.phonetic?`<span class="text-muted" style="font-size:12px"> [${esc(w.phonetic)}]</span>`:''}
+        ${w.pos?`<span class="tag tag-a" style="font-size:11px;margin-left:4px">${esc(w.pos)}</span>`:''}
       </div>
       ${statusTag}
     </div>
     <div style="font-size:14px;color:var(--brand-d);margin-bottom:4px">${hiZh}</div>
-    ${w.ex?`<div class="text-muted" style="font-size:12px;line-height:1.5">${w.ex}</div>`:''}
+    ${w.ex?`<div class="text-muted" style="font-size:12px;line-height:1.5">${esc(w.ex)}</div>`:''}
     <div class="flex gap8 mt8">
-      ${course?`<span class="text-muted" style="font-size:11px">📚 ${course.name}</span>`:''}
+      ${course?`<span class="text-muted" style="font-size:11px">📚 ${esc(course.name)}</span>`:''}
       <button class="btn btn-sm" style="margin-left:auto;font-size:11px" onclick="jumpToStudyWord('${w.id}','${w.cid}')">背這個單字 →</button>
     </div>`;
     results.appendChild(card);
@@ -1283,13 +1297,10 @@ function getMissedDates() {
   const u=CU_DATA; const dp=u.daily_progress||{};
   const joinDate=u.joinDate||APP_SETTINGS.startDate||todayStr();
   const today=todayStr(); const missed=[];
-  let d=new Date(joinDate); const todayD=new Date(today);
-  while(d<todayD){
-    const ds=d.toISOString().slice(0,10);
+  for(const ds of dayRange(joinDate,dayShift(today,-1))){
     const _classes=CU?.classes||[];
     const _best=dp[ds]||_classes.map(cid=>dp[cid+'_'+ds]).find(v=>v)||Object.keys(dp).filter(k=>k.endsWith('_'+ds)).map(k=>dp[k]).find(v=>v)||null;
     if(!_best?.quizDone&&computeNewWordsForDate(ds).length>0) missed.push(ds);
-    d.setDate(d.getDate()+1);
   }
   return missed.reverse();
 }
@@ -2544,7 +2555,7 @@ window.startBattlePractice=function(){
   if(ws.length<4){ alert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
   ws=shuffle([...ws]).slice(0,15);
   dailyMode=false; makeupDate=null; window._overdueReviewMode=false; battleMode=true;
-  SW=ws; dailyQI=0; dailyQS=0; dailyQC=0; wrongWords=[]; dailyCorrectIds=[]; dailyRetryCount=0;
+  SW=ws; dailyQI=0; dailyQS=0; dailyQC=0; wrongWords=[]; dailyCorrectIds=[]; dailyRetryCount=0; battleDirty=false;
   stuTab('study');
   startBattleMode(ws,ws.length);
   document.getElementById('stu-sub-title').textContent='打怪';
@@ -2553,8 +2564,8 @@ function finishDailyTask(){   // 打怪通關
   if(!battleMode || !CU) return;
   battleMode=false;
   const n=(window._battleAllWords||[]).length;
-  // Save practice accuracy only. Do not add points or change today's task.
-  updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{}}).catch(()=>{});
+  // Save practice accuracy and the wordbook only. Do not add points or change today's task.
+  battleDirty=true; saveBattleProgress();
   renderBattleResult('win','全部打倒了',`魔王倒下了！全 ${battleTotalStages} 關通關，${n} 個字全部答對${battleGameOverCount?'，重試 '+battleGameOverCount+' 次':''}。打怪是純練習，不加積分。`);
 }
 function renderBattleResult(kind,title,description){
@@ -2676,6 +2687,7 @@ function updateBattleMeters(){
   document.getElementById('bt-hp').textContent=`${battleHP} / ${BATTLE_MAX_HP}`;
 }
 window.battleBackToPractice = function(){
+  saveBattleProgress();
   battleMode=false; dailyMode=false; makeupDate=null;
   ensureStudyTab(true); stuTab('practice'); document.getElementById('battle-course')?.focus();
 };
@@ -2763,8 +2775,7 @@ async function handleBattleAnswer(correct, wid, btn, userAns){
       ? (battleStage+1>=battleTotalStages?'看結果':'進入下一關') : '下一題';
     if(wrongSet.has(wid)){
       wrongSet.delete(wid);
-      try{ await removeFromNotebook(wid); }catch(e){}
-      if(!arena.isConnected || !battleMode) return;
+      battleNotebook(wid,false);
     }
   } else {
     battleHP--;
@@ -2778,11 +2789,14 @@ async function handleBattleAnswer(correct, wid, btn, userAns){
       opts.querySelectorAll('.quiz-opt').forEach(b=>{if(b!==btn && b.textContent===w.zh)b.classList.add('correct');});
     }
     if(inp) inp.classList.add('wrong');
-    addToNotebook(wid).catch(()=>{});
+    recordBattleProgress(wid,false);
+    battleNotebook(wid,true);
     fb.classList.add('wrong');
+    // 選中文意思的題目要給中文答案，拼字題才給英文。
+    const answer=userAns!=null?w.en:w.zh;
     fb.textContent=battleHP<=0
-      ? `答錯了。正確答案：${w.en}。你的體力用完了。`
-      : `答錯了。正確答案：${w.en}。這個字稍後還會出現。`;
+      ? `答錯了。正確答案：${answer}。你的體力用完了。`
+      : `答錯了。正確答案：${answer}。這個字稍後還會出現。`;
     next.textContent=battleHP<=0?'看結果':'下一題';
   }
   updateBattleMeters();
@@ -2790,14 +2804,28 @@ async function handleBattleAnswer(correct, wid, btn, userAns){
   next.focus();
 }
 
-// Lightweight recorder for battle mode - only writes incremental progress
-async function recordBattleProgress(wid, correct){
+// 打怪的答題紀錄和複習本先記在記憶體，通關、體力用完或離開時才一次寫回，不逐題寫入。
+let battleDirty=false;
+function recordBattleProgress(wid, correct){
   const u = CU_DATA;
   const qs = u.quiz_stats || {};
   if(!qs[wid]) qs[wid] = {attempts:0, correct:0};
   qs[wid].attempts++;
   if(correct) qs[wid].correct++;
-  u.quiz_stats = qs;   // 通關時一次寫回，不逐題寫入
+  u.quiz_stats = qs;
+  battleDirty=true;
+}
+function battleNotebook(wid, add){
+  const nb=new Set(CU_DATA.notebook||[]);
+  if(add===nb.has(wid)) return;
+  if(add) nb.add(wid); else nb.delete(wid);
+  CU_DATA.notebook=[...nb];
+  battleDirty=true;
+}
+function saveBattleProgress(){
+  if(!battleDirty||!CU||!CU_DATA) return;
+  battleDirty=false;
+  return updateOne('users',CU.id,{quiz_stats:CU_DATA.quiz_stats||{},notebook:CU_DATA.notebook||[]}).catch(()=>{ battleDirty=true; });
 }
 
 window.battleNext = function(){
@@ -2832,6 +2860,7 @@ function advanceBattleQI(){
 function battleGameOver(){
   battleGameOverCount++;
   window._battleCombo=0;
+  saveBattleProgress();   // 體力用完也把答錯的字記下來，就算學生不再打也留得住
 
   // Keep the existing retry rule: restore health and replay this stage, not the whole game.
   battleHP=BATTLE_MAX_HP;
@@ -3217,7 +3246,7 @@ window.adminTab=function(t){
     const toEl=document.getElementById('filter-date-to');
     const fromEl=document.getElementById('filter-date-from');
     if(toEl&&!toEl.value) toEl.value=todayStr();
-    if(fromEl&&!fromEl.value){const d=new Date();d.setDate(d.getDate()-6);fromEl.value=d.toISOString().slice(0,10);}
+    if(fromEl&&!fromEl.value) fromEl.value=dayShift(todayStr(),-6);
     window.showStudentList();
     renderStudentList();
   }
@@ -5634,8 +5663,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
   // build date headers using UTC+8
   const dateHeaders=[];
   for(let i=days-1;i>=0;i--){
-    const d=new Date(Date.now()+8*3600000);d.setDate(d.getDate()-i);
-    dateHeaders.push(d.toISOString().slice(0,10));
+    dateHeaders.push(dayShift(todayStr(),-i));
   }
   // get all unique classes across all students
   const allClassIds=[cls.id];
@@ -5643,40 +5671,23 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
   const exportCourses=allCourses.filter(c=>
     allClassIds.some(cid=>Array.isArray(c.classIds)?c.classIds.includes(cid):c.classId===cid)
   );
-  const headers=['學號','姓名','班級','積分','已學單字',
-    ...dateHeaders.map(d=>`${d.slice(5)} 完成率`),
-    ...exportCourses.map(c=>c.name+' 進度%')];
-  const rows=[headers.join(',')];
+  // 和主管匯出同一套欄位與寫法：每天分「完成狀態」和「答對率」，沒有答對率就寫「未記錄」，不會印成 100%。
+  const label=classLabel(cls);
+  const wordsByCourse=new Map(exportCourses.map(c=>[c.id,allWords.filter(w=>w.cid===c.id)]));
+  const rows=[gradeCsvLine(['學號','姓名','班級','積分','已學單字',
+    ...dateHeaders.flatMap(d=>[d+' 完成狀態',d+' 答對率']),
+    ...exportCourses.map(c=>c.name+' 進度%')])];
   students.forEach(s=>{
     const u=allUsers.find(x=>x.id===s.id)||{};
     const dp=u.daily_progress||{};
     const known=u.known||{};
-    const stuClasses=[cls.id];
-    const classLabel=stuClasses.map(cid=>{
-      const c=ALL_CLASSES.find(x=>x.id===cid);return c?(c.displayName||c.level+c.grade):'?';
-    }).join('/');
-    // for each date, check all student's classes for completion
-    const dayVals=dateHeaders.map(ds=>{
-      // check class-specific key first, then fall back to date-only key
-      let best=null;
-      for(const cid of stuClasses){
-        const d=dp[cid+'_'+ds];
-        if(!best||d?.quizDone) best=d;
-      }
-      if(!best||(!best.quizDone&&!best.studyDone&&!best.doneIds?.length)) return '—';
-      if(best.quizDone) return (best.finalPct??100)+'%';
-      if(best.studyDone) return '背誦完';
-      if(best.doneIds?.length) return '背誦中';
-      return '未開始';
-    });
     const courseVals=exportCourses.map(c=>{
-      const ws=allWords.filter(w=>w.cid===c.id);
-      if(!ws.length) return '0%';
-      const done=ws.filter(w=>known[w.id]).length;
-      return Math.round(done/ws.length*100)+'%';
+      const ws=wordsByCourse.get(c.id);
+      if(!ws.length) return '';
+      return Math.round(ws.filter(w=>known[w.id]).length/ws.length*100)+'%';
     });
-    const row=[s.id,s.name||'',classLabel,u.score||0,Object.keys(known).length,...dayVals,...courseVals];
-    rows.push(row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(','));
+    rows.push(gradeCsvLine([s.id,s.name||'',label,u.score||0,Object.keys(known).length,
+      ...dateHeaders.flatMap(ds=>adminGradeDay(dp,cls.id,ds)),...courseVals]));
   });
   saveGradeCsv(rows,'成績匯出_'+cls.id+'_'+todayStr()+'.csv');
 }
@@ -5792,11 +5803,8 @@ window.renderStudentList=async function(opts){
       // date-range mode
       allUsers=allUsers.filter(u=>{
         const dp=u.daily_progress||{};
-        let d=new Date(filterFrom); const toD=new Date(filterTo);
-        while(d<=toD){
-          const ds=d.toISOString().slice(0,10);
+        for(const ds of dayRange(filterFrom,filterTo)){
           if(!(isSuperAdminView?dp[ds]:dp[filterClass+'_'+ds])?.quizDone) return true;
-          d.setDate(d.getDate()+1);
         }
         return false;
       });
@@ -6076,7 +6084,7 @@ async function showStudentDetail(u,account){
   // 14-day completion rate chart
   const chartEl=document.createElement('div');chartEl.className='card mb12';
   const chartDays=14;const chartDates=[];
-  for(let i=chartDays-1;i>=0;i--){const d=new Date(Date.now()+8*3600000);d.setDate(d.getDate()-i);chartDates.push(d.toISOString().slice(0,10));}
+  for(let i=chartDays-1;i>=0;i--) chartDates.push(dayShift(todayStr(),-i));
   const chartVals=chartDates.map(ds=>{
     // check all student classes
     const stuClassIds=[];
@@ -6122,7 +6130,7 @@ async function showStudentDetail(u,account){
 
   // ── 闖關模式統計（近 14 天）──────────────────────────────
   let battleDays=0, battleClearNoDeath=0, totalGameOvers=0;
-  for(let i=13;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const ds=d.toISOString().slice(0,10);const dd=_getBestDp(dp,ds,stuClasses);if(dd?.quizDone&&dd?.mode==='battle'){battleDays++;totalGameOvers+=(dd.battleGameOvers||0);if((dd.battleGameOvers||0)===0)battleClearNoDeath++;}}
+  for(let i=13;i>=0;i--){const ds=dayShift(todayStr(),-i);const dd=_getBestDp(dp,ds,stuClasses);if(dd?.quizDone&&dd?.mode==='battle'){battleDays++;totalGameOvers+=(dd.battleGameOvers||0);if((dd.battleGameOvers||0)===0)battleClearNoDeath++;}}
   if(battleDays>0){
     const battleStatEl=document.createElement('div');battleStatEl.className='card mb12';
     battleStatEl.innerHTML=`<div class="bold text-sm mb8">⚔️ 闖關模式統計（近 14 天）</div>
@@ -6137,9 +6145,9 @@ async function showStudentDetail(u,account){
 
   const histEl=document.createElement('div');histEl.className='card mb12';let histHTML='<div class="bold text-sm mb8">📅 近 14 天每日任務</div><div style="display:flex;gap:4px;flex-wrap:wrap">';
   for(let i=13;i>=0;i--){
-    const d=new Date();d.setDate(d.getDate()-i);const ds=d.toISOString().slice(0,10);
+    const ds=dayShift(todayStr(),-i);
     const dpDay=_getBestDp(dp,ds,stuClasses);
-    const label=i===0?'今':(d.getMonth()+1)+'/'+(d.getDate());
+    const label=i===0?'今':(+ds.slice(5,7))+'/'+(+ds.slice(8,10));
     let bg,color,icon,modeMark='';
     if(!dpDay||dpDay.total===0){bg='#f1f5f9';color='#94a3b8';icon='—';}
     else if(dpDay.quizDone){
@@ -6163,11 +6171,8 @@ async function showStudentDetail(u,account){
     const incEl=document.createElement('div');incEl.className='card mb12';
     incEl.style.cssText='border-left:3px solid var(--warn)';
     let incDays=[];
-    let d=new Date(filterFrom); const toD=new Date(filterTo);
-    while(d<=toD){
-      const ds=d.toISOString().slice(0,10);
+    for(const ds of dayRange(filterFrom,filterTo)){
       if(!_getBestDp(dp,ds,stuClasses)?.quizDone) incDays.push(ds);
-      d.setDate(d.getDate()+1);
     }
     if(incDays.length){
       incEl.innerHTML=`<div class="bold text-sm mb8" style="color:var(--warn)">⚠️ 未完成日期（${filterFrom} ～ ${filterTo}）</div>
@@ -6224,7 +6229,7 @@ async function showStudentDetail(u,account){
   const cdId='cd-'+Math.random().toString(36).slice(2,8);
   let courseHTML=`<div class="flex gap8 mb8" style="align-items:center;cursor:pointer;justify-content:space-between" onclick="(function(el){var b=el.parentElement.querySelector('#${cdId}');b.style.display=b.style.display==='none'?'block':'none';el.querySelector('.cd-arrow').textContent=b.style.display==='none'?'▸':'▾';})(this)"><span class="bold text-sm">📚 課程單字詳情（逐字）</span><span class="cd-arrow text-muted">▸</span></div><div id="${cdId}" style="display:none">`;
   if(!stuAC.length){courseHTML+='<p class="text-muted text-sm">尚無課程</p>';}
-  else{stuAC.forEach(c=>{const ws=stuAW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;const pct=ws.length?Math.round(done/ws.length*100):0;const isComp=comp.includes?.(c.id)||false;courseHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="flex gap8 mb8"><span class="bold text-sm">${c.name}</span><span class="tag ${isComp?'tag-g':'tag-a'}" style="font-size:11px">${isComp?'✓ 完成':'進行中'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${done}/${ws.length} (${pct}%)</span></div><div class="progress-bar mb8"><div class="progress-fill" style="width:${pct}%"></div></div><div style="display:flex;flex-wrap:wrap;gap:4px">${ws.map(w=>{const isKnown=!!known[w.id];const wqs=qs[w.id];const srLv=sr[w.id]?.level;let bg,color;if(!isKnown){bg='#f1f5f9';color='#94a3b8';}else if(srLv>=4){bg='var(--sl)';color='var(--success)';}else if(srLv>=2){bg='var(--brand-l)';color='var(--brand-d)';}else{bg='var(--wl)';color='var(--warn)';}const acc=wqs&&wqs.attempts?Math.round(wqs.correct/wqs.attempts*100)+'%':'';return`<div title="${w.en}${wqs?' (答題'+wqs.attempts+'次 正確'+wqs.correct+'次)':''}" style="background:${bg};color:${color};border-radius:4px;padding:3px 7px;font-size:11px;font-weight:500;cursor:default">${w.en}${acc?'<span style="opacity:0.7;font-size:10px"> '+acc+'</span>':''}</div>`;}).join('')}</div></div>`;});}
+  else{stuAC.forEach(c=>{const ws=stuAW.filter(w=>w.cid===c.id);const done=ws.filter(w=>known[w.id]).length;const pct=ws.length?Math.round(done/ws.length*100):0;const isComp=comp.includes?.(c.id)||false;courseHTML+=`<div style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="flex gap8 mb8"><span class="bold text-sm">${c.name}</span><span class="tag ${isComp?'tag-g':'tag-a'}" style="font-size:11px">${isComp?'✓ 完成':'進行中'}</span><span class="text-muted" style="font-size:12px;margin-left:auto">${done}/${ws.length} (${pct}%)</span></div><div class="progress-bar mb8"><div class="progress-fill" style="width:${pct}%"></div></div><div style="display:flex;flex-wrap:wrap;gap:4px">${ws.map(w=>{const isKnown=!!known[w.id];const wqs=qs[w.id];const srLv=srOf(sr,w.id,stuClasses)?.level;let bg,color;if(!isKnown){bg='#f1f5f9';color='#94a3b8';}else if(srLv>=4){bg='var(--sl)';color='var(--success)';}else if(srLv>=2){bg='var(--brand-l)';color='var(--brand-d)';}else{bg='var(--wl)';color='var(--warn)';}const acc=wqs&&wqs.attempts?Math.round(wqs.correct/wqs.attempts*100)+'%':'';return`<div title="${w.en}${wqs?' (答題'+wqs.attempts+'次 正確'+wqs.correct+'次)':''}" style="background:${bg};color:${color};border-radius:4px;padding:3px 7px;font-size:11px;font-weight:500;cursor:default">${w.en}${acc?'<span style="opacity:0.7;font-size:10px"> '+acc+'</span>':''}</div>`;}).join('')}</div></div>`;});}
   courseHTML+='</div>';
   courseEl.innerHTML=courseHTML;detail.appendChild(courseEl);
 }
@@ -6352,8 +6357,7 @@ window.diagnoseStudentLoad=async function(){
     html+=`<div class="bold">${user.name||sid}（${classes.join(', ')||'無班級'}）</div>`;
     html+=`<div>已學單字：${Object.keys(known).length}　SR 複習項目：${Object.keys(sr).length}</div>`;
     // Count SR by due status; getDailyWords schedules every due/overdue review, oldest first
-    const graceCutoff=new Date(Date.now()+8*3600000);graceCutoff.setDate(graceCutoff.getDate()-7);
-    const graceStr=graceCutoff.toISOString().slice(0,10);
+    const graceStr=dayShift(todayStr(),-7);
     let inGrace=0, oldBacklog=0, future=0, noDate=0;
     const dueDates={};
     Object.keys(sr).forEach(k=>{

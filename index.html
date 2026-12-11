@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <link rel="stylesheet" href="styles.css?v=78defb733e">
-<script type="module" src="app.js?v=b56e8edd89"></script>
+<script type="module" src="app.js?v=bf573f2714"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -255,7 +255,7 @@
   <div id="t-search" style="display:none">
     <div class="flex gap8 mb12">
       <input id="stu-search-input" class="mb0" placeholder="輸入英文或中文搜尋..." style="flex:1"
-        oninput="renderStuSearch()" autocomplete="off" autocorrect="off" spellcheck="false"/>
+        oninput="queueStuSearch()" autocomplete="off" autocorrect="off" spellcheck="false"/>
     </div>
     <div id="stu-search-results"><p class="text-muted text-sm" style="text-align:center;padding:24px">輸入關鍵字開始搜尋</p></div>
   </div>
