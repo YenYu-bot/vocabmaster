@@ -3590,7 +3590,7 @@ async function renderTeacherToday(reload=false){
     for(const w of AW){if(!seen.has(w.en)){seen.add(w.en);ordered.push(w.id);}}
     v.rows=accounts.filter(a=>a.role==='student' && Array.isArray(a.classes) && a.classes.includes(cls.id)).map(a=>{
       const u=byId.get(a.id),dp=u?.daily_progress?.[cls.id+'_'+today];
-      return {name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id,settings)};
+      return {id:a.id, name:a.name||a.id, u, dp, status:teacherTaskEvidence(u,dp,today,validIds,ordered,cls.id,settings)};
     });
     v.rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
     v.courses=AC.length;v.words=AW.length;v.newWordCount=settings.newWordsPerDay||20;
@@ -3627,7 +3627,7 @@ function paintTeacherToday(v){
         <div class="atlas-work-setup"><p class="tw-meta">${v.courses} 個課程 · ${v.words} 個教材單字</p>
         <button type="button" class="btn" onclick="adminTab('settings')">每日新字 ${v.newWordCount} 個 · 調整</button></div></div>
         ${v.courses?'':'<div class="tw-panel" role="note"><h2>這個班還沒有課程</h2><p>學生今天不會有任務。先把現有課程指派給這班，或新增、匯入一個課程。</p><button type="button" class="btn btn-p" onclick="adminTab(\'courses\')">前往教材 › 課程</button></div>'}
-        ${v.isolated?'<div class="tw-panel tw-wrong-entry"><div><h2>全班易錯字</h2><p>依學生第一次作答的錯字，挑下堂課要複習的單字。</p></div><button type="button" data-wrong-report>查看全班易錯字</button></div>':''}
+        ${v.isolated?'<div class="tw-panel tw-wrong-entry"><div><h2>全班易錯字</h2><p>依學生第一次作答的錯字，挑下堂課要複習的單字。</p></div><div class="tw-wrong-actions"><button type="button" data-wrong-report>查看全班易錯字</button><button type="button" data-class-week>複製班級週報</button></div></div>':''}
         <div class="tw-panel"><div class="tw-roster-head"><h2>學生名單</h2><button type="button" data-refresh>更新進度</button></div>
           <div class="tw-filters" aria-label="篩選名單">${[['todo','待追蹤',todo.length],['done','已完成',done.length],['all','全班',rows.length]].map(([key,n,count])=>`<button type="button" data-filter="${key}" aria-pressed="${v.filter===key}">${n} ${count}</button>`).join('')}</div>
           ${v.filter==='todo'&&todo.length?'<button type="button" id="today-copy" class="tw-copy" onclick="copyTodoNames()">複製待追蹤名單</button>':''}
@@ -3638,6 +3638,7 @@ function paintTeacherToday(v){
   box.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{v.filter=b.dataset.filter;paintTeacherToday(v);box.querySelector('[data-filter][aria-pressed="true"]')?.focus();});
   box.querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>openTeacherTodayDetail(v,rows[Number(b.dataset.row)],b));
   box.querySelector('[data-wrong-report]')?.addEventListener('click',e=>openTeacherWrongReport(v,e.currentTarget));
+  box.querySelector('[data-class-week]')?.addEventListener('click',e=>copyClassWeek(v,e.currentTarget));
   box.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=()=>renderTeacherToday(true));
   box.querySelectorAll('[data-class]').forEach(b=>b.onclick=async()=>{
     const choice=opts[Number(b.dataset.class)];
@@ -3768,6 +3769,98 @@ async function readTeacherWrongReport(report,count){
     }
   }
 }
+// ── 學生近況卡與家長文字：只用本班每日摘要（舊模式用老師手上同一班的進度），只複製文字，不寄送 ──
+const RECENT_DAYS=7, NO_DATA_BEFORE='9999-12-31';
+const shortDay=ds=>ds.slice(5).replace('-','/');
+async function copyText(text,button,done='已複製'){
+  const original=button?.textContent;
+  try{
+    await navigator.clipboard.writeText(text);
+    if(button){ button.textContent=done; setTimeout(()=>{ if(button.isConnected) button.textContent=original; },1500); }
+  }catch{ prompt('複製下面這段文字：',text); }
+}
+// 老師看得到的本班單字（含中文），錯字只對應這份清單；對不上的字不列出。
+function teacherWordCatalog(cid){
+  const courseIds=new Set(AC.filter(c=>Array.isArray(c.classIds)?c.classIds.includes(cid)
+    :c.classIds===undefined&&c.classId===cid).map(c=>c.id));
+  return new Map(AW.filter(w=>courseIds.has(w.cid)&&typeof w.en==='string'&&w.en.trim())
+    .map(w=>[w.id,{en:w.en,zh:w.zh||''}]));
+}
+// 舊模式（未逐班隔離）：老師已讀到完整進度，換成和每日摘要一樣的格式，不另外讀取。
+function recentFromProgress(u,cid,today){
+  return Array.from({length:14},(_,i)=>{
+    const date=dayShift(today,i-13), dp=u?.daily_progress?.[cid+'_'+date];
+    const status=dp?.quizDone?'completed':dp?.studyDone?'studied':(dp?.doneIds?.length||dp?.quizStarted)?'study':null;
+    if(!status) return {date,data:null};
+    const data={status};
+    if(status==='completed'&&Number.isInteger(dp.finalPct)&&dp.finalPct>=0&&dp.finalPct<=100) data.accuracy=dp.finalPct;
+    if(status==='completed'&&validClassWrongIds(dp.wrongWords)) data.wrongIds=dp.wrongWords;
+    return {date,data};
+  });
+}
+// rows：近 14 天，舊到新，最後一天是今天。since 以前沒有可看的紀錄，不算未完成。
+// 統計到昨天為止；今天已完成才把今天算進去，免得白天還在進行的任務被當成沒做。
+function studentRecent(rows,since){
+  const end=rows.at(-1)?.data?.status==='completed'?rows.length:rows.length-1;
+  const week=rows.slice(Math.max(0,end-RECENT_DAYS),end), counted=week.filter(x=>x.date>=since);
+  const done=counted.filter(x=>x.data?.status==='completed');
+  const acc=done.map(x=>x.data.accuracy).filter(n=>Number.isInteger(n));
+  const tally=new Map(); let evidence=0;
+  for(const x of done){
+    if(!validClassWrongIds(x.data.wrongIds)) continue;
+    evidence++;
+    for(const id of x.data.wrongIds) tally.set(id,(tally.get(id)||0)+1);
+  }
+  let missed=0;
+  for(let i=rows.length-2;i>=0;i--){   // 不含今天
+    if(rows[i].date<since||rows[i].data?.status==='completed') break;
+    missed++;
+  }
+  return {week,counted,done:done.length,evidence,tally,missed,since,
+    accuracy:acc.length?Math.round(acc.reduce((a,b)=>a+b,0)/acc.length):null};
+}
+function weakWords(tally,catalog){
+  return [...tally].filter(([id])=>catalog.has(id)).map(([id,n])=>({...catalog.get(id),id,n}))
+    .sort((a,b)=>b.n-a.n||a.en.localeCompare(b.en,'en')||a.id.localeCompare(b.id,'en'));
+}
+const wordWithZh=w=>w.zh?`${w.en}（${w.zh}）`:w.en;
+function recentRange(rec){
+  return rec.counted.length?`${shortDay(rec.counted[0].date)} 至 ${shortDay(rec.counted.at(-1).date)}`:'';
+}
+function parentText(name,rec,weak){
+  if(!rec.counted.length) return `${name} 家長您好，系統還沒有收到 ${name} 這幾天的單字練習紀錄，麻煩提醒孩子每天登入完成單字任務，謝謝！`;
+  const lines=[`${name} 家長您好，這是 ${name} 近 ${rec.counted.length} 天（${recentRange(rec)}）的單字練習情形：`,
+    `・完成每日單字任務：${rec.done}／${rec.counted.length} 天`];
+  if(rec.accuracy!==null) lines.push(`・第一次作答平均答對率：${rec.accuracy}%`);
+  if(weak.length) lines.push(`・建議多練習：${weak.slice(0,3).map(wordWithZh).join('、')}`);
+  else if(rec.evidence) lines.push('・這幾天第一次作答沒有答錯的字，表現很穩定！');
+  lines.push(rec.done===rec.counted.length?'謝謝您的支持！'
+    :rec.done?'有幾天沒有收到完成紀錄，麻煩提醒孩子每天完成單字任務，謝謝！'
+    :'這幾天還沒有收到完成紀錄，麻煩提醒孩子每天完成單字任務，謝謝！');
+  return lines.join('\n');
+}
+const RECENT_DAY_LABEL={completed:['done','已完成'],studied:['part','已背完'],study:['part','部分']};
+function recentHtml(rec,weak){
+  const cells=rec.week.map(x=>{
+    const [kind,text]=x.date<rec.since?['na','無資料']:RECENT_DAY_LABEL[x.data?.status]||['none','未收到'];
+    return `<li class="tw-day ${kind}"><span>${shortDay(x.date)}</span><b>${text}</b></li>`;
+  }).join('');
+  const stats=rec.counted.length
+    ?`完成 ${rec.done}／${rec.counted.length} 天${rec.accuracy!==null?` · 第一次作答平均答對率 ${rec.accuracy}%`:''}`:'這段期間沒有可看的紀錄';
+  const gap=rec.week.length&&rec.week[0].date<rec.since&&rec.since!==NO_DATA_BEFORE
+    ?`<p class="tw-meta">${shortDay(rec.since)} 以前沒有本班紀錄，不列入計算。</p>`:'';
+  const missed=rec.missed>=13?'<p class="tw-missed">近兩週都沒有收到完成紀錄</p>'
+    :rec.missed?`<p class="tw-missed">已連續 ${rec.missed} 天沒有收到完成紀錄</p>`:'';
+  const words=!rec.done?'<p class="tw-meta">這段期間沒有完成紀錄。</p>'
+    :!rec.evidence?'<p class="tw-meta">這幾天的完成紀錄還沒有錯字資料。</p>'
+    :weak.length?`<ol class="tw-wrong-list" aria-label="易錯字">${weak.slice(0,5).map(w=>`<li><span><strong lang="en">${esc(w.en)}</strong><small>${esc(w.zh)}</small></span><b>${w.n} 次</b></li>`).join('')}</ol>`
+    :'<p class="tw-meta">第一次作答沒有答錯的字。</p>';
+  return `<h3>近 7 天</h3><ol class="tw-week" aria-label="近 7 天每日紀錄">${cells}</ol>
+    <p>${stats}</p>${gap}${missed}
+    <h3>易錯字（第一次作答）</h3>${words}
+    <button type="button" data-parent-copy>複製給家長</button>
+    <p class="tw-meta">只會複製文字，貼到 LINE 前可以先修改。</p>`;
+}
 function openTeacherTodayDetail(v,r,button){
   if(!r||teacherTodayView!==v||CU!==v.owner||CURRENT_CLASS!==v.cls) return;
   const d=document.getElementById('teacher-today-detail');
@@ -3777,10 +3870,63 @@ function openTeacherTodayDetail(v,r,button){
    <p><span class="tw-tag ${r.status}">${TEACHER_BADGES[r.status]}</span></p>
    <dl><div><dt>背誦</dt><dd>${studied?'已完成':r.status==='none'?'今日無任務':r.dp?.doneIds?.length?'收到部分紀錄':'尚未收到完成紀錄'}</dd></div>
    <div><dt>測驗與訂正</dt><dd>${done?'任務已完成'+score:r.status==='none'?'今日無任務':'尚未收到完成紀錄'}</dd></div></dl>
+   <section class="tw-recent" data-recent aria-live="polite"><p class="tw-meta">正在讀取近 7 天的紀錄…</p></section>
    <button type="button" data-back>回到名單</button>`;
   d.onclose=()=>{if(button.isConnected) button.focus();};
-  d.querySelectorAll('button').forEach(b=>b.onclick=()=>d.close());
+  d.querySelectorAll('[data-close],[data-back]').forEach(b=>b.onclick=()=>d.close());
+  const token={}; d._recent=token;
+  const cid=v.cls.id, box=d.querySelector('[data-recent]');
+  const current=()=>d._recent===token&&d.open&&teacherTodayView===v&&CU===v.owner&&CURRENT_CLASS===v.cls;
+  const since=v.isolated?CLASS_SUMMARY_START_DAY:(r.u?.joinDate||NO_DATA_BEFORE);
+  const load=v.isolated?readScopedHistory(v.owner,cid,r.id,v.today):Promise.resolve(recentFromProgress(r.u,cid,v.today));
   d.showModal(); d.querySelector('h2').focus();
+  load.then(rows=>{
+    if(!current()) return;
+    const rec=studentRecent(rows,since), weak=weakWords(rec.tally,teacherWordCatalog(cid));
+    box.innerHTML=recentHtml(rec,weak);
+    const copy=box.querySelector('[data-parent-copy]');
+    copy.onclick=()=>copyText(parentText(r.name,rec,weak),copy,'已複製，可貼到 LINE');
+  }).catch(()=>{ if(current()) box.innerHTML='<p class="tw-meta">無法讀取近 7 天的紀錄，請關閉後再開一次。</p>'; });
+}
+// 班級週報：給班群的文字，只有全班的完成人數與常錯字，不列個人姓名或分數。統計到昨天為止。
+async function copyClassWeek(v,button){
+  const cid=v.cls?.id;
+  if(button.disabled||!v.isolated||teacherTodayView!==v||CURRENT_CLASS!==v.cls||ADMIN_TAB!=='today'||!canReadTeacherClass(v.owner,cid)) return;
+  const original=button.textContent;
+  const current=()=>teacherTodayView===v&&CURRENT_CLASS===v.cls&&ADMIN_TAB==='today'&&canReadTeacherClass(v.owner,cid)&&button.isConnected;
+  button.disabled=true; button.textContent='正在整理…';
+  let text=null, problem='讀取失敗，請再試一次';
+  try{
+    const days=summaryDays(RECENT_DAYS+1).slice(0,RECENT_DAYS).filter(d=>d>=CLASS_SUMMARY_START_DAY);
+    const [flag,accounts,...snaps]=await Promise.all([
+      getDocFromServer(doc(db,C('settings'),'class_progress_rollout')),
+      getDocsFromServer(query(collection(db,C('accounts')),where('classes','array-contains',cid),limit(CLASS_WRONG_DAY_CAP+1))),
+      ...days.map(day=>getDocsFromServer(query(collection(db,C('class_progress'),cid,'days',day,'students'),limit(CLASS_WRONG_DAY_CAP+1))))]);
+    const roster=new Set(accounts.docs.filter(a=>a.data().role==='student').map(a=>a.id));
+    if(accounts.docs.length>CLASS_WRONG_DAY_CAP||snaps.some(s=>s.docs.length>CLASS_WRONG_DAY_CAP)) problem='這班紀錄超過週報上限';
+    else if(!roster.size) problem='這班目前沒有學生';
+    else if(!days.length) problem='昨天以前還沒有本班紀錄';
+    else{
+      const doneBy=new Map();
+      for(const s of snaps) for(const d of s.docs)
+        if(roster.has(d.id)&&d.data().status==='completed') doneBy.set(d.id,(doneBy.get(d.id)||0)+1);
+      const total=[...doneBy.values()].reduce((a,b)=>a+b,0);
+      const allDays=[...doneBy.values()].filter(n=>n===days.length).length;
+      const lines=[`${classLabel(v.cls)} 近 ${days.length} 天單字練習（${shortDay(days[0])} 至 ${shortDay(days.at(-1))}）`,
+        `・全班 ${roster.size} 人，平均每人完成 ${Math.round(total/roster.size*10)/10}／${days.length} 天`,
+        `・${days.length} 天都完成：${allDays} 人`];
+      if(flag.exists()&&flag.data().writeClassWrongIds===true){
+        const {participants,rows}=tallyClassWrongWords(snaps,roster,teacherWordCatalog(cid));
+        if(participants>=CLASS_WRONG_SAMPLE_MIN&&rows.length) lines.push(`・全班較常答錯：${rows.slice(0,5).map(wordWithZh).join('、')}`);
+      }
+      lines.push('請家長提醒孩子每天上線完成單字任務，謝謝！');
+      text=lines.join('\n');
+    }
+  }catch{}
+  button.disabled=false; button.textContent=original;
+  if(!current()) return;
+  if(text) await copyText(text,button,'已複製班級週報');
+  else{ button.textContent=problem; setTimeout(()=>{ if(button.isConnected) button.textContent=original; },2500); }
 }
 
 // ── account management ────────────────────────────────────────
