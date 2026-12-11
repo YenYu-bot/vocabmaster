@@ -376,7 +376,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(mammothRequests, 0, '學生開頁不該載入 docx 解析器');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '25');
     const hero = await page.textContent('#daily-tasks-container');
-    assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
+    assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0・大約 2 分鐘') && hero.includes('開始今天的任務'), hero);
     assert.equal(await page.locator('#stu-nav button').count(), 4);
     assert.ok((await S()).vm_rank.bhcs00001);
     assert.deepEqual((await rankReads()).map(x=>[x.n,x.constraints]), [[25,[{type:'where',field:'classes',op:'array-contains',val:'國中-國一'}]]]);
@@ -463,7 +463,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok((await tk('.tk-card').textContent()).includes('新單字'));
     const first = await tk('.tk-en').textContent();
     await tk('button:has-text("還不熟")').click();
-    for (let i = 0; i < 4; i++) await tk('button:has-text("記住了")').click();
+    for (let i = 0; i < 2; i++) await tk('button:has-text("記住了")').click();
+    const fourth = await tk('.tk-en').textContent();
+    const beforeExit = structuredClone((await S()).vm_users.bhcs00001);
+    await tk('.tk-x').click();                                                    // 背到一半離開：位置和「還不熟」都留著
+    await page.waitForFunction(() => document.getElementById('s-task').style.display === 'none');
+    const mid = await page.textContent('#daily-tasks-container');
+    assert.ok(mid.includes('接著背單字') && mid.includes('字卡背到 3 / 6') && mid.includes('大約 1 分鐘') && mid.includes('接著背第 4 張'), mid);
+    assert.deepEqual((await S()).vm_users.bhcs00001, beforeExit, '背到一半只存在這台裝置，不寫資料庫');
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 6');
+    assert.equal(await tk('.tk-en').textContent(), fourth);
+    for (let i = 0; i < 2; i++) await tk('button:has-text("記住了")').click();
     assert.equal(await tk('.tk-en').textContent(), first);                        // 排到最後再出現
     assert.ok((await tk('.tk-card').textContent()).includes('再看一次'));
     assert.equal(await tk('.tk-zh').count(), 0);                                  // 第二次先遮住意思
