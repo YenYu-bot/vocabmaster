@@ -233,12 +233,29 @@ async function flushBundles() {
 
 // ── 排名摘要 ──────────────────────────────────────────────────
 // 學生讀不到別人的 vm_users（完整學習紀錄），排名只看 vm_rank/{帳號} 這份摘要：
-// { name, score, classes, learned, done, updatedAt }。積分一變動就同步。
+// { name, score, classes, learned, done, updatedAt, week, weekBase }。積分一變動就同步。
+// name 只放遮過的名字（王小明 → 王○明），全校榜才不會洩漏全名；規則 vmRankName() 用同樣的算法檢查。
+// week／weekBase：第幾週（台灣時間週一換週）和本週起點分數，本週排名＝score − weekBase。規則 vmRankWeekOk() 檢查。
 const SCHOOL_RANK_LIMIT = 30;
+function rankName(n) { const c=[...String(n||'')]; return c.length<=1 ? c.join('') : c.length===2 ? c[0]+'○' : c[0]+'○'+c.at(-1); }
+function rankWeek(t=Date.now()) { return Math.floor((t - 316800000) / 604800000); }
+function weekGain(r, w=rankWeek()) { return r.week===w && typeof r.weekBase==='number' ? Math.max(0,(Number(r.score)||0)-r.weekBase) : 0; }
+let ownRankStored = null;   // 自己這份摘要上次存進去的 {id, week, weekBase, score}；none 表示還沒有
+async function addRankWeek(id, data, ref) {
+  if (ownRankStored?.id !== id) {
+    const snap = await getDoc(ref).catch(() => null);
+    if (!snap) return;                       // 讀不到就先不帶本週欄位，下次再補
+    const d = snap.exists() ? snap.data() : null;
+    ownRankStored = d ? { id, week:d.week, weekBase:d.weekBase, score:d.score } : { id, none:true };
+  }
+  const st = ownRankStored, w = rankWeek();
+  data.week = w;
+  data.weekBase = st.none ? data.score : st.week === w && typeof st.weekBase === 'number' ? st.weekBase : (Number(st.score) || 0);
+}
 const RANK_TTL_MS = 60_000;
 const rankReads = new Map();
 let pendingOwnRank = null;
-function clearRankCache() { rankReads.clear(); pendingOwnRank = null; }
+function clearRankCache() { rankReads.clear(); pendingOwnRank = null; ownRankStored = null; }
 function rankClasses(student) { return [...new Set(student.classes || [])].sort(); }
 function rankKey(mode, student) { return JSON.stringify([student.id, mode, rankClasses(student)]); }
 function rankFresh(entry) { return entry && Date.now() - entry.at < RANK_TTL_MS; }
@@ -254,7 +271,7 @@ function syncRank(id, score) {
   }
 
   const classKey = rankKey('class',owner), schoolKey = rankKey('school',owner);
-  const data = { name:owner.name || id, score, classes:[...(owner.classes || [])],
+  const data = { name:owner.name ? rankName(owner.name) : id, score, classes:[...(owner.classes || [])],
     learned:Object.keys(CU_DATA?.known || {}).length, done:(CU_DATA?.completed_courses || []).length, updatedAt:Date.now() };
   // 全校前 30 的邊界可能改變；不推算，也不從首頁背景讀取。
   rankReads.delete(schoolKey);
@@ -275,9 +292,12 @@ function syncRank(id, score) {
     patched.catch(() => { if (rankReads.get(classKey)?.promise === patched) rankReads.delete(classKey); });
     if (!document.getElementById('s-student').classList.contains('active')) return;
     if (_stuTab === 'home') renderHomeRank(owner);
-    if (_stuTab === 'rank' && rankMode === 'class') renderRank();
+    if (_stuTab === 'rank' && (rankMode === 'class' || rankMode === 'week')) renderRank();
   };
-  write.settled = setDoc(ref, data).then(() => settle(true), () => settle(false));
+  write.settled = addRankWeek(id, data, ref).then(() => setDoc(ref, data)).then(() => {
+    if (CU === owner) ownRankStored = 'week' in data ? { id, week:data.week, weekBase:data.weekBase, score } : null;
+    settle(true);
+  }, () => { if (CU === owner) ownRankStored = null; settle(false); });
 }
 async function getRankDocs(mode, student) {
   const classes = rankClasses(student), key = rankKey(mode,student);
@@ -900,7 +920,21 @@ async function loadAllForClass(cid, initializeSettings=true) {
   APP_SETTINGS.todayPlanDay=planDay;
 }
 
+// 舊的排名摘要存的是全名：主管第一次在這台裝置進後台時，把還沒遮的名字一次改成遮過的。
+const RANK_NAMES_KEY='vmRankNamesMasked';
+async function fixRankNames(){
+  const [accts, ranks]=await Promise.all([getAll('accounts'), getDocs(collection(db,C('rank')))]);
+  const byId=new Map(accts.map(a=>[a.id,a])), jobs=[];
+  for(const d of ranks.docs){
+    const a=byId.get(d.id), want=a?.name?rankName(a.name):d.id;
+    if(d.data().name!==want) jobs.push(updateDoc(doc(db,C('rank'),d.id),{name:want}));
+  }
+  await Promise.all(jobs);
+  try{localStorage.setItem(RANK_NAMES_KEY,'1');}catch{}
+  return jobs.length;
+}
 async function loadAllForAdmin() {
+  if(isSuper()){ let done=false; try{done=localStorage.getItem(RANK_NAMES_KEY)==='1';}catch{} if(!done) fixRankNames().catch(()=>{}); }
   const [cs, ws, customClassDocs] = await Promise.all([getAll('courses'), getAll('words'), getAll('custom_classes')]);
   CUSTOM_CLASSES = customClassDocs;
   applyCustomClasses();
@@ -2694,7 +2728,7 @@ window.taskNbRemove=async function(){
 window.taskHome=function(){ taskClose(); stuTab('home'); };
 window.taskGo=function(kind,cid){ taskClose(); if(kind==='overdue') startOverdueReview(cid); else startDailyForClass(cid); };
 
-window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id), setWord:(id,d)=>setOne('words',id,d), reloadAdmin:()=>loadAllForAdmin() };   // 給 test/auth.e2e.cjs 用
+window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id), setWord:(id,d)=>setOne('words',id,d), reloadAdmin:()=>loadAllForAdmin(), fixRankNames:()=>fixRankNames(), rankName, rankWeek };   // 給 test/auth.e2e.cjs 用
 window.startDaily=function(){
   const today=todayStr(), u=CU_DATA, key=dpKey(today), cur=(u.daily_progress||{})[key];
   if(cur?.quizDone){ uiAlert('今天的任務已經完成了，明天再來。'); return; }
@@ -3246,7 +3280,7 @@ window.changeQuizSetup=async function(){
 };
 
 // ── rank ──────────────────────────────────────────────────────
-let rankMode = 'class'; // 'class' | 'school'
+let rankMode = 'class'; // 'class' | 'week'（本週班級）| 'school'
 let rankRenderVersion = 0;
 function setRankMode(mode) {
   rankMode=mode;
@@ -3261,10 +3295,14 @@ async function renderRank(){
   const student=CU, mode=rankMode, version=++rankRenderVersion;
   const stillHere=()=>CU===student && _stuTab==='rank' && version===rankRenderVersion;
   document.getElementById('rank-scope').textContent = mode==='school'
-    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : '';
+    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : mode==='week' ? '這週一起，班上每個人多拿的分數' : '';
   list.innerHTML='<div class="loading">載入中...</div>';
   let allUsers;
-  try { allUsers=await getRankDocs(mode,student); }
+  const w=rankWeek();
+  try {
+    allUsers=await getRankDocs(mode==='week'?'class':mode,student);
+    if(mode==='week') allUsers=[...allUsers].sort((a,b)=>weekGain(b,w)-weekGain(a,w)||(b.score||0)-(a.score||0)||a.id.localeCompare(b.id));
+  }
   catch(e) { if(stillHere()) list.textContent='暫時無法讀取排名，請再點一次排名分頁。'; return; }
   if(!stillHere()) return;
   list.innerHTML='';
@@ -3272,7 +3310,8 @@ async function renderRank(){
   allUsers.forEach((u,i)=>{
     const isMe=u.id===CU.id;const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
     const row=document.createElement('div');row.className='rank-row';
-    row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc((u.name||u.id)[0])}</div><div style="flex:1"><div class="bold text-sm">${esc(u.name||u.id)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${Number(u.score)||0} 分</div>`;
+    const name=isMe?(CU.name||u.name||u.id):(u.name||u.id), pts=mode==='week'?'+'+weekGain(u,w):(Number(u.score)||0);
+    row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc([...name][0]||'')}</div><div style="flex:1"><div class="bold text-sm">${esc(name)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${pts} 分</div>`;
     list.appendChild(row);
   });
   if(mode==='school' && !allUsers.some(u=>u.id===student.id)){
@@ -3289,7 +3328,7 @@ async function renderRank(){
   }
 }
 window.switchRankMode=function(mode){
-  if(_stuTab!=='rank' || !['class','school'].includes(mode)) return;
+  if(_stuTab!=='rank' || !['class','week','school'].includes(mode)) return;
   setRankMode(mode);
   renderRank();
 };
@@ -4302,7 +4341,7 @@ window.editAccountName=async function(id){
   if(!name){uiAlert('名稱不能為空');return;}
   try{
     await updateOne('accounts',id,{name,nameKey:normName(name)});
-    updateDoc(doc(db,C('rank'),id),{name}).catch(()=>{});
+    updateDoc(doc(db,C('rank'),id),{name:rankName(name)}).catch(()=>{});
     window._cachedAccounts=null;
     renderAccountList();
   }catch(e){uiAlert('修改失敗：'+authErrMsg(e));}
