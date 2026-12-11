@@ -927,6 +927,57 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'listed: ' + lists.join(','));
     assert.deepEqual(gets.filter(g => g.startsWith('vm_bundles/')), ['vm_bundles/_index']);   // 教材只讀版本索引這一份
   });
+  await step('打怪通關收進怪物圖鑑（存在 achievements 裡）；成就頁有長期成就和進度', async () => {
+    const before=structuredClone((await S()).vm_users.bhcs00001);
+    const dexOf=u=>(u.achievements||[]).filter(a=>a.startsWith('dex:'));
+    // 前面打怪通關一場：史萊姆、哥布林、魔王。還沒打倒過的怪會先出場
+    assert.deepEqual(dexOf(before).map(a=>a.split(':')[1]).sort(),['demon_lord','goblin','slime']);
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("開始打怪")');
+    await page.waitForSelector('#bt-arena');
+    assert.equal(await page.textContent('#bt-arena h2'),'骷髏兵');
+    await page.evaluate(()=>window.__vmTest.finishBattle());
+    await page.waitForFunction(()=>document.querySelector('.bt-result h2')?.textContent==='全部打倒了');
+    assert.match(await page.locator('.bt-result').textContent(),/圖鑑新收集：骷髏兵、蝙蝠。/);
+    await page.waitForFunction(()=>(window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.achievements||[]).filter(a=>a.startsWith('dex:')).length===5);
+    const after=(await S()).vm_users.bhcs00001;
+    assert.ok(dexOf(after).some(a=>/^dex:demon_lord:\d{4}-\d{2}-\d{2}:2$/.test(a)),dexOf(after).join());
+    assert.ok(dexOf(after).some(a=>/^dex:skeleton:\d{4}-\d{2}-\d{2}:1$/.test(a)),dexOf(after).join());
+    assert.deepEqual(after.achievements.filter(a=>!a.startsWith('dex:')),before.achievements.filter(a=>!a.startsWith('dex:')));
+    assert.equal(after.score,before.score); assert.deepStrictEqual(after.daily_progress,before.daily_progress);
+    await page.getByRole('button',{name:'回到練習',exact:true}).click();
+
+    await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("怪物圖鑑")');
+    assert.equal(await page.textContent('#stu-sub-title'),'怪物圖鑑');
+    assert.ok((await page.textContent('#dex-list')).includes('已收集 5 / 15 種怪物'));
+    assert.equal(await page.locator('#dex-list .dex-card:not(.dex-locked)').count(),5);
+    assert.equal(await page.locator('#dex-list .dex-locked').count(),10);
+    assert.equal(await page.locator('#dex-list .dex-locked img').count(),0,'沒打倒的怪不露出圖');
+    assert.equal(await page.locator('#dex-list .dex-locked').first().locator('b').textContent(),'？？？');
+    assert.match(await page.locator('#dex-list .dex-card:has-text("魔王")').textContent(),/打倒 2 次/);
+    await page.waitForFunction(()=>[...document.querySelectorAll('#dex-list .dex-card')].find(c=>c.textContent.includes('史萊姆'))?.querySelector('img').hidden);
+    assert.equal(await page.locator('#dex-list .dex-card:has-text("史萊姆") .bt-fallback').isVisible(),true,'圖載不到時用剪影');
+    await page.waitForFunction(()=>[...document.querySelectorAll('#dex-list .dex-card')].find(c=>c.textContent.includes('哥布林'))?.querySelector('img').naturalWidth>0);
+    await checkViewport(); await captureUI('student-dex-390');
+
+    await page.click('#stu-sub button'); await page.click('#t-me .rowcard:has-text("成就")');
+    assert.equal(await page.textContent('#stu-sub-title'),'成就');
+    const badges=await page.textContent('#badges-list');
+    assert.ok(badges.includes('長期成就') && badges.includes('百日修行') && badges.includes('圖鑑全收集'),badges);
+    assert.equal(await page.locator('#badges-list .bdg-h ~ .bdg-row').count(),10);
+    const doneRows=Object.entries(after.daily_progress||{}).filter(([,d])=>d?.quizDone);
+    const days=new Set(doneRows.map(([k])=>k.slice(-10))).size, perfect=new Set(doneRows.filter(([,d])=>d.finalPct===100).map(([k])=>k.slice(-10))).size;
+    assert.ok(days>=1 && perfect<5);
+    assert.ok(badges.includes(`已完成 ${days} / 100 天`),badges);
+    assert.match(badges,/已收集 5 \/ 15 種/);
+    assert.match(badges,/已打倒 6 \/ 50 隻/);
+    assert.ok(badges.includes(`已完成 ${perfect} / 5 天`),'完美測驗要累積 5 天全對，和一次過關不同');
+    assert.equal(await page.locator('#badges-list .bdg-row:has-text("一次過關")').getAttribute('class'),perfect?'bdg-row':'bdg-row locked');
+    await checkViewport(); await captureUI('student-badges-390');
+    await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
