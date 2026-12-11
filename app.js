@@ -3,7 +3,7 @@ import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords } from "./modules/daily-task.js?v=383c53aea6";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, calendarNewWordIds, progressNewWords, pickReviewWords } from "./modules/daily-task.js?v=38759b3aa4";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -841,34 +841,39 @@ function getSR(wid) {
   return sr[classKey]||sr[wid]||null;
 }
 // Daily task = new words + reviews due EXACTLY today.
-// Reviews overdue (nextDate < today) go to a separate "補複習" area, not daily tasks.
+// 今天的任務＝新字＋要複習的字。到期與之前漏掉（逾期）的複習一起排，最早到期的先上，
+// 總數照班級的複習上限；排不下的明天繼續排在最前面（pickReviewWords）。
 function getDailyWords() {
   const today=todayStr();
   const newIds=getStudentTodayNewWordIds();
   const newWords=newIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean);
-  let reviewWords=[];
+  const entries=[];
   AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
     const srEntry=getSR(w.id);
-    // Only reviews due exactly today count toward the daily task
-    if(srEntry&&srEntry.nextDate===today&&!newIds.includes(w.id)){
-      reviewWords.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0});
-    }
+    if(srEntry&&srEntry.nextDate&&!newIds.includes(w.id)) entries.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0});
   }));
-  reviewWords.sort((a,b)=>(a.level||0)-(b.level||0));
-  const cap=APP_SETTINGS.reviewCap||0;
-  if(cap>0 && reviewWords.length>cap) reviewWords=reviewWords.slice(0,cap);
-  return [...newWords,...reviewWords.map(r=>r.w)];
+  const reviews=pickReviewWords(entries,today,APP_SETTINGS.reviewCap||0);
+  return [...newWords,...reviews.map(r=>r.w)];
 }
 
-// Overdue reviews (nextDate < today) — shown in a separate makeup-review area,
-// NOT added to daily progress. Sorted most-overdue first.
+// 今天任務裡的字：已完成就沒有（那批字已重新排好複習日）；背完還沒測驗用當時存下的那批。
+function todayTaskWordIds(){
+  const dp=(CU_DATA?.daily_progress||{})[dpKey(todayStr())];
+  if(dp?.quizDone) return new Set();
+  if(dp?.studyDone&&dp.doneIds?.length) return new Set(dp.doneIds);
+  return new Set(getDailyWords().map(w=>w.id));
+}
+
+// 今天任務排不下的逾期複習（nextDate < today）。之後幾天會依序排進每日任務；
+// 想先複習可以走「補複習」，不算每日進度。最早逾期的先。
 function getOverdueReviewWords() {
   const today=todayStr();
   const newIds=getStudentTodayNewWordIds();
+  const inTask=todayTaskWordIds();
   let overdue=[];
   AC.forEach(c=>AW.filter(w=>w.cid===c.id).forEach(w=>{
     const srEntry=getSR(w.id);
-    if(srEntry&&srEntry.nextDate&&srEntry.nextDate<today&&!newIds.includes(w.id)){
+    if(srEntry&&srEntry.nextDate&&srEntry.nextDate<today&&!newIds.includes(w.id)&&!inTask.has(w.id)){
       overdue.push({w,nextDate:srEntry.nextDate,level:srEntry.level||0});
     }
   }));
@@ -1131,25 +1136,20 @@ function renderReviewSchedule(){
   const u=CU_DATA; const sr=u.sr||{};
   const today=todayStr();
   // Count words by their next review date bucket
-  const buckets={dueGrace:0, tomorrow:0, week:0, later:0, mastered:0, oldBacklog:0};
+  const buckets={due:0, tomorrow:0, week:0, later:0, mastered:0};
   const tomorrow=new Date(Date.now()+8*3600000+86400000).toISOString().slice(0,10);
   const weekLater=new Date(Date.now()+8*3600000+7*86400000).toISOString().slice(0,10);
-  const graceCutoff=new Date(Date.now()+8*3600000);graceCutoff.setDate(graceCutoff.getDate()-7);
-  const graceStr=graceCutoff.toISOString().slice(0,10);
   Object.keys(sr).forEach(key=>{
     const e=sr[key]; if(!e||!e.nextDate)return;
     if((e.level||0)>=SR_INTERVALS.length-1 && e.nextDate>weekLater){ buckets.mastered++; return; }
-    if(e.nextDate<=today){
-      if(e.nextDate>=graceStr) buckets.dueGrace++;   // within grace = student will actually review
-      else buckets.oldBacklog++;                      // too old = not forced
-    }
+    if(e.nextDate<=today) buckets.due++;   // 今天到期與逾期的都會依序排進每日任務
     else if(e.nextDate===tomorrow) buckets.tomorrow++;
     else if(e.nextDate<=weekLater) buckets.week++;
     else buckets.later++;
   });
   const totalSR=Object.keys(sr).length;
   if(totalSR===0){ el.innerHTML=''; return; }
-  const dueNow=buckets.dueGrace;
+  const dueNow=buckets.due;
   const cap=APP_SETTINGS.reviewCap||0;
   const cappedToday=(cap>0&&dueNow>cap)?cap:dueNow;
   const deferred=dueNow-cappedToday;
@@ -1175,7 +1175,7 @@ function setClassContext(cid){
   window.currentTaskClassId=cid;
   return true;
 }
-// 補複習：之前該複習但沒做的字。不算進每日任務，流程一樣是背誦→測驗→訂正。
+// 補複習：今天任務排不下的逾期字，想先做可以從這裡開始。不算進每日進度，流程一樣是背誦→測驗→訂正。
 window.startOverdueReview=function(cid){
   if(!setClassContext(cid)) return;
   let words=getOverdueReviewWords();
@@ -1234,7 +1234,7 @@ function renderMultiClassTasks() {
     if(t.overdue>0){
       od.insertAdjacentHTML('beforeend',`<button type="button" class="rowcard">
         <span class="ic warm">${IC.clock}</span>
-        <span style="flex:1"><div class="t">有 ${t.overdue} 個字該複習了${who}</div><div class="d">不影響今天的任務，有空再補。一次最多 ${t.cap} 個</div></span>${IC.arrow}</button>`);
+        <span style="flex:1"><div class="t">還有 ${t.overdue} 個字今天排不下${who}</div><div class="d">之後幾天會依序排進每日任務，想先複習也可以。一次最多 ${t.cap} 個</div></span>${IC.arrow}</button>`);
       od.lastElementChild.onclick=()=>startOverdueReview(cid);
     }
   });
@@ -3478,12 +3478,12 @@ function teacherTaskEvidence(u,dp,today,validIds,ordered,cid,settings){
   if(dp?.doneIds?.length||dp?.quizStarted) return 'partial';
   if(!validIds.size) return 'none';
   if(!u) return 'unseen';
-  // 學生可能已用完新字。只在有完整基礎資料、沒有今日到期複習、也沒有手動指定時判定無任務。
+  // 學生可能已用完新字。只在有完整基礎資料、沒有到期或逾期複習、也沒有手動指定時判定無任務。
   if(u.known && u.sr && !Array.isArray(u.known) && typeof u.known==='object' && !Array.isArray(u.sr) && typeof u.sr==='object'){
     const plan=settings.todayPlan?.wordIds;
     const cap=Math.max((settings.newWordsPerDay||20)*3,60);
     const manual=Array.isArray(plan)&&plan.length>0;
-    const hasReview=[...validIds].some(w=>(u.sr[cid+'_'+w]||u.sr[w])?.nextDate===today);
+    const hasReview=[...validIds].some(w=>{const d=(u.sr[cid+'_'+w]||u.sr[w])?.nextDate;return typeof d==='string'&&!!d&&d<=today;});   // 逾期複習也會排進今天的任務
     const hasNew=manual ? plan.slice(0,cap).some(w=>validIds.has(w)) : !u.known[ordered.at(-1)];
     if(!hasReview && !hasNew) return 'none';
   }
@@ -3724,19 +3724,20 @@ async function renderAdminNotifications(){
           <button class="btn btn-sm" onclick="clearAllNotifications()">全部標為已讀</button>
         </div>
         ${notifs.map(n=>{
-          let msg='';
+          // 通知由學生端寫入，內容一律當純文字；只認得 course_completed 這一種
+          let msg='（通知）';
           if(n.type==='course_completed'){
-            msg=`🎓 <b>${n.studentName}</b>（${n.className}）已學完所有指派單字（共 ${n.learnedCount} 字），請考慮指派新課程或升級。`;
-          } else {
-            msg=n.message||'（通知）';
+            const learned=Number.isFinite(n.learnedCount)?n.learnedCount:0;
+            msg=`🎓 <b>${esc(n.studentName||n.studentId)}</b>（${esc(n.className)}）已學完所有指派單字（共 ${learned} 字），請考慮指派新課程或升級。`;
           }
-          const when=n.createdAt?new Date(n.createdAt).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+          const when=Number.isFinite(n.createdAt)?new Date(n.createdAt).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
           return `<div style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:var(--bg);border-radius:8px;margin-bottom:8px">
             <div style="flex:1;font-size:13px;line-height:1.5">${msg}<div class="text-muted" style="font-size:11px;margin-top:2px">${when}</div></div>
-            <button class="btn btn-sm" style="flex-shrink:0" onclick="dismissNotification('${n.id}')">✓</button>
+            <button class="btn btn-sm" style="flex-shrink:0" data-notif-id="${esc(n.id)}" aria-label="標為已讀">✓</button>
           </div>`;
         }).join('')}
       </div>`;
+    el.querySelectorAll('[data-notif-id]').forEach(b=>{ b.onclick=()=>window.dismissNotification(b.dataset.notifId); });
   }catch(e){ el.innerHTML=''; }
 }
 window.dismissNotification=async function(id){
@@ -6263,7 +6264,7 @@ window.diagnoseStudentLoad=async function(){
     let html=`<div style="background:var(--bg);border-radius:8px;padding:10px 12px;line-height:1.8">`;
     html+=`<div class="bold">${user.name||sid}（${classes.join(', ')||'無班級'}）</div>`;
     html+=`<div>已學單字：${Object.keys(known).length}　SR 複習項目：${Object.keys(sr).length}</div>`;
-    // Count SR by due status, split by grace window (matches getDailyWords logic)
+    // Count SR by due status; getDailyWords schedules every due/overdue review, oldest first
     const graceCutoff=new Date(Date.now()+8*3600000);graceCutoff.setDate(graceCutoff.getDate()-7);
     const graceStr=graceCutoff.toISOString().slice(0,10);
     let inGrace=0, oldBacklog=0, future=0, noDate=0;
@@ -6276,8 +6277,8 @@ window.diagnoseStudentLoad=async function(){
         if(e.nextDate>=graceStr) inGrace++; else oldBacklog++;
       } else future++;
     });
-    html+=`<div style="margin-top:6px"><b style="color:${inGrace>50?'var(--warn)':'var(--success)'}">近 7 天待複習：${inGrace}</b>（學生實際會做的）　未到期：${future}</div>`;
-    html+=`<div style="margin-top:2px;font-size:12px;color:var(--muted)">超過 7 天的舊積欠：${oldBacklog}（已不強迫複習）　無日期：${noDate}</div>`;
+    html+=`<div style="margin-top:6px"><b style="color:${inGrace+oldBacklog>50?'var(--warn)':'var(--success)'}">待複習（到期＋逾期）：${inGrace+oldBacklog}</b>　未到期：${future}</div>`;
+    html+=`<div style="margin-top:2px;font-size:12px;color:var(--muted)">其中逾期超過 7 天：${oldBacklog}　無日期：${noDate}。每日任務從最早到期的排起，每天最多到班級的複習上限。</div>`;
     // Show the date distribution of overdue items
     const sortedDates=Object.keys(dueDates).sort();
     if(sortedDates.length){
