@@ -26,6 +26,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
       stores: { '[DEFAULT]': { vm_classes: structuredClone(legacy.classes), vm_class_settings: structuredClone(legacy.class_settings), vm_bundles: { _index: { c: 5, w: { c1: 5 } }, courses: { ver: 5, items: structuredClone(legacy.courses) }, w_c1: { cid: 'c1', ver: 5, words: structuredClone(legacy.words) } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } } } };
   });
+  let mammothRequests = 0;   // docx 解析器只在主管匯入文法時載入
   await page.route('**/*', route => {
     const u = route.request().url();
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
@@ -52,15 +53,15 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       if(fs.existsSync(file))return route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},path:file});
     }
     if (u.startsWith('https://vm.test/styles.css')) return route.fulfill({ contentType: 'text/css', body: fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8') });
-    if (u.startsWith('https://vm.test/monsters/') && !u.endsWith('/slime.png')) {
+    if (u.startsWith('https://vm.test/monsters/') && !u.endsWith('/slime.webp')) {
       const file=path.join(__dirname,'..','monsters',new URL(u).pathname.split('/').pop());
-      if(fs.existsSync(file)) return route.fulfill({contentType:'image/png',path:file});
+      if(fs.existsSync(file)) return route.fulfill({contentType:'image/webp',path:file});
     }
     if(u==='https://vm.test/assets/atlas-cover.svg') return route.fulfill({contentType:'image/svg+xml',path:path.join(__dirname,'..','assets','atlas-cover.svg')});
     if (u.includes('firebase-app.js')) return js('fake-app.js');
     if (u.includes('firebase-auth.js')) return js('fake-auth.js');
     if (u.includes('firebase-firestore.js')) return js('fake-firestore.js');
-    if (u.includes('mammoth')) return route.fulfill({ contentType: 'application/javascript', body: '' });
+    if (u.includes('mammoth')) { mammothRequests++; return route.fulfill({ contentType: 'application/javascript', body: '' }); }
     return route.fulfill({ status: 404, body: '' });
   });
   const active = () => page.evaluate(() => document.querySelector('.screen.active')?.id);
@@ -372,6 +373,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.equal(await page.textContent('#stu-name'), '王 小明');
     assert.equal(await page.textContent('#home-hello'), '王 小明，今天學點新單字');
+    assert.equal(mammothRequests, 0, '學生開頁不該載入 docx 解析器');
     await page.waitForFunction(() => document.getElementById('h-total').textContent === '12' && document.getElementById('h-rank').textContent === '25');
     const hero = await page.textContent('#daily-tasks-container');
     assert.ok(hero.includes('5') && hero.includes('個單字') && hero.includes('新字 5・複習 0') && hero.includes('開始今天的任務'), hero);
@@ -809,6 +811,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(score=>window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.score===score,before+5);
     await page.setViewportSize({width:1280,height:900});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+    await page.getByRole('button',{name:'回到題組列表',exact:true}).click();
+    await set.waitFor({state:"visible"});
+    // 同一組當天再做一次只是練習，不再加分。
+    await set.focus(); await page.keyboard.press('Enter');
+    await page.locator('#grammar-opts button').first().click();
+    await page.getByRole('button',{name:'下一題',exact:true}).click();
+    await page.locator('#grammar-opts button').first().click();
+    await page.getByRole('button',{name:'看結果',exact:true}).click();
+    assert.equal(await page.textContent('#gr-pct'),'100%'); assert.equal(await page.textContent('#gr-pts'),'+0');
+    assert.match(await page.textContent('#grammar-result-subtitle'),/今天已經拿過積分/);
+    const again=(await S()).vm_users.bhcs00001;
+    assert.equal(again.score,before+5); assert.deepStrictEqual(again.practice.g,['quarter']);
     await page.getByRole('button',{name:'回到題組列表',exact:true}).click();
     await set.waitFor({state:"visible"});
     await page.setViewportSize({width:420,height:900});

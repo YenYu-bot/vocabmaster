@@ -420,20 +420,20 @@ let battleMonsterHP = 0;        // 當前怪物剩餘HP(即剩餘怪數)
 let battleTotalStages = 0;
 let battleGameOverCount = 0;  // how many times student hit HP zero this task
 const BATTLE_MONSTERS = [
-  {name:'史萊姆',hp:1,img:'slime.png'},{name:'哥布林',hp:1,img:'goblin.png'},
-  {name:'骷髏兵',hp:1,img:'skeleton.png'},{name:'蝙蝠',hp:1,img:'bat.png'},
-  {name:'毒蜘蛛',hp:1,img:'spider.png'},{name:'石像鬼',hp:1,img:'gargoyle.png'},
-  {name:'半獸人',hp:1,img:'orc.png'},{name:'幽靈',hp:1,img:'ghost.png'},
-  {name:'人魚妖',hp:1,img:'mermaid.png'},{name:'火元素',hp:1,img:'fire.png'},
-  {name:'冰巨人',hp:1,img:'ice_giant.png'},{name:'雷鳥',hp:1,img:'thunderbird.png'},
-  {name:'暗黑騎士',hp:1,img:'dark_knight.png'},{name:'惡龍',hp:1,img:'dragon.png'},
-  {name:'魔王',hp:1,img:'demon_lord.png'}
+  {name:'史萊姆',hp:1,img:'slime.webp'},{name:'哥布林',hp:1,img:'goblin.webp'},
+  {name:'骷髏兵',hp:1,img:'skeleton.webp'},{name:'蝙蝠',hp:1,img:'bat.webp'},
+  {name:'毒蜘蛛',hp:1,img:'spider.webp'},{name:'石像鬼',hp:1,img:'gargoyle.webp'},
+  {name:'半獸人',hp:1,img:'orc.webp'},{name:'幽靈',hp:1,img:'ghost.webp'},
+  {name:'人魚妖',hp:1,img:'mermaid.webp'},{name:'火元素',hp:1,img:'fire.webp'},
+  {name:'冰巨人',hp:1,img:'ice_giant.webp'},{name:'雷鳥',hp:1,img:'thunderbird.webp'},
+  {name:'暗黑騎士',hp:1,img:'dark_knight.webp'},{name:'惡龍',hp:1,img:'dragon.webp'},
+  {name:'魔王',hp:1,img:'demon_lord.webp'}
 ];
 const MONSTER_IMG_DIR = 'monsters/'; // relative path on GitHub Pages
 function getBattleMonster(stageIdx){
   // Final stage = Boss (always 魔王)
   if(typeof battleTotalStages==='number' && battleTotalStages>0 && stageIdx===battleTotalStages-1){
-    return {name:'魔王',hp:1,img:'demon_lord.png',isBoss:true};
+    return {name:'魔王',hp:1,img:'demon_lord.webp',isBoss:true};
   }
   return BATTLE_MONSTERS[stageIdx % BATTLE_MONSTERS.length];
 }
@@ -1365,9 +1365,12 @@ async function renderAdminGrammar(){
   GS = await getAll('grammar_sets');
   GS.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   if(!GS.length){ list.innerHTML = '<p class="text-muted text-sm">尚無題組，請新增。</p>'; return; }
+  // 整個題庫只讀一次，再依題組算題數（以前每個題組都重讀一次全部題目）
+  const counts = {};
+  (await getAll('grammar_questions')).forEach(q=>{ counts[q.setId]=(counts[q.setId]||0)+1; });
   list.innerHTML = '';
   for(const gs of GS){
-    const qCount = (await getAll('grammar_questions')).filter(q=>q.setId===gs.id).length;
+    const qCount = counts[gs.id]||0;
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)';
     row.innerHTML = `<div style="flex:1">
@@ -1538,6 +1541,19 @@ window.confirmImportGrammar = async function(parsed){
   }catch(e){ msg.style.color='var(--danger)'; msg.textContent='匯入失敗：'+e.message; }
 };
 
+// docx 解析器只有主管匯入文法時才用到，按下去才載入，學生開頁不用多下載。
+let mammothLoading=null;
+function loadMammoth(){
+  if(typeof mammoth!=='undefined') return Promise.resolve(true);
+  mammothLoading??=new Promise(resolve=>{
+    const sc=document.createElement('script');
+    sc.src='https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';
+    sc.onload=()=>resolve(typeof mammoth!=='undefined');
+    sc.onerror=()=>{ mammothLoading=null; sc.remove(); resolve(false); };
+    document.head.appendChild(sc);
+  });
+  return mammothLoading.then(ok=>{ if(!ok) mammothLoading=null; return ok; });
+}
 window.importGrammarDocx = async function(input){
   const file = input.files[0];
   if(!file) return;
@@ -1545,7 +1561,7 @@ window.importGrammarDocx = async function(input){
   msg.style.color='var(--muted)'; msg.textContent='讀取 docx 中...';
   try{
     const arrayBuffer = await file.arrayBuffer();
-    if(typeof mammoth === 'undefined'){ msg.style.color='var(--danger)'; msg.textContent='無法載入 docx 解析器，請改用貼上文字方式'; return; }
+    if(!await loadMammoth()){ msg.style.color='var(--danger)'; msg.textContent='無法載入 docx 解析器，請改用貼上文字方式'; return; }
     const result = await mammoth.extractRawText({arrayBuffer});
     document.getElementById('grammar-import-text').value = result.value;
     msg.style.color='var(--success)'; msg.textContent='✓ 已讀取 docx，請確認後點「解析並匯入」';
@@ -1678,10 +1694,17 @@ async function finishGrammarQuiz(){
   document.getElementById('grammar-quiz-view').style.display='none';
   document.getElementById('grammar-result-view').style.display='grid';
   document.getElementById('grammar-result-title').focus();
-  document.getElementById('grammar-result-subtitle').textContent=`正確率 ${pct}%，獲得 ${GScore} 積分`;
+  // 同一組文法題一天只算第一次的積分，重做是練習，不能靠刷同一組衝排行。
+  const today=todayStr(), pr=CU_DATA?.practice?.d===today?CU_DATA.practice:{d:today,pts:0};
+  const scoredSets=Array.isArray(pr.g)?pr.g:[];
+  const already=!!currentGrammarSet&&scoredSets.includes(currentGrammarSet);
+  const earned=already?0:GScore;
+  document.getElementById('grammar-result-subtitle').textContent=already
+    ?`正確率 ${pct}%。這組今天已經拿過積分，這次當練習，不再加分`
+    :`正確率 ${pct}%，獲得 ${earned} 積分`;
   document.getElementById('gr-correct').textContent=`${GCorrect}/${GQ.length}`;
   document.getElementById('gr-pct').textContent=pct+'%';
-  document.getElementById('gr-pts').textContent='+'+GScore;
+  document.getElementById('gr-pts').textContent='+'+earned;
   // Show wrong answers
   const wl=document.getElementById('grammar-wrong-list');
   if(grammarWrong.length){
@@ -1693,10 +1716,12 @@ async function finishGrammarQuiz(){
     </article>`).join('');
   } else { wl.innerHTML=''; }
   // Save score
-  if(GScore>0 && CU_DATA){
+  if(earned>0 && CU_DATA){
     const u=CU_DATA;
-    u.score=(u.score||0)+GScore;
-    await updateOne('users',CU.id,{score:u.score});
+    const practice={...pr,d:today,g:currentGrammarSet?[...scoredSets,currentGrammarSet]:scoredSets};
+    const score=(u.score||0)+earned;
+    await updateOne('users',CU.id,{score,practice});
+    u.score=score; u.practice=practice;
     document.getElementById('stu-score').textContent=u.score;
   }
 }
@@ -2210,14 +2235,16 @@ function taskBuildQuiz(){
   const n=APP_SETTINGS.quizCount||0; let list;
   if(n>0&&n>T.words.length) list=[...shuffle([...T.words]),...shuffle([...T.words])].slice(0,n);
   else list=shuffle([...T.words]).slice(0,n>0?n:T.words.length);
-  T.quiz=list.map((w,i)=>({w,type:i%2===1?'fill':'mc'})); T.ans=[];
+  // 新字（還沒複習答對過）只考選意思；複習過的字才輪流考拼字，國小生不會第一天就要拼。
+  let k=0;
+  T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[];
 }
 function taskQuizIntro(resumed){
   T.phase='intro'; taskBuildQuiz();
   const n=T.quiz.length;
   taskRender(taskHead(2,0,n)+`
     <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
-    <div class="tk-p">一半選意思、一半拼單字。每題只算第一次作答，答錯的字最後只要訂正那幾個，不用整份重考。</div>
+    <div class="tk-p">${T.quiz.some(q=>q.type==='fill')?'選意思和拼單字都有，新字只考選意思':'都是選意思'}。每題只算第一次作答，答錯的字最後只要訂正那幾個，不用整份重考。</div>
     <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskQuizBegin()">開始測驗</button>
     ${resumed?'<button type="button" class="tk-btn text" onclick="taskRestudy()">先再看一次字卡</button>':''}</div>`);
 }
@@ -2922,8 +2949,8 @@ function prepareQuizScore(wid,correct){
   if(correct){
     // 自由測驗不改已學會，同一天最多拿 100 分。
     const today=todayStr(), pr=u.practice?.d===today?u.practice:{d:today,pts:0};
-    add=pr.pts<FREE_QUIZ_DAILY_CAP?10:0;
-    if(add){patch.score=(u.score||0)+add;patch.practice={d:today,pts:pr.pts+add};}
+    add=(pr.pts||0)<FREE_QUIZ_DAILY_CAP?10:0;
+    if(add){patch.score=(u.score||0)+add;patch.practice={...pr,d:today,pts:(pr.pts||0)+add};}
   } else if(!getNotebook().has(wid)) {
     patch.notebook=[...getNotebook(),wid];
   }
@@ -5664,9 +5691,12 @@ function saveGradeCsv(rows,filename){
 let _stuSearchTimer=null;
 window.debouncedStudentSearch=function(){
   clearTimeout(_stuSearchTimer);
-  _stuSearchTimer=setTimeout(()=>renderStudentList(),250);
+  _stuSearchTimer=setTimeout(()=>renderStudentList({useCache:true}),250);
 };
-window.renderStudentList=async function(){
+// 搜尋、排序、篩選只在記憶體裡重排；切到這頁、按「重新讀取」或改了名單才重讀全校／全班。
+let studentListData=null;
+window.renderStudentList=async function(opts){
+  const useCache=opts?.useCache===true;
   if(!CU || ADMIN_TAB!=='students') return;
   const owner=CU, cls=CURRENT_CLASS, request=++studentListRequest;
   const mine=()=>CU===owner && CURRENT_CLASS===cls && ADMIN_TAB==='students' && request===studentListRequest;
@@ -5720,14 +5750,22 @@ window.renderStudentList=async function(){
     isManualPlan = !!(APP_SETTINGS.todayPlan?.wordIds?.length);
   }
   let accounts,allUsers,isolated=false;
-  if(isSuperAdminView){
-    [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
-    allUsers=allUsers.filter(u=>u.role!=='admin');
+  const cacheKey=owner.id+'|'+(isSuperAdminView?'*':filterClass);
+  if(useCache&&studentListData?.key===cacheKey){
+    ({accounts,isolated}=studentListData); allUsers=[...studentListData.allUsers];
   }else{
-    const data=await readTeacherClass(filterClass);
-    accounts=data.accounts; isolated=data.isolated===true;
-    const users=new Map(data.users.map(u=>[u.id,u]));
-    allUsers=accounts.map(a=>({...users.get(a.id),id:a.id,name:a.name||a.id,missingProgress:!users.has(a.id)}));
+    studentListData=null;
+    if(isSuperAdminView){
+      [accounts,allUsers]=await Promise.all([getAll('accounts'),getAll('users')]);
+      allUsers=allUsers.filter(u=>u.role!=='admin');
+    }else{
+      const data=await readTeacherClass(filterClass);
+      accounts=data.accounts; isolated=data.isolated===true;
+      const users=new Map(data.users.map(u=>[u.id,u]));
+      allUsers=accounts.map(a=>({...users.get(a.id),id:a.id,name:a.name||a.id,missingProgress:!users.has(a.id)}));
+    }
+    if(!mine()) return;
+    studentListData={key:cacheKey,accounts,allUsers:[...allUsers],isolated};
   }
   if(!mine()) return;
   for(const id of ['filter-date-from','filter-date-to']){
