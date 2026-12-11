@@ -1220,6 +1220,8 @@ window.startOverdueReview=function(cid){
   taskStart({kind:'overdue', key:cid+'_od_'+todayStr(), words});
 };
 
+// 大概要幾分鐘：字卡一張約 10 秒、測驗一題約 8 秒、訂正一個字約 15 秒，至少 1 分鐘
+function taskMinutes(cards,questions,fixes=0){ return Math.max(1,Math.round((cards*10+questions*8+fixes*15)/60)); }
 // 今日分頁最上面：每個班一張任務卡，底下接「該複習的字」
 function renderMultiClassTasks() {
   const box=document.getElementById('daily-tasks-container');
@@ -1252,10 +1254,13 @@ function renderMultiClassTasks() {
       const scored=quiz&&qn>0&&an===qn;
       const wrongN=scored?new Set(answers.slice(0,qn).flatMap((a,i)=>a?.ok===false&&sv.quiz[i]?.[0]?[sv.quiz[i][0]]:[])).size:0;
       const fixing=scored&&wrongN>0,midQuiz=quiz&&an>0&&an<qn;
+      const sq=!quiz&&Array.isArray(sv?.study?.q)?sv.study.q.length:0, si=sq?Math.min(sv.study.si|0,sq):0, midStudy=si>0&&si<sq;
       const phase=fixing?2:quiz?1:0;
-      const heading=fixing?'還差一點，來訂正':quiz?'接著完成測驗':'今天的單字任務';
-      const label=fixing?`繼續訂正 ${wrongN} 個字`:scored?'繼續看結果':midQuiz?`繼續第 ${an+1} 題`:quiz?'接著測驗':'開始今天的任務';
-      const detail=quiz?`已背完 ${t.dp?.doneIds?.length||t.dp?.total||n} 個單字`:`新字 ${t.newCount}・複習 ${t.reviewCount}`;
+      const quizTotal=APP_SETTINGS.quizCount>0?APP_SETTINGS.quizCount:n;
+      const mins=fixing?taskMinutes(0,0,wrongN):scored?0:quiz?taskMinutes(0,qn?qn-an:quizTotal):taskMinutes(midStudy?sq-si:n,quizTotal);
+      const heading=fixing?'還差一點，來訂正':quiz?'接著完成測驗':midStudy?'接著背單字':'今天的單字任務';
+      const label=fixing?`繼續訂正 ${wrongN} 個字`:scored?'繼續看結果':midQuiz?`繼續第 ${an+1} 題`:quiz?'接著測驗':midStudy?`接著背第 ${si+1} 張`:'開始今天的任務';
+      const detail=(quiz?`已背完 ${t.dp?.doneIds?.length||t.dp?.total||n} 個單字`:midStudy?`字卡背到 ${si} / ${sq}`:`新字 ${t.newCount}・複習 ${t.reviewCount}`)+(mins?`・大約 ${mins} 分鐘`:'');
       h=`<section class="atlas-quest"><div class="atlas-quest-copy">${title}
         <h2>${heading}</h2>${quiz?'':`<p class="atlas-count"><strong class="num">${n}</strong> 個單字</p>`}
         <p>${detail}</p>
@@ -2162,7 +2167,13 @@ let T=null;
 const taskStudyWrites=new Map();
 const taskBox=()=>document.getElementById('s-task');
 function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
-function taskSave(){ try{ localStorage.setItem(taskStoreKey(),JSON.stringify({quiz:T.quiz.map(q=>[q.w.id,q.type]),ans:T.ans,forgot:[...T.forgot]})); }catch(e){} }
+function taskSave(){
+  const o={quiz:T.phase==='intro'?[]:T.quiz.map(q=>[q.w.id,q.type]),ans:T.phase==='intro'?[]:T.ans,forgot:[...T.forgot]};
+  // 字卡背到一半：記下這一輪的順序、背到第幾張、哪些字按了「還不熟」，下次接著背
+  if(T.phase==='study'&&!T.peek&&T.queue) o.study={q:T.queue.map(w=>w.id),si:T.si,again:[...(T.again||[])]};
+  else if(T.studied) o.studied=true;
+  try{ localStorage.setItem(taskStoreKey(),JSON.stringify(o)); }catch(e){}
+}
 function taskLoad(){ try{ return JSON.parse(localStorage.getItem(taskStoreKey())||'null'); }catch(e){ return null; } }
 function taskClear(){ try{ localStorage.removeItem(taskStoreKey()); }catch(e){} }
 function taskSweep(){ // 清掉前幾天沒做完留下的作答暫存
@@ -2176,7 +2187,7 @@ function taskClose(){
 }
 window.taskExit=function(){
   if(!T) return;
-  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!confirm('要先離開嗎？\n字卡背到一半不會保留，下次要從第一張開始。')) return; }
+  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!confirm(`要先離開嗎？\n背到第 ${T.si+1} 張，下次在這台裝置打開會接著背。`)) return; }
   else if(T.phase==='quiz'||T.phase==='fix'){ if(!confirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
   taskClose(); stuTab('home');
 };
@@ -2192,7 +2203,16 @@ function taskStart(o){
       taskQuizShow(); return;
     }
     taskClear();
-  }
+  } else if(saved?.study?.q?.length){
+    const queue=saved.study.q.map(id=>T.words.find(w=>w.id===id));
+    const si=saved.study.si|0;
+    if(queue.every(Boolean)&&si>=0&&si<queue.length){
+      (saved.forgot||[]).forEach(id=>T.forgot.add(id));
+      T.phase='study'; T.peek=false; T.queue=queue; T.si=si; T.again=new Set(saved.study.again||[]); T.revealed=false;
+      taskStudyShow(); return;
+    }
+    taskClear();
+  } else if(saved?.studied&&!o.studyDone){ (saved.forgot||[]).forEach(id=>T.forgot.add(id)); T.studied=true; taskQuizIntro(true); return; }
   if(o.studyDone) taskQuizIntro(true); else taskStudyStart();
 }
 function taskRender(html){ const b=taskBox(); b.innerHTML='<div class="tk">'+html+'</div>'; b.scrollTop=0; }
@@ -2239,7 +2259,8 @@ window.taskStudyMark=function(ok){
   const w=T.queue[T.si];
   if(!ok){ T.forgot.add(w.id); if(!T.again.has(w.id)){ T.again.add(w.id); T.queue.push(w); } }
   T.si++; T.revealed=false;
-  if(T.si<T.queue.length){ taskStudyShow(); return; }
+  if(T.si<T.queue.length){ taskSave(); taskStudyShow(); return; }
+  T.studied=true;
   if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
     const u=CU_DATA, dp={...(u.daily_progress||{})};
     dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
@@ -2263,7 +2284,7 @@ function taskBuildQuiz(){
   T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[];
 }
 function taskQuizIntro(resumed){
-  T.phase='intro'; taskBuildQuiz();
+  T.phase='intro'; taskBuildQuiz(); taskSave();
   const n=T.quiz.length;
   taskRender(taskHead(2,0,n)+`
     <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
