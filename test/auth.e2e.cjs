@@ -30,7 +30,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
         d.querySelector('[data-ok]').click();
       });
     };
-    new MutationObserver(answer).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
+    // 初始化腳本執行時 <html> 可能還沒建立，所以直接觀察 document
+    new MutationObserver(answer).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
   });
   await page.addInitScript(() => {
     const legacy = {
