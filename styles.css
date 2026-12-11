@@ -600,13 +600,49 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 .ws-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);background:#fff}
 .ws-item .btn{min-width:40px;min-height:40px;padding:0;font-size:16px}.ws-item .btn:disabled{opacity:.35}
 /* 共用跳窗：取代 alert／confirm／prompt，樣式跟老師今日名單的明細一樣 */
-.ui-dialog{width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;background:#fffdf8;border:1px solid #e6dfd4;border-radius:19px;box-shadow:0 15px 70px #20273d55;color:#222843;font:1rem/1.55 system-ui,-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif;overflow:auto}
-.ui-dialog::backdrop{background:#21283870}
+.ui-dialog,.print-dialog{width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;background:#fffdf8;border:1px solid #e6dfd4;border-radius:19px;box-shadow:0 15px 70px #20273d55;color:#222843;font:1rem/1.55 system-ui,-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif;overflow:auto}
+.ui-dialog::backdrop,.print-dialog::backdrop{background:#21283870}
 .ui-dialog h2{font-size:1.2rem;margin:0 0 6px}
 .ui-dialog .ui-msg{margin:0 0 12px;white-space:pre-line;overflow-wrap:anywhere}
 .ui-dialog .ui-input{width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;border:1px solid #d9ddee;border-radius:11px;font:inherit;margin-bottom:12px}
-.ui-dialog .ui-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-.ui-dialog button{font:inherit;cursor:pointer;min-height:44px;min-width:88px;color:#2e3c68;border:1px solid #d9ddee;background:#e9ebf8;border-radius:11px;padding:6px 14px}
-.ui-dialog button.primary{background:#2e3c68;border-color:#2e3c68;color:#fff}
-.ui-dialog button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
-.ui-dialog :focus-visible{outline:2px solid #7357aa;outline-offset:3px}
+.ui-dialog .ui-actions,.print-dialog .ui-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.ui-dialog button,.print-dialog button{font:inherit;cursor:pointer;min-height:44px;min-width:88px;color:#2e3c68;border:1px solid #d9ddee;background:#e9ebf8;border-radius:11px;padding:6px 14px}
+.ui-dialog button.primary,.print-dialog button.primary{background:#2e3c68;border-color:#2e3c68;color:#fff}
+.ui-dialog button.danger,.print-dialog button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
+.ui-dialog :focus-visible,.print-dialog :focus-visible{outline:2px solid #7357aa;outline-offset:3px}
+/* 列印選項視窗（外觀同共用跳窗） */
+.print-dialog h2{font-size:1.2rem;margin:0 0 8px;overflow-wrap:anywhere}
+.print-dialog fieldset{border:0;padding:0;margin:0 0 8px;min-width:0}
+.print-dialog legend{font-weight:700;margin-bottom:2px}
+.print-dialog .print-opt{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.print-dialog .print-opt input{width:18px;height:18px;flex:0 0 18px;margin:0;accent-color:#2e3c68}
+.print-dialog .print-row{display:grid;grid-template-columns:3.2em minmax(0,1fr);align-items:center;gap:8px;margin-bottom:10px}
+.print-dialog .print-row :is(select,input){width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:6px 10px;border:1px solid #d9ddee;border-radius:11px;font:inherit;background:#fff}
+.print-dialog .print-msg{color:#b3261e;min-height:1.4em;margin:0 0 8px}
+/* 單字表、小考卷、答案卷：螢幕上不出現，列印時只印這一塊；每種單子從新的一頁開始 */
+#print-sheet{display:none}
+@media print{
+  @page{size:A4;margin:14mm 14mm 16mm}
+  body.printing-sheet>*:not(#print-sheet),body.printing-sheet dialog{display:none!important}
+  body.printing-sheet{background:#fff!important}
+  body.printing-sheet #print-sheet{display:block;color:#000;background:#fff;font:12.5pt/1.5 'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif}
+  .ps-sheet+.ps-sheet{break-before:page;page-break-before:always}
+  .ps-head{border-bottom:1.5pt solid #000;margin-bottom:10pt;padding-bottom:6pt}
+  .ps-head h1{font-size:17pt;margin:0;line-height:1.3}
+  .ps-kind{margin:2pt 0 0;font-size:11pt}
+  .ps-fill{display:flex;flex-wrap:wrap;gap:6pt 18pt;margin-top:8pt}
+  .ps-blank{display:inline-block;width:28mm;border-bottom:1px solid #000;margin-left:4pt}
+  .ps-table{width:100%;border-collapse:collapse}
+  .ps-table th,.ps-table td{border-bottom:.5pt solid #999;padding:4pt 6pt;text-align:left;vertical-align:top}
+  .ps-table th{border-bottom:1pt solid #000}
+  .ps-table tr{break-inside:avoid;page-break-inside:avoid}
+  .ps-table td.ps-n,.ps-table th.ps-n{width:2.2em;text-align:right}
+  .ps-ex td{font-size:10.5pt;color:#333;padding-top:0}
+  .ps-items{list-style:none;margin:0;padding:0;columns:2;column-gap:12mm}
+  .ps-items li{display:flex;align-items:baseline;gap:5pt;break-inside:avoid;page-break-inside:avoid;padding:7pt 0}
+  .ps-items .ps-n{flex:0 0 2em;text-align:right}
+  .ps-q{flex:0 1 auto;max-width:60%;overflow-wrap:anywhere}
+  .ps-line{flex:1 1 20mm;border-bottom:1px solid #000;height:1.1em}
+  .ps-a{flex:1 1 auto;font-weight:700;overflow-wrap:anywhere}
+  #print-sheet small{color:#444;font-size:.85em}
+}
