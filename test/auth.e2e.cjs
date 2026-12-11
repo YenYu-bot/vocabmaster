@@ -1995,7 +1995,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     s = await S();
     assert.deepEqual(s.vm_bundles.courses.items.cMine.classIds, ['國中-國一']); assert.equal(s.vm_bundles.w_cMine.words.wm1.zh, '芒果');
     assert.ok(!s.vm_bundles.trash_cMine && !('cMine' in s.vm_bundles.trash.items));
-    await page.waitForFunction(n => !document.getElementById('course-trash') && document.querySelectorAll('#admin-course-list .course-row').length === n - 1, n);
+    // 前面刪掉的「暫時課程」也在最近刪除裡，所以只檢查本班課已經不在了
+    await page.waitForFunction(n => !(document.getElementById('course-trash')?.textContent || '').includes('本班課') && document.querySelectorAll('#admin-course-list .course-row').length === n - 1, n);
     assert.deepEqual(await page.evaluate(n => window.__FAKE.denied.slice(n), denied0), []);
     await page.evaluate(async () => { await Promise.all([window.__vmTest.delCourse('cMine'), window.__vmTest.delCourse('cShared')]); });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
