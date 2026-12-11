@@ -308,6 +308,60 @@ async function getRankDocs(mode, student) {
   return promise;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
+// ── 跳窗：和老師「今日」名單的明細一樣用 <dialog>。Esc 可以關、Tab 不會跑到後面、關掉後回到原本按的按鈕 ──
+// uiAlert／uiConfirm／uiPrompt 取代瀏覽器的 alert／confirm／prompt（手機上那種跳窗字小、按鈕難按，也不能統一樣式）。
+function uiDialog({message='',title='',input=null,okText='確定',cancelText=null,danger=false}){
+  return new Promise(resolve=>{
+    const back=document.activeElement, type=input?'prompt':cancelText?'confirm':'alert';
+    const d=document.createElement('dialog'); d.className='ui-dialog'; d.dataset.type=type;
+    const mid='ui-dlg-'+Math.random().toString(36).slice(2,8);
+    d.setAttribute(title?'aria-labelledby':'aria-label',title?mid+'-t':(type==='alert'?'通知':'確認'));
+    d.setAttribute('aria-describedby',mid);
+    const field=!input?'':input.multiline
+      ?`<textarea class="ui-input" rows="6" ${input.readonly?'readonly':''} aria-label="${esc(input.label||'內容')}">${esc(input.value??'')}</textarea>`
+      :`<input class="ui-input" type="${input.type||'text'}" value="${esc(input.value??'')}" aria-label="${esc(input.label||message.split('\n')[0]||'輸入')}" autocomplete="off">`;
+    d.innerHTML=`${title?`<h2 id="${mid}-t">${esc(title)}</h2>`:''}<p class="ui-msg" id="${mid}">${esc(message)}</p>${field}
+      <div class="ui-actions">${cancelText?`<button type="button" data-cancel>${esc(cancelText)}</button>`:''}<button type="button" data-ok class="${danger?'danger':'primary'}">${esc(okText)}</button></div>`;
+    let result;   // undefined＝按 Esc 或關掉
+    const box=d.querySelector('.ui-input');
+    d.querySelector('[data-ok]').onclick=()=>{ result=input?box.value:true; d.close(); };
+    d.querySelector('[data-cancel]')?.addEventListener('click',()=>{ result=input?null:false; d.close(); });
+    if(box&&!input.multiline) box.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); d.querySelector('[data-ok]').click(); } });
+    d.addEventListener('close',()=>{
+      d.remove();
+      if(back?.isConnected&&typeof back.focus==='function') back.focus();
+      resolve(result!==undefined?result:input?null:type==='confirm'?false:true);
+    });
+    document.body.appendChild(d); d.showModal();
+    if(box){ box.focus(); box.select?.(); }
+    else (danger?d.querySelector('[data-cancel]'):d.querySelector('[data-ok]'))?.focus();
+  });
+}
+const uiAlert=(message,o={})=>uiDialog({message,...o});
+const uiConfirm=(message,o={})=>uiDialog({message,cancelText:'取消',danger:/刪除|刪掉|無法復原|清空|清除/.test(message),...o});
+const uiPrompt=(message,value='',o={})=>uiDialog({cancelText:'取消',...o,message,input:{value,...(o.input||{})}});
+const uiCopyBox=text=>uiDialog({message:'沒辦法直接複製，請長按下面的文字自己複製。',input:{value:text,multiline:true,readonly:true,label:'要複製的文字'},okText:'關閉'});
+window.uiAlert=uiAlert; window.uiConfirm=uiConfirm;
+// 舊的自訂跳窗（position:fixed 的遮罩）：補上對話框角色、Esc 關閉、Tab 留在跳窗裡、關掉後焦點回到原來的按鈕
+const OPEN_MODALS=new Map();
+function modalA11y(m,label){
+  const back=document.activeElement;
+  m.setAttribute('role','dialog'); m.setAttribute('aria-modal','true'); if(label) m.setAttribute('aria-label',label);
+  OPEN_MODALS.set(m,back);
+  const focusables=()=>[...m.querySelectorAll('button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);
+  m.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){ e.stopPropagation(); m.remove(); return; }
+    if(e.key!=='Tab') return;
+    const f=focusables(); if(!f.length) return;
+    const first=f[0], last=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey&&document.activeElement===last){ e.preventDefault(); first.focus(); }
+  });
+  (focusables().find(x=>x.matches('input,select,textarea'))||focusables()[0])?.focus();
+}
+new MutationObserver(()=>{
+  for(const [m,back] of OPEN_MODALS) if(!m.isConnected){ OPEN_MODALS.delete(m); if(back?.isConnected&&!document.querySelector('[aria-modal="true"]')) back.focus?.(); }
+}).observe(document.body,{childList:true});
 function normName(s) { return String(s || '').replace(/\s+/g, '').trim(); }   // 與百宏靈獸的 nameKey 同一套寫法
 
 // ── 帳號制度（Firebase Auth）──────────────────────────────────
@@ -690,7 +744,7 @@ window.changeMyPassword = function() {
       <button class="btn" style="flex:1" id="cp-cancel">取消</button>
     </div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
   const $ = id => modal.querySelector('#' + id);
   const say = (t, ok) => { $('cp-msg').style.color = ok ? 'var(--success)' : 'var(--danger)'; $('cp-msg').textContent = t; };
   $('cp-cancel').onclick = () => modal.remove();
@@ -995,13 +1049,13 @@ function renderNotebook(){
 window.startNotebookQuiz=function(){
   if(pendingQuizAnswer) return;
   const nb=getNotebook();
-  if(!nb.size){alert('複習本是空的！');return;}
+  if(!nb.size){uiAlert('複習本是空的！');return;}
   // gather notebook words
   const allWords=[];
   Object.values(CLASS_DATA_CACHE).forEach(cd=>{cd.AW.forEach(w=>{if(!allWords.find(x=>x.id===w.id))allWords.push(w);});});
   AW.forEach(w=>{if(!allWords.find(x=>x.id===w.id))allWords.push(w);});
   const nbWords=allWords.filter(w=>nb.has(w.id));
-  if(nbWords.length<2){alert('複習本至少需要 2 個單字才能開始測驗');return;}
+  if(nbWords.length<2){uiAlert('複習本至少需要 2 個單字才能開始測驗');return;}
   // use free quiz mode with notebook words
   QW=shuffle([...nbWords]);QI=0;QS=0;QC=0;window._quizMode='mixed';
   window._quizSource='notebook'; // mark as notebook quiz
@@ -1202,7 +1256,7 @@ function setClassContext(cid){
 window.startOverdueReview=function(cid){
   if(!setClassContext(cid)) return;
   let words=getOverdueReviewWords();
-  if(!words.length){ alert('沒有待補複習的字了！'); refreshHome(); return; }
+  if(!words.length){ uiAlert('沒有待補複習的字了！'); refreshHome(); return; }
   const cap=currentPlan().total;
   if(cap>0 && words.length>cap) words=words.slice(0,cap);
   taskStart({kind:'overdue', key:cid+'_od_'+todayStr(), words});
@@ -1398,7 +1452,7 @@ async function renderAdminGrammar(){
 window.addGrammarSet = async function(){
   const name = document.getElementById('grammar-set-name').value.trim();
   const desc = document.getElementById('grammar-set-desc').value.trim();
-  if(!name){ alert('請輸入題組名稱'); return; }
+  if(!name){ uiAlert('請輸入題組名稱'); return; }
   const id = 'gs' + Date.now();
   await setOne('grammar_sets', id, {id, name, desc, createdAt: Date.now()});
   document.getElementById('grammar-set-name').value = '';
@@ -1407,7 +1461,7 @@ window.addGrammarSet = async function(){
 };
 
 window.deleteGrammarSet = async function(sid){
-  if(!confirm('確定刪除此題組？題目也會一併刪除。')) return;
+  if(!await uiConfirm('確定刪除此題組？題目也會一併刪除。')) return;
   const qs = (await getAll('grammar_questions')).filter(q=>q.setId===sid);
   await Promise.all(qs.map(q=>delOne('grammar_questions',q.id)));
   await delOne('grammar_sets', sid);
@@ -1581,7 +1635,7 @@ window.importGrammarDocx = async function(input){
 
 window.previewGrammarSet = async function(sid){
   const qs = (await getAll('grammar_questions')).filter(q=>q.setId===sid);
-  if(!qs.length){ alert('此題組尚無題目'); return; }
+  if(!qs.length){ uiAlert('此題組尚無題目'); return; }
   const modal = document.createElement('div');
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;overflow-y:auto;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;max-width:600px;margin:0 auto">
@@ -1596,11 +1650,11 @@ window.previewGrammarSet = async function(sid){
       </div>
     </div>`).join('')}
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.deleteGrammarQuestion = async function(qid, btn){
-  if(!confirm('確定刪除此題？')) return;
+  if(!await uiConfirm('確定刪除此題？')) return;
   await delOne('grammar_questions', qid);
   btn.closest('[style*="border-bottom"]').remove();
 };
@@ -2162,10 +2216,10 @@ function taskClose(){
   const b=taskBox(); if(b){ b.style.display='none'; b.innerHTML=''; }
   document.body.style.overflow='';
 }
-window.taskExit=function(){
+window.taskExit=async function(){
   if(!T) return;
-  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!confirm('要先離開嗎？\n字卡背到一半不會保留，下次要從第一張開始。')) return; }
-  else if(T.phase==='quiz'||T.phase==='fix'){ if(!confirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
+  if(T.phase==='study'&&T.si>0&&!T.peek){ if(!await uiConfirm('要先離開嗎？\n字卡背到一半不會保留，下次要從第一張開始。')) return; }
+  else if(T.phase==='quiz'||T.phase==='fix'){ if(!await uiConfirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
   taskClose(); stuTab('home');
 };
 function taskStart(o){
@@ -2537,14 +2591,14 @@ window.taskNbRemove=async function(){
 window.taskHome=function(){ taskClose(); stuTab('home'); };
 window.taskGo=function(kind,cid){ taskClose(); if(kind==='overdue') startOverdueReview(cid); else startDailyForClass(cid); };
 
-window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id) };   // 給 test/auth.e2e.cjs 用
+window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id), setWord:(id,d)=>setOne('words',id,d), reloadAdmin:()=>loadAllForAdmin() };   // 給 test/auth.e2e.cjs 用
 window.startDaily=function(){
   const today=todayStr(), u=CU_DATA, key=dpKey(today), cur=(u.daily_progress||{})[key];
-  if(cur?.quizDone){ alert('今天的任務已經完成了，明天再來。'); return; }
+  if(cur?.quizDone){ uiAlert('今天的任務已經完成了，明天再來。'); return; }
   let words=getDailyWords();
   // 背完還沒測驗就離開：用當時存下來的那批字接著測驗
   if(cur?.studyDone&&cur.doneIds?.length){ const saved=cur.doneIds.map(id=>AW.find(w=>w.id===id)).filter(Boolean); if(saved.length) words=saved; }
-  if(!words.length){ alert('今天沒有新的單字。'); return; }
+  if(!words.length){ uiAlert('今天沒有新的單字。'); return; }
   taskStart({kind:'daily',key,words,studyDone:!!cur?.studyDone,forgot:cur?.forgotIds});
 };
 
@@ -2552,7 +2606,7 @@ window.startDaily=function(){
 window.startBattlePractice=function(){
   const cid=document.getElementById('battle-course')?.value;
   let ws=AW.filter(w=>w.cid===cid);
-  if(ws.length<4){ alert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
+  if(ws.length<4){ uiAlert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
   ws=shuffle([...ws]).slice(0,15);
   dailyMode=false; makeupDate=null; window._overdueReviewMode=false; battleMode=true;
   SW=ws; dailyQI=0; dailyQS=0; dailyQC=0; wrongWords=[]; dailyCorrectIds=[]; dailyRetryCount=0; battleDirty=false;
@@ -2691,8 +2745,8 @@ window.battleBackToPractice = function(){
   battleMode=false; dailyMode=false; makeupDate=null;
   ensureStudyTab(true); stuTab('practice'); document.getElementById('battle-course')?.focus();
 };
-window.battleExit = function(){
-  if(document.getElementById('bt-arena') && !confirm('離開後，本場闖關進度不會保留。確定要離開？')) return;
+window.battleExit = async function(){
+  if(document.getElementById('bt-arena') && !await uiConfirm('離開後，本場闖關進度不會保留。確定要離開？')) return;
   battleBackToPractice();
 };
 
@@ -2893,8 +2947,8 @@ window.removeAllSuggested=async function(wids,btn){
 };
 window.clearAllNotebook=async function(btn){
   const nb=getNotebook();
-  if(!nb.size){alert('複習本已是空的');return;}
-  if(!confirm('確定要移出複習本的所有單字？')) return;
+  if(!nb.size){uiAlert('複習本已是空的');return;}
+  if(!await uiConfirm('確定要移出複習本的所有單字？')) return;
   btn.textContent='移出中...';btn.disabled=true;
   await Promise.all([...nb].map(wid=>removeFromNotebook(wid)));
   renderNotebook();
@@ -2923,7 +2977,7 @@ window.startQuiz=function(){
   const cnt=parseInt(document.getElementById('quiz-count').value);
   const mode=document.getElementById('quiz-mode').value;
   const pool=AW.filter(w=>w.cid===cid);
-  if(pool.length<4){alert('該課程單字不足 4 個，無法出題');return;}
+  if(pool.length<4){uiAlert('該課程單字不足 4 個，無法出題');return;}
   QW=shuffle([...pool]).slice(0,Math.min(cnt,pool.length));
   QI=0;QS=0;QC=0;window._quizMode=mode;window._quizSource=null;
   document.getElementById('quiz-setup').style.display='none';
@@ -3083,9 +3137,9 @@ function showResult(){
 }
 window.resetQuiz=function(){if(pendingQuizAnswer)return; document.getElementById('quiz-change').disabled=false; document.getElementById('quiz-save-status').hidden=true; document.getElementById('quiz-save-retry').hidden=true;document.getElementById('quiz-setup').style.display='grid';document.getElementById('quiz-game').style.display='none';document.getElementById('quiz-result').style.display='none';if(_stuTab==='quiz') document.getElementById('quiz-course').focus();};
 
-window.changeQuizSetup=function(){
+window.changeQuizSetup=async function(){
   if(pendingQuizAnswer)return;
-  if(confirm('重新選題會結束這一輪，已獲得的積分會保留。要繼續嗎？')) resetQuiz();
+  if(await uiConfirm('重新選題會結束這一輪，已獲得的積分會保留。要繼續嗎？')) resetQuiz();
 };
 
 // ── rank ──────────────────────────────────────────────────────
@@ -3399,7 +3453,7 @@ window.copyTodoNames = async function() {
   const btn = document.getElementById('today-copy');
   const original=btn?.textContent||'複製名單';
   try { await navigator.clipboard.writeText(window._todayTodo || ''); if (btn) { btn.textContent = '已複製'; setTimeout(() => { btn.textContent = original; }, 1500); } }
-  catch { prompt('複製下面這段文字：', window._todayTodo || ''); }
+  catch { uiCopyBox(window._todayTodo || ''); }
 };
 window.openStudentFromToday = async function(id) {
   if(!isSuper()) return;
@@ -3777,7 +3831,7 @@ async function copyText(text,button,done='已複製'){
   try{
     await navigator.clipboard.writeText(text);
     if(button){ button.textContent=done; setTimeout(()=>{ if(button.isConnected) button.textContent=original; },1500); }
-  }catch{ prompt('複製下面這段文字：',text); }
+  }catch{ uiCopyBox(text); }
 }
 // 老師看得到的本班單字（含中文），錯字只對應這份清單；對不上的字不列出。
 function teacherWordCatalog(cid){
@@ -4135,17 +4189,17 @@ async function provisionStudent(id,pass,accountData,oldUid){
 // ── manage admin class assignment ─────────────────────────────
 window.editAccountName=async function(id){
   const account=await getOne('accounts',id);
-  if(!account){alert('找不到帳號');return;}
-  const newName=prompt(`修改「${id}」的顯示名稱：`,account.name||'');
+  if(!account){uiAlert('找不到帳號');return;}
+  const newName=await uiPrompt(`修改「${id}」的顯示名稱：`,account.name||'');
   if(newName===null)return; // cancelled
   const name=newName.trim();
-  if(!name){alert('名稱不能為空');return;}
+  if(!name){uiAlert('名稱不能為空');return;}
   try{
     await updateOne('accounts',id,{name,nameKey:normName(name)});
     updateDoc(doc(db,C('rank'),id),{name}).catch(()=>{});
     window._cachedAccounts=null;
     renderAccountList();
-  }catch(e){alert('修改失敗：'+authErrMsg(e));}
+  }catch(e){uiAlert('修改失敗：'+authErrMsg(e));}
 };
 window.manageAdminClass=async function(id){
   const account=await getOne('accounts',id)||{};
@@ -4171,7 +4225,7 @@ window.manageAdminClass=async function(id){
     </div>
     <div id="admin-class-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.saveAdminClasses=async function(id,btn){
@@ -4189,19 +4243,19 @@ window.saveAdminClasses=async function(id,btn){
 
 window.resetPassword=async function(id){
   const account=await getOne('accounts',id);
-  if(!account||account.role!=='student'){alert('找不到這個學生帳號');return;}
-  const pass=prompt(`替 ${id}（${account.name||''}）設定新密碼（至少 ${PASS_MIN} 碼）：`);
+  if(!account||account.role!=='student'){uiAlert('找不到這個學生帳號');return;}
+  const pass=await uiPrompt(`替 ${id}（${account.name||''}）設定新密碼（至少 ${PASS_MIN} 碼）：`);
   if(pass===null)return;
-  if(pass.length<PASS_MIN){alert(`密碼至少 ${PASS_MIN} 碼`);return;}
+  if(pass.length<PASS_MIN){uiAlert(`密碼至少 ${PASS_MIN} 碼`);return;}
   try{
     await provisionStudent(id,pass,{},account.uid);
-    alert(`✓ ${id} 的密碼已重設，舊密碼和還開著的登入都已失效`);
-  }catch(e){alert('重設失敗：'+authErrMsg(e));console.error(e);}
+    uiAlert(`✓ ${id} 的密碼已重設，舊密碼和還開著的登入都已失效`);
+  }catch(e){uiAlert('重設失敗：'+authErrMsg(e));console.error(e);}
 };
 
 window.manageStudentClass=async function(id){
   const account=await getOne('accounts',id);
-  if(!account){alert('找不到帳號');return;}
+  if(!account){uiAlert('找不到帳號');return;}
   const currentClasses=account.classes||[];
   const allClassOptions=[];
   Object.entries(CLASS_STRUCTURE).forEach(([level,grades])=>{
@@ -4226,7 +4280,7 @@ window.manageStudentClass=async function(id){
     </div>
     <div id="class-save-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.saveStudentClasses=async function(id,btn){
@@ -4264,9 +4318,9 @@ async function removeStudentAccount(id){
   window._cachedAccounts=null; window._cachedUsers=null; clearRankCache();
 }
 window.deleteAccount=async function(id){
-  if(!confirm(`確定刪除帳號 ${id}？此操作無法復原，學習資料也會一併刪除。`))return;
+  if(!await uiConfirm(`確定刪除帳號 ${id}？此操作無法復原，學習資料也會一併刪除。`))return;
   try{ await removeStudentAccount(id); renderAccountList(); }
-  catch(e){alert('刪除失敗：'+authErrMsg(e));console.error(e);}
+  catch(e){uiAlert('刪除失敗：'+authErrMsg(e));console.error(e);}
 };
 
 // ══ 班級名單：老師和主管都能在「學生」分頁新增、移出、刪除學生 ══
@@ -4281,7 +4335,7 @@ function modalShell(html){
   const m=document.createElement('div'); m.className='vm-modal';
   m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   m.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:480px;max-height:88vh;overflow-y:auto">${html}</div>`;
-  document.body.appendChild(m); return m;
+  document.body.appendChild(m); modalA11y(m); return m;
 }
 const ROSTER_MAX=50;
 function randomPass(){ const cs='abcdefghjkmnpqrstuvwxyz23456789'; const a=new Uint32Array(PASS_MIN); crypto.getRandomValues(a); return [...a].map(n=>cs[n%cs.length]).join(''); }
@@ -4297,7 +4351,7 @@ function parseNames(text){
 }
 window.openAddStudents=function(){
   const cid=rosterClass();
-  if(!cid){ alert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
+  if(!cid){ uiAlert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
   const cls=ALL_CLASSES.find(c=>c.id===cid);
   const modal=modalShell(`<div class="bold mb8" style="font-size:16px">新增學生到「${esc(classLabel(cls))}」</div>
     <label for="roster-names">學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
@@ -4365,7 +4419,7 @@ window.submitAddStudents=async function(){
 };
 window.copyRoster=async function(btn){
   const text='學號\t姓名\t初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].join('\t')).join('\n');
-  try{ await navigator.clipboard.writeText(text); btn.textContent='已複製'; }catch(e){ alert('這個瀏覽器不能自動複製，請直接選取表格複製，或改用下載 CSV。'); }
+  try{ await navigator.clipboard.writeText(text); btn.textContent='已複製'; }catch(e){ uiAlert('這個瀏覽器不能自動複製，請直接選取表格複製，或改用下載 CSV。'); }
 };
 window.downloadRoster=function(){
   const csv='﻿學號,姓名,初始密碼\n'+(window._rosterRows||[]).map(r=>[r.id,r.name,r.pass].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
@@ -4375,7 +4429,7 @@ window.closeRoster=function(){ window._rosterRows=null; document.querySelector('
 
 window.openRoster=async function(){
   const cid=rosterClass();
-  if(!cid){ alert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
+  if(!cid){ uiAlert(isSuper()?'請先在上方選一個班級。':'請先在上方選一個你負責的班級。'); return; }
   const cls=ALL_CLASSES.find(c=>c.id===cid);
   const m=modalShell(`<div class="bold mb8" style="font-size:16px">「${esc(classLabel(cls))}」的名單</div><div id="roster-list"><div class="loading">載入中...</div></div>
     <button class="btn" style="width:100%;margin-top:12px" onclick="closeRoster()">關閉</button>`);
@@ -4416,20 +4470,20 @@ async function saveStudentClassChange(id, owner, formerClass, transform, details
 }
 window.rosterRemove=async function(id){
   const cid=rosterClass(), owner=CU, a=await getOne('accounts',id); if(!a || CU!==owner) return;
-  if(!confirm(`把 ${a.name||id} 移出這個班？\n帳號和學習紀錄都會留著。`)) return;
+  if(!await uiConfirm(`把 ${a.name||id} 移出這個班？\n帳號和學習紀錄都會留著。`)) return;
   try{
     await saveStudentClassChange(id,owner,cid,classes=>classes.filter(c=>c!==cid));
     await drawRoster();
-  }catch(e){ alert('移出失敗：'+authErrMsg(e)); }
+  }catch(e){ uiAlert('移出失敗：'+authErrMsg(e)); }
 };
 window.rosterDelete=async function(id){
   try{
-    if(await teacherUsesSummaries()){alert('逐班隔離已啟用。刪除學生帳號和完整紀錄請由主管處理。');return;}
+    if(await teacherUsesSummaries()){uiAlert('逐班隔離已啟用。刪除學生帳號和完整紀錄請由主管處理。');return;}
     const a=await getOne('accounts',id); if(!a||!canDeleteStudent(a)) return;
-    if(!confirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
+    if(!await uiConfirm(`確定刪除 ${a.name||id}（${id}）？\n帳號和所有學習紀錄都會刪掉，無法復原。`)) return;
     await removeStudentAccount(id); await drawRoster();
   }
-  catch(e){ alert('刪除失敗：'+authErrMsg(e)); }
+  catch(e){ uiAlert('刪除失敗：'+authErrMsg(e)); }
 };
 
 // ── batch semester transfer ───────────────────────────────────
@@ -4483,7 +4537,7 @@ window.execBatchTransfer=async function(){
   const students=accounts.filter(a=>a.role==='student'&&(a.classes||[]).includes(fromCid));
   if(!students.length){msgEl.style.color='var(--danger)';msgEl.textContent='此班級沒有學生';return;}
   const confirmMsg=`確定將「${fromLabel}」全部 ${students.length} 名學生移至「${toLabel}」？\n\n${resetLearning?'⚠️ 將重置所有學生在原班級的學習紀錄（積分和成就保留）':'✅ 保留所有學生的學習紀錄'}`;
-  if(!confirm(confirmMsg))return;
+  if(!await uiConfirm(confirmMsg))return;
   msgEl.style.color='var(--muted)';msgEl.textContent='執行中（0/'+students.length+'）...';
   // pre-fetch courses/words once to avoid N repeated reads in batch
   let prefetchedData=null;
@@ -4537,7 +4591,7 @@ function openAddCustomClass(){
     </div>
     <div id="cc-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 }
 
 window.saveCustomClass=async function(btn){
@@ -4567,13 +4621,13 @@ window.saveCustomClass=async function(btn){
 
 window.deleteCustomClass=async function(cid){
   const cc=CUSTOM_CLASSES.find(c=>c.id===cid);
-  if(!confirm('確定刪除自訂班級「'+(cc?.displayName||cid)+'」？\n注意：不會刪除已指派到此班級的課程，只移除班級定義。'))return;
+  if(!await uiConfirm('確定刪除自訂班級「'+(cc?.displayName||cid)+'」？\n注意：不會刪除已指派到此班級的課程，只移除班級定義。'))return;
   try{
     await delOne('custom_classes',cid);
     CUSTOM_CLASSES=CUSTOM_CLASSES.filter(c=>c.id!==cid);
     applyCustomClasses();
     renderClassList();
-  }catch(e){alert('刪除失敗：'+e.message);}
+  }catch(e){uiAlert('刪除失敗：'+e.message);}
 };
 
 async function renderClassList(){
@@ -4654,7 +4708,7 @@ window.editClassThreshold=async function(cid){
   if(!canEditDailySettings(owner,cid)) return;
   let s;
   try{s=await getOne('class_settings',cid)||{};}
-  catch{if(CU===owner) alert('無法讀取班級設定，請再試一次。');return;}
+  catch{if(CU===owner) uiAlert('無法讀取班級設定，請再試一次。');return;}
   if(!canEditDailySettings(owner,cid)||ADMIN_TAB!=='classes') return;
   const cls=ALL_CLASSES.find(c=>c.id===cid);
   const label=cls?(cls.displayName||cls.level+' '+cls.grade):cid;
@@ -4681,7 +4735,7 @@ window.editClassThreshold=async function(cid){
     </div>
     <div id="tc-msg" role="status" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.saveClassThreshold=async function(cid,btn){
@@ -4717,10 +4771,10 @@ window.saveClassThreshold=async function(cid,btn){
 
 window.editClassName=async function(cid,currentName){
   if(!isSuper())return;
-  const newName=prompt(`修改班級顯示名稱（不影響系統ID）：`,currentName);
+  const newName=await uiPrompt(`修改班級顯示名稱（不影響系統ID）：`,currentName);
   if(newName===null)return;
   const displayName=newName.trim();
-  if(!displayName){alert('名稱不能為空');return;}
+  if(!displayName){uiAlert('名稱不能為空');return;}
   try{
     // ensure class doc exists first
     const existing=await getOne('classes',cid);
@@ -4736,7 +4790,7 @@ window.editClassName=async function(cid,currentName){
     if(cls)cls.displayName=displayName;
     else ALL_CLASSES.push({id:cid,level:cid.split('-')[0],grade:cid.split('-')[1],displayName});
     renderClassList();
-  }catch(e){alert('修改失敗：'+e.message);}
+  }catch(e){uiAlert('修改失敗：'+e.message);}
 };
 
 window.ensureClass=async function(level,grade){
@@ -4757,7 +4811,7 @@ window.ensureClass=async function(level,grade){
 window.repairLegacyData = async function() {
   if(!isSuper())return;
   const targetClassId = document.getElementById('repair-target-class').value;
-  if (!targetClassId) { alert('請選擇要指派的班級'); return; }
+  if (!targetClassId) { uiAlert('請選擇要指派的班級'); return; }
   const msg = document.getElementById('repair-msg');
   msg.style.color = 'var(--muted)'; msg.textContent = '掃描中...';
 
@@ -4932,7 +4986,7 @@ window.toggleSelectAll=function(cb){
   else f.forEach(w=>sel.delete(w.id));
   renderWords();
 };
-window.deleteWord=async function(id){if(!confirm('確定刪除此單字？'))return;await delOne('words',id);AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
+window.deleteWord=async function(id){if(!await uiConfirm('確定刪除此單字？'))return;await delOne('words',id);AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
 
 window.editWord=function(id){
   const w=AW.find(x=>x.id===id); if(!w) return;
@@ -4951,7 +5005,7 @@ window.editWord=function(id){
     </div>
     <div id="edit-word-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.saveEditWord=async function(id,btn){
@@ -4979,7 +5033,7 @@ window.deleteSelected=async function(){
   const validIds=new Set(AW.map(w=>w.id));
   const ids=[...sel].filter(id=>validIds.has(id));
   if(!ids.length)return;
-  if(!confirm('確定刪除選取的 '+ids.length+' 個單字？'))return;
+  if(!await uiConfirm('確定刪除選取的 '+ids.length+' 個單字？'))return;
   await Promise.all(ids.map(id=>delOne('words',id)));
   AW=AW.filter(w=>!ids.includes(w.id));
   sel.clear();
@@ -5015,7 +5069,7 @@ window.importWords=async function(){
     return;
   }
   if(duplicates.length){
-    const go=confirm(`以下 ${duplicates.length} 個單字在此課程中已存在，將略過不匯入：
+    const go=await uiConfirm(`以下 ${duplicates.length} 個單字在此課程中已存在，將略過不匯入：
 ${duplicates.map(r=>r.en).join('、')}
 
 繼續匯入其餘 ${newRows.length} 個單字？`);
@@ -5035,7 +5089,7 @@ window.addCourse=async function(inputId){
     AC.push({id,name,classId,classIds:classId?[classId]:[],createdAt:Date.now()});inp.value='';
     window.toggleBox(inputId==='nc1-name'?'nc1':'nc2');
     updateIC();updateFC();renderAdminCourses();
-  }catch(e){alert('新增失敗：'+e.message);}
+  }catch(e){uiAlert('新增失敗：'+e.message);}
 };
 let courseGroupMode='none'; // 'none' | 'class' | 'category'
 let collapsedGroups=new Set();
@@ -5059,7 +5113,7 @@ window.diagnoseCourseClasses=async function(){
     <div id="repair-result" style="margin-top:8px;font-size:13px"></div>
     <button class="btn mt12" style="width:100%" onclick="this.closest('[style*=fixed]').remove()">關閉</button>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
   const allCourses=await getAll('courses');
   const allClasses=await getAll('classes');
   window.runDiag=async function(){
@@ -5187,7 +5241,7 @@ window.addCourseToCurrentClass=async function(id,btn){
     await updateOne('courses',id,{classIds:[cid],classId:cid});
     CLASS_DATA_CACHE={};
     await loadAllForAdmin(); renderAdminCourses();
-  }catch(e){ btn.disabled=false; btn.textContent='再試一次'; alert('加入失敗：'+authErrMsg(e)); }
+  }catch(e){ btn.disabled=false; btn.textContent='再試一次'; uiAlert('加入失敗：'+authErrMsg(e)); }
 };
 async function renderAdminCourses(){
   const list=document.getElementById('admin-course-list');list.innerHTML='';
@@ -5289,8 +5343,8 @@ window.openWordSort=function(cid){
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px';
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:420px;max-height:85vh;display:flex;flex-direction:column">
     <div class="flex gap8 mb12" style="justify-content:space-between;align-items:center">
-      <div class="bold">📋 ${course.name} 單字排序</div>
-      <span class="text-muted text-sm">☰ 拖曳排序</span>
+      <div class="bold">📋 ${esc(course.name)} 單字排序</div>
+      <span class="text-muted text-sm">用 ↑ ↓ 調整順序</span>
     </div>
     <div id="word-sort-list" style="overflow-y:auto;flex:1;border:1px solid var(--border);border-radius:8px;padding:4px"></div>
     <div class="flex gap8 mt12">
@@ -5299,29 +5353,25 @@ window.openWordSort=function(cid){
     </div>
     <div id="word-sort-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
-  // populate sortable list
+  document.body.appendChild(modal); modalA11y(modal);
+  // 每個字右邊有 ↑ ↓：手機也能按，鍵盤移動後焦點跟著那個字
   const sortList=modal.querySelector('#word-sort-list');
-  let wDragSrc=null;
+  const refresh=()=>{ const items=[...sortList.children]; items.forEach((it,i)=>{ it.querySelector('[data-up]').disabled=i===0; it.querySelector('[data-down]').disabled=i===items.length-1; }); };
   words.forEach(w=>{
-    const item=document.createElement('div');
-    item.style.cssText='display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--border);cursor:default;background:#fff;border-radius:4px';
-    item.dataset.id=w.id;item.draggable=true;
-    item.innerHTML=`<div style="cursor:grab;color:var(--muted);font-size:16px;user-select:none;flex-shrink:0">☰</div>
-      <div style="flex:1"><div class="bold text-sm">${w.en}</div><div class="text-muted" style="font-size:12px">${w.zh}</div></div>
-      <span class="tag tag-a" style="font-size:11px;flex-shrink:0">${w.pos||''}</span>`;
-    item.addEventListener('dragstart',e=>{wDragSrc=item;e.dataTransfer.effectAllowed='move';item.style.opacity='0.4';});
-    item.addEventListener('dragend',()=>{item.style.opacity='1';sortList.querySelectorAll('div[draggable]').forEach(r=>r.style.borderTop='');});
-    item.addEventListener('dragover',e=>{e.preventDefault();sortList.querySelectorAll('div[draggable]').forEach(r=>r.style.borderTop='');if(item!==wDragSrc)item.style.borderTop='2px solid var(--brand)';});
-    item.addEventListener('dragleave',()=>{item.style.borderTop='';});
-    item.addEventListener('drop',e=>{e.preventDefault();item.style.borderTop='';if(!wDragSrc||wDragSrc===item)return;const parent=sortList;const items=[...parent.children];const srcIdx=items.indexOf(wDragSrc);const dstIdx=items.indexOf(item);parent.insertBefore(wDragSrc,dstIdx>srcIdx?item.nextSibling:item);});
+    const item=document.createElement('div'); item.className='ws-item'; item.dataset.id=w.id;
+    item.innerHTML=`<div style="flex:1;min-width:0"><div class="bold text-sm">${esc(w.en)}</div><div class="text-muted" style="font-size:12px">${esc(w.zh)}</div></div>
+      <span class="tag tag-a" style="font-size:11px;flex-shrink:0">${esc(w.pos||'')}</span>
+      <button type="button" class="btn btn-sm" data-up aria-label="${esc(w.en)} 往上移">↑</button><button type="button" class="btn btn-sm" data-down aria-label="${esc(w.en)} 往下移">↓</button>`;
+    item.querySelector('[data-up]').onclick=e=>{ const prev=item.previousElementSibling; if(prev){ sortList.insertBefore(item,prev); refresh(); (e.currentTarget.disabled?item.querySelector('[data-down]'):e.currentTarget).focus(); } };
+    item.querySelector('[data-down]').onclick=e=>{ const next=item.nextElementSibling; if(next){ sortList.insertBefore(next,item); refresh(); (e.currentTarget.disabled?item.querySelector('[data-up]'):e.currentTarget).focus(); } };
     sortList.appendChild(item);
   });
+  refresh();
 };
 
 window.saveWordSort=async function(cid,btn){
   const modal=btn.closest('[style*=fixed]');
-  const items=[...modal.querySelectorAll('#word-sort-list div[draggable]')];
+  const items=[...modal.querySelectorAll('#word-sort-list .ws-item')];
   const msg=modal.querySelector('#word-sort-msg');
   msg.style.color='var(--muted)';msg.textContent='儲存中...';
   try{
@@ -5344,7 +5394,7 @@ window.editCourseCategory=async function(cid){
   if(!c)return;
   const cur=getCourseCategory(c);
   const inferred=inferCourseCategory(c.name);
-  const val=prompt(`設定「${c.name}」的分類\n\n（留空 = 自動推斷為「${inferred}」）`, c.category||'');
+  const val=await uiPrompt(`設定「${c.name}」的分類\n\n（留空 = 自動推斷為「${inferred}」）`, c.category||'');
   if(val===null)return; // cancelled
   const trimmed=val.trim();
   await updateOne('courses',cid,{category:trimmed});
@@ -5397,7 +5447,7 @@ window.openBatchAssign=async function(){
       <button class="btn" style="flex:1" onclick="this.closest('[style*=fixed]').remove()">取消</button>
     </div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 window.filterBatchCourses=function(q){
   q=(q||'').toLowerCase().trim();
@@ -5451,15 +5501,15 @@ window.runBatchAssign=async function(btn){
 window.assignCategoryToClass=async function(category){
   const allCourses=await getAll('courses');
   const inCat=allCourses.filter(c=>getCourseCategory(c)===category);
-  if(!inCat.length){alert('此分類沒有課程');return;}
+  if(!inCat.length){uiAlert('此分類沒有課程');return;}
   const classOpts=CLASS_PROGRESSION.map(cid=>{
     const c=ALL_CLASSES.find(x=>x.id===cid);
     return `${cid} = ${c?(c.displayName||c.level+' '+c.grade):cid}`;
   }).join('\n');
-  const targetCid=prompt(`將「${category}」分類的 ${inCat.length} 個課程指派給哪個班級？\n\n請輸入班級 ID：\n${classOpts}`);
+  const targetCid=await uiPrompt(`將「${category}」分類的 ${inCat.length} 個課程指派給哪個班級？\n\n請輸入班級 ID：\n${classOpts}`);
   if(!targetCid)return;
   const cls=ALL_CLASSES.find(x=>x.id===targetCid.trim());
-  if(!cls&&!CLASS_PROGRESSION.includes(targetCid.trim())){alert('找不到此班級 ID');return;}
+  if(!cls&&!CLASS_PROGRESSION.includes(targetCid.trim())){uiAlert('找不到此班級 ID');return;}
   const tid=targetCid.trim();
   let done=0;
   for(const c of inCat){
@@ -5471,7 +5521,7 @@ window.assignCategoryToClass=async function(category){
     }
     done++;
   }
-  alert(`✅ 已將「${category}」的 ${inCat.length} 個課程指派給「${cls?(cls.displayName||cls.level+' '+cls.grade):tid}」`);
+  uiAlert(`✅ 已將「${category}」的 ${inCat.length} 個課程指派給「${cls?(cls.displayName||cls.level+' '+cls.grade):tid}」`);
   renderAdminCourses();
 };
 
@@ -5513,7 +5563,7 @@ window.manageCourseClasses=async function(cid){
     </div>
     <div id="cc-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
 };
 
 window.saveCourseClasses=async function(cid,btn){
@@ -5544,19 +5594,19 @@ window.saveCourseClasses=async function(cid,btn){
 };
 
 window.editCourseName=async function(id,currentName){
-  const newName=prompt(`修改課程名稱：`,currentName);
+  const newName=await uiPrompt(`修改課程名稱：`,currentName);
   if(newName===null)return;
   const name=newName.trim();
-  if(!name){alert('名稱不能為空');return;}
+  if(!name){uiAlert('名稱不能為空');return;}
   try{
     await updateOne('courses',id,{name});
     const c=AC.find(x=>x.id===id);if(c)c.name=name;
     renderAdminCourses();updateIC();updateFC();
-  }catch(e){alert('修改失敗：'+e.message);}
+  }catch(e){uiAlert('修改失敗：'+e.message);}
 };
 
 window.deleteCourse=async function(id){
-  if(!confirm('刪除課程將同時刪除所有相關單字，確定繼續？'))return;
+  if(!await uiConfirm('刪除課程將同時刪除所有相關單字，確定繼續？'))return;
   const ws=AW.filter(w=>w.cid===id);
   await Promise.all([delOne('courses',id),...ws.map(w=>delOne('words',w.id))]);
   AC=AC.filter(c=>c.id!==id);AW=AW.filter(w=>w.cid!==id);
@@ -5641,7 +5691,7 @@ function openTransferModal(uid,fromCid,toCid,type,triggerBtn){
     </div>
     <div id="transfer-msg" style="margin-top:8px;font-size:13px"></div>
   </div>`;
-  document.body.appendChild(modal);
+  document.body.appendChild(modal); modalA11y(modal);
   modal.querySelector('#confirm-transfer-btn').onclick=async function(){
     const resetLearning=modal.querySelector('input[name=reset-mode]:checked').value==='reset';
     this.disabled=true;this.textContent='處理中...';
@@ -5712,11 +5762,15 @@ function cancelGradeExport(){
 window.exportGrades=async function(){
   if(gradeExportRun||ADMIN_TAB!=='students'||document.getElementById('stu-list-tools').style.display==='none') return;
   const owner=CU, cls=CURRENT_CLASS, superView=isSuper();
-  if(!owner||(!superView&&!canReadTeacherClass(owner,cls?.id))){alert('請先選一個你負責的班級。');return;}
-  const raw=prompt('匯出近幾天的每日任務記錄？（預設14天）','14');
-  if(raw===null) return;
+  if(!owner||(!superView&&!canReadTeacherClass(owner,cls?.id))){uiAlert('請先選一個你負責的班級。');return;}
+  if(window._gradeExportAsking) return;
+  window._gradeExportAsking=true;
+  let raw;
+  try{ raw=await uiPrompt('匯出近幾天的每日任務記錄？（預設14天）','14',{input:{type:'number'}}); }
+  finally{ window._gradeExportAsking=false; }
+  if(raw===null||gradeExportRun) return;
   const days=parseInt(raw||'14');
-  if(isNaN(days)||days<1){alert('請輸入有效天數');return;}
+  if(isNaN(days)||days<1){uiAlert('請輸入有效天數');return;}
   const run={};
   gradeExportRun=run;
   setGradeExportBusy(true);
@@ -5724,7 +5778,7 @@ window.exportGrades=async function(){
   try{
     await buildGradeExport(owner,cls,superView,days,atExportView);
   }catch{
-    if(atExportView()) alert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');
+    if(atExportView()) uiAlert('無法確認班級名單或進度，這次沒有匯出。請再試一次。');
   }finally{
     // An older request must not unlock a newer export in the same tab.
     if(gradeExportRun===run) cancelGradeExport();
@@ -5789,7 +5843,7 @@ async function buildGradeExport(owner,cls,superView,days,atExportView){
   const isolatedCurrent=()=>atExportView()&&generation===teacherExportGeneration&&canReadTeacherClass(owner,cls.id);
   if(await teacherUsesSummaries()){
     if(!isolatedCurrent()) return;
-    if(days>31){alert('每次最多匯出 31 天，請縮短日期範圍。');return;}
+    if(days>31){uiAlert('每次最多匯出 31 天，請縮短日期範圍。');return;}
     const day=todayStr(), dates=Array.from({length:days},(_,i)=>dayShift(day,i-days+1));
     const result=await readTeacherExport(owner,cls,dates,day,isolatedCurrent);
     if(!result||!isolatedCurrent()) return;
@@ -6077,7 +6131,7 @@ async function showStudentDetail(u,account){
     const danger=document.createElement('details');danger.className='card mt12';danger.style.order='99';   // 其他區塊是後面才陸續加進來的，用 order 固定在最後
     danger.innerHTML='<summary style="cursor:pointer;font-size:13px;color:var(--muted)">危險操作</summary><div class="text-muted" style="font-size:12px;margin:10px 0">清空這位學生的積分、已學單字、複習排程與每日紀錄。帳號本身會保留，無法復原。</div>';
     const delBtn=document.createElement('button');delBtn.className='btn btn-sm';delBtn.style.cssText='color:var(--danger);border-color:var(--danger);width:100%';delBtn.textContent='🗑 清空此學生的學習紀錄';
-    delBtn.onclick=async()=>{if(!confirm('確定清空「'+stuName+'」的所有學習紀錄？無法復原。'))return;try{await delOne('users',u.id);window._cachedUsers=null;window.showStudentList();window.renderStudentList();}catch(e){alert('無法清空學習紀錄：'+authErrMsg(e));}};
+    delBtn.onclick=async()=>{if(!await uiConfirm('確定清空「'+stuName+'」的所有學習紀錄？無法復原。'))return;try{await delOne('users',u.id);window._cachedUsers=null;window.showStudentList();window.renderStudentList();}catch(e){uiAlert('無法清空學習紀錄：'+authErrMsg(e));}};
     danger.appendChild(delBtn);detail.appendChild(danger);
   }
 
@@ -6105,7 +6159,7 @@ async function showStudentDetail(u,account){
     resetDpBtn.style.cssText=`width:100%;color:${hasCorruptToday?'var(--danger)':'#92400e'};border-color:${hasCorruptToday?'var(--danger)':'#d97706'};background:${hasCorruptToday?'#fff1f2':'#fffbeb'}`;
     resetDpBtn.innerHTML=hasCorruptToday?'⚠️ 修復今日測驗（偵測到異常，點此重置）':'🔄 重置今日測驗進度';
     resetDpBtn.onclick=async()=>{
-      if(!confirm(`重置「${u.name||u.id}」今日（${todayForReset}）的測驗進度？\n學習（背誦）記錄不受影響，只清除測驗狀態。`))return;
+      if(!await uiConfirm(`重置「${u.name||u.id}」今日（${todayForReset}）的測驗進度？\n學習（背誦）記錄不受影響，只清除測驗狀態。`))return;
       resetDpBtn.disabled=true;resetDpBtn.textContent='處理中...';
       try{
         const freshDp={...(u.daily_progress||{})};
@@ -6548,9 +6602,9 @@ window.diagnoseStudentLoad=async function(){
 };
 window.saveTodayPlan=async function(){
   const checked=[...document.querySelectorAll('#manual-word-picker input[type=checkbox]:checked')];
-  const ids=checked.map(c=>c.dataset.wid);if(!ids.length){alert('請至少勾選一個單字');return;}
+  const ids=checked.map(c=>c.dataset.wid);if(!ids.length){uiAlert('請至少勾選一個單字');return;}
   const perDay=APP_SETTINGS.newWordsPerDay||20;
-  if(ids.length>perDay*2 && !confirm(`你指定了 ${ids.length} 個單字，遠超過每日設定的 ${perDay} 個。\n學生今天會一次要學這麼多字，確定嗎？`))return;
+  if(ids.length>perDay*2 && !await uiConfirm(`你指定了 ${ids.length} 個單字，遠超過每日設定的 ${perDay} 個。\n學生今天會一次要學這麼多字，確定嗎？`))return;
   const today=todayStr();const cid=CURRENT_CLASS?.id||'global';
   await setOne('daily_plan',cid+'_'+today,{wordIds:ids,date:today,setBy:CU.id,setAt:Date.now()});
   APP_SETTINGS.todayPlan={wordIds:ids};
@@ -6558,7 +6612,7 @@ window.saveTodayPlan=async function(){
   setTimeout(()=>{msg.textContent='';renderTodayPlanPreview();},1500);
 };
 window.clearTodayPlan=async function(){
-  if(!confirm('確定清除手動指定，恢復系統自動排程？'))return;
+  if(!await uiConfirm('確定清除手動指定，恢復系統自動排程？'))return;
   const today=todayStr();const cid=CURRENT_CLASS?.id||'global';
   await delOne('daily_plan',cid+'_'+today);
   APP_SETTINGS.todayPlan=null;

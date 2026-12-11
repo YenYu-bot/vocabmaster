@@ -11,9 +11,26 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|auth\/invalid-credential/.test(m.text())) problems.push('console: ' + m.text()); });
   let nextPrompt = null, dismissNextPrompt=false;
-  page.on('dialog', d => {
-    if(d.type()==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return d.dismiss();}
-    return d.type()==='prompt'?d.accept(nextPrompt??''):d.accept();
+  page.on('dialog', d => { problems.push('native dialog: '+d.type()+' '+d.message()); return d.accept(); });   // 應該都改成 uiDialog 了
+  // App 的跳窗（<dialog class="ui-dialog">）自動回答：confirm 按確定、prompt 填 nextPrompt；dismissNextPrompt 時按取消
+  await page.exposeFunction('__e2eDialog', type => {
+    if(type==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return {ok:false};}
+    return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
+  });
+  await page.addInitScript(() => {
+    const seen=new WeakSet();
+    const answer=()=>{
+      if(window.__e2eManualDialogs) return;
+      document.querySelectorAll('dialog.ui-dialog[open]').forEach(async d=>{
+        if(seen.has(d)) return; seen.add(d);
+        const a=await window.__e2eDialog(d.dataset.type);
+        if(!d.isConnected||!d.open) return;
+        if(!a.ok){ d.querySelector('[data-cancel]').click(); return; }
+        const box=d.querySelector('.ui-input'); if(box&&!box.readOnly) box.value=a.value;
+        d.querySelector('[data-ok]').click();
+      });
+    };
+    new MutationObserver(answer).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
   });
   await page.addInitScript(() => {
     const legacy = {
@@ -493,7 +510,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       await answer(i >= 2);
       if (i === 2) {   // 作答到一半重新整理：已答的題目要留著
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
-        await page.evaluate(() => { window.taskExit(); });
+        await page.evaluate(() => window.taskExit());
         assert.ok((await page.textContent('#daily-tasks-container')).includes('繼續第 4 題'));
         await page.click('#daily-tasks-container .go');
         await page.waitForFunction(() => document.querySelector('#s-task .tk-cnt')?.textContent.trim() === '4 / 5');
@@ -503,7 +520,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const fix = await tk('.tk').textContent();
     assert.ok(fix.includes('剩 2 個字要訂正') && fix.includes('開始訂正（2 題）') && (fix.includes('選成「') || fix.includes('拼成 zzz')), fix);
     assert.equal((await S()).vm_users.bhcs00001.score, 100);                     // 還沒完成：不加分
-    await page.evaluate(() => { window.taskExit(); });                            // 考完離開：今日頁要說還剩幾個字要訂正
+    await page.evaluate(() => window.taskExit());                            // 考完離開：今日頁要說還剩幾個字要訂正
     const card = await page.textContent('#daily-tasks-container');
     assert.ok(card.includes('繼續訂正 2 個字') && (await page.textContent('.atlas-steps [aria-current=step]'))==='訂正', card);
     await page.click('#daily-tasks-container .go');
@@ -944,15 +961,15 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('.tk-opt').first().waitFor();
     const normalized=(await tk('.tk-opt').allTextContents()).map(s=>s.normalize('NFKC').replace(/\s+/g,''));
     assert.equal(normalized.filter(x=>x==='帽子').length,1);
-    await page.evaluate(({cache})=>{
-      window.taskExit();
+    await page.evaluate(async({cache})=>{
+      await window.taskExit();
       const out=JSON.parse(localStorage.getItem(cache));out.ans=[];
       localStorage.setItem(cache,JSON.stringify(out));
     },original);
     await page.locator('#daily-tasks-container .go').click();
     await tk('#tk-fill').fill(' HAT ');await tk('#tk-fill-btn').click();
     await tk('#tk-sheet:has-text("答對了")').waitFor();
-    await page.evaluate(()=>{window.taskExit();});
+    await page.evaluate(()=>window.taskExit());
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(({user,bundle,cache})=>{
       const db=window.__FAKE.stores['[DEFAULT]'];
@@ -1951,6 +1968,52 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(id => window.deleteCourse(id), tmp);
     await page.waitForFunction(id => !(id in window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items), tmp);
     s = await S(); assert.ok(!(tmp in s.vm_bundles._index.w)); assert.ok(!s.vm_bundles['w_' + tmp]); assert.ok(s.vm_bundles.courses.items.c1);
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
+  await step('手機好操作：單字排序用上下按鈕；跳窗 Esc 可關、焦點回到原本的按鈕', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(async () => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cSort', { name: '排序課', classIds: ['國中-國一'], classId: '國中-國一', createdAt: 30 }),
+        t.setWord('ws1', { cid: 'cSort', en: 'alpha', zh: '甲', pos: 'n.', createdAt: 1 }),
+        t.setWord('ws2', { cid: 'cSort', en: 'beta', zh: '乙', pos: 'n.', createdAt: 2 }),
+        t.setWord('ws3', { cid: 'cSort', en: 'gamma', zh: '丙', pos: 'n.', createdAt: 3 })]);
+      await t.reloadAdmin();
+    });
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    const sortBtn = page.locator('.course-row[data-id="cSort"] button:has-text("排序單字")');
+    await sortBtn.click();
+    await page.waitForSelector('#word-sort-list .ws-item');
+    assert.equal(await page.getAttribute('[aria-modal="true"]', 'role'), 'dialog');
+    assert.ok(await page.getByRole('button', { name: 'alpha 往上移' }).isDisabled());
+    await page.getByRole('button', { name: 'gamma 往上移' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'gamma 往上移');
+    await page.getByRole('button', { name: 'gamma 往上移' }).click();
+    assert.deepEqual(await page.$$eval('#word-sort-list .ws-item', xs => xs.map(x => x.dataset.id)), ['ws3', 'ws1', 'ws2']);
+    const box = await page.getByRole('button', { name: 'gamma 往下移' }).boundingBox(); assert.ok(box.width >= 40 && box.height >= 40);
+    await page.click('button:has-text("儲存順序")');
+    await page.waitForFunction(() => { const w = window.__FAKE.stores['[DEFAULT]'].vm_bundles.w_cSort?.words; return w && w.ws3.sortOrder === 0 && w.ws1.sortOrder === 1 && w.ws2.sortOrder === 2; });
+    await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
+    // 自訂跳窗按 Esc 關掉，焦點回到「排序單字」
+    await sortBtn.click(); await page.waitForSelector('#word-sort-list .ws-item');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '排序單字');
+    // 共用確認窗：按 Esc 等於取消，焦點回到原本的按鈕；刪除類的預設焦點在「取消」
+    await page.evaluate(() => { window.__e2eManualDialogs = true; window.__r = window.uiConfirm('確定刪除測試？'); });
+    await page.waitForSelector('dialog.ui-dialog[open]');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '取消');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => window.__r), false);
+    assert.equal(await page.locator('dialog.ui-dialog').count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '排序單字');
+    await page.evaluate(() => { window.__r = window.uiAlert('已儲存'); });
+    await page.click('dialog.ui-dialog [data-ok]');
+    assert.equal(await page.evaluate(() => window.__r), true);
+    await page.evaluate(() => { window.__e2eManualDialogs = false; });
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cSort'); });
+    await page.setViewportSize({ width: 420, height: 900 });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('主管重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
