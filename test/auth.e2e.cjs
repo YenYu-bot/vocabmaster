@@ -1664,6 +1664,25 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const reads=await measured(cold);
     assert.deepEqual(reads.map(r=>r.col),['vm_settings','vm_accounts',fixture.todayPath]);
     for(const r of reads.slice(1)) assert.ok(r.constraints.some(q=>q.type==='limit'&&q.val===101));
+    // 出考卷：用上面列出的易錯字出小考卷和答案卷，不讀資料、報表留著
+    await page.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed++;};});
+    const beforePrint=await total();
+    await d.getByRole('button',{name:'用這 2 個字出考卷'}).click();
+    const pd=page.locator('dialog.print-dialog');
+    await pd.waitFor();
+    assert.equal(await pd.locator('[data-p="list"]').isChecked(),false);
+    await pd.getByRole('button',{name:'列印',exact:true}).click();
+    await page.waitForFunction(()=>window.__printed===1);
+    await pd.waitFor({state:'detached'});
+    const sheet=await page.evaluate(()=>{const box=document.getElementById('print-sheet'),ids=s=>[...box.querySelectorAll(`[data-sheet="${s}"] [data-item]`)].map(x=>x.dataset.item);
+      return {sheets:[...box.querySelectorAll('[data-sheet]')].map(x=>x.dataset.sheet),quiz:ids('quiz'),answer:ids('answer')};});
+    assert.deepEqual(sheet.sheets,['quiz','answer']);
+    assert.deepEqual([...sheet.quiz].sort(),['w0','w1']);
+    assert.deepEqual(sheet.answer,sheet.quiz);
+    assert.equal(await total(),beforePrint);
+    assert.ok(await d.isVisible());
+    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#print-sheet').count(),0);
     for(const width of [390,1280]){
       await page.setViewportSize({width,height:844});
       const b=await d.boundingBox(), x=await d.getByRole('button',{name:'近 7 天'}).boundingBox();
@@ -2109,6 +2128,61 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => { window.__e2eManualDialogs = false; });
     await page.evaluate(async () => { await window.__vmTest.delCourse('cSort'); });
     await page.setViewportSize({ width: 420, height: 900 });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+  });
+  await step('列印：每課單字表、小考卷、答案卷同一個順序；單字只當文字顯示', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    const evil = `<b>bold</b> "quote" 'x'`, title = '列印課 <i>"Q"</i>';
+    await page.evaluate(async ({ evil, title }) => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cPrint', { name: title, classIds: ['國中-國一'], classId: '國中-國一', createdAt: 40 }),
+        t.setWord('wp1', { cid: 'cPrint', en: 'apple', zh: '蘋果', pos: 'n.', ex: 'An <b>apple</b> a day.', createdAt: 1 }),
+        t.setWord('wp2', { cid: 'cPrint', en: evil, zh: '粗體<b>字</b>', pos: 'n.', createdAt: 2 }),
+        t.setWord('wp3', { cid: 'cPrint', en: 'run', zh: '跑', pos: 'v.', createdAt: 3 }),
+        t.setWord('wp4', { cid: 'cPrint', en: 'blue', zh: '藍色的', pos: 'adj.', createdAt: 4 }),
+        t.setWord('wp5', { cid: 'cPrint', en: 'only-english', zh: '', createdAt: 5 })]);
+      await t.reloadAdmin();
+    }, { evil, title });
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+    const printBtn = page.locator('.course-row[data-id="cPrint"]').getByRole('button', { name: '列印', exact: true });
+    await printBtn.click();
+    const d = page.locator('dialog.print-dialog');
+    await d.waitFor();
+    assert.equal(await d.locator('h2').textContent(), '列印「' + title + '」');
+    // 題數不對就擋下來，不會叫出列印
+    await d.getByLabel('題數').fill('0');
+    await d.getByRole('button', { name: '列印', exact: true }).click();
+    await d.getByRole('status').getByText(/題數請填/).waitFor();
+    assert.equal(await page.evaluate(() => window.__printed), 0);
+    await d.getByLabel('題數').fill('');
+    await d.getByLabel('單字表附例句').check();
+    await d.getByLabel('題型').selectOption('mix');
+    await d.getByRole('button', { name: '列印', exact: true }).click();
+    await page.waitForFunction(() => window.__printed === 1);
+    await d.waitFor({ state: 'detached' });
+    const r = await page.evaluate(() => {
+      const box = document.getElementById('print-sheet'), q = (s, sel) => [...box.querySelectorAll(`[data-sheet="${s}"] ${sel}`)];
+      return { sheets: [...box.querySelectorAll('[data-sheet]')].map(x => x.dataset.sheet),
+        list: q('list', '[data-item]').map(x => x.dataset.item), quiz: q('quiz', '[data-item]').map(x => x.dataset.item), answer: q('answer', '[data-item]').map(x => x.dataset.item),
+        quizQ: q('quiz', '.ps-q').map(x => x.textContent), answerQ: q('answer', '.ps-q').map(x => x.textContent), answerA: q('answer', '.ps-a').map(x => x.textContent),
+        fill: box.querySelector('[data-sheet="quiz"] .ps-fill')?.textContent || '', text: box.textContent, tags: box.querySelectorAll('b,i').length,
+        cls: document.body.classList.contains('printing-sheet'), shown: getComputedStyle(box).display };
+    });
+    assert.deepEqual(r.sheets, ['list', 'quiz', 'answer']);
+    assert.deepEqual(r.list, ['wp1', 'wp2', 'wp3', 'wp4', 'wp5']);
+    assert.deepEqual([...r.quiz].sort(), ['wp1', 'wp2', 'wp3', 'wp4'], '沒有中文的字不出題');
+    assert.deepEqual(r.answer, r.quiz, '答案卷和小考卷同一個順序');
+    assert.deepEqual(r.answerQ, r.quizQ);
+    assert.ok(r.answerA.every(Boolean));
+    assert.match(r.fill, /姓名.*班級.*日期.*分數/);
+    for (const s of [evil, '粗體<b>字</b>', 'An <b>apple</b> a day.', title]) assert.ok(r.text.includes(s), s);
+    assert.equal(r.tags, 0, '單字裡的標籤不會變成 HTML');
+    assert.ok(r.cls); assert.equal(r.shown, 'none', '螢幕上不顯示，只在列印時出現');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '列印');
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.evaluate(() => !!document.getElementById('print-sheet') || document.body.classList.contains('printing-sheet')), false);
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cPrint'); });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('刪課程：別班在用只能從自己班移除；刪前備份可還原；各班自己排順序', async () => {

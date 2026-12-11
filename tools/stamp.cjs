@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..');
 const hash = f => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, f))).digest('hex').slice(0, 10);
 const stamp = html => html.replace(/((?:app\.js|styles\.css))\?v=[0-9a-f]+/g, (_, f) => `${f}?v=${hash(f)}`);
-const localModule = /(from\s+['"])(\.\/(?:modules\/)?(?:daily-task|vocab-import|vocab-file-readers|vocab-import-ui)\.js)\?v=[0-9a-f]+/g;
+const localModule = /(from\s+['"])(\.\/(?:modules\/)?(?:daily-task|vocab-import|vocab-file-readers|vocab-import-ui|vocab-print)\.js)\?v=[0-9a-f]+/g;
 const stampModule = (code,dir) => code.replace(localModule, (_, prefix, f) => prefix + f + '?v=' + hash(path.posix.join(dir,f)));
 const stampApp = app => stampModule(app,'.');
 module.exports = { stamp, stampApp, stampModule };

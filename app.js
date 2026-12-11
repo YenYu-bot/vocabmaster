@@ -1,5 +1,6 @@
 import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=792e77b3d4';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
+import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -4040,9 +4041,15 @@ async function readTeacherWrongReport(report,count){
     const list=rows.slice(0,20).map(({en,zh,n})=>`<li><span><strong lang="en">${esc(en)}</strong><small>${esc(zh)}</small></span><b>${n} 次</b></li>`).join('');
     const body=!complete?'<p>這段期間未收到完成紀錄。</p>':!evidence?'<p>這段期間的完成紀錄都還沒有錯字資料。</p>'
       :participants<CLASS_WRONG_SAMPLE_MIN?'<p>至少要有 3 名學生提供錯字資料，才顯示單字排名。</p>'
-      :rows.length?`<ol class="tw-wrong-list" aria-label="易錯單字">${list}</ol>${rows.length>20?'<p>僅列前 20 個。</p>':''}`
+      :rows.length?`<ol class="tw-wrong-list" aria-label="易錯單字">${list}</ol>${rows.length>20?'<p>僅列前 20 個。</p>':''}
+        <p><button type="button" data-wrong-quiz>用這 ${Math.min(rows.length,20)} 個字出考卷</button></p>`
       :unavailable?'<p>沒有可以顯示的易錯字。</p>':'<p>有錯字資料的任務中，第一次作答沒有答錯的單字。</p>';
     show(coverage+missing+gaps+body);
+    const quiz=results.querySelector('[data-wrong-quiz]');
+    if(quiz){
+      const byId=new Map(AW.map(w=>[w.id,w])), words=rows.slice(0,20).map(r=>byId.get(r.id)||r);
+      quiz.onclick=()=>openPrintDialog({title:`${classLabel(v.cls)} 全班易錯字`,words,list:false,sub:days[0]+(count>1?' 至 '+days.at(-1):'')});
+    }
   } catch {
     if(current()) show('<p>這次無法讀完本班紀錄，未顯示部分排名。請再選一次日期重試。</p>');
   } finally {
@@ -4628,6 +4635,50 @@ window.printLoginSlips=function(){
   const done=()=>{ document.body.classList.remove('printing-slips'); box.remove(); window.removeEventListener('afterprint',done); };
   window.addEventListener('afterprint',done);
   window.print();
+};
+// ── 列印：單字表、小考卷、答案卷。印在同一頁的隱藏區塊（#print-sheet），列印時只印這一塊 ──
+function printSheets(html){
+  document.getElementById('print-sheet')?.remove();
+  const box=document.createElement('div'); box.id='print-sheet'; box.innerHTML=html;
+  document.body.appendChild(box); document.body.classList.add('printing-sheet');
+  const done=()=>{ document.body.classList.remove('printing-sheet'); box.remove(); window.removeEventListener('afterprint',done); };
+  window.addEventListener('afterprint',done);
+  window.print();
+}
+// 用 <dialog>：全班易錯字的報表本身是 showModal 的 dialog，這個要能疊在它上面
+function openPrintDialog({title,words,list=true,sub=''}){
+  if(!words.length){ uiAlert('這裡還沒有單字可以印。'); return; }
+  const back=document.activeElement, n=quizzable(words).length, hasEx=list&&words.some(w=>String(w.ex||'').trim());
+  const id='print-dlg-'+Math.random().toString(36).slice(2,8);
+  const d=document.createElement('dialog'); d.className='print-dialog'; d.setAttribute('aria-labelledby',id+'-t');
+  const opt=(k,label,on)=>`<label class="print-opt"><input type="checkbox" data-p="${k}"${on?' checked':''}>${label}</label>`;
+  d.innerHTML=`<h2 id="${id}-t">列印「${esc(title)}」</h2>
+    <fieldset><legend>要印哪些</legend>
+      ${opt('list',`單字表（${words.length} 個字）`,list)}${hasEx?opt('ex','單字表附例句',false):''}
+      ${opt('quiz','小考卷',n>0)}${opt('answer','答案卷（和小考卷同一個順序）',n>0)}
+    </fieldset>
+    <div class="print-row"><label for="${id}-dir">題型</label><select id="${id}-dir">${Object.entries(PRINT_DIRS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div class="print-row"><label for="${id}-n">題數</label><input id="${id}-n" type="number" min="1" max="${n}" inputmode="numeric" placeholder="全部 ${n} 題"></div>
+    <p class="print-msg" role="status"></p>
+    <div class="ui-actions"><button type="button" data-cancel>取消</button><button type="button" data-ok class="primary">列印</button></div>`;
+  const on=k=>!!d.querySelector(`[data-p="${k}"]`)?.checked, msg=d.querySelector('.print-msg');
+  d.querySelector('[data-cancel]').onclick=()=>d.close();
+  d.querySelector('[data-ok]').onclick=()=>{
+    const dir=d.querySelector('select').value, raw=d.querySelector('input[type=number]').value.trim(), count=raw?Number(raw):0;
+    if(!on('list')&&!on('quiz')&&!on('answer')){ msg.textContent='請至少勾一種。'; return; }
+    if((on('quiz')||on('answer'))&&!n){ msg.textContent='這些字沒有同時有英文和中文的，出不了考卷。'; return; }
+    if(raw&&!(Number.isInteger(count)&&count>=1)){ msg.textContent='題數請填 1 以上的整數，或留空印全部。'; return; }
+    const items=makeQuiz(words,{dir,count}), o={dir,sub};
+    const html=(on('list')?wordListHtml(title,words,{ex:on('ex'),sub}):'')+(on('quiz')?quizHtml(title,items,o):'')+(on('answer')?answerHtml(title,items,o):'');
+    d.close(); printSheets(html);
+  };
+  d.addEventListener('close',()=>{ d.remove(); if(back?.isConnected&&typeof back.focus==='function') back.focus(); });
+  document.body.appendChild(d); d.showModal(); d.querySelector('[data-ok]').focus();
+}
+window.openCoursePrint=function(cid){
+  const course=AC.find(c=>c.id===cid);
+  const words=AW.filter(w=>w.cid===cid).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
+  openPrintDialog({title:course?.name||'單字',words});
 };
 function randomPass(){ const cs='abcdefghjkmnpqrstuvwxyz23456789'; const a=new Uint32Array(PASS_MIN); crypto.getRandomValues(a); return [...a].map(n=>cs[n%cs.length]).join(''); }
 // 一行一個名字。從 Excel 貼上多欄時，取第一個不是純數字的欄位（略過座號）
@@ -5518,6 +5569,7 @@ function makeCourseRow(c,container,orderCid,pos){
     ${isSA?`<button class="btn btn-sm" data-rename>改名</button>`:''}
     <button class="btn btn-sm" onclick="manageCourseClasses('${c.id}')">指派班級</button>
     <button class="btn btn-sm" onclick="openWordSort('${c.id}')">排序單字</button>
+    <button class="btn btn-sm" onclick="openCoursePrint('${c.id}')">列印</button>
     <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">${courseClassIds(c).length>1?'刪除（'+courseClassIds(c).length+' 個班在用）':'刪除'}</button>
     </div>`;
   // 課程名、班級 ID 可能有引號，不塞進 onclick 字串；改名時拿最新的名稱
