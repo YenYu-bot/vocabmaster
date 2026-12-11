@@ -238,6 +238,27 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await page.locator('button:has-text("開始匯入")').count(), 0);
     assert.ok(!(await page.content()).includes('english-vocabu'));
   });
+  await step('主管通知：學生寫入的內容只當文字顯示，不會執行', async () => {
+    await page.evaluate(() => {
+      const s = window.__FAKE.stores['[DEFAULT]'];
+      s.vm_notifications = { 'bhcs09999_國中-國一_coursedone': { type:'course_completed', studentId:'bhcs09999',
+        studentName:'<img src=x data-xss="1" onerror="window.__xss=1">', className:'<b data-xss="2">國中</b>',
+        classId:'國中-國一', learnedCount:'<i data-xss="3">9</i>', createdAt:Date.now(), read:false },
+        legacy_other: { type:'custom', studentId:'bhcs09999', message:'<img src=x data-xss="4" onerror="window.__xss=4">', createdAt:1, read:false } };
+    });
+    await go('today'); await go('accounts');
+    const box = page.locator('#admin-notifications');
+    await box.getByText('通知（2）').waitFor();
+    assert.equal(await box.locator('[data-xss]').count(), 0);
+    assert.match(await box.innerText(), /<img src=x data-xss="1"/);
+    assert.match(await box.innerText(), /共 0 字/);
+    assert.equal(await page.evaluate(() => window.__xss), undefined);
+    await box.getByRole('button', { name: '標為已讀', exact: true }).first().click();
+    await box.getByText('通知（1）').waitFor();
+    await box.getByRole('button', { name: '標為已讀', exact: true }).first().click();
+    await page.waitForFunction(() => !document.getElementById('admin-notifications').textContent.trim());
+    assert.ok(Object.values((await S()).vm_notifications).every(n => n.read === true));
+  });
   await step('建立學生帳號：太短的密碼被擋', async () => {
     await page.waitForSelector('#new-stu-name');
     await page.fill('#new-stu-name', '王 小明'); await page.selectOption('#new-stu-class', '國中-國一'); await page.fill('#new-stu-pass', '123');

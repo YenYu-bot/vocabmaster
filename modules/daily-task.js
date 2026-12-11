@@ -58,6 +58,17 @@ function orderedWordIds(courses, words) {
   return ordered;
 }
 
+// 今天任務要複習的字：今天到期和之前漏掉的一起排，最早到期的先上，同一天先排等級低的。
+// cap > 0：總數不超過 cap，排不下的明天繼續排在最前面，不會因為等級高就一直被擠掉。
+// cap 為 0（不限）：今天到期的全收，逾期的最多再加 overdueCap 個，避免長假回來一次湧入幾百個字。
+export function pickReviewWords(entries, today, cap = 0, overdueCap = 20) {
+  const due = entries
+    .filter(e => e && typeof e.nextDate === 'string' && e.nextDate && e.nextDate <= today)
+    .sort((a, b) => a.nextDate !== b.nextDate ? (a.nextDate < b.nextDate ? -1 : 1) : (a.level || 0) - (b.level || 0));
+  if (cap > 0) return due.slice(0, cap);
+  return [...due.filter(e => e.nextDate < today).slice(0, overdueCap), ...due.filter(e => e.nextDate === today)];
+}
+
 // Existing date-based schedule used by historical/admin views, not a student's new-word queue.
 export function calendarNewWordIds(date, settings, courses, words) {
   const startDate = settings.startDate || date;
