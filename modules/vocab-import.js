@@ -141,12 +141,49 @@ function pdfGroup(items, page, rulers=[]){
   }
   return {title,rows,unreadable:!rows.length,expected:marks.length};
 }
-function quality({en,zh,note}){
+// 斜線分開的英文答案，例如 woman / women、color / colour。
+const answerParts = en => tidy(en).split('/').map(tidy).filter(Boolean);
+function quality({en,zh,note,multi}){
   if(note)return note;
   if(!en)return zh?'缺少英文答案':'未擷取到可配對的文字';
   if(!answer(en)||!gloss(zh)||en.length>160||zh.length>200||/[\uE000-\uF8FF\uFFFD]/u.test(zh))return '字形或配對需確認';
-  if(/\s*\/\s*/.test(en))return '有多種答案，請選一個拼法';
+  if(en.includes('/')){
+    const parts=answerParts(en);
+    if(parts.length<2||parts.some(p=>!answer(p)))return '字形或配對需確認';
+    // 單複數要拆成兩筆，拼法變體才同一題接受兩種拼法；由老師選，系統不猜。
+    if(multi!=='variants')return '有 '+parts.length+' 個英文答案，請選擇拆成 '+parts.length+' 筆，或同一題接受這些拼法';
+  }
   return '';
+}
+// 老師選「拆成多筆」：每個英文各一筆，中文先沿用，老師可再補註（例如單數／複數）。
+function splitRow(row){
+  return answerParts(row.en).map((en,i,all)=>({...row,en,multi:undefined,selected:false,
+    source:row.source+' · 拆分 '+(i+1)+'/'+all.length}));
+}
+// 老師選「同一題接受這些拼法」：存成 color / colour，拼字題兩種都算對。
+const variantAnswer = en => answerParts(en).join(' / ');
+// 找出會被擋下、不會匯入的意思衝突，好在預覽裡逐筆列出來。和 planRows 用同一套判斷。
+// 回傳 Map(row → {kind:'existing', zh} 或 {kind:'file', meanings})
+function conflictNotes(rows, existing){
+  const prior=new Map(existing.map(w=>[wordKey(w.en),tidy(w.zh)]));
+  const same=new Map(), notes=new Map();
+  for(const row of rows){
+    if(!row.selected)continue;
+    const clean={en:tidy(row.en),zh:tidy(row.zh)};
+    if(quality({...clean,note:row.note,multi:row.multi}))continue;
+    const k=wordKey(clean.en);
+    if(prior.has(k)){
+      if(prior.get(k)!==clean.zh)notes.set(row,{kind:'existing',zh:prior.get(k)});
+      continue;
+    }
+    if(!same.has(k))same.set(k,[]);
+    same.get(k).push(row);
+  }
+  for(const list of same.values()){
+    const meanings=[...new Set(list.map(r=>tidy(r.zh)))];
+    if(meanings.length>1)for(const r of list)notes.set(r,{kind:'file',meanings});
+  }
+  return notes;
 }
 function planRows(rows, existing){
   const prior=new Map(existing.map(w=>[wordKey(w.en),tidy(w.zh)]));
@@ -154,7 +191,7 @@ function planRows(rows, existing){
   const result={added:[],duplicates:0,conflicts:0,invalid:0};
   for(const row of rows){
     const clean={en:tidy(row.en),zh:tidy(row.zh)};
-    if(quality({...clean,note:row.note})){result.invalid++;continue;}
+    if(quality({...clean,note:row.note,multi:row.multi})){result.invalid++;continue;}
     const k=wordKey(clean.en);
     if(prior.has(k)){
       if(prior.get(k)===clean.zh)result.duplicates++;else result.conflicts++;
@@ -167,4 +204,4 @@ function planRows(rows, existing){
   result.added=[...selected.values()];
   return result;
 }
-export {wordGroups,pdfGroup,pdfRulers,quality,planRows,tidy,wordKey};
+export {wordGroups,pdfGroup,pdfRulers,quality,planRows,conflictNotes,splitRow,variantAnswer,tidy,wordKey};

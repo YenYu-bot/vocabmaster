@@ -1,4 +1,4 @@
-import {wordGroups,pdfGroup,pdfRulers} from './vocab-import.js?v=1825a3910e';
+import {wordGroups,pdfGroup,pdfRulers} from './vocab-import.js?v=8f8c4c85fd';
 
 // Pinned bytes and SHA-384 checks; only the loaders use the network, never the selected file.
 const PDF_CDN='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/build/';

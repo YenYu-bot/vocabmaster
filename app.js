@@ -1,5 +1,5 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5354173588';
-import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=1825a3910e';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=792e77b3d4';
+import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -2056,7 +2056,8 @@ onAuthStateChanged(auth, user => {
 window.speakWord = function(word, btnId){
   if(!window.speechSynthesis||!word) return;
   window.speechSynthesis.cancel(); // stop any ongoing speech
-  const utter = new SpeechSynthesisUtterance(word);
+  // color / colour 念成「color, colour」，不念出斜線
+  const utter = new SpeechSynthesisUtterance(String(word).replace(/\s*\/\s*/g,', '));
   utter.lang = 'en-US';
   utter.rate = 0.85;  // slightly slower for learning
   utter.pitch = 1;
@@ -2227,12 +2228,18 @@ function spellingKey(value){
 function glossKey(value){
   return String(value??'').normalize('NFKC').replace(/\s+/gu,'');
 }
+// 「color / colour」這種匯入時選了「同一題接受這些拼法」的字，拼出其中任一種都算對；整串照打也算對。
+function spellingVariants(value){
+  const key=spellingKey(value);
+  if(!key) return [];
+  const parts=key.includes('/')?key.split('/').map(p=>p.trim()).filter(Boolean):[];
+  return [key,...parts];
+}
 function spellingOptions(target,batch){
-  const chosen=spellingKey(target.en), meaning=glossKey(target.zh);
-  const keys=new Set(chosen?[chosen]:[]);
+  const meaning=glossKey(target.zh);
+  const keys=new Set(spellingVariants(target.en));
   if(meaning) for(const word of batch){
-    const en=spellingKey(word.en);
-    if(en&&glossKey(word.zh)===meaning) keys.add(en);
+    if(glossKey(word.zh)===meaning) spellingVariants(word.en).forEach(k=>keys.add(k));
   }
   return keys;
 }
@@ -2259,6 +2266,7 @@ function maskedExample(word){
   return hint;
 }
 function questionExample(word,keys){
+  if(spellingKey(word.en).includes('/')) return '<p class="quiz-cloze">這題有幾種拼法，拼出其中一種就算對。</p>';
   if(keys.size>1) return '<p class="quiz-cloze">這輪有中文意思相同的單字，符合題意的拼法都接受。</p>';
   const example=maskedExample(word);
   return example?`<p class="quiz-cloze"><strong>例句</strong><span lang="en">${esc(example)}</span></p>`:'';

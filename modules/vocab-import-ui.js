@@ -1,5 +1,5 @@
-import {quality,planRows,tidy} from './vocab-import.js?v=1825a3910e';
-import {readVocabularyFile} from './vocab-file-readers.js?v=e65e9677f3';
+import {quality,planRows,conflictNotes,splitRow,variantAnswer,tidy} from './vocab-import.js?v=8f8c4c85fd';
+import {readVocabularyFile} from './vocab-file-readers.js?v=2ce22ae7b2';
 
 export function bindVocabularyImport(panel, getExisting, save){
   const $=id=>panel.querySelector('#vm-file-'+id);
@@ -7,16 +7,27 @@ export function bindVocabularyImport(panel, getExisting, save){
     list=$('rows'), ack=$('ack'), submit=$('commit'), count=$('count');
   const all=$('all'), issues=$('issues'), empty=$('empty'), next=$('next'), result=$('result');
   let session=0, groups=[], active=null, busy=false, available=[], onlyIssues=false;
-  let reviewRows=[];
+  let reviewRows=[], conflicts=new Map();
+  // 意思衝突的單字不會匯入、也不覆蓋原資料，但要列出來讓老師知道是哪幾筆、怎麼處理。
+  function conflictText(row){
+    const c=conflicts.get(row);
+    if(!c)return '';
+    const en=tidy(row.en);
+    if(c.kind==='existing')return '課程裡已有「'+en+'＝'+c.zh+'」，這筆意思不同，不會匯入，也不會改掉原本的。要改原本的意思請到「單字」頁編輯；不需要這筆就取消勾選。';
+    return '這一段有 '+c.meanings.length+' 筆「'+en+'」意思不同（'+c.meanings.join('／')+'），目前都不會匯入。一字多義：把中文合併到其中一筆（例如「'+c.meanings.join('；')+'」），其他筆取消勾選。有一筆打錯：修正它或取消勾選。';
+  }
+  const needsReview=row=>!!(quality(row)||conflicts.has(row));
   function updateFilter(){
+    conflicts=conflictNotes(active?.rows||[],course.value?getExisting(course.value):[]);
+    for(const {paint} of reviewRows)paint();
     all.setAttribute('aria-pressed',String(!onlyIssues));
     issues.setAttribute('aria-pressed',String(onlyIssues));
-    const blocked=reviewRows.filter(({row})=>quality(row)).length;
+    const blocked=reviewRows.filter(({row})=>needsReview(row)).length;
     issues.textContent='只看待核對（'+blocked+'）';
     let visible=0;
     for(const {el,row} of reviewRows){
       // Keep an item visible while it is being edited; do not take away keyboard focus.
-      el.hidden=onlyIssues&&!quality(row)&&!el.contains(document.activeElement);
+      el.hidden=onlyIssues&&!needsReview(row)&&!el.contains(document.activeElement);
       if(!el.hidden)visible++;
     }
     empty.hidden=!onlyIssues||visible>0;
@@ -53,7 +64,6 @@ export function bindVocabularyImport(panel, getExisting, save){
     for(const [i,row] of active.rows.entries()){
       const el=add(list,'fieldset','');
       el.className='vm-import-row';
-      reviewRows.push({el,row});
       const sample=add(el,'legend',row.source);
       sample.className='text-sm text-muted';
       const include=document.createElement('input');
@@ -61,12 +71,17 @@ export function bindVocabularyImport(panel, getExisting, save){
       const toggle=add(el,'label','匯入這筆');
       toggle.prepend(include);toggle.className='vm-import-include';
       const detail=add(el,'div','');detail.className='vm-import-fields';
+      const fields={};
       for(const [key,caption] of [['en','英文'],['zh','中文']]){
         const label=add(detail,'label',caption);
         const field=document.createElement('input');
         field.type='text';field.maxLength=key==='en'?160:200;field.value=row[key];
-        label.append(field);
-        field.addEventListener('input',()=>{row[key]=tidy(field.value);row.selected=false;ack.checked=false;refresh();});
+        label.append(field);fields[key]=field;
+        field.addEventListener('input',()=>{
+          row[key]=tidy(field.value);row.selected=false;ack.checked=false;
+          if(key==='en')row.multi=undefined;
+          refresh();
+        });
       }
       const warning=add(el,'p','');warning.className='text-sm';
       let verify;
@@ -75,17 +90,51 @@ export function bindVocabularyImport(panel, getExisting, save){
         verify.type='button';verify.className='btn btn-sm';
         verify.onclick=()=>{row.note='';ack.checked=false;refresh(false);include.focus();updateFilter();update();};
       }
+      // 斜線分開的多個英文答案：老師選拆成多筆（單複數），或同一題接受這些拼法（拼法變體）。
+      const choices=add(el,'div','');choices.className='vm-import-choices';
+      const split=add(choices,'button','');split.type='button';split.className='btn btn-sm';
+      const variants=add(choices,'button','');variants.type='button';variants.className='btn btn-sm';
+      const undo=add(choices,'button','改回待選擇');undo.type='button';undo.className='btn btn-sm';
+      const chosen=add(el,'p','');chosen.className='text-sm text-muted';
+      split.onclick=()=>{
+        const at=active.rows.indexOf(row);
+        if(at<0)return;
+        active.rows.splice(at,1,...splitRow(row));
+        const label=lessons.selectedOptions[0];
+        if(label)label.textContent=active.title+'（'+active.rows.length+' 筆）';
+        ack.checked=false;
+        render();
+        msg('已拆成多筆，顯示全部單字。中文相同時可加註（例如單數、複數），核對後再勾選。');
+      };
+      variants.onclick=()=>{
+        row.multi='variants';row.en=variantAnswer(row.en);fields.en.value=row.en;
+        row.selected=false;ack.checked=false;refresh(false);include.focus();updateFilter();update();
+      };
+      undo.onclick=()=>{row.multi=undefined;row.selected=false;ack.checked=false;refresh(false);split.focus();updateFilter();update();};
       function refresh(paint=true){
         const issue=quality(row);
-        el.classList.toggle('vm-import-needs-review',!!issue);
-        warning.textContent=issue?'待核對：'+issue:'';
-        warning.hidden=!issue;
+        const parts=tidy(row.en).split('/').filter(p=>p.trim()).length;
+        const choose=parts>1&&issue.startsWith('有 '+parts+' 個英文答案'), picked=row.multi==='variants';
+        split.textContent='拆成 '+parts+' 筆（例如單數、複數）';
+        variants.textContent='同一題接受這 '+parts+' 種拼法';
+        split.hidden=variants.hidden=!choose;
+        undo.hidden=!picked;
+        choices.hidden=!choose&&!picked;
+        chosen.textContent=row.multi==='variants'?'拼字題輸入其中任一種拼法都算對。':'';
+        chosen.hidden=!chosen.textContent;
         include.disabled=!!issue;
         include.checked=!issue&&row.selected;
         if(verify)verify.hidden=!row.note;
         if(paint){updateFilter();update();}
       }
-      include.onchange=()=>{row.selected=include.checked;ack.checked=false;update();};
+      function paintWarning(){
+        const issue=quality(row)||conflictText(row);
+        el.classList.toggle('vm-import-needs-review',!!issue);
+        warning.textContent=issue?'待核對：'+issue:'';
+        warning.hidden=!issue;
+      }
+      reviewRows.push({el,row,paint:paintWarning});
+      include.onchange=()=>{row.selected=include.checked;ack.checked=false;updateFilter();update();};
       warning.id='vm-file-warning-'+i;
       include.setAttribute('aria-describedby',warning.id);
       refresh(false);
@@ -125,7 +174,7 @@ export function bindVocabularyImport(panel, getExisting, save){
     }catch(e){if(token===session)msg('未匯入：'+(e instanceof Error ? e.message : '無法讀取檔案，請確認檔案格式。'));}
   };
   lessons.onchange=()=>{msg('請核對所選課次的英文、中文和目標課程。');render();};
-  course.onchange=()=>{if(active)active.cid=course.value;ack.checked=false;update();};
+  course.onchange=()=>{if(active)active.cid=course.value;ack.checked=false;updateFilter();update();};
   ack.onchange=update;
   submit.onclick=async()=>{
     if(submit.disabled||!active||busy)return;
