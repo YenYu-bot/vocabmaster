@@ -1,4 +1,4 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=792e77b3d4';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=078db6b399';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
@@ -65,14 +65,15 @@ async function delOne(col, id) {
 const BUNDLED = ['words', 'courses'];
 async function saveVocabularyImport(cid,rows){
   const owner=CU, currentClass=CURRENT_CLASS;
-  const canWrite=()=>owner?.role==='admin'&&owner===CU&&currentClass===CURRENT_CLASS&&ADMIN_TAB==='import'&&AC.some(c=>c.id===cid);
+  const canWrite=()=>!!currentClass&&owner?.role==='admin'&&owner===CU&&currentClass===CURRENT_CLASS
+    &&ADMIN_TAB==='import'&&AC.some(c=>c.id===cid&&courseClassIds(c).includes(currentClass.id));
   if(!canWrite())throw new Error('課程或帳號已切換');
   const ids=rows.map(()=> 'wi'+crypto.randomUUID().replaceAll('-',''));
   const job=(B.chain||Promise.resolve()).then(()=>runTransaction(db,async tx=>{
     if(!canWrite())throw new Error('課程或帳號已切換');
     const cr=bundleRef('courses'), wr=bundleRef('w_'+cid), ir=bundleRef('_index');
     const cs=await tx.get(cr), ws=await tx.get(wr), ix=await tx.get(ir);
-    if(!canWrite()||!Object.hasOwn(cs.data()?.items||{},cid))throw new Error('找不到指定課程');
+    if(!canWrite()||!courseClassIds(cs.data()?.items?.[cid]).includes(currentClass.id))throw new Error('找不到本班的指定課程');
     const plan=planVocabularyRows(rows,Object.values(ws.data()?.words||{}));
     if(!plan.added.length)return plan;
     const ver=Math.max(Date.now(),(ws.data()?.ver||0)+1,(ix.data()?.w?.[cid]||0)+1);
@@ -3559,7 +3560,11 @@ window.setAdminClass = async function(cid, rerender = true) {
   if(!cls) return;
   const previous=CURRENT_CLASS;
   CURRENT_CLASS=cls;
-  if(previous!==cls){vocabularyFileImport?.clear();closeTeacherWrongReport();cancelGradeExport();clearTeacherClassRead();}
+  if(previous!==cls){
+    if(ADMIN_TAB==='import')vocabularyFileImport?.prepareClassChange();
+    else vocabularyFileImport?.clear();
+    closeTeacherWrongReport();cancelGradeExport();clearTeacherClassRead();
+  }
   // 換班要讀資料：先讓選單和內容一起進入「切換中」，不要讓舊班的內容掛在新班名底下
   const sel0 = document.getElementById('admin-class-select'), pane = document.getElementById('at-' + ADMIN_TAB);
   if (sel0) { sel0.value = cid; sel0.disabled = true; }
@@ -3569,6 +3574,7 @@ window.setAdminClass = async function(cid, rerender = true) {
     if(CURRENT_CLASS===cls){
       CURRENT_CLASS=previous;
       if(sel0) sel0.value=previous?.id||'';
+      if(ADMIN_TAB==='import')updateIC();
     }
     throw e;
   }
@@ -5222,7 +5228,22 @@ let vocabularyFileImport;
 function updateIC(){
   if(!vocabularyFileImport)vocabularyFileImport=bindVocabularyImport(document.getElementById('vm-file-panel'),
     cid=>AW.filter(w=>w.cid===cid),saveVocabularyImport);
-  vocabularyFileImport.syncCourses(AC);
+  const owner=CU, cls=CURRENT_CLASS;
+  const scoped=!!cls&&owner?.role==='admin'&&(isSuper()||(owner.assignedClasses||[]).includes(cls.id));
+  const courses=scoped?AC.filter(c=>courseClassIds(c).includes(cls.id)):[];
+  vocabularyFileImport.syncCourses(courses,{
+    label:scoped?classLabel(cls):'',
+    create:scoped? async name=>{
+      const current=()=>owner===CU&&cls===CURRENT_CLASS&&ADMIN_TAB==='import';
+      if(!current())throw new Error('班級已切換');
+      const c=await createNamedCourse(name,cls.id);
+      if(!current())throw new Error('班級已切換');
+      AC=[...AC,c];updateFC();
+      const sel=document.getElementById('import-course');
+      if(sel){sel.add(new Option(c.name,c.id));if(!sel.value)sel.value=c.id;}
+      return c;
+    }:null
+  });
   const sel=document.getElementById('import-course');if(!sel)return;
   sel.innerHTML='';
   AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
@@ -5431,13 +5452,18 @@ ${duplicates.map(r=>r.en).join('、')}
   catch(e){msg.innerHTML=`<div class="notice notice-e">匯入失敗：${esc(e.message)}</div>`;}
 };
 window.toggleBox=function(id){const b=document.getElementById(id);b.style.display=b.style.display==='none'?'block':'none';};
+async function createNamedCourse(name,classId){
+  const id='c'+crypto.randomUUID().replaceAll('-','');
+  const c={id,name,classId,classIds:classId?[classId]:[],createdAt:Date.now()};
+  await setOne('courses',id,c);
+  return c;
+}
 window.addCourse=async function(inputId){
   const inp=document.getElementById(inputId);const name=inp.value.trim();if(!name)return;
   const classId=CURRENT_CLASS?.id||'';
-  const id='c'+Date.now();
   try{
-    await setOne('courses',id,{id,name,classId,classIds:classId?[classId]:[],createdAt:Date.now()});
-    AC.push({id,name,classId,classIds:classId?[classId]:[],createdAt:Date.now()});inp.value='';
+    const c=await createNamedCourse(name,classId);
+    AC.push(c);inp.value='';
     window.toggleBox(inputId==='nc1-name'?'nc1':'nc2');
     updateIC();updateFC();renderAdminCourses();
   }catch(e){uiAlert('新增失敗：'+e.message);}

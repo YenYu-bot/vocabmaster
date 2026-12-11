@@ -6,6 +6,9 @@ export function bindVocabularyImport(panel, getExisting, save){
   const input=$('input'), status=$('status'), preview=$('preview'), lessons=$('lesson'), course=$('course'),
     list=$('rows'), ack=$('ack'), submit=$('commit'), count=$('count');
   const all=$('all'), issues=$('issues'), empty=$('empty'), next=$('next'), result=$('result');
+  const help=$('course-help'), createForm=$('create'), createName=$('course-name'),
+    createButton=$('create-button'), createStatus=$('create-status');
+  let destination={};
   let session=0, groups=[], active=null, busy=false, available=[], onlyIssues=false;
   let reviewRows=[], conflicts=new Map();
   // 意思衝突的單字不會匯入、也不覆蓋原資料，但要列出來讓老師知道是哪幾筆、怎麼處理。
@@ -41,13 +44,22 @@ export function bindVocabularyImport(panel, getExisting, save){
   const checkedRows=()=>active?.rows.filter(r=>r.selected&&!quality(r))||[];
   function update(){
     const current=course.value;
+    const label=destination.label;
+    const canCreate=!!active&&!available.length&&!!destination.create;
+    createForm.hidden=!canCreate;
+    course.disabled=busy||!available.length;
+    createName.disabled=createButton.disabled=busy;
+    help.textContent=destination.loading?'正在讀取新班級的課程，請稍候。'
+      :!label?'請先在上方選擇班級。'
+      :available.length?'目前顯示「'+label+'」的課程。'
+      : '「'+label+'」沒有可匯入的課程。可在下方新增，或在上方切換到已有課程的班級；預覽會保留。';
     const tally=planRows(checkedRows(),current?getExisting(current):[]);
     const blocked=(active?.rows||[]).filter(r=>quality(r)).length;
     count.textContent='可新增 '+tally.added.length+' 筆；重複 '+tally.duplicates+' 筆；意思不同不覆蓋 '+tally.conflicts+' 筆；待核對或缺答案 '+blocked+' 筆。';
     submit.disabled=busy||!ack.checked||!current||!tally.added.length;
     next.textContent=busy?'正在匯入，請稍候。'
       :!active?''
-      :!available.length?'目前沒有可匯入的課程，請先新增課程或切換班級。'
+      :!available.length?'目前沒有可匯入的課程，請看上方「選課程」的說明。'
       :!current?'請先選擇要匯入的課程。'
       :!tally.added.length?'目前沒有可新增的單字。請核對待處理項目，並勾選要新增的單字。'
       :!ack.checked?'核對完成後，勾選下方確認欄再匯入。'
@@ -143,22 +155,49 @@ export function bindVocabularyImport(panel, getExisting, save){
   }
   function setBusy(value){
     busy=value;
-    input.disabled=lessons.disabled=course.disabled=value;
+    input.disabled=lessons.disabled=value;
   }
   function clear(){
     session++;groups=[];active=null;
     setBusy(false);
     input.value='';preview.hidden=true;lessons.replaceChildren();course.value='';
     list.replaceChildren();reviewRows=[];onlyIssues=false;result.textContent='';
+    createName.value='';createStatus.textContent='';
     ack.checked=false;msg('');updateFilter();update();
   }
-  function syncCourses(courses){
-    available=courses;const current=active?.cid;
+  function syncCourses(courses,context=destination){
+    destination=context;available=[...courses];const current=active?.cid;
     course.replaceChildren();option(course,'','請選擇課程');
     for(const c of available)option(course,c.id,c.name);
     course.value=available.some(c=>c.id===current)?current:'';
-    ack.checked=false;update();
+    ack.checked=false;updateFilter();update();
   }
+  function prepareClassChange(){
+    if(busy)clear();
+    for(const group of groups)delete group.cid;
+    createName.value='';createStatus.textContent='';result.textContent='';
+    syncCourses([], {loading:true});
+  }
+  createForm.onsubmit=async e=>{
+    e.preventDefault();
+    const name=createName.value.trim(), create=destination.create;
+    if(!name||!create||busy||!active||available.length)return;
+    const token=session, g=active, context=destination;
+    const current=()=>token===session&&destination===context&&active===g;
+    setBusy(true);createStatus.textContent='正在新增課程…';update();
+    try{
+      const created=await create(name);
+      if(!current())return;
+      g.cid=created.id;
+      createName.value='';createStatus.textContent='';
+      syncCourses([...available,created]);
+      msg('已新增並選取「'+created.name+'」。單字尚未匯入，請先核對。');
+    }catch{
+      if(current())createStatus.textContent='未確認課程是否新增成功。請先到「教材 → 課程」確認，避免重複建立。';
+    }finally{
+      if(current()){setBusy(false);update();}
+    }
+  };
   input.onchange=async()=>{
     const file=input.files[0];if(!file)return;
     clear();const token=session;
@@ -190,5 +229,5 @@ export function bindVocabularyImport(panel, getExisting, save){
     }catch{if(token===session)result.textContent='未確認是否寫入成功。請留在這一頁再試，已寫入的單字不會重複新增。';}
     finally{if(token===session){setBusy(false);update();}}
   };
-  return {clear,syncCourses};
+  return {clear,syncCourses,prepareClassChange};
 }
