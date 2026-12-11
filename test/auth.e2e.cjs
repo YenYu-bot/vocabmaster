@@ -13,10 +13,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   let nextPrompt = null, dismissNextPrompt=false;
   page.on('dialog', d => { problems.push('native dialog: '+d.type()+' '+d.message()); return d.accept(); });   // 應該都改成 uiDialog 了
   // App 的跳窗（<dialog class="ui-dialog">）自動回答：confirm 按確定、prompt 填 nextPrompt；dismissNextPrompt 時按取消
-  const uiDialogs = [];   // 每個自動回答過的跳窗：{type, message}
+  const uiDialogs = [];   // 每個自動回答過的跳窗：{type, message, value}（value＝prompt 一開始填好的字）
   const nextUiDialog = async (type, from) => { for (let t = 0; t < 300; t++) { const d = uiDialogs.slice(from).find(x => x.type === type); if (d) return d; await new Promise(r => setTimeout(r, 100)); } throw new Error('等不到 ' + type + ' 跳窗'); };
-  await page.exposeFunction('__e2eDialog', (type, message) => {
-    uiDialogs.push({ type, message });
+  await page.exposeFunction('__e2eDialog', (type, message, value) => {
+    uiDialogs.push({ type, message, value });
     if(type==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return {ok:false};}
     return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
   });
@@ -26,7 +26,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       if(window.__e2eManualDialogs) return;
       document.querySelectorAll('dialog.ui-dialog[open]').forEach(async d=>{
         if(seen.has(d)) return; seen.add(d);
-        const a=await window.__e2eDialog(d.dataset.type,d.querySelector('.ui-msg')?.textContent||'');
+        const a=await window.__e2eDialog(d.dataset.type,d.querySelector('.ui-msg')?.textContent||'',d.querySelector('.ui-input')?.value??null);
         if(!d.isConnected||!d.open) return;
         if(!a.ok){ d.querySelector('[data-cancel]').click(); return; }
         const box=d.querySelector('.ui-input'); if(box&&!box.readOnly) box.value=a.value;
@@ -1136,11 +1136,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const modalInput=page.locator('#tc-new-per-day');
     assert.equal(await modalInput.inputValue(),'30');
     await modalInput.fill('31');
-    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('button[data-tc-save]').click();
     await page.locator('#tc-msg').getByText('每日新單字請填 1～30 的整數。').waitFor();
     assert.equal((await S()).vm_class_settings[cls].newWordsPerDay,30);
     await modalInput.fill('13');
-    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('button[data-tc-save]').click();
     await page.locator('#tc-msg').getByText(/已儲存/).waitFor();
     assert.equal((await S()).vm_class_settings[cls].dailyLimit,13);
     assert.equal((await S()).vm_class_settings[cls].futureField,'keep');
@@ -2191,6 +2191,58 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(Object.values(s.vm_uids).filter(x => x.accountId === 'bhcs00001').length, 0);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+  });
+  await step('名稱有 < 或引號：課程、單字、班級照原樣顯示，編輯與改名不截字', async () => {
+    const course = `<b>x</b> Tom's "Q" & Co`, word = { cid: 'cEsc', en: 'say "hi"', zh: '說<i>嗨</i>', pos: 'v.', ex: 'Tom &amp; Jerry say "hi".', phonetic: "seɪ 'haɪ", createdAt: 1 };
+    const cls = `Amy's "A" <b>班</b>`;
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async ([course, word]) => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cEsc', { name: course, classIds: ['國中-國一'], classId: '國中-國一', createdAt: 40 }), t.setWord('wEsc', word)]);
+      await t.reloadAdmin();
+    }, [course, word]);
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    const row = page.locator('#admin-course-list .course-row[data-id="cEsc"]');
+    await row.waitFor();
+    assert.equal(await row.locator('.course-main .bold').textContent(), course);
+    assert.equal(await row.locator('.course-main b, .course-main i').count(), 0);
+    assert.equal(await page.getByRole('button', { name: course + ' 往上移', exact: true }).count(), 1);
+    // 課程改名：跳窗預設值是完整名稱（按取消，不改）
+    let from = uiDialogs.length; dismissNextPrompt = true;
+    await row.getByRole('button', { name: '改名', exact: true }).click();
+    assert.equal((await nextUiDialog('prompt', from)).value, course);
+    // 單字列表：照原樣顯示，沒有多出 <i>
+    await page.evaluate(() => { window._wordGroupCollapsed.cEsc = false; }); await go('words');
+    const wrow = page.locator('#word-list .word-cb[data-id="wEsc"]').locator('xpath=..');
+    await wrow.waitFor();
+    assert.equal(await wrow.locator('.en-word').textContent(), word.en);
+    assert.equal(await wrow.locator('.text-muted').textContent(), word.zh);
+    assert.equal(await page.locator('#word-list i').count(), 0);
+    assert.ok((await page.locator('#word-list').innerText()).includes(course));   // 課程分組標題
+    // 編輯：每個欄位都是完整原文；不改直接存，資料不變
+    await page.evaluate(() => window.editWord('wEsc'));
+    for (const [id, k] of [['#edit-en', 'en'], ['#edit-zh', 'zh'], ['#edit-pos', 'pos'], ['#edit-ex', 'ex'], ['#edit-phonetic', 'phonetic']]) assert.equal(await page.inputValue(id), word[k], k);
+    await page.click('button[onclick^="saveEditWord"]');
+    await page.locator('#edit-word-msg').getByText('已儲存').waitFor();
+    const saved = (await S()).vm_bundles.w_cEsc.words.wEsc;
+    for (const k of ['cid', 'en', 'zh', 'pos', 'ex', 'phonetic']) assert.equal(saved[k], word[k], k);
+    await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
+    // 班級改名：名稱有引號、角括號照原樣顯示；再按改名，預設值是完整名稱
+    await go('classes');
+    const crow = () => page.locator('#class-list [data-grade]').filter({ hasText: '國一' });
+    from = uiDialogs.length; nextPrompt = cls;
+    await crow().getByRole('button', { name: '改名', exact: true }).click();
+    await page.waitForFunction(n => window.__FAKE.stores['[DEFAULT]'].vm_classes['國中-國一']?.displayName === n, cls);
+    nextPrompt = null;
+    await page.waitForFunction(n => [...document.querySelectorAll('#class-list [data-grade] .bold')].some(e => e.textContent === n), cls);
+    assert.equal(await page.locator('#class-list b').count(), 0);
+    from = uiDialogs.length; dismissNextPrompt = true;
+    await crow().getByRole('button', { name: '改名', exact: true }).click();
+    assert.equal((await nextUiDialog('prompt', from)).value, cls);
+    assert.equal((await S()).vm_classes['國中-國一'].displayName, cls);
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cEsc'); });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_classes['國中-國一'].displayName; });
   });
   await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
     const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/index.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
