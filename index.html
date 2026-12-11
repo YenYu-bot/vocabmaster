@@ -6,8 +6,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
-<link rel="stylesheet" href="styles.css?v=a2f2afd7ac">
-<script type="module" src="app.js?v=01f0d9b18c"></script>
+<link rel="stylesheet" href="styles.css?v=708a4113fb">
+<script type="module" src="app.js?v=5c199a7452"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -138,7 +138,8 @@
       <div style="text-align:right"><div class="num" style="font-size:24px;color:var(--brand-d)" id="stu-score">0</div><div style="font-size:12px;color:var(--muted)">積分</div></div>
     </div>
     <button type="button" class="rowcard" onclick="stuTab('rank')"><span style="flex:1"><div class="t">排名</div><div class="d">班級和全校的積分排行</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
-    <button type="button" class="rowcard" onclick="stuTab('badges')"><span style="flex:1"><div class="t">成就</div><div class="d">已經解鎖的徽章</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="rowcard" onclick="stuTab('badges')"><span style="flex:1"><div class="t">成就</div><div class="d">已經解鎖的徽章和長期目標</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="rowcard" onclick="stuTab('dex')"><span style="flex:1"><div class="t">怪物圖鑑</div><div class="d">打怪通關收集到的怪物</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
     <div id="review-schedule-section"></div>
     <button type="button" class="rowcard" onclick="changeMyPassword()"><span style="flex:1"><div class="t">修改密碼</div></span><svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
     <button type="button" class="rowcard" onclick="logout()"><span style="flex:1"><div class="t" style="color:var(--danger)">登出</div></span></button>
@@ -242,6 +243,7 @@
     </div>
     <div style="display:flex;gap:8px;margin-bottom:12px">
       <button class="btn rank-mode-btn active" style="flex:1" data-rank-mode="class" aria-pressed="true" onclick="switchRankMode('class')">班級排名</button>
+      <button class="btn rank-mode-btn" style="flex:1" data-rank-mode="week" aria-pressed="false" onclick="switchRankMode('week')">本週排名</button>
       <button class="btn rank-mode-btn" style="flex:1" data-rank-mode="school" aria-pressed="false" onclick="switchRankMode('school')">全校排名</button>
     </div>
     <p id="rank-scope" class="text-muted text-sm" aria-live="polite"></p>
@@ -250,6 +252,10 @@
 
   <div id="t-badges" style="display:none">
     <div class="card" id="badges-list"></div>
+  </div>
+
+  <div id="t-dex" style="display:none">
+    <div class="card" id="dex-list"></div>
   </div>
 
   <div id="t-search" style="display:none">

@@ -13,20 +13,21 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   let nextPrompt = null, dismissNextPrompt=false;
   page.on('dialog', d => { problems.push('native dialog: '+d.type()+' '+d.message()); return d.accept(); });   // 應該都改成 uiDialog 了
   // App 的跳窗（<dialog class="ui-dialog">）自動回答：confirm 按確定、prompt 填 nextPrompt；dismissNextPrompt 時按取消
-  const uiDialogs = [];   // 每個自動回答過的跳窗：{type, message}
+  const uiDialogs = [];   // 每個自動回答過的跳窗：{type, message, value}（value＝prompt 一開始填好的字）
   const nextUiDialog = async (type, from) => { for (let t = 0; t < 300; t++) { const d = uiDialogs.slice(from).find(x => x.type === type); if (d) return d; await new Promise(r => setTimeout(r, 100)); } throw new Error('等不到 ' + type + ' 跳窗'); };
-  await page.exposeFunction('__e2eDialog', (type, message) => {
-    uiDialogs.push({ type, message });
+  await page.exposeFunction('__e2eDialog', (type, message, value) => {
+    uiDialogs.push({ type, message, value });
     if(type==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return {ok:false};}
     return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
   });
+  await page.addInitScript(() => { try { localStorage.setItem('vmRankNamesMasked','1'); } catch {} });   // 遮名字的一次性整理另外測
   await page.addInitScript(() => {
     const seen=new WeakSet();
     const answer=()=>{
       if(window.__e2eManualDialogs) return;
       document.querySelectorAll('dialog.ui-dialog[open]').forEach(async d=>{
         if(seen.has(d)) return; seen.add(d);
-        const a=await window.__e2eDialog(d.dataset.type,d.querySelector('.ui-msg')?.textContent||'');
+        const a=await window.__e2eDialog(d.dataset.type,d.querySelector('.ui-msg')?.textContent||'',d.querySelector('.ui-input')?.value??null);
         if(!d.isConnected||!d.open) return;
         if(!a.ok){ d.querySelector('[data-cancel]').click(); return; }
         const box=d.querySelector('.ui-input'); if(box&&!box.readOnly) box.value=a.value;
@@ -410,7 +411,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (right) { await page.waitForFunction(() => document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了')); await page.waitForFunction(() => !document.querySelector('#tk-sheet.ok')); }   // 答對會自動跳下一題
     else { await page.waitForFunction(() => document.querySelector('#tk-sheet.no')?.textContent.includes('答錯了')); await tk('#tk-next').click(); }
   };
-  const rankReads = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'));
+  const rankReads = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'&&x.kind==='list'));   // 排名查詢（不含讀自己那一份）
+  const ownRankGets = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'&&x.kind==='get').length);
   await page.evaluate(() => {
     const f=window.__FAKE, db=f.stores['[DEFAULT]']; f.measure=[]; db.vm_rank={};
     for(let k=2;k<=200;k++) db.vm_rank['bhcs'+String(k).padStart(5,'0')]={
@@ -925,6 +927,57 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'listed: ' + lists.join(','));
     assert.deepEqual(gets.filter(g => g.startsWith('vm_bundles/')), ['vm_bundles/_index']);   // 教材只讀版本索引這一份
   });
+  await step('打怪通關收進怪物圖鑑（存在 achievements 裡）；成就頁有長期成就和進度', async () => {
+    const before=structuredClone((await S()).vm_users.bhcs00001);
+    const dexOf=u=>(u.achievements||[]).filter(a=>a.startsWith('dex:'));
+    // 前面打怪通關一場：史萊姆、哥布林、魔王。還沒打倒過的怪會先出場
+    assert.deepEqual(dexOf(before).map(a=>a.split(':')[1]).sort(),['demon_lord','goblin','slime']);
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("開始打怪")');
+    await page.waitForSelector('#bt-arena');
+    assert.equal(await page.textContent('#bt-arena h2'),'骷髏兵');
+    await page.evaluate(()=>window.__vmTest.finishBattle());
+    await page.waitForFunction(()=>document.querySelector('.bt-result h2')?.textContent==='全部打倒了');
+    assert.match(await page.locator('.bt-result').textContent(),/圖鑑新收集：骷髏兵、蝙蝠。/);
+    await page.waitForFunction(()=>(window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.achievements||[]).filter(a=>a.startsWith('dex:')).length===5);
+    const after=(await S()).vm_users.bhcs00001;
+    assert.ok(dexOf(after).some(a=>/^dex:demon_lord:\d{4}-\d{2}-\d{2}:2$/.test(a)),dexOf(after).join());
+    assert.ok(dexOf(after).some(a=>/^dex:skeleton:\d{4}-\d{2}-\d{2}:1$/.test(a)),dexOf(after).join());
+    assert.deepEqual(after.achievements.filter(a=>!a.startsWith('dex:')),before.achievements.filter(a=>!a.startsWith('dex:')));
+    assert.equal(after.score,before.score); assert.deepStrictEqual(after.daily_progress,before.daily_progress);
+    await page.getByRole('button',{name:'回到練習',exact:true}).click();
+
+    await page.click('#stu-nav button:has-text("我的")'); await page.click('#t-me .rowcard:has-text("怪物圖鑑")');
+    assert.equal(await page.textContent('#stu-sub-title'),'怪物圖鑑');
+    assert.ok((await page.textContent('#dex-list')).includes('已收集 5 / 15 種怪物'));
+    assert.equal(await page.locator('#dex-list .dex-card:not(.dex-locked)').count(),5);
+    assert.equal(await page.locator('#dex-list .dex-locked').count(),10);
+    assert.equal(await page.locator('#dex-list .dex-locked img').count(),0,'沒打倒的怪不露出圖');
+    assert.equal(await page.locator('#dex-list .dex-locked').first().locator('b').textContent(),'？？？');
+    assert.match(await page.locator('#dex-list .dex-card:has-text("魔王")').textContent(),/打倒 2 次/);
+    await page.waitForFunction(()=>[...document.querySelectorAll('#dex-list .dex-card')].find(c=>c.textContent.includes('史萊姆'))?.querySelector('img').hidden);
+    assert.equal(await page.locator('#dex-list .dex-card:has-text("史萊姆") .bt-fallback').isVisible(),true,'圖載不到時用剪影');
+    await page.waitForFunction(()=>[...document.querySelectorAll('#dex-list .dex-card')].find(c=>c.textContent.includes('哥布林'))?.querySelector('img').naturalWidth>0);
+    await checkViewport(); await captureUI('student-dex-390');
+
+    await page.click('#stu-sub button'); await page.click('#t-me .rowcard:has-text("成就")');
+    assert.equal(await page.textContent('#stu-sub-title'),'成就');
+    const badges=await page.textContent('#badges-list');
+    assert.ok(badges.includes('長期成就') && badges.includes('百日修行') && badges.includes('圖鑑全收集'),badges);
+    assert.equal(await page.locator('#badges-list .bdg-h ~ .bdg-row').count(),10);
+    const doneRows=Object.entries(after.daily_progress||{}).filter(([,d])=>d?.quizDone);
+    const days=new Set(doneRows.map(([k])=>k.slice(-10))).size, perfect=new Set(doneRows.filter(([,d])=>d.finalPct===100).map(([k])=>k.slice(-10))).size;
+    assert.ok(days>=1 && perfect<5);
+    assert.ok(badges.includes(`已完成 ${days} / 100 天`),badges);
+    assert.match(badges,/已收集 5 \/ 15 種/);
+    assert.match(badges,/已打倒 6 \/ 50 隻/);
+    assert.ok(badges.includes(`已完成 ${perfect} / 5 天`),'完美測驗要累積 5 天全對，和一次過關不同');
+    assert.equal(await page.locator('#badges-list .bdg-row:has-text("一次過關")').getAttribute('class'),perfect?'bdg-row':'bdg-row locked');
+    await checkViewport(); await captureUI('student-badges-390');
+    await page.click('#stu-sub button'); await page.waitForFunction(() => document.getElementById('t-me').style.display === 'block');
+    await page.setViewportSize({width:420,height:900});
+  });
   await step('學生全程沒有被規則擋下的請求', async () => assert.deepEqual(await page.evaluate(() => window.__FAKE.denied), []));
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
@@ -1136,11 +1189,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const modalInput=page.locator('#tc-new-per-day');
     assert.equal(await modalInput.inputValue(),'30');
     await modalInput.fill('31');
-    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('button[data-tc-save]').click();
     await page.locator('#tc-msg').getByText('每日新單字請填 1～30 的整數。').waitFor();
     assert.equal((await S()).vm_class_settings[cls].newWordsPerDay,30);
     await modalInput.fill('13');
-    await page.locator('button[onclick^="saveClassThreshold("]').click();
+    await page.locator('button[data-tc-save]').click();
     await page.locator('#tc-msg').getByText(/已儲存/).waitFor();
     assert.equal((await S()).vm_class_settings[cls].dailyLimit,13);
     assert.equal((await S()).vm_class_settings[cls].futureField,'keep');
@@ -2256,6 +2309,51 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(await active(), 's-login');
     await page.evaluate(() => { window.__FAKE.denied.length = 0; });
   });
+  await step('排名隱私：名字遮過、只查得到自己班和全校前 30、本週排名；主管整理舊的全名', async () => {
+    const denied0 = await page.evaluate(() => window.__FAKE.denied.length);
+    const gets0 = await ownRankGets(), lists0 = (await rankReads()).length;
+    await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00002 = { name:'測○2', score:500, classes:['國中-國一'], week:-5, weekBase:0 }; });
+    await login('bhcs00001', 'mine2468'); await waitScreen('s-student');
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank?.bhcs00001?.week != null);
+    const w = await page.evaluate(() => window.__vmTest.rankWeek());
+    let mine = (await S()).vm_rank.bhcs00001;
+    assert.equal(mine.name, '王○明', '排名上的名字要遮過');
+    assert.equal(mine.week, w); assert.equal(typeof mine.weekBase, 'number'); assert.ok(mine.weekBase <= mine.score);
+    assert.equal(await ownRankGets() - gets0, 1, '一次登入只讀一次自己的摘要');
+    // 別班、整個集合、超過 30 筆查不到：在 bhcs-system 的 test/vocab-rank-privacy-rules.cjs 用模擬器驗證
+    // 拿分之後本週排名多出來的分數
+    const before = (await S()).vm_users.bhcs00001.score;
+    const base0 = mine.weekBase;
+    await page.evaluate(() => window.__vmTest.updateScore('w0', true));
+    await page.waitForFunction(s0 => { const r = window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001; return r.score > s0 && r.score === window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.score; }, before);
+    mine = (await S()).vm_rank.bhcs00001;
+    assert.equal(mine.weekBase, base0, '同一週起點分數不變');
+    const gain = mine.score - mine.weekBase; assert.ok(gain > 0);
+    await page.evaluate(() => window.stuTab('rank'));
+    await page.click('[data-rank-mode="week"]');
+    await page.waitForFunction(() => document.getElementById('rank-scope').textContent.includes('這週一起'));
+    const meRow = page.locator('#rank-list .rank-row').filter({ hasText: '(我)' });
+    await meRow.waitFor();
+    assert.match(await meRow.innerText(), new RegExp('王 小明[\\s\\S]*\\+' + gain + ' 分'));
+    assert.match(await page.locator('#rank-list .rank-row').filter({ hasText: '測○2' }).innerText(), /\+0 分/, '上週的分數不算本週');
+    assert.equal(await page.getAttribute('[data-rank-mode="week"]', 'aria-pressed'), 'true');
+    await page.click('[data-rank-mode="class"]');
+    await page.waitForFunction(() => [...document.querySelectorAll('#rank-list .rank-row')].some(r => r.textContent.includes('測○2') && r.textContent.includes('500 分')));
+    assert.equal(await page.evaluate(d0 => window.__FAKE.denied.length - d0, denied0), 0, '學生自己的排名寫入沒有被規則擋下');
+    assert.ok((await rankReads()).length > lists0);
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    // 主管：舊摘要裡的全名一次改成遮過的
+    await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00001.name = '王 小明'; db.vm_rank.bhcs00002.name = '測試 2'; });
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    const fixed = await page.evaluate(async () => { localStorage.removeItem('vmRankNamesMasked'); return window.__vmTest.fixRankNames(); });
+    assert.ok(fixed >= 2);
+    const s = await S();
+    assert.equal(s.vm_rank.bhcs00001.name, '王○明');
+    assert.equal(s.vm_rank.bhcs00002.name, s.vm_accounts.bhcs00002?.name ? await page.evaluate(n => window.__vmTest.rankName(n), s.vm_accounts.bhcs00002.name) : 'bhcs00002');
+    assert.ok(Object.values(s.vm_rank).every(r => !/^測試 /.test(r.name)), '不留全名');
+    assert.equal(await page.evaluate(() => localStorage.getItem('vmRankNamesMasked')), '1');
+    await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00002; window.logout(); }); await waitScreen('s-login');
+  });
   await step('主管刪除學生：登入對應與資料一併清掉', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');
     await page.evaluate(() => window.deleteAccount('bhcs00001'));
@@ -2265,6 +2363,58 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(Object.values(s.vm_uids).filter(x => x.accountId === 'bhcs00001').length, 0);
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcs00001', 'reset999'); await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('帳號或密碼錯誤'));
+  });
+  await step('名稱有 < 或引號：課程、單字、班級照原樣顯示，編輯與改名不截字', async () => {
+    const course = `<b>x</b> Tom's "Q" & Co`, word = { cid: 'cEsc', en: 'say "hi"', zh: '說<i>嗨</i>', pos: 'v.', ex: 'Tom &amp; Jerry say "hi".', phonetic: "seɪ 'haɪ", createdAt: 1 };
+    const cls = `Amy's "A" <b>班</b>`;
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async ([course, word]) => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cEsc', { name: course, classIds: ['國中-國一'], classId: '國中-國一', createdAt: 40 }), t.setWord('wEsc', word)]);
+      await t.reloadAdmin();
+    }, [course, word]);
+    await page.evaluate(() => window.setAdminClass('國中-國一')); await go('courses');
+    const row = page.locator('#admin-course-list .course-row[data-id="cEsc"]');
+    await row.waitFor();
+    assert.equal(await row.locator('.course-main .bold').textContent(), course);
+    assert.equal(await row.locator('.course-main b, .course-main i').count(), 0);
+    assert.equal(await page.getByRole('button', { name: course + ' 往上移', exact: true }).count(), 1);
+    // 課程改名：跳窗預設值是完整名稱（按取消，不改）
+    let from = uiDialogs.length; dismissNextPrompt = true;
+    await row.getByRole('button', { name: '改名', exact: true }).click();
+    assert.equal((await nextUiDialog('prompt', from)).value, course);
+    // 單字列表：照原樣顯示，沒有多出 <i>
+    await page.evaluate(() => { window._wordGroupCollapsed.cEsc = false; }); await go('words');
+    const wrow = page.locator('#word-list .word-cb[data-id="wEsc"]').locator('xpath=..');
+    await wrow.waitFor();
+    assert.equal(await wrow.locator('.en-word').textContent(), word.en);
+    assert.equal(await wrow.locator('.text-muted').textContent(), word.zh);
+    assert.equal(await page.locator('#word-list i').count(), 0);
+    assert.ok((await page.locator('#word-list').innerText()).includes(course));   // 課程分組標題
+    // 編輯：每個欄位都是完整原文；不改直接存，資料不變
+    await page.evaluate(() => window.editWord('wEsc'));
+    for (const [id, k] of [['#edit-en', 'en'], ['#edit-zh', 'zh'], ['#edit-pos', 'pos'], ['#edit-ex', 'ex'], ['#edit-phonetic', 'phonetic']]) assert.equal(await page.inputValue(id), word[k], k);
+    await page.click('button[onclick^="saveEditWord"]');
+    await page.locator('#edit-word-msg').getByText('已儲存').waitFor();
+    const saved = (await S()).vm_bundles.w_cEsc.words.wEsc;
+    for (const k of ['cid', 'en', 'zh', 'pos', 'ex', 'phonetic']) assert.equal(saved[k], word[k], k);
+    await page.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
+    // 班級改名：名稱有引號、角括號照原樣顯示；再按改名，預設值是完整名稱
+    await go('classes');
+    const crow = () => page.locator('#class-list [data-grade]').filter({ hasText: '國一' });
+    from = uiDialogs.length; nextPrompt = cls;
+    await crow().getByRole('button', { name: '改名', exact: true }).click();
+    await page.waitForFunction(n => window.__FAKE.stores['[DEFAULT]'].vm_classes['國中-國一']?.displayName === n, cls);
+    nextPrompt = null;
+    await page.waitForFunction(n => [...document.querySelectorAll('#class-list [data-grade] .bold')].some(e => e.textContent === n), cls);
+    assert.equal(await page.locator('#class-list b').count(), 0);
+    from = uiDialogs.length; dismissNextPrompt = true;
+    await crow().getByRole('button', { name: '改名', exact: true }).click();
+    assert.equal((await nextUiDialog('prompt', from)).value, cls);
+    assert.equal((await S()).vm_classes['國中-國一'].displayName, cls);
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cEsc'); });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_classes['國中-國一'].displayName; });
   });
   await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
     const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/index.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
