@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <title>VocabMaster</title>
 <link rel="stylesheet" href="styles.css?v=708a4113fb">
-<script type="module" src="app.js?v=ddf234932c"></script>
+<script type="module" src="app.js?v=f97bc96527"></script>
 </head>
 <body>
 <div id="s-task" role="dialog" aria-label="每日任務"></div>
@@ -389,7 +389,7 @@
     <header class="atlas-section-head"><div><p class="atlas-kicker">教材管理</p><h1>單字庫</h1><p>先搜尋單字或選課程，再查看或編輯內容。</p></div></header>
     <div class="flex gap8 mb12">
       <input id="search-word" type="search" class="mb0" aria-label="搜尋單字" placeholder="輸入英文單字或中文意思" style="flex:1" oninput="renderWords()"/>
-      <select id="filter-course" aria-label="篩選課程" class="mb0" style="width:auto;margin-left:8px" onchange="renderWords()"><option value="">所有課程</option></select>
+      <select id="filter-course" aria-label="篩選課程" class="mb0" style="width:auto;margin-left:8px" onchange="_wordSelection.clear();renderWords()"><option value="">所有課程</option></select>
     </div>
     <div class="flex gap8 mb8" style="align-items:center">
       <input type="checkbox" id="select-all-cb" style="width:16px;height:16px;cursor:pointer;accent-color:var(--brand)" onchange="toggleSelectAll(this)"/>
@@ -427,6 +427,7 @@
             <label>要匯入的單字庫課程<select id="vm-file-course" aria-describedby="vm-file-course-help"></select></label>
           </div>
           <p id="vm-file-course-help" class="text-sm" role="status"></p>
+          <button id="vm-file-create-toggle" type="button" class="btn btn-sm mb8" aria-expanded="false" aria-controls="vm-file-create" hidden>新增未指派課程</button>
           <form id="vm-file-create" hidden>
             <label for="vm-file-course-name">新課程名稱</label>
             <input id="vm-file-course-name" type="text" maxlength="100" required/>
@@ -456,20 +457,20 @@
     <label for="import-course">所屬課程</label>
     <div class="flex gap8 mb12">
       <select id="import-course" class="mb0" style="flex:1"></select>
-      <button class="btn btn-sm" style="white-space:nowrap" onclick="toggleBox('nc1')">+ 新課程</button>
+      <button id="import-create-toggle" class="btn btn-sm" onclick="toggleBox('nc1')">+ 新課程</button>
     </div>
     <div id="nc1" style="display:none;margin-bottom:12px">
       <div class="flex gap8"><input id="nc1-name" class="mb0" placeholder="新課程名稱" style="flex:1"/><button class="btn btn-sm btn-p" onclick="addCourse('nc1-name')">新增</button></div>
     </div>
     <label for="import-text">單字列表</label>
     <textarea id="import-text" rows="8" placeholder="apple | 蘋果 | n. | An apple a day keeps the doctor away."></textarea>
-    <button class="btn btn-p" style="width:100%" onclick="importWords()">匯入單字</button>
+    <button id="vm-paste-commit" class="btn btn-p" style="width:100%" onclick="importWords()">匯入單字</button>
     <div id="import-msg" style="margin-top:8px"></div>
   </div>
 
   <div id="at-courses" style="display:none">
     <header class="atlas-section-head">
-      <div><p class="atlas-kicker">教材管理</p><h1>課程</h1><p>整理教材、指派班級，學生才能在自己的班看見。</p></div>
+      <div><p class="atlas-kicker">教材管理</p><h1>課程</h1><p>整理教材、指派班級，學生才能在自己的班看見。</p><p id="course-create-hint" hidden>主管新增的課程預設不指派。先匯入並核對單字，準備好再指派班級。</p></div>
       <button type="button" class="btn btn-p" onclick="toggleBox('nc2')">新增課程</button>
     </header>
     <span id="at-class-label" style="display:none"></span>
