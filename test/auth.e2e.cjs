@@ -20,6 +20,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if(type==='prompt'&&dismissNextPrompt){dismissNextPrompt=false;return {ok:false};}
     return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
   });
+  await page.addInitScript(() => { try { localStorage.setItem('vmRankNamesMasked','1'); } catch {} });   // 遮名字的一次性整理另外測
   await page.addInitScript(() => {
     const seen=new WeakSet();
     const answer=()=>{
@@ -410,7 +411,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (right) { await page.waitForFunction(() => document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了')); await page.waitForFunction(() => !document.querySelector('#tk-sheet.ok')); }   // 答對會自動跳下一題
     else { await page.waitForFunction(() => document.querySelector('#tk-sheet.no')?.textContent.includes('答錯了')); await tk('#tk-next').click(); }
   };
-  const rankReads = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'));
+  const rankReads = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'&&x.kind==='list'));   // 排名查詢（不含讀自己那一份）
+  const ownRankGets = () => page.evaluate(() => (window.__FAKE.measure || []).filter(x=>x.col==='vm_rank'&&x.kind==='get').length);
   await page.evaluate(() => {
     const f=window.__FAKE, db=f.stores['[DEFAULT]']; f.measure=[]; db.vm_rank={};
     for(let k=2;k<=200;k++) db.vm_rank['bhcs'+String(k).padStart(5,'0')]={
@@ -2181,6 +2183,51 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => document.getElementById('login-err').textContent.includes('無法使用'));
     assert.equal(await active(), 's-login');
     await page.evaluate(() => { window.__FAKE.denied.length = 0; });
+  });
+  await step('排名隱私：名字遮過、只查得到自己班和全校前 30、本週排名；主管整理舊的全名', async () => {
+    const denied0 = await page.evaluate(() => window.__FAKE.denied.length);
+    const gets0 = await ownRankGets(), lists0 = (await rankReads()).length;
+    await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00002 = { name:'測○2', score:500, classes:['國中-國一'], week:-5, weekBase:0 }; });
+    await login('bhcs00001', 'mine2468'); await waitScreen('s-student');
+    await page.waitForFunction(() => window.__FAKE.stores['[DEFAULT]'].vm_rank?.bhcs00001?.week != null);
+    const w = await page.evaluate(() => window.__vmTest.rankWeek());
+    let mine = (await S()).vm_rank.bhcs00001;
+    assert.equal(mine.name, '王○明', '排名上的名字要遮過');
+    assert.equal(mine.week, w); assert.equal(typeof mine.weekBase, 'number'); assert.ok(mine.weekBase <= mine.score);
+    assert.equal(await ownRankGets() - gets0, 1, '一次登入只讀一次自己的摘要');
+    // 別班、整個集合、超過 30 筆查不到：在 bhcs-system 的 test/vocab-rank-privacy-rules.cjs 用模擬器驗證
+    // 拿分之後本週排名多出來的分數
+    const before = (await S()).vm_users.bhcs00001.score;
+    const base0 = mine.weekBase;
+    await page.evaluate(() => window.__vmTest.updateScore('w0', true));
+    await page.waitForFunction(s0 => { const r = window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00001; return r.score > s0 && r.score === window.__FAKE.stores['[DEFAULT]'].vm_users.bhcs00001.score; }, before);
+    mine = (await S()).vm_rank.bhcs00001;
+    assert.equal(mine.weekBase, base0, '同一週起點分數不變');
+    const gain = mine.score - mine.weekBase; assert.ok(gain > 0);
+    await page.evaluate(() => window.stuTab('rank'));
+    await page.click('[data-rank-mode="week"]');
+    await page.waitForFunction(() => document.getElementById('rank-scope').textContent.includes('這週一起'));
+    const meRow = page.locator('#rank-list .rank-row').filter({ hasText: '(我)' });
+    await meRow.waitFor();
+    assert.match(await meRow.innerText(), new RegExp('王 小明[\\s\\S]*\\+' + gain + ' 分'));
+    assert.match(await page.locator('#rank-list .rank-row').filter({ hasText: '測○2' }).innerText(), /\+0 分/, '上週的分數不算本週');
+    assert.equal(await page.getAttribute('[data-rank-mode="week"]', 'aria-pressed'), 'true');
+    await page.click('[data-rank-mode="class"]');
+    await page.waitForFunction(() => [...document.querySelectorAll('#rank-list .rank-row')].some(r => r.textContent.includes('測○2') && r.textContent.includes('500 分')));
+    assert.equal(await page.evaluate(d0 => window.__FAKE.denied.length - d0, denied0), 0, '學生自己的排名寫入沒有被規則擋下');
+    assert.ok((await rankReads()).length > lists0);
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    // 主管：舊摘要裡的全名一次改成遮過的
+    await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00001.name = '王 小明'; db.vm_rank.bhcs00002.name = '測試 2'; });
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    const fixed = await page.evaluate(async () => { localStorage.removeItem('vmRankNamesMasked'); return window.__vmTest.fixRankNames(); });
+    assert.ok(fixed >= 2);
+    const s = await S();
+    assert.equal(s.vm_rank.bhcs00001.name, '王○明');
+    assert.equal(s.vm_rank.bhcs00002.name, s.vm_accounts.bhcs00002?.name ? await page.evaluate(n => window.__vmTest.rankName(n), s.vm_accounts.bhcs00002.name) : 'bhcs00002');
+    assert.ok(Object.values(s.vm_rank).every(r => !/^測試 /.test(r.name)), '不留全名');
+    assert.equal(await page.evaluate(() => localStorage.getItem('vmRankNamesMasked')), '1');
+    await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00002; window.logout(); }); await waitScreen('s-login');
   });
   await step('主管刪除學生：登入對應與資料一併清掉', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');
