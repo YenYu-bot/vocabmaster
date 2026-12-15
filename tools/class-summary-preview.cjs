@@ -33,7 +33,7 @@ function prepareClassSummaryPreview(input,through){
     const u=input.users[id], a=Object.hasOwn(input.accounts,id)?input.accounts[id]:null;
     if(!plain(u?.daily_progress)) continue;
     for(const [key,progress] of Object.entries(u.daily_progress).sort(([a],[b])=>a<b?-1:a>b?1:0)){
-      if(!/^bhcs[0-9]{5}$/.test(id)||a?.role!=='student'){skipped.unrecognizedStudent++;continue;}
+      if(!/^bhcs[0-9]{4,5}$/.test(id)||a?.role!=='student'){skipped.unrecognizedStudent++;continue;}
       if(isDate(key)){skipped.ambiguousClass++;continue;}
       const suffix=key.match(/^(.+)_([0-9]{4}-[0-9]{2}-[0-9]{2})$/);
       if(!suffix || !isDate(suffix[2]) || !classIdOK(suffix[1])){skipped.invalidKey++;continue;}
