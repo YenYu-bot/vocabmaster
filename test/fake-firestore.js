@@ -40,7 +40,7 @@ function allowed(op, col, id, nw, old, constraints=[]) {
   const changed = () => [...new Set([...Object.keys(nw || {}), ...Object.keys(old || {})])].filter(k => JSON.stringify((nw || {})[k]) !== JSON.stringify((old || {})[k]));
   const myClasses = () => (isTeacher ? g('vm_accounts', g('teachers', u.uid).userId)?.assignedClasses : null) || [];
   const inClass = classes => isTeacher && Array.isArray(classes) && classes.some(c=>myClasses().includes(c));
-  const stuId = x => /^bhcs[0-9]{5}$/.test(x || '');
+  const stuId = x => /^bhcs[0-9]{4,5}$/.test(x || '');
   const owns = x => { const a = g('vm_accounts', x); return isTeacher && !!a && a.role === 'student' && (a.classes || []).length > 0 && a.classes.every(c => myClasses().includes(c)); };
   const only = (o, keys) => Object.keys(o || {}).every(k => keys.includes(k));
   if (col === 'logins') {

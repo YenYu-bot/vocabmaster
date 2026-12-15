@@ -4732,16 +4732,22 @@ window.openCoursePrint=function(cid){
   openPrintDialog({title:course?.name||'單字',words});
 };
 function randomPass(){ const cs='abcdefghjkmnpqrstuvwxyz23456789'; const a=new Uint32Array(PASS_MIN); crypto.getRandomValues(a); return [...a].map(n=>cs[n%cs.length]).join(''); }
-// 一行一個名字。從 Excel 貼上多欄時，取第一個不是純數字的欄位（略過座號）
-function parseNames(text){
-  const seen=new Set(), out=[];
+// 一行一個名字。從 Excel 貼上多欄時，取第一個不是純數字的欄位（略過座號）。
+// 主管可以在同一行加上百宏雲端學院的學號（bhcs 加四位數字），這位學生就沿用那個學號，不另外編號。
+const CLOUD_ID_RE=/(^|[^a-z0-9])(bhcs[0-9]{4})(?![0-9a-z])/i;
+function parseRoster(text){
+  const seen=new Set(), ids=new Set(), out=[];
   text.split(/\r?\n/).forEach(line=>{
-    const cell=line.split(/[\t,，]/).map(x=>x.trim()).find(x=>x&&!/^\d+$/.test(x));
+    const m=line.match(CLOUD_ID_RE), id=m?m[2].toLowerCase():'';
+    const rest=m?line.slice(0,m.index)+m[1]+line.slice(m.index+m[0].length):line;
+    const cell=rest.split(/[\t,，]/).map(x=>x.trim()).find(x=>x&&!/^\d+$/.test(x));
     if(!cell) return;
-    const k=normName(cell); if(seen.has(k)) return; seen.add(k); out.push(cell.slice(0,40));
+    const k=normName(cell); if(seen.has(k)||(id&&ids.has(id))) return; seen.add(k); if(id) ids.add(id);
+    out.push({name:cell.slice(0,40),id});
   });
   return out;
 }
+function parseNames(text){ return parseRoster(text).map(r=>r.name); }
 // 新增學生只有這一個流程：學生分頁從目前的班開；帳號頁（主管）可以在視窗裡選班級
 window.openAddStudents=function(o={}){
   const pick=!!o.pickClass&&isSuper();
@@ -4751,7 +4757,8 @@ window.openAddStudents=function(o={}){
   const modal=modalShell(`<div class="bold mb8" style="font-size:16px">${pick?'新增學生':`新增學生到「${esc(classLabel(cls))}」`}</div>
     ${pick?`<label for="roster-class">班級</label><select id="roster-class" class="mb8"><option value="">先不指派班級</option>${ALL_CLASSES.map(c=>`<option value="${esc(c.id)}"${c.id===cid?' selected':''}>${esc(classLabel(c))}</option>`).join('')}</select>`:''}
     <label for="roster-names">學生姓名（一行一位，可以從 Excel 整欄貼上，一次最多 ${ROSTER_MAX} 位）</label>
-    <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇"></textarea>
+    ${isSuper()?`<p id="roster-cloud-help" class="text-muted" style="font-size:12px;margin:0 0 6px">已經有百宏雲端學院帳號的學生，可以在名字後面加上雲端學號（例如「王小明 bhcs0012」），就會沿用同一個學號。</p>`:''}
+    <textarea id="roster-names" rows="8" class="mb8" placeholder="王小明&#10;陳怡君&#10;林冠宇"${isSuper()?' aria-describedby="roster-cloud-help"':''}></textarea>
     <fieldset class="roster-password-options">
       <legend>初始密碼</legend>
       <label class="roster-password-option"><input type="radio" name="roster-pw" value="random" checked/><span>每人一組隨機密碼 <small>建立後顯示一次，可以下載。</small></span></label>
@@ -4777,9 +4784,10 @@ window.submitAddStudents=async function(){
   const modal=document.querySelector('.vm-modal'), msg=document.getElementById('roster-msg');
   const picker=modal.querySelector('#roster-class'), cid=picker?picker.value:rosterClass();
   const say=(t,c)=>{msg.style.color=c||'var(--danger)';msg.textContent=t;};
-  let names=parseNames(document.getElementById('roster-names').value);
-  if(!names.length){ say('請至少輸入一位學生的姓名'); return; }
-  if(names.length>ROSTER_MAX){ say(`一次最多 ${ROSTER_MAX} 位，目前有 ${names.length} 位，請分次建立`); return; }
+  let entries=parseRoster(document.getElementById('roster-names').value);
+  if(!entries.length){ say('請至少輸入一位學生的姓名'); return; }
+  if(entries.length>ROSTER_MAX){ say(`一次最多 ${ROSTER_MAX} 位，目前有 ${entries.length} 位，請分次建立`); return; }
+  if(!isSuper()&&entries.some(r=>r.id)){ say('只有主管可以指定雲端學院的學號，請把名單裡的學號拿掉'); return; }
   const same=document.querySelector('input[name=roster-pw]:checked').value==='same';
   const samePass=document.getElementById('roster-pass').value;
   if(same&&samePass.length<PASS_MIN){ say(`共用密碼至少 ${PASS_MIN} 碼`); modal.querySelector('#roster-pass').focus(); return; }
@@ -4790,10 +4798,21 @@ window.submitAddStudents=async function(){
     const accounts=cid?await readClassRoster(cid):[];
     const inClass=new Set(accounts.filter(a=>a.role==='student'&&(a.classes||[]).includes(cid)).map(a=>a.nameKey||normName(a.name)));
     if(picker) picker.disabled=true;
-    const dup=names.filter(n=>inClass.has(normName(n)));
-    names=names.filter(n=>!inClass.has(normName(n)));
-    if(!names.length){ say('這些學生都已經在這個班裡了：'+dup.join('、')); document.getElementById('roster-go').disabled=false; if(picker) picker.disabled=false; return; }
-    const ids=await reserveStudentIds(names.length);
+    const dup=entries.filter(r=>inClass.has(normName(r.name))).map(r=>r.name);
+    entries=entries.filter(r=>!inClass.has(normName(r.name)));
+    // 指定的雲端學號：登入對照表或帳號已經有這個學號，就不建立（不會蓋掉別人的帳號）
+    const taken=[];
+    for(const r of entries.filter(x=>x.id)){
+      const [l,a]=await Promise.all([getDoc(doc(db,'logins',r.id)),getDoc(doc(db,C('accounts'),r.id))]);
+      if(l.exists()||a.exists()) taken.push(r);
+    }
+    entries=entries.filter(r=>!taken.includes(r));
+    const takenMsg=taken.length?'這些學號已經有帳號，沒有建立：'+taken.map(r=>`${r.name}（${r.id}）`).join('、'):'';
+    if(!entries.length){ say([dup.length?'這些學生都已經在這個班裡了：'+dup.join('、'):'',takenMsg].filter(Boolean).join('。')); document.getElementById('roster-go').disabled=false; if(picker) picker.disabled=false; return; }
+    const autoN=entries.filter(r=>!r.id).length;
+    const auto=autoN?await reserveStudentIds(autoN):[];
+    const ids=entries.map(r=>r.id||auto.shift());
+    const names=entries.map(r=>r.name);
     const rows=[]; let stopped='';
     for(let i=0;i<names.length;i++){
       say(`建立中 ${i+1} / ${names.length}…`,'var(--muted)');
@@ -4809,6 +4828,7 @@ window.submitAddStudents=async function(){
     modal.firstElementChild.innerHTML=`<div class="bold mb8" style="font-size:16px">已建立 ${rows.length} 個帳號（${cls?esc(classLabel(cls)):'未指派班級'}）</div>
       ${stopped?`<div class="mb8" style="background:var(--dl);color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px">建到第 ${rows.length+1} 位時停下來：${esc(stopped)}。還沒建立的有：${esc(left.join('、'))}</div>`:''}
       ${dup.length?`<div class="mb8 text-muted" style="font-size:13px">已經在班上、沒有重複建立：${esc(dup.join('、'))}</div>`:''}
+      ${takenMsg?`<div class="mb8" style="background:var(--dl);color:var(--danger);padding:8px 10px;border-radius:8px;font-size:13px">${esc(takenMsg)}</div>`:''}
       ${rows.length?`<div class="mb8" style="background:var(--wl);padding:8px 10px;border-radius:8px;font-size:13px">密碼只會顯示這一次，關掉就看不到了。請先列印登入單發給學生。${force?'學生第一次登入時要先換一組自己的密碼。':''}</div>
       <table id="roster-result" style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:var(--muted)"><th style="padding:4px 0">學號</th><th>姓名</th><th>初始密碼</th></tr>
       ${rows.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:6px 0">${esc(r.id)}</td><td>${esc(r.name)}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(r.pass)}</td></tr>`).join('')}</table>

@@ -2207,6 +2207,52 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   });
   await page.evaluate(() => window.logout()); await waitScreen('s-login');
 
+  await step('主管可以替雲端學院學生沿用四位數學號；已有帳號的學號不會被蓋掉，老師不能指定學號', async () => {
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    const snapshot = await page.evaluate(() => structuredClone({ store: window.__FAKE.stores['[DEFAULT]'], users: window.__FAKE.users }));
+    await page.evaluate(() => { const S = window.__FAKE.stores['[DEFAULT]']; S.logins.bhcs0034 = { authEmail: 'someone@stu.bhcs.local', uid: 'uTaken' }; });
+    const next0 = (await S()).vm_settings.account_counter.studentNext;
+    await go('accounts');
+    await page.locator('#account-list').getByRole('button', { name: '新增學生', exact: true }).click();
+    const modal = page.locator('.vm-roster-enroll');
+    assert.ok((await modal.textContent()).includes('雲端學號'));
+    await modal.locator('#roster-class').selectOption('國中-國一');
+    await modal.locator('#roster-names').fill('合成雲端甲 bhcs0033\nBHCS0035\t合成雲端乙\n合成雲端丙\t bhcs0034\n合成自動丁');
+    await modal.getByRole('radio', { name: '全部用同一組密碼' }).check();
+    await modal.locator('#roster-pass').fill('cloud-123');
+    await modal.getByRole('button', { name: '建立帳號' }).click();
+    await modal.getByText(/已建立 3 個帳號（國中 國一）/).waitFor();
+    const txt = await modal.textContent();
+    assert.ok(txt.includes('已經有帳號') && txt.includes('合成雲端丙（bhcs0034）'), txt);
+    const s = await S();
+    for (const [id, name] of [['bhcs0033', '合成雲端甲'], ['bhcs0035', '合成雲端乙']]) {
+      const a = s.vm_accounts[id];
+      assert.equal(a.name, name); assert.deepEqual(a.classes, ['國中-國一']);
+      assert.equal(s.logins[id].authEmail, id + '@stu.bhcs.local'); assert.equal(s.vm_uids[a.uid].accountId, id);
+    }
+    assert.equal(s.logins.bhcs0034.uid, 'uTaken'); assert.ok(!s.vm_accounts.bhcs0034);
+    const auto = Object.entries(s.vm_accounts).find(([, a]) => a.name === '合成自動丁');
+    assert.match(auto[0], /^bhcs\d{5}$/);
+    assert.equal(s.vm_settings.account_counter.studentNext, next0 + 1);   // 只替沒有學號的人領號
+    await modal.getByRole('button', { name: '完成', exact: true }).click();
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('bhcs0033', 'cloud-123');
+    await page.waitForFunction(() => ['s-student', 's-class-select'].includes(document.querySelector('.screen.active')?.id), null, { timeout: 5000 });   // 四位數學號也能登入
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    // 老師：名單裡有學號就擋下來，什麼都不建
+    await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
+    await go('students');
+    await page.click('#stu-list-tools button:has-text("新增學生")');
+    const tModal = page.locator('.vm-roster-enroll');
+    assert.ok(!(await tModal.textContent()).includes('雲端學號'));
+    await tModal.locator('#roster-names').fill('合成老師填 bhcs0040');
+    await tModal.getByRole('button', { name: '建立帳號' }).click();
+    await tModal.getByRole('status').getByText('只有主管可以指定雲端學院的學號').waitFor();
+    assert.ok(!(await S()).vm_accounts.bhcs0040);
+    await page.evaluate(() => window.closeRoster());
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await page.evaluate(original => { window.__FAKE.stores['[DEFAULT]'] = original.store; window.__FAKE.users = original.users; }, snapshot);
+  });
   await step('沒指派給任何班的課程：教材頁會說有幾個，並可直接加進目前的班', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');
     await page.evaluate(async () => { await window.__vmTest.setCourse('cLoose', { id: 'cLoose', name: '未指派課', classIds: [], classId: null, createdAt: 9 }); });
