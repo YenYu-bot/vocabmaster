@@ -233,3 +233,32 @@ test('old pickReviewWords never returns graduated words', async () => {
   const t = '2027-03-10';
   assert.deepEqual(pickReviewWords([{ id:'g', grad:true, nextDate:t }, { id:'r', nextDate:t }], t, 0).map(e => e.id), ['r']);
 });
+
+test('打怪：魔王關優先出學生本課程的複習本和常錯的字，其他關隨機', async () => {
+  const { battleWordOrder } = await import('../modules/daily-task.js');
+  const words = Array.from({ length: 20 }, (_, i) => ({ id: 'w' + i }));
+  let x = 7; const rand = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  const stats = { w3: { attempts: 5, correct: 1 }, w4: { attempts: 4, correct: 3 }, w5: { attempts: 3, correct: 3 }, w9: { attempts: 2, correct: 0 } };
+  const r = battleWordOrder(words, ['w1', 'w2', 'wOther'], stats, { rand });
+  assert.equal(r.words.length, 15);
+  assert.equal(new Set(r.words.map(w => w.id)).size, 15);
+  const boss = r.words.slice(10).map(w => w.id).sort();
+  // 複習本 2 個 + 答錯超過三成的 2 個（w4 只錯一成，w5 全對不算）
+  assert.deepEqual(boss.filter(id => ['w1', 'w2', 'w3', 'w9'].includes(id)), ['w1', 'w2', 'w3', 'w9']);
+  assert.equal(r.weak, 4);
+  // 弱字不夠就用其他字補滿魔王關
+  assert.equal(boss.length, 5);
+  // 沒有弱字：照舊隨機 15 個
+  const plain = battleWordOrder(words, [], {}, { rand });
+  assert.equal(plain.weak, 0); assert.equal(plain.words.length, 15);
+  // 字少於一關：整場都是魔王關，弱字一定在裡面
+  const few = battleWordOrder(words.slice(0, 4), ['w2'], {}, { rand });
+  assert.equal(few.words.length, 4); assert.ok(few.words.some(w => w.id === 'w2')); assert.equal(few.weak, 1);
+  // 弱字比魔王關多：先放複習本，再放錯最多的
+  const many = battleWordOrder(words, ['w10', 'w11', 'w12'], { w13: { attempts: 9, correct: 0 }, w14: { attempts: 2, correct: 1 }, w15: { attempts: 9, correct: 1 } }, { rand });
+  assert.deepEqual(many.words.slice(10).map(w => w.id).sort(), ['w10', 'w11', 'w12', 'w13', 'w15']);
+  // 7 個字：兩關，魔王關只有 2 個
+  const seven = battleWordOrder(words.slice(0, 7), ['w6', 'w5', 'w4'], {}, { rand });
+  assert.equal(seven.words.length, 7); assert.equal(seven.weak, 2);
+  assert.ok(seven.words.slice(5).every(w => ['w4', 'w5', 'w6'].includes(w.id)));
+});

@@ -5,7 +5,7 @@ import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS } from "./modules/daily-task.js?v=736533889d";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -2595,9 +2595,11 @@ window.startDaily=function(){
 // 打怪：自由練習。不算每日任務、不加積分，只記錄各字的答對率。
 window.startBattlePractice=function(){
   const cid=document.getElementById('battle-course')?.value;
-  let ws=AW.filter(w=>w.cid===cid);
-  if(ws.length<4){ uiAlert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
-  ws=shuffle([...ws]).slice(0,15);
+  const pool=AW.filter(w=>w.cid===cid);
+  if(pool.length<4){ uiAlert('這個課程的單字不到 4 個，沒辦法打怪。'); return; }
+  // 魔王關優先出這個學生在本課程的複習本和常錯的字
+  const order=battleWordOrder(pool,CU_DATA?.notebook,CU_DATA?.quiz_stats,{max:15,perStage:BATTLE_PER_STAGE});
+  const ws=order.words; window._battleBossWeak=order.weak;
   dailyMode=false; makeupDate=null; window._overdueReviewMode=false; battleMode=true;
   SW=ws; dailyQI=0; dailyQS=0; dailyQC=0; wrongWords=[]; dailyCorrectIds=[]; dailyRetryCount=0; battleDirty=false;
   stuTab('study');
@@ -2707,6 +2709,7 @@ function renderBattleUI(){
       <div class="bt-arena${monster.isBoss?' bt-boss':''}" id="bt-arena">
         <div class="bt-arena-info">
           <p class="bt-kicker">第 ${battleStage+1} / ${battleTotalStages} 關${monster.isBoss?' · 最終關':''}</p>
+          ${monster.isBoss&&window._battleBossWeak?`<p class="bt-kicker bt-boss-note">魔王用你常錯的 ${window._battleBossWeak} 個字出題</p>`:''}
           <h2>${monster.name}</h2>
           <div class="bt-vital"><label for="bt-mhp">怪物體力</label><span id="bt-mhp-text"></span></div>
           <progress id="bt-mhp" max="${battleStageWords.length}" value="${battleMonsterHP}"></progress>
