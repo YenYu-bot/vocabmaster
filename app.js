@@ -1,6 +1,6 @@
 import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
-import {syllableSegments,wordSyllables,hasMultiSyllable,syllableText} from './modules/syllables.js?v=52a478e8b3';
+import {syllableSegments,hasMultiSyllable,syllableText,blockSyllables,shuffleBlocks} from './modules/syllables.js?v=228c72d0d7';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -2054,6 +2054,42 @@ function renderSyllableWord(word, el, fontSize){
   if(!hasMultiSyllable(word)){ el.textContent = word; return; }
   el.innerHTML = syllableHTML(word, fontSize);
 }
+
+// 音節積木題：聽發音、看中文，把打亂的音節照順序點回來。只出給 2 拍以上的單字（片語、一拍的字改出拼字題）。
+function canSyllableBlocks(w){ return !!(w && blockSyllables(w.en) && shuffleBlocks(blockSyllables(w.en))); }
+function mountSyllableBlocks(box, w, onAnswer){
+  const parts=blockSyllables(w.en), pool=shuffleBlocks(parts);
+  const picked=[];
+  let done=false;
+  box.innerHTML=`<div class="sb-wrap">
+    <button type="button" class="btn sb-say">🔊 再聽一次</button>
+    <div class="sb-answer" aria-label="你排的順序"></div>
+    <div class="sb-pool" aria-label="音節積木"></div>
+    <div class="sb-actions"><button type="button" class="btn sb-reset">重來</button><button type="button" class="btn btn-p sb-submit" disabled>送出答案</button></div>
+  </div>`;
+  const ansEl=box.querySelector('.sb-answer'), poolEl=box.querySelector('.sb-pool'), submit=box.querySelector('.sb-submit');
+  const chip=(text,label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='sb-chip'; b.textContent=text; b.setAttribute('aria-label',label); b.disabled=done; b.onclick=fn; return b; };
+  const render=()=>{
+    ansEl.replaceChildren(...picked.map((i,k)=>chip(pool[i],`拿掉 ${pool[i]}`,()=>{ picked.splice(k,1); render(); })));
+    if(!picked.length){ const p=document.createElement('span'); p.className='sb-empty'; p.textContent='點下面的積木，照念的順序排'; ansEl.appendChild(p); }
+    poolEl.replaceChildren(...pool.map((t,i)=>picked.includes(i)?null:chip(t,`放入 ${t}`,()=>{ picked.push(i); render(); })).filter(Boolean));
+    submit.disabled=done||picked.length!==pool.length;
+  };
+  box.querySelector('.sb-say').onclick=()=>window.speakWord?.(w.en);
+  box.querySelector('.sb-reset').onclick=()=>{ if(!done){ picked.length=0; render(); } };
+  submit.onclick=()=>{
+    if(done||picked.length!==pool.length) return;
+    done=true;
+    const ans=picked.map(i=>pool[i]).join('');
+    const correct=ans.toLowerCase()===w.en.toLowerCase();
+    box.querySelectorAll('button:not(.sb-say)').forEach(b=>b.disabled=true);
+    ansEl.classList.add(correct?'correct':'wrong');
+    if(!correct){ const right=document.createElement('div'); right.className='sb-right'; right.innerHTML='正確順序：<strong>'+parts.map(esc).join('・')+'</strong>'; ansEl.after(right); }
+    onAnswer(correct, ans);
+  };
+  render();
+  window.speakWord?.(w.en);
+}
 function initSpeech(){
   if(!window.speechSynthesis) return;
   const setVoice = () => {
@@ -2716,9 +2752,18 @@ function showBattleQuestion(){
   const opts=document.getElementById('dq-options'); opts.replaceChildren(); delete opts.dataset.answered;
   const label=document.getElementById('dq-label'), prompt=document.getElementById('dq-word');
   const pos=document.getElementById('dq-pos');
-  const isFill = (battleStage * BATTLE_PER_STAGE + battleStageQI) % 2 === 1;
-  label.textContent=isFill?'拼出英文單字':'選出正確的中文意思';
-  prompt.textContent=isFill?w.zh:w.en;
+  // 選中文意思和拼寫輪流出；拼寫每隔一次改成音節積木（一拍的字或片語仍出拼字）
+  const qn = battleStage * BATTLE_PER_STAGE + battleStageQI;
+  const isBlocks = qn % 4 === 3 && canSyllableBlocks(w);
+  const isFill = qn % 2 === 1 && !isBlocks;
+  label.textContent=isBlocks?'聽發音，把音節排回正確順序':isFill?'拼出英文單字':'選出正確的中文意思';
+  prompt.textContent=isFill||isBlocks?w.zh:w.en;
+  if(isBlocks){
+    pos.textContent=w.pos||'';
+    mountSyllableBlocks(opts, w, (correct, ans)=>handleBattleAnswer(correct, w.id, null, ans));
+    prompt.focus();
+    return;
+  }
   const keys=isFill?spellingOptions(w,window._battleAllWords):null;
   const hint=keys?.size===1?getSpellingHint(w.en,w.pos,true):null;
   pos.textContent=hint||keys?.size>1?'':w.pos||'';
@@ -2924,7 +2969,7 @@ function loadQC(){
     document.getElementById('quiz-start').disabled=n<4;
     document.getElementById('quiz-setup-note').textContent=n<4
       ? (AC.length?'此課程至少要有 4 個單字才能出題。':'有課程後，就可以在這裡開始測驗。')
-      : mode==='mc'?'看英文，選出中文意思。':mode==='fill'?'看中文，拼出英文單字。':'選擇題和拼字題隨機出現。';
+      : mode==='mc'?'看英文，選出中文意思。':mode==='fill'?'看中文，拼出英文單字。':mode==='blocks'?'聽發音、看中文，把音節積木排回正確順序。一拍的字和片語會改出拼字題。':'選擇題、拼字題和音節積木題隨機出現。';
   };
   sel.onchange=document.getElementById('quiz-mode').onchange=onChange;onChange();
 }
@@ -2943,16 +2988,32 @@ window.startQuiz=function(){
   document.getElementById('quiz-result').style.display='none';
   showQ();
 };
-function getQType(mode){if(mode==='mc')return 'mc';if(mode==='fill')return 'fill';return Math.random()<0.5?'mc':'fill';}
+function getQType(mode,w){
+  const blocks=canSyllableBlocks(w);
+  if(mode==='mc')return 'mc';if(mode==='fill')return 'fill';
+  if(mode==='blocks')return blocks?'blocks':'fill';
+  const types=blocks?['mc','fill','blocks']:['mc','fill'];
+  return types[Math.floor(Math.random()*types.length)];
+}
 function showQ(){
-  const w=QW[QI];const qtype=getQType(window._quizMode||'mc');QW[QI]._qtype=qtype;
+  const w=QW[QI];const qtype=getQType(window._quizMode||'mc',w);QW[QI]._qtype=qtype;
   document.getElementById('q-progress').textContent='第 '+(QI+1)+' / '+QW.length+' 題';
   document.getElementById('q-bar').style.width=Math.round((QI+1)/QW.length*100)+'%';
   document.getElementById('q-score-tag').textContent='積分：'+QS;
   document.getElementById('q-next-btn').style.display='none';
   document.getElementById('q-options').innerHTML='';
-  document.getElementById('q-question-label').textContent=qtype==='fill'?'拼出英文單字':'選出正確的中文意思';
-  if(qtype==='fill'){
+  document.getElementById('q-question-label').textContent=qtype==='blocks'?'聽發音，把音節排回正確順序':qtype==='fill'?'拼出英文單字':'選出正確的中文意思';
+  if(qtype==='blocks'){
+    document.getElementById('q-word').textContent=w.zh;
+    document.getElementById('q-pos').textContent=w.pos||'';
+    const opts=document.getElementById('q-options');
+    mountSyllableBlocks(opts, w, async correct=>{
+      if(pendingQuizAnswer) return;
+      if(QW[QI]) QW[QI]._correct=correct; // track for notebook suggestion
+      mcVerdict('q-options',correct,w.en);
+      await saveQuizAnswer(w.id,correct);
+    });
+  } else if(qtype==='fill'){
     document.getElementById('q-word').textContent=w.zh;
     const keys=spellingOptions(w,QW);
     const hint=keys.size===1?getSpellingHint(w.en,w.pos,true):null;

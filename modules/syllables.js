@@ -447,3 +447,24 @@ export function syllableText(text, dot='・'){
   if(!segs.some(seg => seg.s && seg.s.length > 1)) return '';
   return segs.map(seg => seg.sep ?? seg.s.join(dot)).join('');
 }
+
+// 音節積木題用：單一個字、2–6 拍才出題，回傳音節陣列；片語、一拍的字回傳 null
+export function blockSyllables(text){
+  const segs = syllableSegments(text);
+  const words = segs.filter(seg => seg.s);
+  if(words.length !== 1 || segs.length !== 1) return null;
+  const s = words[0].s;
+  return s.length >= 2 && s.length <= 6 ? s : null;
+}
+
+// 把音節打亂，保證和原本順序不同（排回原文才算對，所以只比對拼起來的字）
+export function shuffleBlocks(parts, rand = Math.random){
+  const target = parts.join('').toLowerCase();
+  if(new Set(parts.map(p => p.toLowerCase())).size < 2) return null;
+  for(let t = 0; t < 20; t++){
+    const a = [...parts];
+    for(let i = a.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    if(a.join('').toLowerCase() !== target) return a;
+  }
+  return [...parts.slice(1), parts[0]];
+}
