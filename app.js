@@ -1,5 +1,6 @@
 import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
+import {syllableSegments,wordSyllables,hasMultiSyllable,syllableText} from './modules/syllables.js?v=52a478e8b3';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -2030,319 +2031,28 @@ let speechVoice = null;
 
 // ── syllable coloring ─────────────────────────────────────────
 const SYLLABLE_COLORS = ['#2563eb','#d97706','#16a34a','#9333ea','#dc2626','#0891b2'];
-const syllableCache = {}; // { word: ['syl','la','ble'] } — session cache
-
-// Local syllable splitter based on standard English phonological rules
-// Handles: consonant clusters, digraphs, silent-e, vowel pairs, prefixes/suffixes
-function splitSyllables(word){
-  const w = word.toLowerCase().trim();
-  if(!w || w.length <= 2) return [word];
-
-  const EX = {
-    'through':'through','though':'though','thought':'thought','brought':'brought',
-    'friend':'friend','straight':'straight','clothes':'clothes','rhythm':'rhythm',
-    'strength':'strength','laugh':'laugh','bread':'bread','health':'health',
-    'wealth':'wealth','breath':'breath','death':'death','rough':'rough',
-    'tough':'tough','enough':'enough','cough':'cough',
-    'water':'wa-ter','paper':'pa-per','over':'o-ver','open':'o-pen','even':'e-ven',
-    'river':'riv-er','never':'nev-er','seven':'sev-en','human':'hu-man',
-    'sister':'sis-ter','tiger':'ti-ger','spider':'spi-der','garden':'gar-den',
-    'winter':'win-ter','summer':'sum-mer','butter':'but-ter','better':'bet-ter',
-    'letter':'let-ter','matter':'mat-ter','pattern':'pat-tern','happen':'hap-pen',
-    'chicken':'chick-en','kitchen':'kitch-en','often':'of-ten','listen':'lis-ten',
-    'button':'but-ton','cotton':'cot-ton','kitten':'kit-ten','sudden':'sud-den',
-    'hidden':'hid-den','modern':'mod-ern','system':'sys-tem','special':'spe-cial',
-    'people':'peo-ple','science':'sci-ence','machine':'ma-chine','country':'coun-try',
-    'money':'mon-ey','honey':'hon-ey','monkey':'mon-key','turkey':'tur-key',
-    'journey':'jour-ney','weather':'weath-er','teacher':'teach-er',
-    'mother':'moth-er','father':'fa-ther','brother':'broth-er','enter':'en-ter',
-    'table':'ta-ble','cable':'ca-ble','stable':'sta-ble','maple':'ma-ple',
-    'fable':'fa-ble','able':'a-ble','apple':'ap-ple','simple':'sim-ple',
-    'purple':'pur-ple','circle':'cir-cle','uncle':'un-cle','jungle':'jun-gle',
-    'handle':'han-dle','candle':'can-dle','gentle':'gen-tle','little':'lit-tle',
-    'bottle':'bot-tle','cattle':'cat-tle','battle':'bat-tle','settle':'set-tle',
-    'middle':'mid-dle','riddle':'rid-dle','puzzle':'puz-zle','dazzle':'daz-zle',
-    'nature':'na-ture','future':'fu-ture','culture':'cul-ture','picture':'pic-ture',
-    'mixture':'mix-ture','texture':'tex-ture','measure':'meas-ure',
-    'treasure':'treas-ure','pleasure':'pleas-ure','leisure':'lei-sure',
-    'mountain':'moun-tain','captain':'cap-tain','certain':'cer-tain',
-    'curtain':'cur-tain','fountain':'foun-tain','lantern':'lan-tern',
-    'number':'num-ber','center':'cen-ter','hundred':'hun-dred',
-    'student':'stu-dent','problem':'prob-lem','program':'pro-gram',
-    'station':'sta-tion','nation':'na-tion','action':'ac-tion','ocean':'o-cean',
-    'lesson':'les-son','season':'sea-son','reason':'rea-son','person':'per-son',
-    'vision':'vi-sion','fashion':'fash-ion','passion':'pas-sion','mission':'mis-sion',
-    'begin':'be-gin','belong':'be-long','beyond':'be-yond','behind':'be-hind',
-    'below':'be-low','beside':'be-side','because':'be-cause','create':'cre-ate',
-    'ancient':'an-cient',
-    'harvest':'har-vest','prosper':'pros-per','master':'mas-ter','faster':'fast-er',
-    'basket':'bas-ket','blanket':'blan-ket','market':'mar-ket','pocket':'pock-et',
-    'rocket':'rock-et','ticket':'tick-et','jacket':'jack-et','racket':'rack-et',
-    'insect':'in-sect','object':'ob-ject','subject':'sub-ject','project':'pro-ject',
-    'protect':'pro-tect','perfect':'per-fect','collect':'col-lect','connect':'con-nect',
-    'correct':'cor-rect','select':'se-lect','expect':'ex-pect','respect':'re-spect',
-    'inspect':'in-spect','district':'dis-trict','instinct':'in-stinct',
-    'distinct':'dis-tinct','extinct':'ex-tinct','contract':'con-tract',
-    'contrast':'con-trast','construct':'con-struct','abstract':'ab-stract',
-    'substance':'sub-stance','constant':'con-stant','content':'con-tent',
-    'context':'con-text','contest':'con-test','control':'con-trol',
-    'consist':'con-sist','congress':'con-gress','concept':'con-cept',
-    'concern':'con-cern','confirm':'con-firm','conflict':'con-flict',
-    'conquer':'con-quer','consent':'con-sent','consider':'con-sid-er',
-    'consist':'con-sist','contact':'con-tact','contain':'con-tain',
-    'continue':'con-tin-ue','contribute':'con-trib-ute','convince':'con-vince',
-    'instant':'in-stant','instance':'in-stance','instead':'in-stead',
-    'install':'in-stall','inspire':'in-spire','express':'ex-press',
-    'explore':'ex-plore','explain':'ex-plain','extreme':'ex-treme',
-    'multiply':'mul-ti-ply','satisfy':'sat-is-fy','identify':'i-den-ti-fy',
-    'classify':'clas-si-fy','simplify':'sim-pli-fy','justify':'jus-ti-fy',
-    'magnify':'mag-ni-fy','qualify':'qual-i-fy','modify':'mod-i-fy',
-    'family':'fam-i-ly','animal':'an-i-mal','natural':'nat-u-ral',
-    'popular':'pop-u-lar','regular':'reg-u-lar','similar':'sim-i-lar',
-    'general':'gen-er-al','camera':'cam-er-a','memory':'mem-o-ry',
-    'energy':'en-er-gy','history':'his-to-ry','library':'li-brar-y',
-    'mystery':'mys-ter-y','victory':'vic-to-ry','battery':'bat-ter-y',
-    'together':'to-geth-er','another':'an-oth-er','computer':'com-pu-ter',
-    'tomorrow':'to-mor-row','umbrella':'um-brel-la','remember':'re-mem-ber',
-    'important':'im-por-tant','adventure':'ad-ven-ture','fantastic':'fan-tas-tic',
-    'example':'ex-am-ple','complete':'com-plete','hospital':'hos-pi-tal',
-    'beautiful':'beau-ti-ful','chocolate':'choc-o-late','restaurant':'res-tau-rant',
-    'vegetable':'veg-e-ta-ble','comfortable':'com-for-ta-ble',
-    'interesting':'in-ter-est-ing','different':'dif-fer-ent',
-    'between':'be-tween','before':'be-fore','about':'a-bout','above':'a-bove',
-    'across':'a-cross','again':'a-gain','agree':'a-gree','alone':'a-lone',
-    'along':'a-long','away':'a-way','enjoy':'en-joy','entire':'en-tire',
-    'attention':'at-ten-tion','intention':'in-ten-tion','direction':'di-rec-tion',
-    'condition':'con-di-tion','position':'po-si-tion','tradition':'tra-di-tion',
-    'suggestion':'sug-ges-tion','question':'ques-tion','permission':'per-mis-sion',
-    'extension':'ex-ten-sion','section':'sec-tion','mention':'men-tion',
-    'information':'in-for-ma-tion','education':'ed-u-ca-tion',
-    'situation':'sit-u-a-tion','population':'pop-u-la-tion',
-    'competition':'com-pe-ti-tion','celebration':'cel-e-bra-tion',
-    'environment':'en-vi-ron-ment','experiment':'ex-per-i-ment',
-    'development':'de-vel-op-ment','government':'gov-ern-ment',
-    'communication':'com-mu-ni-ca-tion','imagination':'i-mag-i-na-tion',
-    'particular':'par-tic-u-lar','familiar':'fa-mil-iar',
-    'classmate':'class-mate','homework':'home-work','birthday':'birth-day',
-    'complain':'com-plain','classroom':'class-room','alphabet':'al-pha-bet',
-    'although':'al-though','answer':'an-swer','apply':'ap-ply',
-    'improve':'im-prove','surprise':'sur-prise','translate':'trans-late',
-    'understand':'un-der-stand','supply':'sup-ply','employ':'em-ploy',
-    'destroy':'de-stroy','display':'dis-play',
-    'explain':'ex-plain','explore':'ex-plore','express':'ex-press',
-    'extreme':'ex-treme','exclude':'ex-clude','exchange':'ex-change',
-    'everything':'ev-ery-thing','somewhere':'some-where','anywhere':'any-where',
-    'every':'ev-ery',
-    // -age family
-    'damage':'dam-age','manage':'man-age','village':'vil-lage','message':'mes-sage',
-    'passage':'pas-sage','cabbage':'cab-bage','garbage':'gar-bage','courage':'cour-age',
-    'average':'av-er-age','beverage':'bev-er-age','language':'lan-guage',
-    'package':'pack-age','storage':'stor-age','shortage':'short-age',
-    'marriage':'mar-riage','carriage':'car-riage','luggage':'lug-gage',
-    'baggage':'bag-gage','cottage':'cot-tage','advantage':'ad-van-tage',
-    'disadvantage':'dis-ad-van-tage','percentage':'per-cent-age',
-    'orange':'or-ange','palace':'pal-ace',
-    // -ance/-ence
-    'distance':'dis-tance','sentence':'sen-tence','absence':'ab-sence',
-    'ambulance':'am-bu-lance','entrance':'en-trance','romance':'ro-mance',
-    'advance':'ad-vance','finance':'fi-nance','announce':'an-nounce',
-    'pronounce':'pro-nounce','influence':'in-flu-ence','difference':'dif-fer-ence',
-    'reference':'ref-er-ence','conference':'con-fer-ence','experience':'ex-pe-ri-ence',
-    'evidence':'ev-i-dence','presence':'pres-ence','audience':'au-di-ence',
-    'silence':'si-lence','violence':'vi-o-lence','patience':'pa-tience',
-    'importance':'im-por-tance','performance':'per-for-mance',
-    'appearance':'ap-pear-ance','insurance':'in-sur-ance',
-    'tolerance':'tol-er-ance','guidance':'guid-ance',
-    'residence':'res-i-dence','confidence':'con-fi-dence',
-    'independence':'in-de-pend-ence','dependence':'de-pend-ence',
-    'occurrence':'oc-cur-rence','convenience':'con-ven-ience',
-    'intelligence':'in-tel-li-gence','significance':'sig-nif-i-cance',
-    // -ble/-ple/-cle family
-    'possible':'pos-si-ble','responsible':'re-spon-si-ble','impossible':'im-pos-si-ble',
-    'flexible':'flex-i-ble','terrible':'ter-ri-ble','horrible':'hor-ri-ble',
-    'visible':'vis-i-ble','sensible':'sen-si-ble',
-    'capable':'ca-pa-ble','suitable':'suit-a-ble','valuable':'val-u-a-ble',
-    'available':'a-vail-a-ble','reliable':'re-li-a-ble','remarkable':'re-mark-a-ble',
-    'inevitable':'in-ev-i-ta-ble','accessible':'ac-ces-si-ble',
-    'compatible':'com-pat-i-ble','incredible':'in-cred-i-ble',
-    'acceptable':'ac-cept-a-ble','favorable':'fa-vor-a-ble',
-    'reasonable':'rea-son-a-ble','considerable':'con-sid-er-a-ble',
-    'memorable':'mem-o-ra-ble','adorable':'a-dor-a-ble',
-    'bicycle':'bi-cy-cle','recycle':'re-cy-cle','article':'ar-ti-cle',
-    'particle':'par-ti-cle','obstacle':'ob-sta-cle','spectacle':'spec-ta-cle',
-    'miracle':'mir-a-cle','vehicle':'ve-hi-cle','schedule':'sched-ule',
-    'module':'mod-ule','capsule':'cap-sule',
-    // -ture (additional)
-    'temperature':'tem-per-a-ture','literature':'lit-er-a-ture',
-    'architecture':'ar-chi-tec-ture','manufacture':'man-u-fac-ture',
-    'agriculture':'ag-ri-cul-ture','signature':'sig-na-ture',
-    'miniature':'min-i-a-ture','overture':'o-ver-ture',
-    // -phone/-sphere
-    'telephone':'tel-e-phone','microphone':'mi-cro-phone',
-    'atmosphere':'at-mos-phere','hemisphere':'hem-i-sphere',
-    'saxophone':'sax-o-phone',
-    // -ful
-    'helpful':'help-ful','thankful':'thank-ful','successful':'suc-cess-ful',
-    'powerful':'pow-er-ful','colorful':'col-or-ful','careful':'care-ful',
-    'hopeful':'hope-ful','graceful':'grace-ful','wasteful':'waste-ful',
-    'faithful':'faith-ful','peaceful':'peace-ful','useful':'use-ful',
-    'wonderful':'won-der-ful','harmful':'harm-ful','fearful':'fear-ful',
-    'cheerful':'cheer-ful','skillful':'skill-ful','restful':'rest-ful',
-    'playful':'play-ful','joyful':'joy-ful','meaningful':'mean-ing-ful',
-    'thoughtful':'thought-ful','truthful':'truth-ful','youthful':'youth-ful',
-    'delightful':'de-light-ful','insightful':'in-sight-ful',
-    // -ony/-ody patterns
-    'colony':'col-o-ny','melody':'mel-o-dy','agony':'ag-o-ny',
-    'ceremony':'cer-e-mo-ny','matrimony':'mat-ri-mo-ny',
-    'testimony':'tes-ti-mo-ny','comedy':'com-e-dy','tragedy':'trag-e-dy',
-    'remedy':'rem-e-dy','strategy':'strat-e-gy',
-    'category':'cat-e-go-ry','territory':'ter-ri-to-ry','inventory':'in-ven-to-ry',
-    // VCV corrections
-    'talent':'tal-ent','present':'pres-ent','resident':'res-i-dent',
-    'president':'pres-i-dent','evident':'ev-i-dent','continent':'con-ti-nent',
-    'prominent':'prom-i-nent','dominant':'dom-i-nant','permanent':'per-ma-nent',
-    'appointment':'ap-point-ment','department':'de-part-ment',
-    'convenient':'con-ven-ient','absent':'ab-sent','silent':'si-lent',
-    'violent':'vi-o-lent','excellent':'ex-cel-lent','innocent':'in-no-cent',
-    'accident':'ac-ci-dent','incident':'in-ci-dent',
-    'confident':'con-fi-dent','efficient':'ef-fi-cient',
-    'sufficient':'suf-fi-cient','patient':'pa-tient',
-    'celebrate':'cel-e-brate','generate':'gen-er-ate','separate':'sep-a-rate',
-    'desperate':'des-per-ate','operate':'op-er-ate','tolerate':'tol-er-ate',
-  };
-
-  if(EX[w]){
-    const parts = EX[w].split('-');
-    if(word[0] !== word[0].toLowerCase()) parts[0] = parts[0][0].toUpperCase() + parts[0].slice(1);
-    return parts;
-  }
-
-  const VOWELS_SET = new Set([...'aeiouy']);
-  const DIPHTHONGS = new Set(['ai','ay','ea','ee','ei','eu','ew','ey','ie','oa','oe','oi','oo','ou','ow','oy','ue','ui']);
-  const DIGRAPHS   = ['ch','sh','th','wh','ph','gh','ck','ng','qu'];
-  // Onset clusters: these start a syllable (keep together with next vowel)
-  const ONSET_CL   = ['bl','br','cl','cr','dr','fl','fr','gl','gr','pl','pr','sc','sk','sl','sm','sn','sp','st','sw','tr','tw','wr','str','spr','spl','scr'];
-
-  // Silent-e rule: C+e ending, only 2 vowel letters total = 1 syllable
-  const vowelChars = [...w].filter(c => VOWELS_SET.has(c));
-  if(w.endsWith('e') && !VOWELS_SET.has(w[w.length-2]) && vowelChars.length <= 2){
-    return [word];
-  }
-
-  function splitCore(s){
-    if(s.length <= 3) return [s];
-    const res = []; let i = 0, cur = '';
-    while(i < s.length){
-      cur += s[i];
-      if(VOWELS_SET.has(s[i]) && i + 1 < s.length){
-        let j = i + 1, cons = '';
-        while(j < s.length && !VOWELS_SET.has(s[j])){ cons += s[j]; j++; }
-        const hasNextVowel = j < s.length;
-        if(hasNextVowel){
-          if(cons.length === 0){
-            // VV: split unless diphthong
-            if(!DIPHTHONGS.has(s[i] + s[i+1])){ res.push(cur); cur = ''; }
-          } else if(cons.length === 1){
-            // V-CV: single consonant goes with next syllable
-            res.push(cur); cur = '';
-          } else {
-            // VCC+V: find best split point
-            // Strategy: find longest onset cluster or digraph that can start the next syllable,
-            // split just before it.
-            let splitAfter = 1; // default: split after first consonant (VC-CV)
-            // Check if cons[1..] starts with an onset cluster → split before it
-            for(const cl of ONSET_CL.sort((a,b)=>b.length-a.length)){
-              if(cons.slice(1).startsWith(cl)){
-                splitAfter = 1; break;
-              }
-            }
-            // Check if cons starts with a digraph → digraph belongs to LEFT syllable
-            const startsDigraph = DIGRAPHS.some(d => cons.startsWith(d));
-            if(startsDigraph && cons.length === 2){
-              // e.g. "with-draw": digraph+single = keep digraph left
-              cur += cons[0] + cons[1]; res.push(cur); cur = ''; i += cons.length; // digraph: skip both chars taken
-            } else if(startsDigraph){
-              cur += cons[0]; res.push(cur); cur = ''; i += 1;
-            } else {
-              // Standard VC-CV: split after splitAfter consonants
-              cur += cons.slice(0, splitAfter); res.push(cur); cur = ''; i += 1; // skip only the 1 consonant taken
-            }
-          }
-        }
-      }
-      i++;
-    }
-    if(cur) res.push(cur);
-    const parts = res.filter(x => x.length > 0);
-    // Silent-e 後處理：若最後一個 part 是「單一子音 + e」（如 -ce, -ve, -te, -de 等），
-    // 合併回前一個音節，避免 practice→prac-ti-ce、private→pri-va-te 的錯誤拆法。
-    // 不合併 -ngle, -mble, -tle 等多子音結尾（那些有自己的音節）。
-    if(parts.length >= 2){
-      const last = parts[parts.length-1];
-      const lastNoE = last.slice(0,-1);
-      if(last.endsWith('e') && lastNoE.length === 1 && !VOWELS_SET.has(lastNoE)){
-        parts[parts.length-2] += last;
-        parts.pop();
-      }
-    }
-    return parts;
-  }
-
-  let parts = splitCore(w);
-
-  // Lossless guarantee: if parts don't reconstruct original, append missing tail
-  const rebuilt = parts.join('');
-  if(rebuilt !== w){
-    if(w.startsWith(rebuilt)){
-      const leftover = w.slice(rebuilt.length);
-      if(parts.length > 0) parts[parts.length-1] += leftover;
-      else parts = [w];
-    } else {
-      parts = [w]; // complex mismatch: fall back to whole word
-    }
-  }
-
-  // Restore original casing
-  let pos = 0;
-  return parts.map(p => { const orig = word.slice(pos, pos + p.length); pos += p.length; return orig || p; });
-}
-function getSyllables(word){
-  const key = word.toLowerCase().trim();
-  if(!syllableCache[key]){
-    const parts = splitSyllables(word);
-    // Safety check: parts must reconstruct to original word
-    const rebuilt = parts.join('');
-    if(rebuilt.toLowerCase() !== key){
-      syllableCache[key] = [word]; // fallback: no coloring, no data loss
-    } else {
-      syllableCache[key] = parts;
-    }
-  }
-  return syllableCache[key];
+// 切音節規則在 modules/syllables.js：片語逐字切，每個字從第一個顏色重新開始，一拍的字不上色
+function syllableHTML(text, fontSize){
+  const fs = fontSize ? `font-size:${fontSize};` : '';
+  const body = syllableSegments(text).map(seg=>{
+    if(seg.sep!==undefined) return esc(seg.sep);
+    if(seg.s.length<=1) return esc(seg.w);
+    return seg.s.map((s,i)=>`<span style="color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]}">${esc(s)}</span>`).join('');
+  }).join('');
+  return `<span style="${fs}font-weight:700">${body}</span>`;
 }
 
 // Apply syllable colors to all .en-syllable[data-word] spans in a container (or document)
 function colorSyllableSpans(container){
   (container||document).querySelectorAll('.en-syllable[data-word]').forEach(sp=>{
-    const parts=getSyllables(sp.dataset.word);
-    if(parts.length>1) sp.innerHTML=syllableHTML(parts,'14px');
+    if(hasMultiSyllable(sp.dataset.word)) sp.innerHTML=syllableHTML(sp.dataset.word,'14px');
   });
-}
-
-function syllableHTML(parts, fontSize){
-  const fs = fontSize ? `font-size:${fontSize};` : '';
-  return parts.map((s,i)=>
-    `<span style="${fs}color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]};font-weight:700">${esc(s)}</span>`
-  ).join('');
 }
 
 function renderSyllableWord(word, el, fontSize){
   if(!word){ el.textContent=''; return; }
-  const parts = getSyllables(word);
-  if(parts.length <= 1 || parts.join('').toLowerCase() !== word.toLowerCase()){
-    el.textContent = word; return;
-  }
-  el.innerHTML = syllableHTML(parts, fontSize);
+  if(!hasMultiSyllable(word)){ el.textContent = word; return; }
+  el.innerHTML = syllableHTML(word, fontSize);
 }
 function initSpeech(){
   if(!window.speechSynthesis) return;
@@ -2486,7 +2196,7 @@ function taskHead(step,done,total){
     <div class="tk-bar"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>
     <div class="tk-cnt num">${Math.min(done+1,total)} / ${total}</div></div><div class="tk-steps">${st}</div>`;
 }
-function taskSyll(w){ const p=getSyllables(w.en); return p.length>1&&p.join('').toLowerCase()===w.en.toLowerCase()?p.join('・'):''; }
+function taskSyll(w){ return syllableText(w.en); }
 
 // ── 1 背誦 ──
 function taskStudyStart(){ T.phase='study'; T.peek=false; T.queue=[...T.words]; T.si=0; T.again=new Set(); T.revealed=false; taskStudyShow(); }
@@ -5349,11 +5059,6 @@ function updateIC(){
   });
   fillPasteCourses();
 }
-// Pre-warm syllable cache for a list of words (local, instant)
-function prefetchSyllables(words){
-  words.forEach(w=>getSyllables(w));
-  return Promise.resolve();
-}
 
 window._wordGroupCollapsed = window._wordGroupCollapsed || {};
 window._wordSelection = window._wordSelection || new Set(); // persistent selection across collapse/expand
@@ -5370,7 +5075,6 @@ window.renderWords=function(){
   const f=staffWordView().filter(w=>(!q||w.en.toLowerCase().includes(q)||w.zh.includes(q))&&(!fc||w.cid===fc));
   window._lastFilteredWords = f;
   if(!f.length){list.innerHTML='<p class="text-muted text-sm" style="padding:10px 0">無符合單字</p>';updateBatchBar();return;}
-  prefetchSyllables(f.map(w=>w.en));
   const sel=window._wordSelection;
   // Group words by course
   const groups=new Map();
@@ -5416,8 +5120,7 @@ window.renderWords=function(){
       row.appendChild(editBtn);row.appendChild(delBtn);
       list.appendChild(row);
       const sp=row.querySelector('.en-word');
-      const parts=getSyllables(w.en);
-      if(parts.length>1) sp.innerHTML=syllableHTML(parts,'14px');
+      if(hasMultiSyllable(w.en)) sp.innerHTML=syllableHTML(w.en,'14px');
     });
   });
   updateBatchBar();
