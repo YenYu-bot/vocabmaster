@@ -1284,7 +1284,6 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       assert.ok(r.over<=0&&r.page<=0,name+' 超出畫面寬度 '+JSON.stringify(r));
       if(small) assert.deepEqual(r.small,[],name+' 有太小的按鈕');
       await captureUI('quest-'+name);
-      console.log('QUESTSHOT '+name+' '+(await page.screenshot({type:'jpeg',quality:55})).toString('base64'));
     };
     const okNext=async()=>{
       await page.waitForFunction(()=>document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了'));
