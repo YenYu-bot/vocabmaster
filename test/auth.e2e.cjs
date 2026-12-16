@@ -934,8 +934,11 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await login('bhcs00001', 'abc123'); await waitScreen('s-student');
     assert.ok(!(await page.textContent('#login-err')).includes('Cannot'));
   });
-  await step('新版練習：手機和桌機字卡可用鍵盤翻面，不改學習紀錄', async () => {
+  await step('新版練習：手機和桌機字卡可用鍵盤翻面，不查外部照片也不改學習紀錄', async () => {
     const before=structuredClone((await S()).vm_users.bhcs00001);
+    const stockRequests=[];
+    const onRequest=req=>{if(/(^|[.])unsplash[.]com$/i.test(new URL(req.url()).hostname)) stockRequests.push(req.url());};
+    page.on('request',onRequest);
     await page.setViewportSize({width:390,height:844});
     await page.click('#stu-nav button:has-text("練習")');
     await page.click('#t-practice button:has-text("字卡")');
@@ -956,6 +959,13 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const nav=await page.locator('#stu-nav').boundingBox();
       assert.ok(b.height>=44 && b.y+b.height<nav.y);
     }
+    await page.getByRole('button',{name:'上一張'}).click();
+    assert.match(await page.textContent('#study-progress'),/^1 \/ 12$/);
+    await page.getByRole('button',{name:'顯示中文'}).click();
+    assert.match(await page.locator('#study-zh').innerText(),/^字\d+$/);
+    assert.equal(await page.locator('#flip-card img').count(),0);
+    assert.deepStrictEqual(stockRequests,[]);
+    page.off('request',onRequest);
     assert.deepStrictEqual((await S()).vm_users.bhcs00001,before);
     await page.click('#stu-sub button');
   });
