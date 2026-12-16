@@ -125,6 +125,41 @@ function allowed(op, col, id, nw, old, constraints=[]) {
     return !!cid&&(inClass([cid])||(op==='get'&&isVm&&g('vm_accounts',me)?.classes?.includes(cid)));
   }
   if (col==='vm_classes') return read ? isVmUser : isAdmin;
+  if (col==='vm_courses'||col==='vm_words') return read ? isVmUser : isAdmin;
+  // 跟 bhcs-system firestore.rules 的 vm_bundles 一樣：老師只能動自己班的課程，未分類只有主管能動
+  if (col==='vm_bundles' && !read && !isAdmin) {
+    if (!isTeacher) return false;
+    const mine = myClasses(), own = x => mine.includes(x);
+    const cls = c => !c ? [] : Array.isArray(c.classIds) ? c.classIds : (typeof c.classId === 'string' && c.classId ? [c.classId] : []);
+    const others = c => JSON.stringify([...new Set(cls(c).filter(x => !own(x)))].sort());
+    const courseOk = (b, a) => {
+      if (!b && a) return cls(a).length > 0 && cls(a).every(own);
+      if (b && !a) return cls(b).length > 0 && cls(b).every(own);
+      return !!b && !!a && cls(b).some(own) && others(a) === others(b);
+    };
+    const diffKeys = (x, y) => [...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].filter(k => JSON.stringify((x || {})[k]) !== JSON.stringify((y || {})[k]));
+    const metaOk = m => !!m && Array.isArray(m.classIds) && m.classIds.length > 0 && m.classIds.every(own);
+    const courseNow = cid => S.vm_bundles?.courses?.items?.[cid];
+    if (op === 'delete') {
+      if (id.startsWith('w_')) { const c = courseNow(id.slice(2)); return !old || !c || cls(c).some(own); }
+      if (/^trash_./.test(id)) return !old || metaOk(old);
+      return false;
+    }
+    if (id === 'courses') {
+      const t = nw.touched, b = old?.items || {}, a = nw.items || {};
+      return Array.isArray(t) && t.length <= 10 && diffKeys(nw, old).every(k => ['items','ver','touched'].includes(k))
+        && diffKeys(a, b).every(k => t.includes(k)) && t.every(k => courseOk(b[k], a[k]));
+    }
+    if (id === '_index') return diffKeys(nw, old).every(k => ['c','w'].includes(k)) && Object.keys(old?.w || {}).every(k => k in (nw.w || {}));
+    if (id === 'trash') {
+      const t = nw.touched, b = old?.items || {}, a = nw.items || {};
+      return Array.isArray(t) && t.length === 1 && diffKeys(nw, old).every(k => ['items','touched'].includes(k))
+        && diffKeys(a, b).every(k => t.includes(k)) && (!b[t[0]] || metaOk(b[t[0]])) && (!a[t[0]] || metaOk(a[t[0]]));
+    }
+    if (/^trash_./.test(id)) { const c = courseNow(id.slice(6)); return metaOk(nw) && (!old || metaOk(old)) && !!c && cls(c).length > 0 && cls(c).every(own); }
+    if (id.startsWith('w_')) return nw.cid === id.slice(2) && cls(courseNow(id.slice(2))).some(own);
+    return false;
+  }
   if (CONTENT.includes(col)) return read ? isVmUser : isStaff;
   if (col === 'vm_custom_classes') return read ? isVmUser : isAdmin;
   if (col === 'vm_settings') {

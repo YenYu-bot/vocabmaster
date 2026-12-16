@@ -669,3 +669,5 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
   .ps-a{flex:1 1 auto;font-weight:700;overflow-wrap:anywhere}
   #print-sheet small{color:#444;font-size:.85em}
 }
+/* 只給主管的教材按鈕：老師看不到（.btn 自帶 display，要明寫） */
+.btn[hidden]{display:none}

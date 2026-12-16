@@ -2418,12 +2418,20 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       const st = await page.evaluate(() => { const b = window.__FAKE.stores['[DEFAULT]'].vm_bundles; return { rows: [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id), items: Object.fromEntries(Object.entries(b.courses.items).map(([k, v]) => [k, { classIds: v.classIds, classOrder: v.classOrder, sortOrder: v.sortOrder }])), trash: b.trash, trashBox: document.getElementById('course-trash')?.textContent, denied: window.__FAKE.denied.slice(-3), modals: [...document.querySelectorAll('dialog[open],.vm-modal')].map(m => m.textContent.slice(0, 80)) }; });
       throw new Error('第 ' + waitNo + ' 個等待逾時：' + JSON.stringify(st)); } };
     await page.evaluate(()=>{window.__FAKE.stores['[DEFAULT]'].vm_accounts.bhcst0002.assignedClasses=['國中-國一'];});
+    // 共用課和未分類課由主管建立；老師只能動自己班的課程
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async () => {
+      const t = window.__vmTest;
+      await Promise.all([t.setCourse('cShared', { name: '共用課', classIds: ['國中-國一', '國中-國二'], classId: '國中-國一', createdAt: 20 }),
+        t.setCourse('cLoose', { name: '未分類課', classIds: [], classId: null, createdAt: 22 }),
+        t.setCourse('cOther', { name: '別班課', classIds: ['國中-國二'], classId: '國中-國二', createdAt: 23 })]);
+    });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
     const denied0 = await page.evaluate(() => window.__FAKE.denied.length);
     await page.evaluate(async () => {
       const t = window.__vmTest;
-      await Promise.all([t.setCourse('cShared', { name: '共用課', classIds: ['國中-國一', '國中-國二'], classId: '國中-國一', createdAt: 20 }),
-        t.setCourse('cMine', { name: '本班課', classIds: ['國中-國一'], classId: '國中-國一', createdAt: 21 }),
+      await Promise.all([t.setCourse('cMine', { name: '本班課', classIds: ['國中-國一'], classId: '國中-國一', createdAt: 21 }),
         t.setWord('wm1', { cid: 'cMine', en: 'mango', zh: '芒果', pos: 'n.', createdAt: 1 })]);
       await t.reloadAdmin();
     });
@@ -2463,7 +2471,51 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     // 前面刪掉的「暫時課程」也在最近刪除裡，所以只檢查本班課已經不在了
     await wf(n => !(document.getElementById('course-trash')?.textContent || '').includes('本班課') && document.querySelectorAll('#admin-course-list .course-row').length === n - 1, n);
     assert.deepEqual(await page.evaluate(n => window.__FAKE.denied.slice(n), denied0), []);
-    await page.evaluate(async () => { await Promise.all([window.__vmTest.delCourse('cMine'), window.__vmTest.delCourse('cShared')]); });
+    // 未分類課程：老師看得到，但不能加到班、不能刪；畫面上也沒有這些按鈕
+    await page.click('#loose-courses button');
+    await wf(() => document.getElementById('loose-courses')?.textContent.includes('未分類課'));
+    assert.equal(await page.locator('#loose-courses').getByRole('button', { name: /^加到/ }).count(), 0);
+    assert.match(await page.locator('#loose-courses').innerText(), /由主管指派/);
+    assert.equal(await page.locator('#batch-assign-btn').isVisible(), false, '批次指派只給主管');
+    const dlgLoose = uiDialogs.length;
+    await page.evaluate(() => window.deleteCourse('cLoose'));
+    assert.match((await nextUiDialog('alert', dlgLoose)).message, /未分類.*只有主管能刪除/);
+    await page.evaluate(() => window.addCourseToCurrentClass('cLoose', document.createElement('button')));
+    s = await S(); assert.ok(s.vm_bundles.courses.items.cLoose); assert.deepEqual(s.vm_bundles.courses.items.cLoose.classIds, []);
+    // 依班級分組時，未分類和別班的課程只有列印，沒有指派、排序、刪除
+    await page.selectOption('#course-group-mode', 'class');
+    await wf(() => document.querySelector('.course-row[data-id="cLoose"]') && document.querySelector('.course-row[data-id="cOther"]'));
+    for (const id of ['cLoose', 'cOther']) {
+      assert.deepEqual(await page.locator(`.course-row[data-id="${id}"] .course-actions button`).allInnerTexts(), ['列印'], id);
+      assert.match(await page.locator(`.course-row[data-id="${id}"] .course-actions`).innerText(), /只有主管/, id);
+    }
+    // cShared 前面已從本班移除，現在只剩別班在用，也只有列印；本班的課程照常能刪
+    assert.deepEqual(await page.locator('.course-row[data-id="cShared"] .course-actions button').allInnerTexts(), ['列印']);
+    assert.match(await page.locator('.course-row[data-id="cMine"] .course-actions').first().innerText(), /刪除/);
+    // 共用課的指派：別班的勾選框不能動，存檔時別班照舊
+    await page.evaluate(() => window.manageCourseClasses('c1'));
+    await page.locator('input[data-cid="國中-國二"]').waitFor();
+    assert.ok(await page.locator('input[data-cid="國中-國二"]').isDisabled());
+    assert.ok(!(await page.locator('input[data-cid="國中-國一"]').isDisabled()));
+    await page.getByRole('button', { name: '取消' }).last().click();
+    await page.selectOption('#course-group-mode', 'none');
+    // 直接呼叫寫入也會被規則擋：未分類、別班的課程改不了也刪不了
+    const denied1 = await page.evaluate(() => window.__FAKE.denied.length);
+    const tries = await page.evaluate(async () => {
+      const t = window.__vmTest, out = [];
+      for (const f of [() => t.delCourse('cLoose'), () => t.setCourse('cOther', { name: '偷改' }),
+        () => t.setCourse('cLoose', { classIds: ['國中-國一'], classId: '國中-國一' }), () => t.setCourse('cNew', { name: '新的未分類', classIds: [] })]) {
+        try { await f(); out.push('ok'); } catch (e) { out.push(e.code || e.message); }
+      }
+      return out;
+    });
+    assert.deepEqual(tries, Array(4).fill('permission-denied'));
+    assert.ok(await page.evaluate(n => window.__FAKE.denied.length > n, denied1));
+    s = await S(); assert.equal(s.vm_bundles.courses.items.cOther.name, '別班課'); assert.ok(s.vm_bundles.courses.items.cLoose); assert.ok(!s.vm_bundles.courses.items.cNew);
+    await page.evaluate(async () => { await window.__vmTest.delCourse('cMine'); });
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    await login('admin', 'adminpw'); await waitScreen('s-admin');
+    await page.evaluate(async () => { await Promise.all(['cShared', 'cLoose', 'cOther'].map(id => window.__vmTest.delCourse(id))); });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
   });
   await step('主管打開「第一次登入要換密碼」後重設學生密碼：舊密碼失效、學習紀錄保留', async () => {
