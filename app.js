@@ -246,19 +246,31 @@ async function flushBundles() {
         if (d === null) { words[wid] = deleteField(); m.delete(wid); B.wordCid.delete(wid); }
         else { words[wid] = d; m.set(wid, { ...(m.get(wid) || {}), ...d }); B.wordCid.set(wid, cid); }
       }
-      jobs.push(setDoc(bundleRef('w_' + cid), { cid, ver, words }, { merge: true }));
+      jobs.push(() => setDoc(bundleRef('w_' + cid), { cid, ver, words }, { merge: true }));
       (idxPatch.w ??= {})[cid] = ver;
     }
-    const items = {};
+    const items = {}, teacher = !isSuper();
     for (const [cid, d] of Object.entries(q.courses)) { items[cid] = d; B.courses.set(cid, { ...(B.courses.get(cid) || {}), ...d }); }
     for (const cid of q.dropped) {
       items[cid] = deleteField(); B.courses.delete(cid);
       for (const wid of (B.words[cid] || new Map()).keys()) B.wordCid.delete(wid);
       delete B.words[cid]; delete B.wordVer[cid];
-      jobs.push(deleteDoc(bundleRef('w_' + cid))); (idxPatch.w ??= {})[cid] = deleteField();
+      jobs.push(() => deleteDoc(bundleRef('w_' + cid)));
+      // 老師不能從索引拿掉課程（規則擋）；留著舊版本號無妨，課程不在就不會讀
+      if (!teacher) (idxPatch.w ??= {})[cid] = deleteField();
     }
-    if (Object.keys(items).length) { jobs.push(setDoc(bundleRef('courses'), { ver, items }, { merge: true })); idxPatch.c = ver; }
-    await Promise.all(jobs);
+    // 課程先寫：規則看「課程現在在哪些班」決定能不能寫單字包，新增或還原的課程要先存在，刪掉的要先消失
+    // 老師寫課程要附 touched（這次改的課程 id），規則一次最多查 10 個，所以分批寫
+    const ids = Object.keys(items);
+    if (ids.length) {
+      const size = teacher ? 10 : ids.length;
+      for (let i = 0; i < ids.length; i += size) {
+        const part = ids.slice(i, i + size);
+        await setDoc(bundleRef('courses'), { ver, items: Object.fromEntries(part.map(id => [id, items[id]])), ...(teacher ? { touched: part } : {}) }, { merge: true });
+      }
+      idxPatch.c = ver;
+    }
+    await Promise.all(jobs.map(j => j()));
     await setDoc(bundleRef('_index'), idxPatch, { merge: true });
     // 記憶體裡已經是寫入後的內容：把版本與本機快取對齊，就不用再重抓
     if (idxPatch.c) { B.idx.c = ver; B.coursesVer = ver; idbSet('courses', { ver, items: Object.fromEntries(B.courses) }); }
@@ -1043,10 +1055,8 @@ async function loadAllForAdmin({preloadWords=true}={}) {
   } else {
     // normal admin: only see assigned classes
     const assignedClasses = CU.assignedClasses || [];
-    AC = cs.filter(c=>{
-      if(Array.isArray(c.classIds)) return c.classIds.some(cid=>assignedClasses.includes(cid));
-      return !c.classId||assignedClasses.includes(c.classId);
-    }).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
+    // 未分類（沒有任何班）的課程不算老師的，只有主管能改
+    AC = cs.filter(c=>courseClassIds(c).some(cid=>assignedClasses.includes(cid))).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
   }
   AW = ws.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
 }
@@ -3565,7 +3575,7 @@ window.adminTab=function(t){
   if(t==='accounts')renderAccountList();
   if(t==='classes')renderClassList();
   if(t==='words'){ if(window._wordSelection)window._wordSelection.clear(); updateFC();renderWords();}
-  if(t==='courses'){document.getElementById('course-create-hint').hidden=!isSuper();renderAdminCourses();}
+  if(t==='courses'){document.getElementById('course-create-hint').hidden=!isSuper();document.getElementById('batch-assign-btn').hidden=!isSuper();renderAdminCourses();}
   if(t==='import')updateIC();
   if(t==='students'){
     // set default date range to last 7 days
@@ -5586,7 +5596,7 @@ window.diagnoseCourseClasses=async function(){
       <input id="diag-class-input" class="mb0" placeholder="輸入班級 ID，例如：高中-高二" style="flex:1;font-size:13px"/>
       <button class="btn btn-p btn-sm" onclick="runDiag()">查詢</button>
     </div>
-    <button class="btn btn-sm mb12" style="width:100%;background:#fef3c7;border-color:#fbbf24;color:#92400e" onclick="repairLegacyClassId()">🔧 一鍵修復舊欄位（classId 殘留問題）</button>
+    <button class="btn btn-sm mb12" ${isSuper()?'':'hidden'} style="width:100%;background:#fef3c7;border-color:#fbbf24;color:#92400e" onclick="repairLegacyClassId()">🔧 一鍵修復舊欄位（classId 殘留問題）</button>
     <div id="diag-body"></div>
     <div id="repair-result" style="margin-top:8px;font-size:13px"></div>
     <button class="btn mt12" style="width:100%" onclick="this.closest('[style*=fixed]').remove()">關閉</button>
@@ -5635,6 +5645,7 @@ window.diagnoseCourseClasses=async function(){
     body.innerHTML=html;
   };
   window.repairLegacyClassId=async function(){
+    if(!isSuper()) return;
     const result=modal.querySelector('#repair-result');
     result.style.color='var(--muted)';result.textContent='掃描中...';
     const freshCourses=await getAll('courses'); // 每次修復前重新撈
@@ -5681,23 +5692,24 @@ function getCourseCategory(c){
 function makeCourseRow(c,container,orderCid,pos){
   const ws=AW.filter(w=>w.cid===c.id);
   const row=document.createElement('div');row.className='course-row';row.dataset.id=c.id;
-  const isSA=isSuper();
+  const isSA=isSuper(), editable=canEditCourse(c);
   const classIds=Array.isArray(c.classIds)?c.classIds:(c.classId?[c.classId]:[]);
   const classLabels=classIds.map(cid=>{const cls=ALL_CLASSES.find(x=>x.id===cid);return cls?(cls.displayName||cls.grade):cid;}).join('、');
   const cat=getCourseCategory(c);
   const catIsCustom=!!(c.category&&c.category.trim());
   const name=esc(c.name);
-  const mover=orderCid&&pos?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
+  const mover=orderCid&&pos&&editable?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
   row.innerHTML=`${mover}
     <div class="course-main"><div class="bold text-sm">${esc(c.name)}</div>
     <div class="text-muted" style="font-size:12px">${ws.length} 個單字${classLabels?' · '+esc(classLabels):''} · <span style="color:${catIsCustom?'var(--brand)':'var(--muted)'}">📚 ${esc(cat)}</span></div></div>
     <div class="course-actions">
     ${isSA?`<button class="btn btn-sm" onclick="editCourseCategory('${c.id}')">分類</button>`:''}
     ${isSA?`<button class="btn btn-sm" data-rename>改名</button>`:''}
-    <button class="btn btn-sm" onclick="manageCourseClasses('${c.id}')">指派班級</button>
-    <button class="btn btn-sm" onclick="openWordSort('${c.id}')">排序單字</button>
+    ${editable?`<button class="btn btn-sm" onclick="manageCourseClasses('${c.id}')">指派班級</button>
+    <button class="btn btn-sm" onclick="openWordSort('${c.id}')">排序單字</button>`:''}
     <button class="btn btn-sm" onclick="openCoursePrint('${c.id}')">列印</button>
-    <button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">${courseClassIds(c).length>1?'刪除（'+courseClassIds(c).length+' 個班在用）':'刪除'}</button>
+    ${editable?`<button class="btn btn-sm" style="color:var(--danger);border-color:var(--danger)" onclick="deleteCourse('${c.id}')">${courseClassIds(c).length>1?'刪除（'+courseClassIds(c).length+' 個班在用）':'刪除'}</button>`
+      :`<span class="text-muted" style="font-size:12px">${classIds.length?'別班的課程，只有主管能改':'未分類，只有主管能指派或刪除'}</span>`}
     </div>`;
   // 課程名、班級 ID 可能有引號，不塞進 onclick 字串；改名時拿最新的名稱
   row.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>moveCourse(c.id,orderCid,Number(b.dataset.move)));
@@ -5729,7 +5741,7 @@ window.renderNotebook=()=>renderNotebook();
 window.finishDailyTask=()=>finishDailyTask();
 window.toggleLooseCourses=function(){ window._showLoose=!window._showLoose; renderAdminCourses(); };
 window.addCourseToCurrentClass=async function(id,btn){
-  const cid=CURRENT_CLASS?.id; if(!cid) return;
+  const cid=CURRENT_CLASS?.id; if(!cid||!isSuper()) return;
   btn.disabled=true; btn.textContent='加入中…';
   try{
     await updateOne('courses',id,{classIds:[cid],classId:cid});
@@ -5769,13 +5781,13 @@ async function renderAdminCourses(){
     const box=document.createElement('div'); box.className='card mb12'; box.id='loose-courses'; box.style.cssText='border-color:#fbbf24;background:#fffbeb';
     const lbl=esc(classLabel(CURRENT_CLASS));
     box.innerHTML=`<div class="bold text-sm">還有 ${loose.length} 個課程沒有指派給任何班</div>
-      <div class="text-muted" style="font-size:12px;margin:4px 0 8px">教材都還在，只是沒指派的課程在各班底下不會出現，學生也背不到。可以在這裡直接加進「${lbl}」，或用上方的「批次指派課程」一次處理。</div>
+      <div class="text-muted" style="font-size:12px;margin:4px 0 8px">${isSuper()?`教材都還在，只是沒指派的課程在各班底下不會出現，學生也背不到。可以在這裡直接加進「${lbl}」，或用上方的「批次指派課程」一次處理。`:`教材都還在，只是沒指派的課程在各班底下不會出現，學生也背不到。未分類課程由主管指派到班級；要用哪一個，請告訴主管。`}</div>
       <button class="btn btn-sm" onclick="toggleLooseCourses()">${window._showLoose?'收起':'顯示這 '+loose.length+' 個課程'}</button>
-      ${window._showLoose?'<div style="margin-top:8px">'+loose.map(c=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #fde68a"><div style="flex:1;min-width:0;font-size:13px">${esc(c.name)}</div><button class="btn btn-sm" onclick="addCourseToCurrentClass('${c.id}',this)">加到${lbl}</button></div>`).join('')+'</div>':''}`;
+      ${window._showLoose?'<div style="margin-top:8px">'+loose.map(c=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #fde68a"><div style="flex:1;min-width:0;font-size:13px">${esc(c.name)}</div>${isSuper()?`<button class="btn btn-sm" onclick="addCourseToCurrentClass('${c.id}',this)">加到${lbl}</button>`:''}</div>`).join('')+'</div>':''}`;
     list.appendChild(box);
   };
   if(!filtered.length){
-    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?'這個班還沒有指派課程。要用現有課程，按上方「批次指派課程」選這個班；要新的課程，按「新增課程」或到「匯入單字」從教用檔建立。':'尚無課程')}</p>`;
+    list.innerHTML=`<p class="text-muted text-sm" style="padding:8px">${q?'找不到「'+esc(q)+'」相關課程':(CURRENT_CLASS&&!grouped?(isSuper()?'這個班還沒有指派課程。要用現有課程，按上方「批次指派課程」選這個班；要新的課程，按「新增課程」或到「匯入單字」從教用檔建立。':'這個班還沒有指派課程。要用現有課程，請主管指派到這個班；要新的課程，按「新增課程」或到「匯入單字」從教用檔建立。'):'尚無課程')}</p>`;
     looseBox(); await renderCourseTrash(list); return;
   }
   looseBox();
@@ -5815,7 +5827,7 @@ async function renderAdminCourses(){
       hdr.innerHTML=`<span style="display:inline-block;transform:rotate(${isCollapsed?'-90deg':'0deg'});transition:transform 0.2s;font-size:13px">▾</span>
         <span class="bold text-sm">${esc(label)}</span>
         <span class="tag tag-b" style="font-size:11px">${courses.length} 個</span>
-        ${courseGroupMode==='category'?`<button class="btn btn-sm" style="margin-left:auto;flex-shrink:0;font-size:11px" data-assign-cat>整類指派 →</button>`:''}`;
+        ${courseGroupMode==='category'&&isSuper()?`<button class="btn btn-sm" style="margin-left:auto;flex-shrink:0;font-size:11px" data-assign-cat>整類指派 →</button>`:''}`;
       const ab=hdr.querySelector('[data-assign-cat]'); if(ab) ab.onclick=e=>{e.stopPropagation();assignCategoryToClass(gkey);};
       hdr.onclick=(e)=>{if(e.target.tagName==='BUTTON')return;collapsedGroups.has(gkey)?collapsedGroups.delete(gkey):collapsedGroups.add(gkey);renderAdminCourses();};
       list.appendChild(hdr);
@@ -5904,6 +5916,7 @@ window.editCourseCategory=async function(cid){
 
 // Batch assign: pick ONE class, then check MULTIPLE courses → assign all at once
 window.openBatchAssign=async function(){
+  if(!isSuper()) return;   // 批次指派會動到別班和未分類的課程，只給主管
   const allCourses=await getAll('courses');
   const classOpts=CLASS_PROGRESSION.map(cid=>{
     const c=ALL_CLASSES.find(x=>x.id===cid);
@@ -5970,6 +5983,7 @@ window.toggleBatchCategory=function(cb){
   });
 };
 window.runBatchAssign=async function(btn){
+  if(!isSuper()) return;
   const modal=btn.closest('[style*=fixed]');
   const targetCid=modal.querySelector('#batch-target-class').value;
   const checked=[...modal.querySelectorAll('.batch-course-cb:checked')];
@@ -5999,6 +6013,7 @@ window.runBatchAssign=async function(btn){
 
 // Assign an entire category to a class (from the category group header)
 window.assignCategoryToClass=async function(category){
+  if(!isSuper()) return;
   const allCourses=await getAll('courses');
   const inCat=allCourses.filter(c=>getCourseCategory(c)===category);
   if(!inCat.length){uiAlert('此分類沒有課程');return;}
@@ -6026,7 +6041,9 @@ window.assignCategoryToClass=async function(category){
 };
 
 window.manageCourseClasses=async function(cid){
-  const course=AC.find(c=>c.id===cid);if(!course)return;
+  const course=AC.find(c=>c.id===cid);if(!course||!canEditCourse(course))return;
+  // 老師只能勾選、取消自己負責的班；別班的指派保持原樣
+  const mine=isSuper()?null:(CU.assignedClasses||[]), canPick=id=>!mine||mine.includes(id);
   // get all existing classes
   const allClasses=await getAll('classes');
   // also add all from CLASS_STRUCTURE that might not exist yet
@@ -6042,7 +6059,7 @@ window.manageCourseClasses=async function(cid){
   modal.innerHTML=`<div style="background:#fff;border-radius:12px;padding:20px;width:100%;max-width:380px;max-height:85vh;overflow-y:auto">
     <div class="bold mb8">📚 指派課程到班級</div>
     <div class="text-muted mb12" style="font-size:13px">課程「${esc(course.name)}」可同時指派給多個班級</div>
-    ${currentIds.length?`<div style="background:#fef3c7;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><div class="bold mb4" style="color:#92400e">⚠️ 目前已指派的班級</div><div style="display:flex;flex-wrap:wrap;gap:6px">${currentIds.map((id,i)=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #fbbf24;border-radius:6px;padding:2px 8px;font-size:12px">${esc(currentLabels[i])}<button type="button" data-unassign="${i}" style="border:none;background:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;line-height:1">×</button></span>`).join('')}</div></div>`:''}
+    ${currentIds.length?`<div style="background:#fef3c7;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><div class="bold mb4" style="color:#92400e">⚠️ 目前已指派的班級</div><div style="display:flex;flex-wrap:wrap;gap:6px">${currentIds.map((id,i)=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #fbbf24;border-radius:6px;padding:2px 8px;font-size:12px">${esc(currentLabels[i])}${canPick(id)?`<button type="button" data-unassign="${i}" style="border:none;background:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;line-height:1">×</button>`:''}</span>`).join('')}</div>${mine?'<div style="margin-top:6px;color:#92400e">別班的指派只有主管能改。</div>':''}</div>`:''}
 
     <div style="margin-bottom:12px">
       ${Object.entries(CLASS_STRUCTURE).map(([level,grades])=>`
@@ -6052,7 +6069,7 @@ window.manageCourseClasses=async function(cid){
           const cls=allClasses.find(c=>c.id===id);
           const label=cls?.displayName||grade;
           return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;cursor:pointer">
-            <input type="checkbox" data-cid="${esc(id)}" ${currentIds.includes(id)?'checked':''} style="accent-color:var(--brand);width:16px;height:16px"/>
+            <input type="checkbox" data-cid="${esc(id)}" ${currentIds.includes(id)?'checked':''} ${canPick(id)?'':'disabled'} style="accent-color:var(--brand);width:16px;height:16px"/>
             ${esc(label)}
           </label>`;
         }).join('')}`).join('')}
@@ -6073,8 +6090,15 @@ window.manageCourseClasses=async function(cid){
 window.saveCourseClasses=async function(cid,btn){
   const modal=btn.closest('[style*=fixed]');
   const checked=[...modal.querySelectorAll('input[type=checkbox]:checked')];
-  const classIds=checked.map(c=>c.dataset.cid);
+  let classIds=checked.map(c=>c.dataset.cid);
   const msg=modal.querySelector('#cc-msg');
+  if(!isSuper()){
+    // 老師：別班的指派照舊（包含清單裡沒有的自訂班），只換自己負責的班
+    const mine=CU.assignedClasses||[], course=AC.find(x=>x.id===cid);
+    if(!course||!canEditCourse(course)){msg.style.color='var(--danger)';msg.textContent='這個課程只有主管能改。';return;}
+    classIds=[...new Set([...courseClassIds(course).filter(id=>!mine.includes(id)),...classIds.filter(id=>mine.includes(id))])];
+    if(!classIds.length){msg.style.color='var(--danger)';msg.textContent='至少要留一個班。這個課程不用了，請按「刪除」。';return;}
+  }
   msg.style.color='var(--muted)';msg.textContent='儲存中...';
   try{
     // 老師可指派教材，不需建立或修改班級主檔。
@@ -6115,8 +6139,14 @@ window.editCourseName=async function(id,currentName){
 const classNameOf=cid=>{const c=ALL_CLASSES.find(x=>x.id===cid);return c?(c.displayName||c.level+' '+c.grade):cid.split('-').join(' ');};
 function canDeleteCourse(c){
   if(isSuper()) return true;
-  const mine=CU.assignedClasses||[];
-  return courseClassIds(c).every(cid=>mine.includes(cid));
+  const mine=CU.assignedClasses||[], used=courseClassIds(c);
+  return used.length>0&&used.every(cid=>mine.includes(cid));   // 未分類課程只有主管能刪
+}
+// 老師能改的課程：至少指派給一個自己負責的班。未分類或只在別班的課程只有主管能改。
+function canEditCourse(c){
+  if(isSuper()) return true;
+  const mine=CU?.assignedClasses||[];
+  return courseClassIds(c).some(cid=>mine.includes(cid));
 }
 let COURSE_TRASH=null;   // vm_bundles/trash 的 items：課程id → {name,n,classIds,deletedAt,by}
 async function loadCourseTrash(force){
@@ -6138,7 +6168,7 @@ window.deleteCourse=async function(id){
   }
   if(!canDeleteCourse(c)){
     const mine=used.filter(cid=>(CU.assignedClasses||[]).includes(cid)), others=used.filter(cid=>!mine.includes(cid));
-    if(!mine.length){ uiAlert(`「${c.name}」不在你負責的班，只有主管能處理。`); return; }
+    if(!mine.length){ uiAlert(used.length?`「${c.name}」不在你負責的班，只有主管能處理。`:`「${c.name}」還沒指派給任何班（未分類），只有主管能刪除。`); return; }
     if(!await uiConfirm(`「${c.name}」還有 ${others.length} 個別的班在用（${others.map(classNameOf).join('、')}），只有主管能整個刪除。\n\n要把它從你的班（${mine.map(classNameOf).join('、')}）移除嗎？單字和別班都不受影響。`)) return;
     const left=used.filter(cid=>!mine.includes(cid));
     try{
@@ -6155,7 +6185,7 @@ window.deleteCourse=async function(id){
   const meta={name:c.name||'',n:ws.length,classIds:used,deletedAt:now,by:CU.name||CU.id};
   try{
     await setDoc(bundleRef('trash_'+id),{course,words,...meta});
-    await setDoc(bundleRef('trash'),{items:{[id]:meta}},{merge:true});
+    await setDoc(bundleRef('trash'),{items:{[id]:meta},touched:[id]},{merge:true});
   }catch(e){ uiAlert('備份失敗，課程沒有刪除：'+authErrMsg(e)); return; }
   if(COURSE_TRASH) COURSE_TRASH[id]=meta;
   await Promise.all([delOne('courses',id),...ws.map(w=>delOne('words',w.id))]);
@@ -6171,7 +6201,7 @@ window.restoreCourse=async function(id,btn){
     const t=snap.data();
     if(AC.some(c=>c.id===id)||(await getAll('courses')).some(c=>c.id===id)) throw new Error('同一個課程已經在教材裡了');
     await Promise.all([setOne('courses',id,t.course||{name:t.name}),...Object.entries(t.words||{}).map(([wid,w])=>setOne('words',wid,{...w,cid:id}))]);
-    await Promise.all([deleteDoc(bundleRef('trash_'+id)),setDoc(bundleRef('trash'),{items:{[id]:deleteField()}},{merge:true})]);
+    await Promise.all([deleteDoc(bundleRef('trash_'+id)),setDoc(bundleRef('trash'),{items:{[id]:deleteField()},touched:[id]},{merge:true})]);
     if(COURSE_TRASH) delete COURSE_TRASH[id];
     CLASS_DATA_CACHE={}; await loadAllForAdmin(); renderAdminCourses(); updateFC(); updateIC(); window.renderWords?.();
   }catch(e){ if(btn){btn.disabled=false;btn.textContent='還原';} uiAlert('還原失敗：'+(e.code?authErrMsg(e):e.message)); }
@@ -6180,7 +6210,7 @@ window.restoreCourse=async function(id,btn){
 async function renderCourseTrash(list){
   const items=await loadCourseTrash();
   const mine=CU.assignedClasses||[];
-  const rows=Object.entries(items).filter(([,m])=>isSuper()||(m.classIds||[]).every(cid=>mine.includes(cid)))
+  const rows=Object.entries(items).filter(([,m])=>isSuper()||((m.classIds||[]).length>0&&m.classIds.every(cid=>mine.includes(cid))))
     .sort((a,b)=>(b[1].deletedAt||0)-(a[1].deletedAt||0)).slice(0,10);
   if(!rows.length||!list.isConnected) return;
   const box=document.createElement('details'); box.className='card'; box.id='course-trash'; box.style.marginTop='12px';
