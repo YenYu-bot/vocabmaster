@@ -778,7 +778,6 @@ button.gm-cell.full{border:none;border-bottom:4px solid var(--brand-d);backgroun
 .gm-map{list-style:none;margin:18px 0 0;padding:6px 0;position:relative}
 .gm-map::before{content:'';position:absolute;left:33px;top:24px;bottom:24px;border-left:4px dotted #C7CFDC}
 .gm-node{--land:220;position:relative;display:flex;align-items:center;gap:12px;padding:6px 0;min-height:56px}
-.gm-node:nth-child(even){padding-left:22px}
 .gm-dot{width:48px;height:48px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font:700 18px 'Space Grotesk','Noto Sans TC',sans-serif;background:#E6E9EF;color:var(--muted);border:3px solid #fff;box-shadow:0 2px 6px rgba(23,32,46,.12);position:relative;z-index:1}
 .gm-node.done .gm-dot{background:hsl(var(--land) 60% 42%);color:#fff}
 .gm-node.now .gm-dot{background:hsl(var(--land) 75% 90%);font-size:22px;box-shadow:0 0 0 4px hsl(var(--land) 70% 55%);animation:gm-pulse 1.6s ease infinite}

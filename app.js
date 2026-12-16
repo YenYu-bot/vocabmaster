@@ -2227,10 +2227,10 @@ function taskStart(o){
   if(o.studyDone) taskQuizIntro(true); else taskStudyStart();
 }
 function taskRender(html){ const b=taskBox(); b.innerHTML='<div class="tk">'+html+'</div>'; b.scrollTop=0; }
-function taskTop(done,total){
+function taskTop(done,total,shown=Math.min(done+1,total)){
   return `<div class="tk-top"><button type="button" class="tk-x" aria-label="離開任務" onclick="taskExit()">${IC.close}</button>
     <div class="tk-bar"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>
-    <div class="tk-cnt num">${Math.min(done+1,total)} / ${total}</div></div>`;
+    <div class="tk-cnt num">${shown} / ${total}</div></div>`;
 }
 function taskHead(step,done,total){
   const st=['背誦','闖關','打魔王'].map((n,i)=>i+1===step?`<b>${i+1} ${n}</b>`:`<span>${i+1} ${n}</span>`).join('<i>›</i>');
@@ -2362,7 +2362,7 @@ function taskQuizShow(){
 // 每過一關：星星、地圖，按一下前往下一關
 function taskStageClear(i){
   const n=T.quiz.length, st=stageOf(i)-1, part=T.ans.slice(st*STAGE_SIZE,i), ok=part.filter(a=>a.ok).length, stars=stageStars(part);
-  taskRender(taskTop(i,n)+`<div class="gm-clear">
+  taskRender(taskTop(i,n,i)+`<div class="gm-clear">
     <div class="gm-clear-badge">${starsHtml(stars)}</div>
     <h1 class="tk-h1">第 ${st+1} 關過關！</h1>
     <div class="tk-p">這關第一次就答對 ${ok} / ${part.length} 題${stars===3?'，全對拿滿三顆星':''}。</div>

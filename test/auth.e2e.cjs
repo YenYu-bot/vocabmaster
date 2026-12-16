@@ -1354,6 +1354,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('.gm-clear').waitFor();
     assert.equal(await tk('.gm-clear .tk-h1').textContent(),'第 1 關過關！');
     assert.equal(await tk('.gm-clear-badge .gm-stars i.on').count(),2,'錯 1 題拿 2 顆星');
+    assert.equal(await tk('.tk-cnt').textContent(),'5 / 6','過關畫面顯示已經答完的題數');
     assert.equal(await tk('.gm-node.done').count(),1);
     await fits('stage-clear-360');
     await tk('button:has-text("前往第 2 關")').click();
