@@ -190,7 +190,7 @@ const EX = {
   'english':'eng-lish','noodle':'noo-dle','noodles':'noo-dles','hamburger':'ham-bur-ger',
   'astronaut':'as-tro-naut','dinosaur':'di-no-saur','spaghetti':'spa-ghet-ti','vacuum':'vac-u-um',
   'barbecue':'bar-be-cue','igloo':'ig-loo','volcano':'vol-ca-no','potato':'po-ta-to','tomato':'to-ma-to',
-  'banana':'ba-nan-a','bananas':'ba-nan-as','hello':'hel-lo','fever':'fe-ver','nineteen':'nine-teen','ninety':'nine-ty','fourteen':'four-teen','fifteen':'fif-teen','sixteen':'six-teen','thirteen':'thir-teen','eighteen':'eigh-teen','eighty':'eigh-ty','zero':'ze-ro','hero':'he-ro',
+  'banana':'ba-nan-a','bananas':'ba-nan-as','hello':'hel-lo','party':'par-ty','early':'ear-ly','calendar':'cal-en-dar','dictionary':'dic-tion-ar-y','forest':'for-est','desert':'des-ert','holiday':'hol-i-day','festival':'fes-ti-val','minute':'min-ute','second':'sec-ond','honest':'hon-est','medicine':'med-i-cine','present':'pres-ent','product':'prod-uct','promise':'prom-ise','proper':'prop-er','especially':'es-pe-cial-ly','fever':'fe-ver','cabin':'cab-in','robin':'rob-in','wagon':'wag-on','dragon':'drag-on','planet':'plan-et','salad':'sal-ad','saturday':'sat-ur-day','january':'jan-u-ar-y','february':'feb-ru-ar-y','probably':'prob-a-bly','technology':'tech-nol-o-gy','necessary':'nec-es-sar-y','imagine':'i-mag-ine','responsibility':'re-spon-si-bil-i-ty','already':'al-read-y','evening':'eve-ning','cereal':'ce-re-al','computer':'com-put-er','grasshopper':'grass-hop-per','dumpling':'dump-ling','dumplings':'dump-lings','ability':'a-bil-i-ty','possibility':'pos-si-bil-i-ty','biology':'bi-ol-o-gy','geography':'ge-og-ra-phy','photography':'pho-tog-ra-phy','family':'fam-i-ly','animal':'an-i-mal','animals':'an-i-mals','several':'sev-er-al','finally':'fi-nal-ly','easily':'eas-i-ly','continue':'con-tin-ue','history':'his-to-ry','memory':'mem-o-ry','company':'com-pa-ny','energy':'en-er-gy','enemy':'en-e-my','nineteen':'nine-teen','ninety':'nine-ty','fourteen':'four-teen','fifteen':'fif-teen','sixteen':'six-teen','thirteen':'thir-teen','eighteen':'eigh-teen','eighty':'eigh-ty','zero':'ze-ro','hero':'he-ro',
 };
 
 // 常用的短字：複合字只在「左右兩半都是常用字」時才切（home-work、sea-shells、fire-works）。
@@ -265,6 +265,13 @@ function core(w){
   if(!w) return [];
   if(EX[w]) return EX[w].split('-');
   // 固定成一拍的字尾
+  for(const [suf, tail] of [['tional','al'],['sional','al'],['cially','ly'],['tially','ly'],['tionally','ally']]){
+    if(w.length > suf.length+1 && w.endsWith(suf)){
+      const stem = w.slice(0, -tail.length);   // ...tion / ...cial
+      const p = core(stem);
+      return tail === 'ally' ? [...p, 'al', 'ly'] : [...p, tail];
+    }
+  }
   for(const suf of ['tion','sion','cian','cial','tial','ture','sure','tious','cious','geous','geon','cient']){
     if(w.length > suf.length+1 && w.endsWith(suf)){
       const stem = w.slice(0, -suf.length);
@@ -390,6 +397,11 @@ function splitWord(w, depth=0){
       p[p.length-1] = lastP.slice(0,-1); return [...p, 'es'];
     }
     const p = splitWord(w.slice(0,-1), depth+1); p[p.length-1] += 's'; return p;
+  }
+  // -y：前面是常用字或母音組合結尾的字根（rain·y、cloud·y、sleep·y）
+  if(w.length > 4 && /[^aeiouy]y$/.test(w)){
+    const stem = w.slice(0,-1);
+    if(COMMON.has(stem) || /(ai|ea|ee|oa|oo|ou|ow|oi)[^aeiouy]+$/.test(stem)) return [...splitWord(stem, depth+1), 'y'];
   }
   // 其他常見字尾
   for(const suf of ['ful','less','ness','ment','ly','er']){
