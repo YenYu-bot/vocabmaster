@@ -686,3 +686,4 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 .sb-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
 .sb-actions .btn{min-height:44px}
 .sb-right{font-size:15px}
+.bt-boss-note{font-size:12px;font-weight:600;margin-top:-2px}

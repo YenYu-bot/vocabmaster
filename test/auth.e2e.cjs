@@ -896,7 +896,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       if(q===10){
         await page.waitForFunction(()=>document.getElementById('bt-monster-main')?.naturalWidth>0);
         assert.ok((await page.textContent('#bt-arena')).includes('最終關'));
+        // 魔王關改出複習本裡的字（包含剛剛答錯的）
+        assert.ok((await page.textContent('#bt-arena')).includes('魔王用你常錯的 2 個字出題'));
       }
+      if(q>=10) assert.ok(nbAfterLoss.includes('w'+(await page.textContent('#dq-word')).replace(/^(字|word)/,'')),'魔王關要出複習本的字');
       await answer(true);
       if(q===0) assert.equal(await page.textContent('#bt-mhp-text'),'4 / 5');
       await page.click('#dq-next');

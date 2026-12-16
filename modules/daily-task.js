@@ -176,3 +176,22 @@ export function nextSR(cur, outcome, today, intervals = GRAD_INTERVALS.standard)
   if (outcome === 'miss') return at(Math.min(lv, 1));
   return { level: lv, nextDate: dayShift(today, intervals[0]) };
 }
+
+// 打怪：最後一關（魔王）優先用這個學生在本課程的複習本和常錯的字，其他關從課程隨機抽。
+// 只看已經載入的 notebook、quiz_stats，不多讀資料。回傳出題順序和魔王關裡有幾個是學生自己的弱字。
+export function battleWordOrder(courseWords, notebook, stats, { max = 15, perStage = 5, rand = Math.random } = {}) {
+  const mix = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const nb = new Set(notebook || []);
+  const n = Math.min(max, courseWords.length);
+  if (!n) return { words: [], weak: 0 };
+  const bossSize = n - perStage * (Math.ceil(n / perStage) - 1);
+  const weak = mix(courseWords).map(w => {
+    const s = stats?.[w.id], tries = s?.attempts || 0, wrong = tries - (s?.correct || 0);
+    const often = tries > 0 && wrong > 0 && wrong / tries > 0.3;
+    return { w, rank: (nb.has(w.id) ? 2 : 0) + (often ? 1 : 0), wrong };
+  }).filter(x => x.rank > 0).sort((a, b) => b.rank - a.rank || b.wrong - a.wrong);
+  const boss = weak.slice(0, bossSize).map(x => x.w), ids = new Set(boss.map(w => w.id));
+  const rest = mix(courseWords.filter(w => !ids.has(w.id)));
+  const front = rest.slice(0, n - bossSize), fill = rest.slice(n - bossSize, n - boss.length);
+  return { words: [...front, ...mix([...boss, ...fill])], weak: boss.length };
+}
