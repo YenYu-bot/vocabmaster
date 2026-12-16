@@ -55,6 +55,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
+    if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
     if (u.startsWith('https://vm.test/modules/vocab-file-readers.js') && !process.env.VM_PRIVATE_IMPORT_FILES) return route.fulfill({
       contentType:'application/javascript',body:`export async function readVocabularyFile(file) {
         if(file.name==='no-answers.doc')return [{title:'合成學用版',rows:[{zh:'測試',en:'',source:'第 1 題'}]}];
