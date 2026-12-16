@@ -9,7 +9,7 @@ export const GAMES = Object.freeze({
   balloon: Object.freeze({ name: '氣球泡泡', icon: '🎈', family: 'mc', tip: '看英文，戳破意思對的氣球' }),
   listen:  Object.freeze({ name: '聽音雷達', icon: '🎧', family: 'mc', tip: '只聽發音，選出意思' }),
   chest:   Object.freeze({ name: '寶箱挑字', icon: '💎', family: 'mc', tip: '看中文，打開對的英文寶箱' }),
-  blocks:  Object.freeze({ name: '音節積木', icon: '🧱', family: 'fill', tip: '聽發音，把音節照順序疊起來' }),
+  blocks:  Object.freeze({ name: '拼字積木', icon: '🧱', family: 'fill', tip: '聽整個單字，把積木排成完整單字' }),
   spell:   Object.freeze({ name: '拼字魔法', icon: '✨', family: 'fill', tip: '看中文，拼出英文單字' }),
 });
 const FAMILY = { mc: ['balloon', 'listen', 'chest'], fill: ['blocks', 'spell'] };
@@ -32,7 +32,7 @@ export function hashSeed(str) {
 }
 
 // 選這一題的遊戲：題型決定是哪一類，類別裡隨機，盡量不和上一題一樣。
-// ok(game) 回傳這個字能不能用這個遊戲（例如一拍的字不能疊音節積木）。
+// ok(game) 回傳這個字能不能用這個遊戲（例如一拍的字不能疊拼字積木）。
 // force：測試用，{mc:'balloon', fill:'spell'}。
 export function pickGame(type, seed, ok = () => true, prev = null, force = null) {
   const fam = FAMILY[type] || FAMILY.mc;
@@ -214,7 +214,7 @@ export function questionHtml(game, ctx) {
       <div class="tk-opts gm-chests">${ctx.opts.map((o, i) => `<button type="button" class="tk-opt gm-chest" onclick="taskPick(${i})"><i class="gm-lid" aria-hidden="true"></i><span lang="en">${esc(o.label)}</span></button>`).join('')}</div>`;
   }
   if (game === 'blocks') {
-    return `<div class="tk-q">聽發音，把音節積木照順序疊起來</div>
+    return `<div class="tk-q">聽整個單字，把積木排成完整單字</div>
       <div class="tk-qw"><h1 class="zh">${esc(w.zh)}</h1>${speakBtn()}</div>
       <div class="gm-build" data-build></div>`;
   }
@@ -233,14 +233,14 @@ export function questionHtml(game, ctx) {
     <button type="button" class="tk-btn gm-cast" id="tk-fill-btn" onclick="taskFill()">✨ 確定</button>`;
 }
 
-// 點選式作答（音節積木、字母寶石）：pieces 是要排的塊；slots 給字母寶石用，顯示格子和固定字元。
+// 點選式作答（拼字積木、字母寶石）：pieces 是要排的塊；slots 給字母寶石用，顯示格子和固定字元。
 // onSubmit(answerString) 只會被呼叫一次。回傳 {lock(ok)} 讓外面標對錯。
 export function mountBuilder(box, { pieces, slots = null, kind = 'blocks', speak = null }, onSubmit) {
   const picked = [];   // pool 的索引
   let done = false;
   const need = slots ? slots.filter(s => !s.fixed).length : pieces.length;
   box.innerHTML = `<div class="gm-slots ${kind}" aria-label="你排的答案"></div>
-    <div class="gm-pool ${kind}" aria-label="${kind === 'blocks' ? '音節積木' : '字母寶石'}"></div>
+    <div class="gm-pool ${kind}" aria-label="${kind === 'blocks' ? '拼字積木' : '字母寶石'}"></div>
     <div class="gm-acts"><button type="button" class="tk-btn line gm-undo">⌫ 退一格</button><button type="button" class="tk-btn gm-check" disabled>確定</button></div>`;
   const slotEl = box.querySelector('.gm-slots'), poolEl = box.querySelector('.gm-pool'), check = box.querySelector('.gm-check'), undo = box.querySelector('.gm-undo');
   const btn = (text, cls, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.setAttribute('aria-label', label); b.disabled = done; b.onclick = fn; return b; };
@@ -257,7 +257,7 @@ export function mountBuilder(box, { pieces, slots = null, kind = 'blocks', speak
       slotEl.replaceChildren(...cells);
     } else {
       const cells = picked.map((i, at) => btn(pieces[i], 'gm-piece in c' + (i % 6), `拿掉 ${pieces[i]}`, () => { if (!done) { picked.splice(at, 1); sfx.play('tap'); render(); } }));
-      if (!picked.length) { const p = document.createElement('span'); p.className = 'gm-empty'; p.textContent = '點下面的積木，照念的順序排'; cells.push(p); }
+      if (!picked.length) { const p = document.createElement('span'); p.className = 'gm-empty'; p.textContent = '點下面的積木，排成完整單字'; cells.push(p); }
       slotEl.replaceChildren(...cells);
     }
     poolEl.replaceChildren(...pieces.map((t, i) => {

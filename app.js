@@ -1,8 +1,8 @@
 import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
-import {syllableSegments,hasMultiSyllable,syllableText,blockSyllables,shuffleBlocks} from './modules/syllables.js?v=228c72d0d7';
+import {syllableSegments,hasMultiSyllable,syllableText,teachingSpellingBlocks,planBlockPractice,shuffleBlocks} from './modules/syllables.js?v=37dfcc60dd';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
-import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStars,comboOf,letterTiles,sfx,bindMute,hudHtml,bossHtml,mapHtml,gamesLegend,questionHtml,mountBuilder,burst,confetti,starsHtml} from './modules/word-games.js?v=a8748448fb';
+import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStars,comboOf,letterTiles,sfx,bindMute,hudHtml,bossHtml,mapHtml,gamesLegend,questionHtml,mountBuilder,burst,confetti,starsHtml} from './modules/word-games.js?v=1974cadc02';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -2037,8 +2037,9 @@ function syllableHTML(text, fontSize){
   const fs = fontSize ? `font-size:${fontSize};` : '';
   const body = syllableSegments(text).map(seg=>{
     if(seg.sep!==undefined) return esc(seg.sep);
-    if(seg.s.length<=1) return esc(seg.w);
-    return seg.s.map((s,i)=>`<span style="color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]}">${esc(s)}</span>`).join('');
+    const parts=teachingSpellingBlocks(seg.w)||seg.s;
+    if(parts.length<=1) return esc(seg.w);
+    return parts.map((s,i)=>`<span style="color:${SYLLABLE_COLORS[i % SYLLABLE_COLORS.length]}">${esc(s)}</span>`).join('');
   }).join('');
   return `<span style="${fs}font-weight:700">${body}</span>`;
 }
@@ -2046,33 +2047,33 @@ function syllableHTML(text, fontSize){
 // Apply syllable colors to all .en-syllable[data-word] spans in a container (or document)
 function colorSyllableSpans(container){
   (container||document).querySelectorAll('.en-syllable[data-word]').forEach(sp=>{
-    if(hasMultiSyllable(sp.dataset.word)) sp.innerHTML=syllableHTML(sp.dataset.word,'14px');
+    if(teachingSpellingBlocks(sp.dataset.word)||hasMultiSyllable(sp.dataset.word)) sp.innerHTML=syllableHTML(sp.dataset.word,'14px');
   });
 }
 
 function renderSyllableWord(word, el, fontSize){
   if(!word){ el.textContent=''; return; }
-  if(!hasMultiSyllable(word)){ el.textContent = word; return; }
+  if(!teachingSpellingBlocks(word)&&!hasMultiSyllable(word)){ el.textContent = word; return; }
   el.innerHTML = syllableHTML(word, fontSize);
 }
 
-// 音節積木題：聽發音、看中文，把打亂的音節照順序點回來。只出給 2 拍以上的單字（片語、一拍的字改出拼字題）。
-function canSyllableBlocks(w){ return !!(w && blockSyllables(w.en) && shuffleBlocks(blockSyllables(w.en))); }
+// 拼字積木只用已核對的詞塊；沒有核定分組的字仍可走原本的拼字題。
+function canSyllableBlocks(w){ return !!(w && teachingSpellingBlocks(w.en)); }
 function mountSyllableBlocks(box, w, onAnswer){
-  const parts=blockSyllables(w.en), pool=shuffleBlocks(parts);
+  const parts=teachingSpellingBlocks(w.en), pool=shuffleBlocks(parts);
   const picked=[];
   let done=false;
   box.innerHTML=`<div class="sb-wrap">
     <button type="button" class="btn sb-say">🔊 再聽一次</button>
     <div class="sb-answer" aria-label="你排的順序"></div>
-    <div class="sb-pool" aria-label="音節積木"></div>
+    <div class="sb-pool" aria-label="拼字積木"></div>
     <div class="sb-actions"><button type="button" class="btn sb-reset">重來</button><button type="button" class="btn btn-p sb-submit" disabled>送出答案</button></div>
   </div>`;
   const ansEl=box.querySelector('.sb-answer'), poolEl=box.querySelector('.sb-pool'), submit=box.querySelector('.sb-submit');
   const chip=(text,label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='sb-chip'; b.textContent=text; b.setAttribute('aria-label',label); b.disabled=done; b.onclick=fn; return b; };
   const render=()=>{
     ansEl.replaceChildren(...picked.map((i,k)=>chip(pool[i],`拿掉 ${pool[i]}`,()=>{ picked.splice(k,1); render(); })));
-    if(!picked.length){ const p=document.createElement('span'); p.className='sb-empty'; p.textContent='點下面的積木，照念的順序排'; ansEl.appendChild(p); }
+    if(!picked.length){ const p=document.createElement('span'); p.className='sb-empty'; p.textContent='點下面的積木，排成完整單字'; ansEl.appendChild(p); }
     poolEl.replaceChildren(...pool.map((t,i)=>picked.includes(i)?null:chip(t,`放入 ${t}`,()=>{ picked.push(i); render(); })).filter(Boolean));
     submit.disabled=done||picked.length!==pool.length;
   };
@@ -2275,7 +2276,7 @@ function spellTiles(w,keys){
 }
 function questBoss(){ return MONSTER_IMG_DIR+QUEST_BOSSES[hashSeed(T.key)%QUEST_BOSSES.length]; }
 window.taskPeekWord=function(){ const h=taskBox().querySelector('[data-word]'); if(h){ h.hidden=false; taskBox().querySelector('.gm-peek')?.remove(); window.speakWord?.(h.textContent); } };
-function taskSyll(w){ return syllableText(w.en); }
+function taskSyll(w){ return teachingSpellingBlocks(w.en)?.join('・')||syllableText(w.en); }
 
 // ── 1 背誦 ──
 function taskStudyStart(){ T.phase='study'; T.peek=false; T.queue=[...T.words]; T.si=0; T.again=new Set(); T.revealed=false; taskStudyShow(); }
@@ -2440,7 +2441,7 @@ function taskAsk(q,o){
   } else {
     const keys=spellingOptions(w,T.quiz.map(q=>q.w)); T.cur.spellings=keys;
     if(game==='blocks'){
-      const parts=blockSyllables(w.en), pieces=parts&&shuffleBlocks(parts);
+      const parts=teachingSpellingBlocks(w.en), pieces=parts&&shuffleBlocks(parts);
       if(pieces) build={pieces,kind:'blocks',speak:()=>window.speakWord?.(w.en)}; else game='spell';
     }
     if(game==='spell'){
@@ -2852,11 +2853,11 @@ function showBattleQuestion(){
   const opts=document.getElementById('dq-options'); opts.replaceChildren(); delete opts.dataset.answered;
   const label=document.getElementById('dq-label'), prompt=document.getElementById('dq-word');
   const pos=document.getElementById('dq-pos');
-  // 選中文意思和拼寫輪流出；拼寫每隔一次改成音節積木（一拍的字或片語仍出拼字）
+  // 選中文意思和拼寫輪流出；拼寫每隔一次改成拼字積木（一拍的字或片語仍出拼字）
   const qn = battleStage * BATTLE_PER_STAGE + battleStageQI;
-  const isBlocks = qn % 4 === 3 && canSyllableBlocks(w);
+  const isBlocks = qn % 4 === 3 && canSyllableBlocks(w) && spellingOptions(w,window._battleAllWords).size===1;
   const isFill = qn % 2 === 1 && !isBlocks;
-  label.textContent=isBlocks?'聽發音，把音節排回正確順序':isFill?'拼出英文單字':'選出正確的中文意思';
+  label.textContent=isBlocks?'聽整個單字，把積木排成完整單字':isFill?'拼出英文單字':'選出正確的中文意思';
   prompt.textContent=isFill||isBlocks?w.zh:w.en;
   if(isBlocks){
     pos.textContent=w.pos||'';
@@ -3064,14 +3065,24 @@ function loadQC(){
   if(AC.some(c=>c.id===prev)) sel.value=prev;
   sel.disabled=!AC.length;
   const onChange=()=>{
-    const n=AW.filter(w=>w.cid===sel.value).length;
+    const pool=AW.filter(w=>w.cid===sel.value);
     const mode=document.getElementById('quiz-mode').value;
-    document.getElementById('quiz-start').disabled=n<4;
-    document.getElementById('quiz-setup-note').textContent=n<4
-      ? (AC.length?'此課程至少要有 4 個單字才能出題。':'有課程後，就可以在這裡開始測驗。')
-      : mode==='mc'?'看英文，選出中文意思。':mode==='fill'?'看中文，拼出英文單字。':mode==='blocks'?'聽發音、看中文，把音節積木排回正確順序。一拍的字和片語會改出拼字題。':'選擇題、拼字題和音節積木題隨機出現。';
+    const count=document.getElementById('quiz-count');
+    const n=pool.length;
+    const note=document.getElementById('quiz-setup-note');
+    const min=mode==='blocks'?1:4;
+    document.getElementById('quiz-start').disabled=n<min;
+    if(n<min) note.textContent=AC.length?(mode==='blocks'?'這門課還沒有可練習的單字。':'此課程至少要有 4 個單字才能出題。'):'有課程後，就可以在這裡開始測驗。';
+    else if(mode==='blocks'){
+      const plan=quizBlockPlan(pool,Number(count.value));
+      note.textContent='這次共 '+(plan.blocks+plan.fills)+' 題：拼字積木 '+plan.blocks+' 題、整字拼寫 '+plan.fills+' 題。'+
+        (plan.blocks===0?'這門課目前會用整字拼寫練習。':'沒有核對過分組的字，一樣會出整字拼寫。');
+    } else note.textContent=mode==='mc'?'看英文，選出中文意思。':mode==='fill'?'看中文，拼出英文單字。':'選擇題、拼字題和拼字積木題隨機出現。';
   };
-  sel.onchange=document.getElementById('quiz-mode').onchange=onChange;onChange();
+  sel.onchange=document.getElementById('quiz-mode').onchange=document.getElementById('quiz-count').onchange=onChange;onChange();
+}
+function quizBlockPlan(pool,count){
+  return planBlockPractice(pool,count,w=>canSyllableBlocks(w)&&spellingOptions(w,pool).size===1);
 }
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 window.startQuiz=function(){
@@ -3080,8 +3091,11 @@ window.startQuiz=function(){
   const cnt=parseInt(document.getElementById('quiz-count').value);
   const mode=document.getElementById('quiz-mode').value;
   const pool=AW.filter(w=>w.cid===cid);
-  if(pool.length<4){uiAlert('該課程單字不足 4 個，無法出題');return;}
-  QW=shuffle([...pool]).slice(0,Math.min(cnt,pool.length));
+  if(pool.length<(mode==='blocks'?1:4)){uiAlert(mode==='blocks'?'這門課還沒有可練習的單字。':'該課程單字不足 4 個，無法出題');return;}
+  if(mode==='blocks'){
+    const plan=quizBlockPlan(shuffle([...pool]),cnt);
+    QW=shuffle(plan.questions).map(({word,type})=>({...word,_plannedType:type}));
+  } else QW=shuffle([...pool]).slice(0,Math.min(cnt,pool.length));
   QI=0;QS=0;QC=0;window._quizMode=mode;window._quizSource=null;
   document.getElementById('quiz-setup').style.display='none';
   document.getElementById('quiz-game').style.display='grid';
@@ -3089,20 +3103,20 @@ window.startQuiz=function(){
   showQ();
 };
 function getQType(mode,w){
-  const blocks=canSyllableBlocks(w);
+  const blocks=canSyllableBlocks(w)&&spellingOptions(w,QW).size===1;
   if(mode==='mc')return 'mc';if(mode==='fill')return 'fill';
   if(mode==='blocks')return blocks?'blocks':'fill';
   const types=blocks?['mc','fill','blocks']:['mc','fill'];
   return types[Math.floor(Math.random()*types.length)];
 }
 function showQ(){
-  const w=QW[QI];const qtype=getQType(window._quizMode||'mc',w);QW[QI]._qtype=qtype;
+  const w=QW[QI];const qtype=window._quizMode==='blocks'&&w._plannedType?w._plannedType:getQType(window._quizMode||'mc',w);QW[QI]._qtype=qtype;
   document.getElementById('q-progress').textContent='第 '+(QI+1)+' / '+QW.length+' 題';
   document.getElementById('q-bar').style.width=Math.round((QI+1)/QW.length*100)+'%';
   document.getElementById('q-score-tag').textContent='積分：'+QS;
   document.getElementById('q-next-btn').style.display='none';
   document.getElementById('q-options').innerHTML='';
-  document.getElementById('q-question-label').textContent=qtype==='blocks'?'聽發音，把音節排回正確順序':qtype==='fill'?'拼出英文單字':'選出正確的中文意思';
+  document.getElementById('q-question-label').textContent=qtype==='blocks'?'聽整個單字，把積木排成完整單字':qtype==='fill'?(window._quizMode==='blocks'?'整字拼寫：拼出完整單字':'拼出英文單字'):'選出正確的中文意思';
   if(qtype==='blocks'){
     document.getElementById('q-word').textContent=w.zh;
     document.getElementById('q-pos').textContent=w.pos||'';
@@ -5281,7 +5295,7 @@ window.renderWords=function(){
       row.appendChild(editBtn);row.appendChild(delBtn);
       list.appendChild(row);
       const sp=row.querySelector('.en-word');
-      if(hasMultiSyllable(w.en)) sp.innerHTML=syllableHTML(w.en,'14px');
+      if(teachingSpellingBlocks(w.en)||hasMultiSyllable(w.en)) sp.innerHTML=syllableHTML(w.en,'14px');
     });
   });
   updateBatchBar();
