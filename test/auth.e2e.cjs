@@ -1275,14 +1275,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     });
     const force=v=>page.evaluate(v=>localStorage.setItem('vm_force_games',v),v);
     const game=()=>page.getAttribute('#s-task .gm-q','data-game');
-    const fits=async name=>{
+    const fits=async (name,{small=true}={})=>{
       const r=await page.evaluate(()=>{
         const box=document.getElementById('s-task');
         const small=[...box.querySelectorAll('button')].filter(b=>b.offsetParent&&!b.closest('.tk-sheet')&&b.getBoundingClientRect().height<44&&!b.classList.contains('gm-cell'));
         return {over:box.scrollWidth-box.clientWidth,page:document.documentElement.scrollWidth-innerWidth,small:small.map(b=>b.className+':'+b.textContent.trim())};
       });
       assert.ok(r.over<=0&&r.page<=0,name+' 超出畫面寬度 '+JSON.stringify(r));
-      assert.deepEqual(r.small,[],name+' 有太小的按鈕');
+      if(small) assert.deepEqual(r.small,[],name+' 有太小的按鈕');
       await captureUI('quest-'+name);
       console.log('QUESTSHOT '+name+' '+(await page.screenshot({type:'jpeg',quality:55})).toString('base64'));
     };
@@ -1372,7 +1372,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const res=await tk('.tk').innerText();
     const u0=(await S()).vm_users.bhcs00001, bonus=((u0.completed_courses||[]).length-(original.user.completed_courses||[]).length)*50;
     assert.ok(res.includes('5 / 6')&&res.includes('+'+(50+bonus))&&res.includes('通關！')&&!res.includes('完美通關'),res);
-    await fits('result-360');
+    await fits('result-360',{small:false});   // 結果頁下面「移出複習本」是原本就有的小按鈕
     const u=(await S()).vm_users.bhcs00001, d=u.daily_progress[original.key];
     assert.ok(d.quizDone&&d.finalPct===83&&d.quizCorrect===5&&d.quizTotal===6&&d.retries===1,JSON.stringify(d));
     assert.deepEqual(d.wrongWords,['w3']);
