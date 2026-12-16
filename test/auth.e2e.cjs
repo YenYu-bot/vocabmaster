@@ -2489,7 +2489,9 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       assert.deepEqual(await page.locator(`.course-row[data-id="${id}"] .course-actions button`).allInnerTexts(), ['列印'], id);
       assert.match(await page.locator(`.course-row[data-id="${id}"] .course-actions`).innerText(), /只有主管/, id);
     }
-    assert.match(await page.locator('.course-row[data-id="cShared"] .course-actions').first().innerText(), /刪除/);
+    // cShared 前面已從本班移除，現在只剩別班在用，也只有列印；本班的課程照常能刪
+    assert.deepEqual(await page.locator('.course-row[data-id="cShared"] .course-actions button').allInnerTexts(), ['列印']);
+    assert.match(await page.locator('.course-row[data-id="cMine"] .course-actions').first().innerText(), /刪除/);
     // 共用課的指派：別班的勾選框不能動，存檔時別班照舊
     await page.evaluate(() => window.manageCourseClasses('c1'));
     await page.locator('input[data-cid="國中-國二"]').waitFor();
