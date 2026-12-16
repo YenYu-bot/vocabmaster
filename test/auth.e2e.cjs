@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
 (async () => {
   const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 }, reducedMotion: 'reduce' });   // 闖關畫面的氣球會一直飄，關掉動畫按鈕才會停穩給 Playwright 點
   const problems = []; process.on('exit', c => { if (c && problems.length) console.log('PAGE PROBLEMS:\n' + problems.join('\n')); });
   page.on('pageerror', e => problems.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|auth\/invalid-credential/.test(m.text())) problems.push('console: ' + m.text()); });
