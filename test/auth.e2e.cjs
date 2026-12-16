@@ -21,6 +21,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     return {ok:true,value:type==='prompt'?(nextPrompt??''):null};
   });
   await page.addInitScript(() => { try { localStorage.setItem('vmRankNamesMasked','1'); } catch {} });   // 遮名字的一次性整理另外測
+  await page.addInitScript(() => { try { localStorage.setItem('vm_force_games','balloon,spell-type'); } catch {} });   // 每日任務固定用氣球和打字，闖關小遊戲另外測
   await page.addInitScript(() => {
     const seen=new WeakSet();
     const answer=()=>{
@@ -56,6 +57,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
     if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
+    if (u.startsWith('https://vm.test/modules/word-games.js?v=')) return js('../modules/word-games.js');
     if (u.startsWith('https://vm.test/modules/vocab-file-readers.js') && !process.env.VM_PRIVATE_IMPORT_FILES) return route.fulfill({
       contentType:'application/javascript',body:`export async function readVocabularyFile(file) {
         if(file.name==='no-answers.doc')return [{title:'合成學用版',rows:[{zh:'測試',en:'',source:'第 1 題'}]}];
@@ -1246,6 +1248,137 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('#tk-fill').fill(' HAT ');await tk('#tk-fill-btn').click();
     await tk('#tk-sheet:has-text("答對了")').waitFor();
     await page.evaluate(()=>window.taskExit());
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({user,bundle,cache})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      bundle.ver=db.vm_bundles.w_c1.ver+1;
+      db.vm_bundles.w_c1=bundle;db.vm_bundles._index.w.c1=bundle.ver;
+      db.vm_users.bhcs00001=user;localStorage.removeItem(cache);
+    },original);
+  });
+  await step('闖關：五種小遊戲、過關地圖、魔王訂正；計分、錯字和存檔照舊，窄手機不超出畫面', async () => {
+    const original=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], bundle=db.vm_bundles.w_c1;
+      const old={user:structuredClone(db.vm_users.bhcs00001),bundle:structuredClone(bundle)};
+      Object.assign(bundle.words.w0,{en:'banana',zh:'香蕉'});
+      Object.assign(bundle.words.w1,{en:'pencil',zh:'鉛筆'});
+      Object.assign(bundle.words.w2,{en:'tiger',zh:'老虎'});
+      Object.assign(bundle.words.w3,{en:'look up',zh:'查找',pos:'v.'});
+      Object.assign(bundle.words.w4,{en:'apple',zh:'蘋果'});
+      Object.assign(bundle.words.w5,{en:'robot',zh:'機器人'});
+      bundle.ver++;db.vm_bundles._index.w.c1=bundle.ver;
+      const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10), key='國中-國一_'+day;
+      db.vm_users.bhcs00001.daily_progress[key]={studyDone:true,quizDone:false,doneIds:['w0','w1','w2','w3','w4','w5']};
+      const cache='vm_task_bhcs00001_'+key;
+      localStorage.setItem(cache,JSON.stringify({quiz:[['w2','mc'],['w0','fill'],['w4','mc'],['w3','fill'],['w5','mc'],['w1','mc']],ans:[]}));
+      return {...old,cache,key,score:db.vm_users.bhcs00001.score||0};
+    });
+    const force=v=>page.evaluate(v=>localStorage.setItem('vm_force_games',v),v);
+    const game=()=>page.getAttribute('#s-task .gm-q','data-game');
+    const fits=async name=>{
+      const r=await page.evaluate(()=>{
+        const box=document.getElementById('s-task');
+        const small=[...box.querySelectorAll('button')].filter(b=>b.offsetParent&&!b.closest('.tk-sheet')&&b.getBoundingClientRect().height<44&&!b.classList.contains('gm-cell'));
+        return {over:box.scrollWidth-box.clientWidth,page:document.documentElement.scrollWidth-innerWidth,small:small.map(b=>b.className+':'+b.textContent.trim())};
+      });
+      assert.ok(r.over<=0&&r.page<=0,name+' 超出畫面寬度 '+JSON.stringify(r));
+      assert.deepEqual(r.small,[],name+' 有太小的按鈕');
+      await captureUI('quest-'+name);
+    };
+    const okNext=async()=>{
+      await page.waitForFunction(()=>document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了'));
+      await page.waitForFunction(()=>!document.querySelector('#tk-sheet.ok'));
+    };
+    await force('chest,blocks');
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.setViewportSize({width:360,height:740});
+    await page.locator('#daily-tasks-container .go').click();
+    // 1 寶箱挑字：看中文選英文
+    await tk('.gm-q').waitFor();
+    assert.equal(await game(),'chest');
+    assert.equal(await tk('.tk-qw h1').textContent(),'老虎');
+    assert.match(await tk('.gm-hud').innerText(),/第 1 \/ 2 關[\s\S]*寶箱挑字/);
+    assert.equal(await tk('.gm-chest').count(),4);
+    await fits('chest-360');
+    await tk('.gm-chest span:text-is("tiger")').click();
+    assert.match(await tk('#tk-sheet.ok').innerText(),/答對了[\s\S]*\+10/);
+    await okNext();
+    // 2 音節積木：照念的順序點
+    assert.equal(await game(),'blocks');
+    let rest='banana';
+    while(rest){
+      const pieces=tk('.gm-pool .gm-piece:not(.used)'), texts=(await pieces.allTextContents()).map(t=>t.toLowerCase());
+      const k=texts.map((t,j)=>[t,j]).filter(([t])=>rest.startsWith(t)).sort((a,b)=>b[0].length-a[0].length)[0];
+      assert.ok(k,'排不出 banana：'+texts);
+      await pieces.nth(k[1]).click(); rest=rest.slice(k[0].length);
+    }
+    await fits('blocks-360');
+    await tk('.gm-check').click();
+    assert.match(await tk('#tk-sheet.ok').innerText(),/連對 2/);
+    await okNext();
+    await page.evaluate(()=>window.taskExit());
+    // 3 聽音雷達：單字先藏起來，可以按「顯示單字」
+    await force('listen,spell-tiles');
+    await page.locator('#daily-tasks-container .go').click();
+    await tk('.gm-q').waitFor();
+    assert.equal(await game(),'listen');
+    assert.equal(await tk('[data-word]').isVisible(),false);
+    await tk('.gm-peek').click();
+    assert.equal(await tk('[data-word]').textContent(),'apple');
+    await fits('listen-360');
+    await tk('.tk-opt span:text-is("蘋果")').click();
+    await okNext();
+    // 4 拼字魔法（字母寶石）：先放一個不在答案裡的字母，一定錯
+    assert.equal(await game(),'spell');
+    assert.equal(await tk('.gm-gem').count(),8,'look up 6 個字母加 2 個干擾字母');
+    assert.equal(await tk('.gm-gap').count(),1,'空格固定顯示');
+    const gems=await tk('.gm-gem').allTextContents();
+    const decoy=gems.findIndex(ch=>!'lookup'.includes(ch));
+    await tk('.gm-gem').nth(decoy).click();
+    for(let n=0;n<5;n++) await tk('.gm-pool .gm-gem:not(.used)').first().click();
+    assert.equal(await tk('.gm-gem:not(.used)').count(),2);
+    await fits('tiles-360');
+    await tk('.gm-check').click();
+    await page.waitForFunction(()=>document.querySelector('#tk-sheet.no')?.textContent.includes('答錯了'));
+    assert.match(await tk('#tk-sheet.no').innerText(),/可用的答案：look up/);
+    await tk('#tk-next').click();
+    await page.evaluate(()=>window.taskExit());
+    // 5 氣球泡泡，第一關打完出現地圖和星星
+    await force('balloon,spell-type');
+    await page.locator('#daily-tasks-container .go').click();
+    await tk('.gm-q').waitFor();
+    assert.equal(await game(),'balloon');
+    await fits('balloon-360');
+    await tk('.gm-balloon span:text-is("機器人")').click();
+    await tk('.gm-clear').waitFor();
+    assert.equal(await tk('.gm-clear .tk-h1').textContent(),'第 1 關過關！');
+    assert.equal(await tk('.gm-clear-badge .gm-stars i.on').count(),2,'錯 1 題拿 2 顆星');
+    assert.equal(await tk('.gm-node.done').count(),1);
+    await fits('stage-clear-360');
+    await tk('button:has-text("前往第 2 關")').click();
+    assert.match(await tk('.gm-hud').innerText(),/第 2 \/ 2 關/);
+    await tk('.gm-balloon span:text-is("鉛筆")').click();
+    // 答錯的字變魔王：只訂正那一個字
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('6 題答對 5 題'));
+    assert.ok((await tk('.tk').textContent()).includes('剩 1 個字要訂正'));
+    assert.equal(await tk('.gm-boss-intro').count(),1);
+    await fits('boss-intro-360');
+    await tk('button:has-text("開始訂正")').click();
+    assert.match(await tk('.gm-boss').innerText(),/還剩 1 個錯字/);
+    await tk('#tk-fill').fill('look up'); await tk('#tk-fill-btn').click();
+    assert.match(await tk('#tk-sheet.ok').innerText(),/命中魔王/);
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
+    const res=await tk('.tk').innerText();
+    const u0=(await S()).vm_users.bhcs00001, bonus=((u0.completed_courses||[]).length-(original.user.completed_courses||[]).length)*50;
+    assert.ok(res.includes('5 / 6')&&res.includes('+'+(50+bonus))&&res.includes('通關！')&&!res.includes('完美通關'),res);
+    await fits('result-360');
+    const u=(await S()).vm_users.bhcs00001, d=u.daily_progress[original.key];
+    assert.ok(d.quizDone&&d.finalPct===83&&d.quizCorrect===5&&d.quizTotal===6&&d.retries===1,JSON.stringify(d));
+    assert.deepEqual(d.wrongWords,['w3']);
+    assert.equal(u.score,original.score+50+bonus,'只算第一次作答 5 題 × 10，訂正不加分');
+    assert.ok(u.notebook.includes('w3'));
+    await page.setViewportSize({width:420,height:900});
+    await page.evaluate(()=>{window.taskHome();localStorage.setItem('vm_force_games','balloon,spell-type');});
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
     await page.evaluate(({user,bundle,cache})=>{
       const db=window.__FAKE.stores['[DEFAULT]'];
