@@ -468,3 +468,40 @@ export function shuffleBlocks(parts, rand = Math.random){
   }
   return [...parts.slice(1), parts[0]];
 }
+
+// 出題只使用這批已核對的教學分組。舊字卡的自動上色不等於核定，不拿來判定出題。
+const TEACHING_BLOCKS = new Map([
+  ['banana','ba-na-na'], ['cabin','cab-in'], ['planet','plan-et'],
+  ['watermelon','wa-ter-mel-on'], ['basketball','bas-ket-ball'], ['supermarket','su-per-mar-ket'],
+  ['rabbit','rab-bit'], ['pencil','pen-cil'], ['winter','win-ter'], ['doctor','doc-tor'],
+  ['basket','bas-ket'], ['sister','sis-ter'], ['letter','let-ter'],
+  ['table','ta-ble'], ['apple','ap-ple'], ['people','peo-ple'], ['little','lit-tle'], ['bottle','bot-tle'],
+  ['pocket','pock-et'], ['jacket','jack-et'], ['baby','ba-by'], ['melon','mel-on'],
+  ['playing','play-ing'], ['teacher','teach-er'], ['careful','care-ful'], ['quickly','quick-ly'],
+  ['station','sta-tion'], ['hamburger','ham-bur-ger'], ['tomato','to-ma-to'], ['yellow','yel-low'],
+  ['robot','ro-bot'],
+]);
+
+export function teachingSpellingBlocks(value){
+  const word = String(value ?? '');
+  const lower = word.toLowerCase();
+  const cuts = TEACHING_BLOCKS.get(lower)?.split('-');
+  if(!cuts || cuts.length < 2 || cuts.length > 6 || cuts.some(c=>!c) || cuts.join('') !== lower) return null;
+  // 若所有排序都長得一樣，不能用來出積木題。
+  if(cuts.every((c,i)=>c === cuts[0] || c+cuts[0] === cuts[0]+c)) return null;
+  let offset = 0;
+  return cuts.map(c=>{const part=word.slice(offset,offset+c.length);offset+=c.length;return part;});
+}
+
+// 優先抽可用的積木；不足用同一課剩下的單字補。每題在開始前固定題型。
+export function planBlockPractice(words, requested, canUseBlocks = w=>!!teachingSpellingBlocks(w.en)){
+  const size = Number.isFinite(requested) ? Math.max(0,Math.floor(requested)) : 0;
+  const blocks=[], fills=[];
+  for(const word of words) (canUseBlocks(word)?blocks:fills).push(word);
+  const chosenBlocks=blocks.slice(0,size);
+  const chosenFills=fills.slice(0,size-chosenBlocks.length);
+  return {blocks:chosenBlocks.length, fills:chosenFills.length, questions:[
+    ...chosenBlocks.map(word=>({word,type:'blocks'})),
+    ...chosenFills.map(word=>({word,type:'fill'})),
+  ]};
+}

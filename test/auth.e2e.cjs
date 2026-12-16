@@ -1388,15 +1388,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       db.vm_users.bhcs00001=user;localStorage.removeItem(cache);
     },original);
   });
-  await step('音節積木題：排錯會看到正確順序，排對算答對；一拍的字改出拼字', async () => {
+  await step('拼字積木：10 題保留（3 積木＋7 整字），重複積木與片語照常評分', async () => {
     const original=await page.evaluate(()=>{
       const db=window.__FAKE.stores['[DEFAULT]'], bundle=db.vm_bundles.w_c1;
       const old={user:structuredClone(db.vm_users.bhcs00001),bundle:structuredClone(bundle)};
-      Object.assign(bundle.words.w0,{en:'hamburger',zh:'漢堡'});
-      Object.assign(bundle.words.w1,{en:'banana',zh:'香蕉'});
-      Object.assign(bundle.words.w2,{en:'tomato',zh:'番茄'});
-      Object.assign(bundle.words.w3,{en:'yellow',zh:'黃色'});
-      Object.assign(bundle.words.w4,{en:'robot',zh:'機器人'});
+      const entries=[['hamburger','漢堡'],['banana','香蕉'],['cabin','木屋'],['the','定冠詞'],['cake','蛋糕'],
+        ['rain','下雨'],['ship','船'],['ice cream','冰淇淋'],['T-shirt','短袖上衣'],['region','地區']];
+      for(const id of Object.keys(bundle.words)) if(!/^w[0-9]$/.test(id)) delete bundle.words[id];
+      entries.forEach(([en,zh],i)=>Object.assign(bundle.words['w'+i],{en,zh,ex:''}));
       bundle.ver++;db.vm_bundles._index.w.c1=bundle.ver;
       return old;
     });
@@ -1406,12 +1405,16 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.click('#t-practice button:has-text("自由測驗")');
     if(await page.locator('#quiz-change').isVisible()) await page.locator('#quiz-change').click();
     await page.selectOption('#quiz-course','c1');
-    await page.selectOption('#quiz-count','20'); await page.selectOption('#quiz-mode','blocks');
-    assert.match(await page.innerText('#quiz-setup-note'),/音節積木/);
+    await page.selectOption('#quiz-mode','blocks');
+    await page.selectOption('#quiz-count','5');
+    assert.match(await page.innerText('#quiz-setup-note'),/共 5 題：拼字積木 3 題、整字拼寫 2 題/);
+    await page.selectOption('#quiz-count','10');
+    assert.match(await page.innerText('#quiz-setup-note'),/共 10 題：拼字積木 3 題、整字拼寫 7 題/);
     await page.click('#quiz-start');
     const words=Object.values(await W());
-    let blocks=0, wrong=0;
-    for(let i=0;i<12;i++){
+    let blocks=0, fills=0, wrong=0;
+    for(let i=0;i<10;i++){
+      assert.match(await page.textContent('#q-progress'),/\/ 10 題/);
       const zh=await page.textContent('#q-word'), w=words.find(x=>x.zh===zh);
       assert.ok(w,'找不到題目：'+zh);
       if(await page.locator('.sb-pool').count()){
@@ -1419,7 +1422,8 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
         const chips=page.locator('.sb-pool .sb-chip');
         const sizes=await page.$$eval('.sb-chip',els=>els.map(e=>e.getBoundingClientRect().height));
         assert.ok(sizes.every(h=>h>=44),'積木太小：'+sizes);
-        if(blocks===1){
+        if(w.en==='banana')assert.deepEqual((await chips.allTextContents()).sort(),['ba','na','na']);
+        if(w.en!=='banana'&&!wrong){
           // 照打亂的順序直接送出：一定是錯的
           while(await chips.count()) await chips.first().click();
           await page.click('.sb-submit');
@@ -1433,22 +1437,26 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
             const texts=(await chips.allTextContents()).map(t=>t.toLowerCase());
             const k=texts.map((t,j)=>[t,j]).filter(([t])=>rest.startsWith(t)).sort((a,b)=>b[0].length-a[0].length)[0];
             assert.ok(k,'排不出 '+w.en+'：'+texts);
-            await chips.nth(k[1]).click(); rest=rest.slice(k[0].length);
+            const interchangeable=texts.map((t,j)=>[t,j]).filter(([t])=>t===k[0]);
+            await chips.nth(interchangeable.at(-1)[1]).click(); rest=rest.slice(k[0].length);
           }
           await page.click('.sb-submit');
           await page.waitForSelector('#q-next-btn');
           assert.match(await page.innerText('#q-options .pr-feedback'),/答對了/);
         }
       } else {
-        assert.ok(!/^(hamburger|banana|tomato|yellow|robot)$/.test(w.en),'多拍的字應該出積木題：'+w.en);
+        fills++;
+        assert.ok(!/^(hamburger|banana|cabin)$/.test(w.en));
         const input=page.getByRole('textbox',{name:'英文拼字'});
         await input.fill(w.en); await input.press('Enter');
         await page.waitForSelector('#q-next-btn');
       }
       await page.click('#q-next-btn');
     }
-    assert.equal(blocks,5);
-    assert.equal(await page.textContent('#r-correct'),(12-wrong)+'/12');
+    assert.equal(blocks,3);
+    assert.equal(fills,7);
+    assert.equal(wrong,1);
+    assert.equal(await page.textContent('#r-correct'),'9/10');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
     await page.setViewportSize({width:1280,height:900});
     await page.evaluate(()=>window.logout());await waitScreen('s-login');
