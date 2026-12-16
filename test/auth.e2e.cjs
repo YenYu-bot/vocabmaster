@@ -919,7 +919,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForSelector('#t-practice');
     assert.equal(await page.locator('#bt-arena').count(),0);
     assert.equal(await page.locator('#study-course').count(),1);
-    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.emulateMedia({reducedMotion:'reduce'});   // 回到整份測試的預設（關動畫）
     await page.setViewportSize({width:420,height:900});
   });
   await step('打怪或結果畫面蓋掉字卡分頁後，切回字卡與重新登入都正常', async () => {
@@ -1350,12 +1350,6 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('.gm-q').waitFor();
     assert.equal(await game(),'balloon');
     await fits('balloon-360');
-    console.log('QUESTDBG '+JSON.stringify(await page.evaluate(async()=>{
-      const b=[...document.querySelectorAll('#s-task .gm-balloon')].find(x=>x.textContent.includes('機器人'));
-      const r1=b.getBoundingClientRect(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); const r2=b.getBoundingClientRect();
-      const chain=[];for(let e=b;e;e=e.parentElement){const cs=getComputedStyle(e);if(cs.animationName!=='none'||cs.transform!=='none'||cs.transitionDuration!=='0s')chain.push(e.className+'|'+cs.animationName+'|'+cs.transform+'|'+cs.transitionProperty+' '+cs.transitionDuration);}
-      return {dis:b.disabled,r1:[r1.x,r1.y,r1.width,r1.height],r2:[r2.x,r2.y,r2.width,r2.height],chain,st:document.getElementById('s-task').scrollTop,rm:matchMedia('(prefers-reduced-motion: reduce)').matches};
-    })));
     await tk('.gm-balloon span:text-is("機器人")').click();
     await tk('.gm-clear').waitFor();
     assert.equal(await tk('.gm-clear .tk-h1').textContent(),'第 1 關過關！');
