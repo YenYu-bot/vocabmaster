@@ -1251,6 +1251,77 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       db.vm_users.bhcs00001=user;localStorage.removeItem(cache);
     },original);
   });
+  await step('音節積木題：排錯會看到正確順序，排對算答對；一拍的字改出拼字', async () => {
+    const original=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'], bundle=db.vm_bundles.w_c1;
+      const old={user:structuredClone(db.vm_users.bhcs00001),bundle:structuredClone(bundle)};
+      Object.assign(bundle.words.w0,{en:'hamburger',zh:'漢堡'});
+      Object.assign(bundle.words.w1,{en:'banana',zh:'香蕉'});
+      Object.assign(bundle.words.w2,{en:'tomato',zh:'番茄'});
+      Object.assign(bundle.words.w3,{en:'yellow',zh:'黃色'});
+      Object.assign(bundle.words.w4,{en:'robot',zh:'機器人'});
+      bundle.ver++;db.vm_bundles._index.w.c1=bundle.ver;
+      return old;
+    });
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.setViewportSize({width:390,height:844});
+    await page.click('#stu-nav button:has-text("練習")');
+    await page.click('#t-practice button:has-text("自由測驗")');
+    if(await page.locator('#quiz-change').isVisible()) await page.locator('#quiz-change').click();
+    await page.selectOption('#quiz-course','c1');
+    await page.selectOption('#quiz-count','20'); await page.selectOption('#quiz-mode','blocks');
+    assert.match(await page.innerText('#quiz-setup-note'),/音節積木/);
+    await page.click('#quiz-start');
+    const words=Object.values(await W());
+    let blocks=0, wrong=0;
+    for(let i=0;i<12;i++){
+      const zh=await page.textContent('#q-word'), w=words.find(x=>x.zh===zh);
+      assert.ok(w,'找不到題目：'+zh);
+      if(await page.locator('.sb-pool').count()){
+        blocks++;
+        const chips=page.locator('.sb-pool .sb-chip');
+        const sizes=await page.$$eval('.sb-chip',els=>els.map(e=>e.getBoundingClientRect().height));
+        assert.ok(sizes.every(h=>h>=44),'積木太小：'+sizes);
+        if(blocks===1){
+          // 照打亂的順序直接送出：一定是錯的
+          while(await chips.count()) await chips.first().click();
+          await page.click('.sb-submit');
+          await page.waitForSelector('#q-next-btn');
+          assert.match(await page.innerText('#q-options .pr-feedback'),/答錯了/);
+          assert.match(await page.innerText('.sb-right'),/・/);
+          wrong++;
+        } else {
+          let rest=w.en.toLowerCase();
+          while(rest){
+            const texts=(await chips.allTextContents()).map(t=>t.toLowerCase());
+            const k=texts.map((t,j)=>[t,j]).filter(([t])=>rest.startsWith(t)).sort((a,b)=>b[0].length-a[0].length)[0];
+            assert.ok(k,'排不出 '+w.en+'：'+texts);
+            await chips.nth(k[1]).click(); rest=rest.slice(k[0].length);
+          }
+          await page.click('.sb-submit');
+          await page.waitForSelector('#q-next-btn');
+          assert.match(await page.innerText('#q-options .pr-feedback'),/答對了/);
+        }
+      } else {
+        assert.ok(!/^(hamburger|banana|tomato|yellow|robot)$/.test(w.en),'多拍的字應該出積木題：'+w.en);
+        const input=page.getByRole('textbox',{name:'英文拼字'});
+        await input.fill(w.en); await input.press('Enter');
+        await page.waitForSelector('#q-next-btn');
+      }
+      await page.click('#q-next-btn');
+    }
+    assert.equal(blocks,5);
+    assert.equal(await page.textContent('#r-correct'),(12-wrong)+'/12');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
+    await page.setViewportSize({width:1280,height:900});
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await page.evaluate(({user,bundle})=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      bundle.ver=db.vm_bundles.w_c1.ver+1;
+      db.vm_bundles.w_c1=bundle;db.vm_bundles._index.w.c1=bundle.ver;
+      db.vm_users.bhcs00001=user;
+    },original);
+  });
   await step('老師登入、查看學生分頁不查排名，也看不到帳號管理', async () => {
     const rankBefore=(await rankReads()).length;
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');

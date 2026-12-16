@@ -671,3 +671,18 @@ button.atlas-roster-row:hover{background:#f0f1fa;border-color:#a5add0}
 }
 /* 只給主管的教材按鈕：老師看不到（.btn 自帶 display，要明寫） */
 .btn[hidden]{display:none}
+
+/* 音節積木題 */
+.sb-wrap{display:grid;gap:8px}
+.sb-say{justify-self:start;min-height:40px}
+.sb-answer,.sb-pool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:52px;padding:6px;border-radius:10px}
+.sb-answer{border:2px dashed var(--border);background:var(--surface)}
+.sb-answer.correct{border-style:solid;border-color:var(--success);background:var(--sl)}
+.sb-answer.wrong{border-style:solid;border-color:var(--danger);background:var(--dl)}
+.sb-empty{font-size:13px;color:var(--muted);padding:0 4px}
+.sb-chip{min-height:44px;min-width:52px;padding:6px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:20px;font-weight:700;cursor:pointer;letter-spacing:.02em}
+.sb-pool .sb-chip{background:var(--surface);box-shadow:0 2px 0 var(--border)}
+.sb-chip:disabled{cursor:default}
+.sb-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
+.sb-actions .btn{min-height:44px}
+.sb-right{font-size:15px}

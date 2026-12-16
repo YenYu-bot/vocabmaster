@@ -51,3 +51,21 @@ test('怪字不會讓程式出錯，切不動就整個字一拍', async () => {
   }
   assert.equal(show(m, 'rhythm'), 'rhythm');
 });
+
+test('音節積木題：只出給 2–6 拍的單字，打亂後一定和原本順序不同', async () => {
+  const m = await mod;
+  assert.deepEqual(m.blockSyllables('hamburger'), ['ham', 'bur', 'ger']);
+  assert.equal(m.blockSyllables('cat'), null);
+  assert.equal(m.blockSyllables('ice cream'), null);
+  assert.equal(m.blockSyllables('go/went'), null);
+  assert.equal(m.blockSyllables('yo-yo'), null);
+  for (let seed = 0; seed < 50; seed++) {
+    let x = seed + 1; const rand = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+    const s = m.shuffleBlocks(['ba', 'nan', 'a'], rand);
+    assert.notEqual(s.join(''), 'banana');
+    assert.deepEqual([...s].sort(), ['a', 'ba', 'nan']);
+  }
+  const all = Object.keys(require('./syllables-smart-english.json')).filter(w => m.blockSyllables(w));
+  assert.ok(all.length >= 100, `Smart English 可出積木題的字：${all.length}`);
+  for (const w of all) assert.equal(m.blockSyllables(w).join(''), w);
+});
