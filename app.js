@@ -2,6 +2,7 @@ import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
 import {syllableSegments,hasMultiSyllable,syllableText,blockSyllables,shuffleBlocks} from './modules/syllables.js?v=228c72d0d7';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
+import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStars,comboOf,letterTiles,sfx,bindMute,hudHtml,bossHtml,mapHtml,gamesLegend,questionHtml,mountBuilder,burst,confetti,starsHtml} from './modules/word-games.js?v=a8748448fb';
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -2226,12 +2227,54 @@ function taskStart(o){
   if(o.studyDone) taskQuizIntro(true); else taskStudyStart();
 }
 function taskRender(html){ const b=taskBox(); b.innerHTML='<div class="tk">'+html+'</div>'; b.scrollTop=0; }
-function taskHead(step,done,total){
-  const st=['背誦','測驗','訂正'].map((n,i)=>i+1===step?`<b>${i+1} ${n}</b>`:`<span>${i+1} ${n}</span>`).join('<i>›</i>');
+function taskTop(done,total,shown=Math.min(done+1,total)){
   return `<div class="tk-top"><button type="button" class="tk-x" aria-label="離開任務" onclick="taskExit()">${IC.close}</button>
     <div class="tk-bar"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>
-    <div class="tk-cnt num">${Math.min(done+1,total)} / ${total}</div></div><div class="tk-steps">${st}</div>`;
+    <div class="tk-cnt num">${shown} / ${total}</div></div>`;
 }
+function taskHead(step,done,total){
+  const st=['背誦','闖關','打魔王'].map((n,i)=>i+1===step?`<b>${i+1} ${n}</b>`:`<span>${i+1} ${n}</span>`).join('<i>›</i>');
+  return taskTop(done,total)+`<div class="tk-steps">${st}</div>`;
+}
+
+// ── 闖關：每題換一種小遊戲 ──
+// 只換出題的畫面：題型（認意思 mc／拼出來 fill）、哪些字、第一次作答才計分、訂正、複習排程和存檔都和原本一樣。
+// 每題的遊戲由任務代號、題號和單字算出來，重新整理或換裝置接著做，畫面還是同一種。
+const QUEST_BOSSES=['demon_lord.webp','dragon.webp','dark_knight.webp','ice_giant.webp','thunderbird.webp'];
+function gameForce(){   // 測試用：localStorage vm_force_games＝「mc 遊戲,fill 遊戲」，例如 balloon,spell-type
+  try{ const v=localStorage.getItem('vm_force_games'); if(!v) return null; const [mc,fill]=v.split(','); return {mc,fill:(fill||'').split('-')[0],spell:(fill||'').split('-')[1]||''}; }catch(e){ return null; }
+}
+// 寶箱挑字：看中文選英文，所以選項的英文和中文都不能重複，不然會有兩個都對
+function chestChoices(target,pool){
+  const used=new Set([glossKey(target.zh)]), seen=new Set([spellingKey(target.en)]), others=[];
+  for(const word of shuffle(pool.filter(w=>w.id!==target.id))){
+    const g=glossKey(word.zh), e=spellingKey(word.en);
+    if(!g||!e||used.has(g)||seen.has(e)) continue;
+    used.add(g); seen.add(e); others.push(word);
+    if(others.length===3) break;
+  }
+  return others.length>=1?shuffle([target,...others]):null;
+}
+function gameFits(game,w){
+  if(game==='listen') return !!window.speechSynthesis;
+  if(game==='blocks') return canSyllableBlocks(w)&&!w.en.includes('/')&&spellingOptions(w,T.quiz.map(q=>q.w)).size===1;
+  return true;
+}
+function taskGameFor(q,seed,prev){ return pickGame(q.type,seed,g=>gameFits(g,q.w),prev,gameForce()); }
+function quizGame(i){   // 第 i 題的遊戲；從第 1 題往下算，盡量不和上一題同一種
+  T.games||=[];
+  for(let k=T.games.length;k<=i&&k<T.quiz.length;k++) T.games[k]=taskGameFor(T.quiz[k],T.key+'|'+k+'|'+T.quiz[k].w.id,T.games[k-1]||null);
+  return T.games[i];
+}
+// 拼字魔法：國小、兒美點字母寶石；國中、高中用打字（和原本一樣）。一個意思有好幾種拼法時一律打字。
+function spellTiles(w,keys){
+  const f=gameForce()?.spell;
+  const young=!['國中','高中'].includes(CURRENT_CLASS?.level||'');
+  if(keys.size!==1||!(f==='tiles'||(f!=='type'&&young))) return null;
+  return letterTiles(w.en);
+}
+function questBoss(){ return MONSTER_IMG_DIR+QUEST_BOSSES[hashSeed(T.key)%QUEST_BOSSES.length]; }
+window.taskPeekWord=function(){ const h=taskBox().querySelector('[data-word]'); if(h){ h.hidden=false; taskBox().querySelector('.gm-peek')?.remove(); window.speakWord?.(h.textContent); } };
 function taskSyll(w){ return syllableText(w.en); }
 
 // ── 1 背誦 ──
@@ -2291,15 +2334,18 @@ function taskBuildQuiz(){
   else list=shuffle([...T.words]).slice(0,n>0?n:T.words.length);
   // 新字（還沒複習答對過）只考選意思；複習過的字才輪流考拼字，國小生不會第一天就要拼。
   let k=0;
-  T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[];
+  T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[]; T.games=[]; T.clearAt=null;
 }
 function taskQuizIntro(resumed){
   T.phase='intro'; taskBuildQuiz(); taskSave();
   const n=T.quiz.length;
+  quizGame(n-1);
   taskRender(taskHead(2,0,n)+`
     <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
-    <div class="tk-p">${T.quiz.some(q=>q.type==='fill')?'選意思和拼單字都有，新字只考選意思':'都是選意思'}。每題只算第一次作答，答錯的字最後只要訂正那幾個，不用整份重考。</div>
-    <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskQuizBegin()">開始測驗</button>
+    <div class="tk-p">${stageCount(n)>1?'分成 '+stageCount(n)+' 關，每關 '+STAGE_SIZE+' 題':'一關 '+n+' 題'}，每題換一種小遊戲。每題只算第一次作答，答錯的字最後變成魔王，只要打倒那幾個字，不用整份重考。</div>
+    ${mapHtml({total:n,current:0})}
+    <div class="gm-legend-h">這次會玩到</div>${gamesLegend(T.games)}
+    <div class="tk-foot"><button type="button" class="tk-btn gm-go" onclick="taskQuizBegin()">🚩 開始測驗，出發！</button>
     ${resumed?'<button type="button" class="tk-btn text" onclick="taskRestudy()">先再看一次字卡</button>':''}</div>`);
 }
 window.taskRestudy=function(){ if(T) taskStudyStart(); };
@@ -2308,10 +2354,24 @@ function taskQuizShow(){
   T.phase='quiz';
   const i=T.ans.length;
   if(i>=T.quiz.length){ taskFixIntro(); return; }
-  taskAsk(T.quiz[i],{step:2,done:i,total:T.quiz.length,last:i===T.quiz.length-1,
+  if(i>0&&i%STAGE_SIZE===0&&T.clearAt!==i){ T.clearAt=i; taskStageClear(i); return; }
+  taskAsk(T.quiz[i],{step:2,done:i,total:T.quiz.length,last:i===T.quiz.length-1,game:quizGame(i),
     note:'這個字等一下在「訂正」會再考一次。',
     onAnswer:(ok,given)=>{ T.ans.push({ok,given}); taskSave(); }, next:taskQuizShow});
 }
+// 每過一關：星星、地圖，按一下前往下一關
+function taskStageClear(i){
+  const n=T.quiz.length, st=stageOf(i)-1, part=T.ans.slice(st*STAGE_SIZE,i), ok=part.filter(a=>a.ok).length, stars=stageStars(part);
+  taskRender(taskTop(i,n,i)+`<div class="gm-clear">
+    <div class="gm-clear-badge">${starsHtml(stars)}</div>
+    <h1 class="tk-h1">第 ${st+1} 關過關！</h1>
+    <div class="tk-p">這關第一次就答對 ${ok} / ${part.length} 題${stars===3?'，全對拿滿三顆星':''}。</div>
+    ${mapHtml({total:n,stars:allStars(T.ans,n),current:stageOf(i)})}
+    <div class="tk-foot"><button type="button" class="tk-btn gm-go" onclick="taskStageGo()">前往第 ${st+2} 關</button></div></div>`);
+  sfx.play('stage');
+  if(stars===3) confetti(taskBox(),24);
+}
+window.taskStageGo=function(){ if(T&&T.phase==='quiz') taskQuizShow(); };
 function spellingKey(value){
   return String(value??'').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
 }
@@ -2366,36 +2426,65 @@ function taskHint(word){
   const a=len>=11?3:2, b=len>=11?2:1;
   return word.slice(0,a)+' '+'_ '.repeat(len-a-b)+word.slice(-b);
 }
-// 出一題（測驗和訂正共用）。mc＝看英文選中文；fill＝看中文拼英文
+// 出一題（測驗和訂正共用）。題型 mc＝認意思、fill＝拼出來；o.game 是這題用哪種小遊戲呈現。
 function taskAsk(q,o){
-  const w=q.w; T.cur={q,o,done:false};
-  let body;
+  const w=q.w; let game=o.game||(q.type==='mc'?'balloon':'spell');
+  T.cur={q,o,done:false};
+  const ctx={w};
+  let build=null;
   if(q.type==='mc'){
-    T.cur.opts=meaningChoices(w,AW).map(choice=>choice.zh);
-    body=`<div class="tk-q">這個字的意思是？</div>
-      <div class="tk-qw"><h1 class="num">${esc(w.en)}</h1><button type="button" class="tk-speak sm" aria-label="聽發音" onclick="taskSpeak()">${IC.speak}</button></div>
-      <div class="tk-opts">${T.cur.opts.map((z,i)=>`<button type="button" class="tk-opt" onclick="taskPick(${i})"><span>${esc(z)}</span></button>`).join('')}</div>`;
+    let choices=null;
+    if(game==='chest') choices=chestChoices(w,AW);
+    if(!choices){ if(game==='chest') game='balloon'; choices=meaningChoices(w,AW); }
+    T.cur.opts=ctx.opts=choices.map(c=>({label:game==='chest'?c.en:c.zh,ok:c.id===w.id}));
   } else {
     const keys=spellingOptions(w,T.quiz.map(q=>q.w)); T.cur.spellings=keys;
-    const hint=keys.size===1?taskHint(w.en):'';
-    body=`<div class="tk-q">拼出這個英文單字${keys.size===1&&w.pos?'（'+esc(w.pos)+'）':''}</div>
-      <div class="tk-qw"><h1 class="zh">${esc(w.zh)}</h1></div>
-      ${hint?`<div class="tk-hint">提示 <b>${esc(hint)}</b> 共 ${w.en.length} 個字母</div>`:''}
-      ${questionExample(w,keys)}
-      <input id="tk-fill" class="tk-input" type="text" inputmode="text" placeholder="輸入英文" aria-label="輸入英文單字" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();taskFill();}">
-      <button type="button" class="tk-btn" id="tk-fill-btn" style="margin-top:12px" onclick="taskFill()">確定</button>`;
+    if(game==='blocks'){
+      const parts=blockSyllables(w.en), pieces=parts&&shuffleBlocks(parts);
+      if(pieces) build={pieces,kind:'blocks',speak:()=>window.speakWord?.(w.en)}; else game='spell';
+    }
+    if(game==='spell'){
+      const lt=spellTiles(w,keys);
+      ctx.pos=keys.size===1&&!!w.pos; ctx.example=questionExample(w,keys);
+      if(lt){ ctx.tiles=true; build={pieces:lt.pool,slots:lt.slots,kind:'tiles'}; }
+      else ctx.hint=keys.size===1?taskHint(w.en):'';
+    }
   }
-  taskRender(taskHead(o.step,o.done,o.total)+body+'<div id="tk-sheet"></div>');
-  if(q.type==='fill') setTimeout(()=>document.getElementById('tk-fill')?.focus(),60);
+  T.cur.game=game;
+  const head=o.step===3
+    ? taskTop(o.done,o.total)+bossHtml({img:questBoss(),hp:o.hp??(o.total-o.done),max:o.total})
+    : taskTop(o.done,o.total)+hudHtml({stage:stageOf(o.done),stages:stageCount(o.total),game,combo:comboOf(T.ans)});
+  taskRender(head+`<div class="gm-q" data-game="${game}">`+questionHtml(game,ctx)+'</div><div id="tk-sheet"></div>');
+  bindMute(taskBox());
+  if(build){
+    const c=T.cur;
+    c.builder=mountBuilder(taskBox().querySelector('[data-build]'),build,given=>{
+      if(T?.cur!==c||c.done) return;
+      const ok=c.spellings.has(spellingKey(given));
+      c.builder.lock(ok);
+      taskVerdict(ok,given,taskBox().querySelector('.gm-slots'));
+    });
+  }
+  if(game==='listen') setTimeout(()=>{ if(T?.cur?.q===q) window.speakWord?.(w.en); },250);
+  if(game==='spell'&&!ctx.tiles) setTimeout(()=>document.getElementById('tk-fill')?.focus(),60);
 }
-function taskVerdict(ok,given){
-  const c=T.cur, w=c.q.w; c.done=true; c.o.onAnswer(ok,given);
+function taskVerdict(ok,given,anchor){
+  const c=T.cur, w=c.q.w, fix=c.o.step===3; c.done=true; c.o.onAnswer(ok,given);
   const sheet=document.getElementById('tk-sheet');
+  const secret=taskBox().querySelector('[data-word]'); if(secret){ secret.hidden=false; taskBox().querySelector('.gm-peek')?.remove(); }
   if(ok){
-    sheet.outerHTML=`<div class="tk-sheet ok" id="tk-sheet" role="status"><div class="h">${IC.ok}答對了</div></div>`;
-    T.timer=setTimeout(()=>{ if(T&&T.cur===c) c.o.next(); },650);
+    const combo=fix?0:comboOf(T.ans);
+    sfx.play(fix?'hit':combo>=3?'combo':'ok');
+    const extra=fix?'<span class="gm-plus">命中魔王！</span>':'<span class="gm-plus">+10</span>'+(combo>=2?`<span class="gm-combo-b">🔥 連對 ${combo}</span>`:'');
+    sheet.outerHTML=`<div class="tk-sheet ok" id="tk-sheet" role="status"><div class="h">${IC.ok}答對了${extra}</div></div>`;
+    burst(anchor||document.getElementById('tk-sheet'),fix?'💥':'+10');
+    if(fix) taskBox().querySelector('.gm-boss')?.classList.add('hit');
+    if(c.game==='chest') window.speakWord?.(w.en);
+    T.timer=setTimeout(()=>{ if(T&&T.cur===c) c.o.next(); },750);
     return;
   }
+  sfx.play('no'); sfx.buzz(60);
+  taskBox().querySelector('.gm-q')?.classList.add('gm-shake');
   const what=c.q.type==='mc'?`<b>${esc(w.en)}</b> 是「${esc(w.zh)}」。`:`你拼成 <b>${esc(given)}</b>。可用的答案：<b>${esc(w.en)}</b>（${esc(w.zh)}）。`;
   sheet.outerHTML=`<div class="tk-sheet no" id="tk-sheet" role="alert"><div class="h">${IC.no}答錯了</div>
     <div class="b">${what}${c.o.note||''}</div>
@@ -2403,21 +2492,24 @@ function taskVerdict(ok,given){
   const nb=document.getElementById('tk-next'); nb.focus(); nb.scrollIntoView({block:'end'});
 }
 window.taskPick=function(i){
-  const c=T?.cur; if(!c||c.done||c.q.type!=='mc') return;
-  const zh=c.q.w.zh, ok=c.opts[i]===zh;
-  document.querySelectorAll('#s-task .tk-opt').forEach((b,j)=>{
+  const c=T?.cur; if(!c||c.done||c.q.type!=='mc'||!c.opts[i]) return;
+  const ok=c.opts[i].ok;
+  const btns=[...document.querySelectorAll('#s-task .tk-opt')];
+  btns.forEach((b,j)=>{
     b.disabled=true;
-    if(c.opts[j]===zh){ b.classList.add('ok'); b.insertAdjacentHTML('beforeend',`<span class="mk">${IC.ok}正確答案</span>`); }
+    if(c.opts[j].ok){ b.classList.add('ok'); b.insertAdjacentHTML('beforeend',`<span class="mk">${IC.ok}正確答案</span>`); }
     else if(j===i){ b.classList.add('no'); b.insertAdjacentHTML('beforeend',`<span class="mk">${IC.no}你選的</span>`); }
   });
-  taskVerdict(ok,c.opts[i]);
+  if(ok&&c.game==='balloon') sfx.play('pop');
+  taskVerdict(ok,c.opts[i].label,btns[i]);
 };
 window.taskFill=function(){
   const c=T?.cur; if(!c||c.done||c.q.type!=='fill') return;
-  const inp=document.getElementById('tk-fill'); const given=inp.value.trim(); if(!given) return;
+  const inp=document.getElementById('tk-fill'); if(!inp) return;
+  const given=inp.value.trim(); if(!given) return;
   const ok=c.spellings.has(spellingKey(given));
   inp.disabled=true; inp.classList.add(ok?'ok':'no'); document.getElementById('tk-fill-btn').style.display='none';
-  taskVerdict(ok,given);
+  taskVerdict(ok,given,inp);
 };
 window.taskNext=function(){ const c=T?.cur; if(c&&c.done) c.o.next(); };
 
@@ -2461,25 +2553,27 @@ function taskFixIntro(){
   const wrong=taskWrongList(), total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length, k=wrong.length;
   if(!k){ taskFinish(); return; }
   taskRender(taskHead(3,0,k)+`
+    <div class="gm-boss-intro"><img src="${questBoss()}" alt="" aria-hidden="true" onerror="this.hidden=true"><div class="gm-boss-say">答錯的 ${k} 個字變成魔王了！</div></div>
     <h1 class="tk-h1">${total} 題答對 ${okN} 題<br>剩 ${k} 個字要訂正</h1>
-    <div class="tk-p">只考答錯的這 ${k} 個字，全部答對就完成，不用整份重考。</div>
+    <div class="tk-p">每答對一個字就打掉魔王一格血，只考這 ${k} 個字，全部答對就通關，不用整份重考。</div>
     <div class="tk-list">${wrong.map(x=>`<div><div style="flex:1;min-width:0"><div class="en num">${esc(x.w.en)}</div><div class="zh">${esc(x.w.zh)}</div></div>
       <div class="miss">${x.type==='mc'?'選成「'+esc(x.given)+'」':'拼成 '+esc(x.given)}</div></div>`).join('')}</div>
     <div class="tk-info">這 ${k} 個字很快會再排進複習，其他的字照正常間隔複習。</div>
-    <div class="tk-foot"><button type="button" class="tk-btn" onclick="taskFixBegin()">開始訂正（${k} 題）</button>
+    <div class="tk-foot"><button type="button" class="tk-btn gm-go boss" onclick="taskFixBegin()">⚔️ 開始訂正（${k} 題）</button>
     <button type="button" class="tk-btn text" onclick="taskFixCards()">先再看一次這 ${k} 張字卡</button></div>`);
 }
 window.taskFixCards=function(){ if(!T) return; T.peek=true; T.queue=taskWrongList().map(x=>x.w); T.si=0; taskStudyShow(); };
 window.taskPeekNext=function(){ if(!T) return; T.si++; if(T.si>=T.queue.length){ T.peek=false; taskFixBegin(); } else taskStudyShow(); };
 window.taskFixBegin=function(){
   if(!T) return;
-  T.phase='fix'; T.peek=false; T.fixQ=shuffle(taskWrongList().map(x=>({w:x.w,type:x.type}))); T.fixTotal=T.fixQ.length; T.fixMiss=0;
+  T.phase='fix'; T.peek=false; T.fixQ=shuffle(taskWrongList().map(x=>({w:x.w,type:x.type}))); T.fixTotal=T.fixQ.length; T.fixMiss=0; T.fixN=0; T.fixGame=null;
   taskFixShow();
 };
 function taskFixShow(){
   if(!T.fixQ.length){ taskFinish(); return; }
   const q=T.fixQ[0];
-  taskAsk(q,{step:3,done:T.fixTotal-T.fixQ.length,total:T.fixTotal,last:false,note:'這個字等一下會再出現一次。',
+  T.fixN=(T.fixN||0)+1; T.fixGame=taskGameFor(q,T.key+'|fix|'+T.fixN+'|'+q.w.id,T.fixGame);
+  taskAsk(q,{step:3,done:T.fixTotal-T.fixQ.length,total:T.fixTotal,last:false,note:'這個字等一下會再出現一次。',game:T.fixGame,hp:new Set(T.fixQ.map(x=>x.w.id)).size,
     onAnswer:ok=>{ T.fixQ.shift(); if(!ok){ T.fixMiss++; T.fixQ.push(q); } }, next:taskFixShow});
 }
 
@@ -2554,8 +2648,10 @@ function taskResult(r){
   if(!od&&next){ go=()=>taskGo('daily',next.cid); primary=`<button type="button" class="tk-btn" data-task-go>接著做 ${esc(next.label)} 的任務</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
   else if(mine&&mine.overdue>0){ const cid=T.cid; go=()=>taskGo('overdue',cid); primary=`<button type="button" class="tk-btn" data-task-go>接著補複習（${Math.min(mine.overdue,mine.cap)} 個字）</button>`; secondary='<button type="button" class="tk-btn text" onclick="taskHome()">今天先到這裡</button>'; }
   else primary='<button type="button" class="tk-btn" onclick="taskHome()">回到今日</button>';
-  taskRender(`<div class="tk-done">${IC.okBig}</div>
+  const stars=allStars(T.ans,r.total), got=stars.reduce((a,b)=>a+b,0), perfect=r.total>0&&r.okN===r.total;
+  taskRender(`<div class="tk-done gm-trophy" aria-hidden="true">🏆</div>
     <h1 class="tk-h1" style="margin-top:18px;text-align:center">${od?'這批複習補完了':'今天的任務完成了'}</h1>
+    ${r.total?`<div class="gm-result-stars">${starsHtml(Math.round(got/stars.length))}<span>${perfect?'完美通關！':'通關！'}・共 ${got} / ${stars.length*3} 顆星</span></div>`:''}
     <div class="tk-p" style="text-align:center;margin-top:6px">${od?'已經照你的作答重新排好複習時間':st>1?'連續第 '+st+' 天':'明天再來，就開始累積連續天數'}</div>
     <div class="trio" style="margin-top:24px;margin-bottom:0;text-align:center">
       <div><div class="k">第一次就答對</div><div class="v num">${r.okN}<small> / ${r.total}</small></div></div>
@@ -2570,6 +2666,7 @@ function taskResult(r){
     ${T.removable.length?`<div class="panel" style="margin-top:12px;margin-bottom:0;display:flex;align-items:center;gap:12px"><div style="flex:1;font-size:13px;line-height:1.5">複習本裡有 ${T.removable.length} 個字這次答對了：${T.removable.map(w=>esc(w.en)).join('、')}</div><button type="button" class="btn btn-sm" id="tk-nb-rm" onclick="taskNbRemove()">移出複習本</button></div>`:''}
     <div class="tk-foot">${primary}${secondary}</div>`);
   const gb=taskBox().querySelector('[data-task-go]'); if(gb) gb.onclick=go;
+  sfx.play('win'); confetti(taskBox(),perfect?60:36);
 }
 window.taskNbRemove=async function(){
   if(!T?.removable?.length) return;
