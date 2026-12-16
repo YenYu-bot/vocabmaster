@@ -1284,6 +1284,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       assert.ok(r.over<=0&&r.page<=0,name+' 超出畫面寬度 '+JSON.stringify(r));
       assert.deepEqual(r.small,[],name+' 有太小的按鈕');
       await captureUI('quest-'+name);
+      console.log('QUESTSHOT '+name+' '+(await page.screenshot({type:'jpeg',quality:55})).toString('base64'));
     };
     const okNext=async()=>{
       await page.waitForFunction(()=>document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了'));
@@ -1349,6 +1350,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await tk('.gm-q').waitFor();
     assert.equal(await game(),'balloon');
     await fits('balloon-360');
+    console.log('QUESTDBG '+JSON.stringify(await page.evaluate(async()=>{
+      const b=[...document.querySelectorAll('#s-task .gm-balloon')].find(x=>x.textContent.includes('機器人'));
+      const r1=b.getBoundingClientRect(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); const r2=b.getBoundingClientRect();
+      const chain=[];for(let e=b;e;e=e.parentElement){const cs=getComputedStyle(e);if(cs.animationName!=='none'||cs.transform!=='none'||cs.transitionDuration!=='0s')chain.push(e.className+'|'+cs.animationName+'|'+cs.transform+'|'+cs.transitionProperty+' '+cs.transitionDuration);}
+      return {dis:b.disabled,r1:[r1.x,r1.y,r1.width,r1.height],r2:[r2.x,r2.y,r2.width,r2.height],chain,st:document.getElementById('s-task').scrollTop,rm:matchMedia('(prefers-reduced-motion: reduce)').matches};
+    })));
     await tk('.gm-balloon span:text-is("機器人")').click();
     await tk('.gm-clear').waitFor();
     assert.equal(await tk('.gm-clear .tk-h1').textContent(),'第 1 關過關！');
