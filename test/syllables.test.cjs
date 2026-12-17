@@ -69,3 +69,14 @@ test('音節積木題：只出給 2–6 拍的單字，打亂後一定和原本�
   assert.ok(all.length >= 100, `Smart English 可出積木題的字：${all.length}`);
   for (const w of all) assert.equal(m.blockSyllables(w).join(''), w);
 });
+
+test('Smart English 以外的常見字：短母音、-tional/-cially、-y', async () => {
+  const m = await mod;
+  const cases = {
+    banana: 'ba-nan-a', cabin: 'cab-in', planet: 'plan-et', dragon: 'drag-on', Saturday: 'Sat-ur-day',
+    technology: 'tech-nol-o-gy', international: 'in-ter-na-tion-al', especially: 'es-pe-cial-ly', officially: 'of-fi-cial-ly',
+    rainy: 'rain-y', sleepy: 'sleep-y', party: 'par-ty', early: 'ear-ly', grasshopper: 'grass-hop-per',
+    dumpling: 'dump-ling', cereal: 'ce-re-al', already: 'al-read-y', dictionary: 'dic-tion-ar-y', computer: 'com-put-er',
+  };
+  for (const [w, want] of Object.entries(cases)) assert.equal(show(m, w), want, w);
+});
