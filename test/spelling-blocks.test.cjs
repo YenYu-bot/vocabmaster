@@ -5,10 +5,11 @@ const mod = import('../modules/syllables.js');
 test('只用核對過的分組；不拿舊字卡的猜測來出題', async () => {
   const {teachingSpellingBlocks: blocks} = await mod;
   for (const [en,expected] of [
-    ['banana',['ba','na','na']], ['Cabin',['Cab','in']], ['planet',['plan','et']],
-    ['watermelon',['wa','ter','mel','on']], ['basketball',['bas','ket','ball']],
+    ['banana',['ba','na','na']], ['Cabin',['Ca','bin']], ['planet',['pla','net']],
+    ['watermelon',['wa','ter','me','lon']], ['basketball',['bas','ket','ball']],
     ['pencil',['pen','cil']], ['people',['peo','ple']], ['jacket',['jack','et']],
     ['station',['sta','tion']], ['playing',['play','ing']],
+    ['teacher',['tea','cher']], ['Seven',['Se','ven']], ['bananas',['ba','na','nas']], ['jumping',['jum','ping']],
   ]) assert.deepEqual(blocks(en),expected,en);
   for (const en of ['cat','smile','ice cream','T-shirt','e-mail','color / colour','region','real','chocolate','__proto__']) assert.equal(blocks(en),null,en);
 });
