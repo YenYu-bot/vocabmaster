@@ -1605,12 +1605,11 @@ window.loadStudy=function(){
   dailyMode=false; SW=AW.filter(w=>w.cid===document.getElementById('study-course').value);
   SI=0; showSC();
 };
-async function showSC(){
+function showSC(){
   const w=SW[SI];
   const enEl=document.getElementById('study-en');
-  const imgEl=document.getElementById('study-img');
   const flip=document.getElementById('study-flip');
-  if(!enEl || !imgEl || !flip) return;
+  if(!enEl || !flip) return;
   const sid=CU?.id;
   setStudyCardSide(false);
   document.getElementById('study-prev').disabled=SI<=0;
@@ -1626,14 +1625,11 @@ async function showSC(){
   nbBtn.textContent=inNb?'移出複習本':'加入複習本';
   nbBtn.setAttribute('aria-pressed',String(inNb));
   for(const el of [flip,nbBtn,document.getElementById('speak-btn'),document.getElementById('auto-speak-toggle')]) el.disabled=!w;
-  imgEl.hidden=true; imgEl.removeAttribute('src');
   if(!w){enEl.textContent=AC.length?'這個課程還沒有單字':'還沒有可練習的課程'; return;}
   renderSyllableWord(w.en,enEl,'28px');
-  const current=()=>CU?.id===sid && _stuTab==='study' && imgEl.isConnected && SW[SI]===w;
+  const current=()=>CU?.id===sid && _stuTab==='study' && enEl.isConnected && SW[SI]===w;
   if(document.getElementById('auto-speak-toggle').checked)
     setTimeout(()=>{if(current() && document.getElementById('auto-speak-toggle')?.checked) window.speakWord(w.en);},300);
-  const url=await fetchWordImage(w.en);
-  if(current() && url){imgEl.onerror=()=>{imgEl.hidden=true;};imgEl.src=url;imgEl.hidden=false;}
 }
 function setStudyCardSide(back){
   document.getElementById('study-front').hidden=back;
@@ -3402,17 +3398,6 @@ function renderBadges(){
     ${all.filter(a=>!a.long).map(row).join('')}
     <h3 class="bdg-h">長期成就</h3><p class="text-muted" style="font-size:12px;margin:0 0 4px">要花好幾個月慢慢累積的目標。</p>
     ${all.filter(a=>a.long).map(row).join('')}`;
-}
-
-// ── image ─────────────────────────────────────────────────────
-const imgCache={};
-async function fetchWordImage(word){
-  const key=word.toLowerCase().split(' ')[0];
-  if(imgCache[key]!==undefined)return imgCache[key];
-  try{
-    const r=await fetch('https://api.unsplash.com/search/photos?query='+encodeURIComponent(key)+'&per_page=1&orientation=landscape&client_id=QPyCknJ_Ep1CbPzqxYIz7Z6pLITJfD4RsZIgL_2GDA0');
-    const d=await r.json();const url=d.results?.[0]?.urls?.small||'';imgCache[key]=url;return url;
-  }catch{imgCache[key]='';return '';}
 }
 
 // ── ADMIN ─────────────────────────────────────────────────────
