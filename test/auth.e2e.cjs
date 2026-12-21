@@ -963,9 +963,31 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.match(await page.textContent('#study-progress'),/^1 \/ 12$/);
     await page.getByRole('button',{name:'顯示中文'}).click();
     assert.match(await page.locator('#study-zh').innerText(),/^字\d+$/);
-    assert.equal(await page.locator('#flip-card img').count(),0);
+    await page.evaluate(()=>{
+      window.__studySpeech=[];
+      window.__studySpeakOriginal=window.speakWord;
+      window.speakWord=word=>window.__studySpeech.push(word);
+    });
+    try{
+      await page.getByRole('button',{name:'回到英文'}).click();
+      const firstWord=await page.textContent('#study-en');
+      await page.getByRole('button',{name:'播放單字'}).click();
+      assert.deepStrictEqual(await page.evaluate(()=>window.__studySpeech),[firstWord]);
+      await page.locator('#auto-speak-toggle').check();
+      await page.getByRole('button',{name:'下一張'}).click();
+      const nextWord=await page.textContent('#study-en');
+      await page.waitForFunction(word=>window.__studySpeech.length===2&&window.__studySpeech[1]===word,nextWord);
+    }finally{
+      await page.locator('#auto-speak-toggle').uncheck();
+      await page.evaluate(()=>{
+        window.speakWord=window.__studySpeakOriginal;
+        delete window.__studySpeakOriginal;
+        delete window.__studySpeech;
+      });
+      page.off('request',onRequest);
+    }
     assert.deepStrictEqual(stockRequests,[]);
-    page.off('request',onRequest);
+    assert.equal(await page.locator('#flip-card img').count(),0);
     assert.deepStrictEqual((await S()).vm_users.bhcs00001,before);
     await page.click('#stu-sub button');
   });

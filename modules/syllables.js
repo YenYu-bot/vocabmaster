@@ -183,14 +183,14 @@ const EX = {
   'cookie':'cook-ie','cookies':'cook-ies','sweater':'sweat-er','angel':'an-gel','oranges':'or-ang-es',
   'erasers':'e-ras-ers','eraser':'e-ras-er','pineapple':'pine-ap-ple','dangerous':'dan-ger-ous',
   'naked':'na-ked','wicked':'wick-ed','crooked':'crook-ed','beloved':'be-lov-ed','sacred':'sa-cred',
-  'onion':'on-ion','lion':'li-on','giant':'gi-ant','science':'sci-ence','scientist':'sci-en-tist',
+  'onion':'on-ion','very':'ver-y','lion':'li-on','giant':'gi-ant','science':'sci-ence','scientist':'sci-en-tist',
   'elephant':'el-e-phant','telephone':'tel-e-phone','television':'tel-e-vi-sion','celebrate':'cel-e-brate',
   'police':'po-lice','office':'of-fice','notice':'no-tice','justice':'jus-tice','practice':'prac-tice',
   'cartoon':'car-toon','cartoons':'car-toons','balloon':'bal-loon','tomorrow':'to-mor-row','tonight':'to-night',
   'english':'eng-lish','noodle':'noo-dle','noodles':'noo-dles','hamburger':'ham-bur-ger',
   'astronaut':'as-tro-naut','dinosaur':'di-no-saur','spaghetti':'spa-ghet-ti','vacuum':'vac-u-um',
   'barbecue':'bar-be-cue','igloo':'ig-loo','volcano':'vol-ca-no','potato':'po-ta-to','tomato':'to-ma-to',
-  'banana':'ba-nan-a','bananas':'ba-nan-as','hello':'hel-lo','fever':'fe-ver','nineteen':'nine-teen','ninety':'nine-ty','fourteen':'four-teen','fifteen':'fif-teen','sixteen':'six-teen','thirteen':'thir-teen','eighteen':'eigh-teen','eighty':'eigh-ty','zero':'ze-ro','hero':'he-ro',
+  'banana':'ba-nan-a','bananas':'ba-nan-as','hello':'hel-lo','party':'par-ty','early':'ear-ly','calendar':'cal-en-dar','dictionary':'dic-tion-ar-y','forest':'for-est','desert':'des-ert','holiday':'hol-i-day','festival':'fes-ti-val','minute':'min-ute','second':'sec-ond','honest':'hon-est','medicine':'med-i-cine','present':'pres-ent','product':'prod-uct','promise':'prom-ise','proper':'prop-er','especially':'es-pe-cial-ly','fever':'fe-ver','cabin':'cab-in','robin':'rob-in','wagon':'wag-on','dragon':'drag-on','planet':'plan-et','salad':'sal-ad','saturday':'sat-ur-day','january':'jan-u-ar-y','february':'feb-ru-ar-y','probably':'prob-a-bly','technology':'tech-nol-o-gy','necessary':'nec-es-sar-y','imagine':'i-mag-ine','responsibility':'re-spon-si-bil-i-ty','already':'al-read-y','evening':'eve-ning','cereal':'ce-re-al','computer':'com-put-er','grasshopper':'grass-hop-per','dumpling':'dump-ling','dumplings':'dump-lings','ability':'a-bil-i-ty','possibility':'pos-si-bil-i-ty','biology':'bi-ol-o-gy','geography':'ge-og-ra-phy','photography':'pho-tog-ra-phy','family':'fam-i-ly','animal':'an-i-mal','animals':'an-i-mals','several':'sev-er-al','finally':'fi-nal-ly','easily':'eas-i-ly','continue':'con-tin-ue','history':'his-to-ry','memory':'mem-o-ry','company':'com-pa-ny','energy':'en-er-gy','enemy':'en-e-my','nineteen':'nine-teen','ninety':'nine-ty','fourteen':'four-teen','fifteen':'fif-teen','sixteen':'six-teen','thirteen':'thir-teen','eighteen':'eigh-teen','eighty':'eigh-ty','zero':'ze-ro','hero':'he-ro',
 };
 
 // 常用的短字：複合字只在「左右兩半都是常用字」時才切（home-work、sea-shells、fire-works）。
@@ -265,6 +265,13 @@ function core(w){
   if(!w) return [];
   if(EX[w]) return EX[w].split('-');
   // 固定成一拍的字尾
+  for(const [suf, tail] of [['tional','al'],['sional','al'],['cially','ly'],['tially','ly'],['tionally','ally']]){
+    if(w.length > suf.length+1 && w.endsWith(suf)){
+      const stem = w.slice(0, -tail.length);   // ...tion / ...cial
+      const p = core(stem);
+      return tail === 'ally' ? [...p, 'al', 'ly'] : [...p, tail];
+    }
+  }
   for(const suf of ['tion','sion','cian','cial','tial','ture','sure','tious','cious','geous','geon','cient']){
     if(w.length > suf.length+1 && w.endsWith(suf)){
       const stem = w.slice(0, -suf.length);
@@ -331,6 +338,7 @@ function wordish(r){
 }
 
 // 一個字（只含英文字母）
+const ER_STEMS = ['build','teach','report','design','fight','farm','sing','paint','speak','read','help','work','mark','play','lead','own','print','rock','skat','driv','writ','ride','danc','bak'];
 function splitWord(w, depth=0){
   if(EX[w]) return EX[w].split('-');
   if(w.length <= 3) return [w];
@@ -391,6 +399,11 @@ function splitWord(w, depth=0){
     }
     const p = splitWord(w.slice(0,-1), depth+1); p[p.length-1] += 's'; return p;
   }
+  // -y：前面是常用字或母音組合結尾的字根（rain·y、cloud·y、sleep·y）
+  if(w.length > 4 && /[^aeiouy]y$/.test(w)){
+    const stem = w.slice(0,-1);
+    if(COMMON.has(stem) || /(ai|ea|ee|oa|oo|ou|ow|oi)[^aeiouy]+$/.test(stem)) return [...splitWord(stem, depth+1), 'y'];
+  }
   // 其他常見字尾
   for(const suf of ['ful','less','ness','ment','ly','er']){
     if(w.length > suf.length+2 && w.endsWith(suf)){
@@ -399,7 +412,7 @@ function splitWord(w, depth=0){
       const known = COMMON.has(stem) || COMMON.has(stem+'e') || EX[stem];
       const vce = /[aeiouy][^aeiouy]e$/.test(stem);
       const cluster = /[^aeiouy]{2}$/.test(stem) && !/(ll|ss|tt|nn|mm|pp|rr|ff|dd|gg|bb|zz|cc)$/.test(stem);
-      if(suf === 'er' && !(COMMON.has(stem) || ['build','teach','report','design','fight','farm','sing','paint','speak','read','help','work','mark','play','lead','own','print','rock','skat','driv','writ','ride','danc','bak'].includes(stem))) continue;
+      if(suf === 'er' && !(COMMON.has(stem) || ER_STEMS.includes(stem))) continue;
       if(suf === 'ly' && !(known || vce || cluster)) continue;
       if(['ful','less','ness','ment'].includes(suf) && !(known || vce || stem.length >= 3)) continue;
       const p = splitWord(stem, depth+1);
@@ -411,6 +424,50 @@ function splitWord(w, depth=0){
 }
 
 // 回傳逐段結果：[{w:'take', s:['take']}, {sep:' '}, …]，所有段落接起來＝原文
+// ── 唸音切法（12/17 起）：照韋氏字典發音標示的音節來切，例如 ba-na-na、ca-bin、se-ven、tea-cher。──
+// 先用下面的書面規則切好（字母組合、雙子音、-le 都已處理），再套一條規則：
+// 母音開頭的那一拍，向前一拍借一個子音（th、sh、ch、ph、wh 算一個）：ban-an-a → ba-na-na、jump-ing → jum-ping。
+// 不借的情況：
+// 1. ck、tch、ng、x、gh 不會出現在音節開頭，留在前面：jack-et、kitch-en、sing-er、tax-i。
+// 2. -tion、-sion 不拆：na-tion-al。
+// 3. 第一拍結尾的 r 跟著前面的母音（字典這樣標）：ver-y、for-est、or-ange。
+// 4. 字首 un-、dis-、mis- 和複合字（tooth-ache、check-out）不拆。
+// 規則切不準的字放 SPOKEN_EX。
+const SPOKEN_EX = {
+  'onion':'on-ion','very':'ver-y','february':'fe-bru-a-ry','every':'ev-ery','wednesday':'wednes-day','camera':'ca-me-ra','library':'li-brar-y','america':'a-mer-i-ca',
+  'american':'a-mer-i-can','evening':'eve-ning','family':'fa-mi-ly','several':'se-ve-ral','chocolate':'cho-co-late',
+  'vegetable':'ve-ge-ta-ble','favorite':'fa-vo-rite','teenager':'teen-a-ger','koala':'ko-a-la','parent':'par-ent',
+};
+const NO_ONSET = ['tch','ck','ng','x','gh','gn'];
+const PREFIXES = ['un','dis','mis','non'];
+function spokenUnit(l){
+  if(NO_ONSET.some(u => l.endsWith(u)) || /(tion|sion|cian|tian)$/.test(l)) return null;
+  for(const d of ['th','sh','ch','ph','wh']) if(l.endsWith(d)) return /[aeiouy]/.test(l.slice(0, -2)) ? d : null;
+  const c = l.slice(-1);
+  if(!c || /[aeiouywh]/.test(c)) return null;
+  return /[aeiouy]/.test(l.slice(0, -1)) ? c : null;
+}
+function toSpoken(parts){
+  const out = [...parts];
+  for(let i = 0; i < out.length - 1; i++){
+    const l = out[i], r = out[i+1];
+    if(!/^[aeiou]/.test(r) && r !== 'y' && !/^y[^aeiou]/.test(r)) continue;   // 下一拍是母音開頭才借
+    const unit = spokenUnit(l);
+    if(!unit) continue;
+    if(unit === 'r' && i === 0) continue;                                          // ver-y、for-est
+    const head = out.slice(0, i+1).join(''), rest = out.slice(i+1).join('');
+    if(PREFIXES.includes(head) || VOWEL_RIGHT.has(rest)) continue;                // un-a-ble、tooth-ache
+    out[i] = l.slice(0, -unit.length); out[i+1] = unit + r;
+  }
+  return out;
+}
+function spokenSplit(w){
+  if(SPOKEN_EX[w]) return SPOKEN_EX[w].split('-');
+  const m = w.match(/^(.+?)(es|s)$/);   // 複數跟著單數的切法
+  if(m && SPOKEN_EX[m[1]]){ const p = SPOKEN_EX[m[1]].split('-'); p[p.length-1] += m[2]; return p; }
+  return toSpoken(splitWord(w));
+}
+
 export function syllableSegments(text){
   const src = String(text ?? '');
   const out = [];
@@ -420,7 +477,7 @@ export function syllableSegments(text){
     if(m.index > pos) out.push({ sep: src.slice(pos, m.index) });
     const word = m[0];
     let parts;
-    try { parts = splitWord(word.toLowerCase()); } catch { parts = [word.toLowerCase()]; }
+    try { parts = spokenSplit(word.toLowerCase()); } catch { parts = [word.toLowerCase()]; }
     if(parts.join('') !== word.toLowerCase()) parts = [word.toLowerCase()];
     // 還原大小寫
     let p = 0;
@@ -469,23 +526,26 @@ export function shuffleBlocks(parts, rand = Math.random){
   return [...parts.slice(1), parts[0]];
 }
 
-// 出題只使用這批已核對的教學分組。舊字卡的自動上色不等於核定，不拿來判定出題。
-const TEACHING_BLOCKS = new Map([
-  ['banana','ba-na-na'], ['cabin','cab-in'], ['planet','plan-et'],
-  ['watermelon','wa-ter-mel-on'], ['basketball','bas-ket-ball'], ['supermarket','su-per-mar-ket'],
-  ['rabbit','rab-bit'], ['pencil','pen-cil'], ['winter','win-ter'], ['doctor','doc-tor'],
-  ['basket','bas-ket'], ['sister','sis-ter'], ['letter','let-ter'],
-  ['table','ta-ble'], ['apple','ap-ple'], ['people','peo-ple'], ['little','lit-tle'], ['bottle','bot-tle'],
-  ['pocket','pock-et'], ['jacket','jack-et'], ['baby','ba-by'], ['melon','mel-on'],
-  ['playing','play-ing'], ['teacher','teach-er'], ['careful','care-ful'], ['quickly','quick-ly'],
-  ['station','sta-tion'], ['hamburger','ham-bur-ger'], ['tomato','to-ma-to'], ['yellow','yel-low'],
-  ['robot','ro-bot'],
-]);
+// 出題只使用這批已核對過切法的字（Smart English 課本的多音節字，和最早人工核對的例字）。
+// 切法一律用上面的唸音切法，字卡上色、背誦卡和積木題都是同一種切法。舊字卡的自動上色不等於核定，不拿來判定出題。
+const CHECKED_BLOCK_WORDS = new Set(`
+apple apples architect artist astronaut baby balloon banana bananas baseball basket basketball behind
+bookstore bottle brother builder cabin camera careful chicken circle circles cloudy crayon crayons dangerous
+dirty doctor dolphins earache eighteen eighty eleven english erasers fever fifteen fifty firefighter foggy
+forty fourteen friendly glasses grandma grandpa hamburger hamster happy headache hospital hungry jacket
+jumping lemonade letter library lion little markers melon melons mittens music musician nineteen ninety
+noodles notebooks orange oranges paintbrush panda parrot pasta pencil pencils people pillow pilot pizza planet
+playing pocket purple quickly rabbit rainy rectangle rectangles reporter restaurant robot ruler running salad
+sandals sandbox sandwich science scientist scissors seesaw seven seventeen seventy sister sixteen sixty
+skateboard skiing snowboard snowy soccer soda spaghetti station stomachache student sunny supermarket sweater
+swimming table teacher thirteen thirty tomato toothache triangle triangles turtles twenty umbrella walking
+wallet water watermelon watermelons windy winter yellow
+`.trim().split(/\s+/));
 
 export function teachingSpellingBlocks(value){
   const word = String(value ?? '');
   const lower = word.toLowerCase();
-  const cuts = TEACHING_BLOCKS.get(lower)?.split('-');
+  const cuts = CHECKED_BLOCK_WORDS.has(lower) ? spokenSplit(lower) : null;
   if(!cuts || cuts.length < 2 || cuts.length > 6 || cuts.some(c=>!c) || cuts.join('') !== lower) return null;
   // 若所有排序都長得一樣，不能用來出積木題。
   if(cuts.every((c,i)=>c === cuts[0] || c+cuts[0] === cuts[0]+c)) return null;
