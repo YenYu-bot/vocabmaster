@@ -49,6 +49,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
       stores: { '[DEFAULT]': { vm_classes: structuredClone(legacy.classes), vm_class_settings: structuredClone(legacy.class_settings), vm_bundles: { _index: { c: 5, w: { c1: 5 } }, courses: { ver: 5, items: structuredClone(legacy.courses) }, w_c1: { cid: 'c1', ver: 5, words: structuredClone(legacy.words) } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } } } };
   });
+  const {masked:coverageTokens,gap:gapTokens,rulers:coverageRulers}=require('./fixtures/pdf-coverage.cjs');
   let mammothRequests = 0;   // docx 解析器只在主管匯入文法時載入
   await page.route('**/*', route => {
     const u = route.request().url();
@@ -59,7 +60,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
     if (u.startsWith('https://vm.test/modules/word-games.js?v=')) return js('../modules/word-games.js');
     if (u.startsWith('https://vm.test/modules/vocab-file-readers.js') && !process.env.VM_PRIVATE_IMPORT_FILES) return route.fulfill({
-      contentType:'application/javascript',body:`export async function readVocabularyFile(file) {
+      contentType:'application/javascript',body:`import {pdfGroup} from './vocab-import.js?v=1';
+      export async function readVocabularyFile(file) {
+        if(file.name==='coverage.pdf')return [
+          pdfGroup(${JSON.stringify(coverageTokens)},2,${JSON.stringify(coverageRulers)}),
+          pdfGroup(${JSON.stringify(gapTokens)},3,${JSON.stringify(coverageRulers)})
+        ];
         if(file.name==='no-answers.doc')return [{title:'合成學用版',rows:[{zh:'測試',en:'',source:'第 1 題'}]}];
         if(file.name==='follow-up.pdf')return [
           {title:'第一段',rows:[{en:'meadow',zh:'草地',source:'第 1 題'}]},
@@ -136,6 +142,51 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.getByLabel('密碼',{exact:true}).press('Enter');
     await page.getByRole('status').filter({hasText:'帳號或密碼錯誤'}).first().waitFor();
     await page.setViewportSize({width:420,height:900});
+  });
+  const testPdfCoverage = ()=> step('PDF 匯入：依原題號核對，不因多抓一列、拆分或手動補字而消失',async()=>{
+    await login('admin','adminpw');await waitScreen('s-admin');
+    await go('import');
+    const before=structuredClone((await S()).vm_bundles);
+    const file=page.locator('#vm-file-input');
+    const unpaired=page.locator('[data-pdf-unpaired]');
+    const gap=page.locator('[data-pdf-numbering-gap]');
+    const lesson=page.locator('#vm-file-lesson');
+    const list=page.locator('#vm-file-rows');
+    const verifyUnpaired=async()=>{
+      assert.match(await unpaired.innerText(),/原檔第 2 頁/);
+      assert.deepEqual(await unpaired.locator('li').allTextContents(),['第 2 欄 · 第 3 題']);
+    };
+    await page.setViewportSize({width:390,height:844});
+    await file.setInputFiles({name:'coverage.pdf',mimeType:'application/pdf',buffer:Buffer.from('synthetic')});
+    await unpaired.waitFor();
+    assert.equal(await list.locator('fieldset').count(),3);
+    await verifyUnpaired();
+    assert.equal(await gap.count(),0);
+    await checkViewport();
+    await page.locator('#vm-file-add-word').click();
+    const manual=list.locator('[data-manual-row]');
+    assert.equal(await list.locator('fieldset').count(),4);
+    await verifyUnpaired();
+    await manual.getByLabel('英文').fill('backpack');
+    await manual.getByLabel('中文').fill('背包');
+    await verifyUnpaired();
+    await list.getByRole('button',{name:'拆成 2 筆（例如單數、複數）',exact:true}).click();
+    assert.equal(await list.locator('fieldset').count(),5);
+    await verifyUnpaired();
+    await manual.getByRole('button',{name:'移除此筆預覽'}).click();
+    assert.equal(await list.locator('fieldset').count(),4);
+    await page.getByRole('button',{name:/只看待核對/}).click();
+    await verifyUnpaired();
+    await lesson.selectOption('1');
+    assert.equal(await unpaired.count(),0);
+    assert.match(await gap.innerText(),/可能是原檔的編號方式/);
+    await lesson.selectOption('0');
+    await verifyUnpaired();
+    await page.setViewportSize({width:1280,height:844});
+    await checkViewport();
+    assert.deepEqual((await S()).vm_bundles,before,'核對和補列預覽都不寫入教材');
+    assert.ok(await page.locator('#vm-file-commit').isDisabled());
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
   });
   const testVocabularyFile = ()=> step('教材檔匯入：先預覽不寫入、待核對不送、重複略過', async()=>{
     await page.evaluate(()=>{
@@ -2957,6 +3008,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.equal(require('../tools/stamp.cjs').stamp(html), html, '改過 app.js 或 styles.css 之後要執行 node tools/stamp.cjs');
   });
+  if(!process.env.VM_PRIVATE_IMPORT_FILES)await testPdfCoverage();
   await testVocabularyFile();
   await browser.close();
   if (problems.length) { console.log('PROBLEMS:\n' + problems.join('\n')); process.exit(1); }

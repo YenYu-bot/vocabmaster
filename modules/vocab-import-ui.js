@@ -1,5 +1,5 @@
-import {quality,planRows,conflictNotes,splitRow,variantAnswer,tidy} from './vocab-import.js?v=8f8c4c85fd';
-import {readVocabularyFile} from './vocab-file-readers.js?v=2ce22ae7b2';
+import {quality,planRows,conflictNotes,splitRow,variantAnswer,tidy} from './vocab-import.js?v=81dec7316b';
+import {readVocabularyFile} from './vocab-file-readers.js?v=048893593b';
 
 const MAX_PREVIEW_ROWS=300;
 
@@ -98,7 +98,20 @@ export function bindVocabularyImport(panel, getExisting, save){
     course.value=active?.cid||'';
     if(!active){updateFilter();return update();}
     if(active.unreadable)add(list,'p','這一頁沒有抓到中英文配對；掃描版或非支援表格不會自動猜答案。');
-    if(active.expected>active.rows.length)add(list,'p','有題號未抓到，請回原檔核對這一頁。');
+    const coverage=active.pdfCoverage;
+    if(coverage?.unpaired.length){
+      const notice=add(list,'div','');
+      notice.dataset.pdfUnpaired='';
+      add(notice,'p','原檔第 '+coverage.page+' 頁：偵測到 '+coverage.unpaired.length+' 個題號，未自動配對出完整單字。請對照原檔；手動補入不會改變這份辨識結果。');
+      const markers=add(notice,'ul','');
+      for(const {number,column,occurrence} of coverage.unpaired){
+        add(markers,'li','第 '+column+' 欄 · 第 '+number+' 題'+(occurrence?'（本欄第 '+occurrence+' 個同號）':''));
+      }
+    }
+    if(coverage?.numberingGap){
+      const gap=add(list,'p','偵測到的題號不連續，可能是原檔的編號方式，請對照原檔確認。');
+      gap.dataset.pdfNumberingGap='';
+    }
     if(active.rows.length&&active.rows.every(r=>!r.en))add(list,'p','本段沒有英文答案。若是學用版，請改傳含英文答案的教用版。');
     for(const [i,row] of active.rows.entries()){
       const el=add(list,'fieldset','');

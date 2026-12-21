@@ -1,5 +1,5 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=29514b8ed1';
-import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=8f8c4c85fd';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5475494ca8';
+import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=81dec7316b';
 import {syllableSegments,hasMultiSyllable,syllableText,teachingSpellingBlocks,planBlockPractice,shuffleBlocks} from './modules/syllables.js?v=e2886d17d6';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
 import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStars,comboOf,letterTiles,sfx,bindMute,hudHtml,bossHtml,mapHtml,gamesLegend,questionHtml,mountBuilder,burst,confetti,starsHtml} from './modules/word-games.js?v=1974cadc02';

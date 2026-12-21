@@ -63,3 +63,31 @@ test('slash answers wait for the teacher to choose split or accept both spelling
   assert.deepEqual(planRows([{en:'color / colour',zh:'顏色',multi:'variants'},{en:'woman / women',zh:'女人'}],[]),
     {added:[{en:'color / colour',zh:'顏色'}],duplicates:0,conflicts:0,invalid:1});
 });
+
+test('PDF coverage identifies the unmatched source marker even when an unnumbered row balances the total',async()=>{
+  const {pdfGroup}=await f;
+  const {rows,masked,rulers}=require('./fixtures/pdf-coverage.cjs');
+  const first=pdfGroup(rows,2,rulers), balanced=pdfGroup(masked,2,rulers);
+  assert.deepEqual(first.rows.map(r=>r.en),['pond','woman / women']);
+  assert.deepEqual(balanced.rows.map(r=>r.en),['pond','woman / women','map']);
+  const expected={page:2,unpaired:[{number:'3',column:2,occurrence:null}],numberingGap:false};
+  assert.deepEqual(first.pdfCoverage,expected);
+  assert.deepEqual(balanced.pdfCoverage,expected);
+});
+
+test('PDF coverage tracks repeated markers by position and does not label a numbering jump as a known omission',async()=>{
+  const {pdfGroup}=await f;
+  const {row,rulers,gap}=require('./fixtures/pdf-coverage.cjs');
+  const duplicate=[
+    ...row(20,620,'1.','池塘','pond'),
+    ...row(20,590,'1.','女人',''),
+    ...row(300,500,'1.','背包','backpack')
+  ];
+  const {pdfCoverage}=pdfGroup(duplicate,2,rulers);
+  assert.deepEqual(pdfCoverage.unpaired,[
+    {number:'1',column:1,occurrence:2},{number:'1',column:2,occurrence:null}
+  ]);
+  assert.equal(pdfCoverage.numberingGap,false);
+  assert.deepEqual(pdfGroup(gap,3,rulers).pdfCoverage,{page:3,unpaired:[],numberingGap:true});
+  assert.deepEqual(pdfGroup([],4).pdfCoverage,{page:4,unpaired:[],numberingGap:false});
+});
