@@ -84,12 +84,16 @@ function pdfGroup(items, page, rulers=[]){
     const c=cols.find(c=>m.x-c[0].x<14);
     if(c)c.push(m);else cols.push([m]);
   }
+  // Keep source markers separate from the editable preview, including single-marker columns.
+  const markerNumber=m=>m.s.match(/^\d+/)[0];
+  for(const col of cols)col.sort((a,b)=>b.y-a.y);
+  const paired=new Set();
   const reliable=cols.filter(c=>c.length>=2);
   const headerY = marks.length ? Math.max(...marks.map(m=>m.y))+22 : Infinity;
   const title=(label(lineText(tokens.filter(t=>t.y>headerY)))||'未辨識課次')+' · 第 '+page+' 頁';
   const rows=[];
   for(let c=0;c<reliable.length;c++){
-    const anchors=reliable[c].sort((a,b)=>b.y-a.y);
+    const anchors=reliable[c], column=cols.indexOf(anchors)+1;
     const starts=reliable.map(list=>Math.min(...list.map(m=>m.x)));
     const left=starts[c]-3,right=(starts[c+1]??Infinity)-3;
     const body=tokens.filter(t=>t.x>=left&&t.x<right&&t.y<headerY&&!section.test(t.s));
@@ -105,10 +109,11 @@ function pdfGroup(items, page, rulers=[]){
       const en=typical;
       const meaning=x.filter(t=>han.test(t.s)||t.x<edge).sort((a,b)=>Math.abs(a.y-b.y)>4?b.y-a.y:a.x-b.x)
         .map(t=>t.s.replace(inline,'')).join('');
-      const row=makeRow(meaning,lineText(en),'第 '+page+' 頁 · 第 '+(c+1)+' 欄'+(marker?' · '+marker.s:''));
+      const row=makeRow(meaning,lineText(en),'第 '+page+' 頁 · 第 '+column+' 欄'+(marker?' · '+marker.s:''));
       if(!verifiedGrid&&row.en)row.note='未辨識表格分隔線，請核對配對';
       if(/[嬍嬎嬏嬱]/.test(row.zh))row.note='PDF 字形疑似有誤，請比對原檔';
       rows.push(row);
+      if(marker&&row.en&&row.zh)paired.add(marker);
     };
     const guide = rulers.filter(r=>r.r>=left+75&&r.l<left+50&&r.y<headerY+30)
       .map(r=>Math.round(r.y*2)/2);
@@ -139,7 +144,22 @@ function pdfGroup(items, page, rulers=[]){
       }
     }
   }
-  return {title,rows,unreadable:!rows.length,expected:marks.length};
+  const unpaired=[];
+  let numberingGap=false;
+  for(const [column,col] of cols.entries()){
+    const totals=new Map(), seen=new Map();
+    for(const marker of col){
+      const n=markerNumber(marker);
+      totals.set(n,(totals.get(n)||0)+1);
+    }
+    for(const [i,marker] of col.entries()){
+      const number=markerNumber(marker), occurrence=(seen.get(number)||0)+1;
+      seen.set(number,occurrence);
+      if(i>0&&Number(number)-Number(markerNumber(col[i-1]))>1)numberingGap=true;
+      if(!paired.has(marker))unpaired.push({number,column:column+1,occurrence:totals.get(number)>1?occurrence:null});
+    }
+  }
+  return {title,rows,unreadable:!rows.length,pdfCoverage:{page,unpaired,numberingGap}};
 }
 // 斜線分開的英文答案，例如 woman / women、color / colour。
 const answerParts = en => tidy(en).split('/').map(tidy).filter(Boolean);
