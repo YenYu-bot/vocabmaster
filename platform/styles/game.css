@@ -1,0 +1,49 @@
+/* 統一遊戲畫面：藍底全螢幕、上方列、白色大卡片、下方按鈕。字卡、選擇題、打字、拼字積木。 */
+.game{position:fixed;inset:0;z-index:35;background:#2563c9;color:#fff;overflow:auto;padding:12px clamp(12px,2vw,24px) 120px}
+body.in-game{overflow:hidden}
+.g-top{display:flex;align-items:center;gap:12px}
+.g-back,.g-tools{background:#163f84;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-weight:800;cursor:pointer;min-height:44px}
+.g-title{font-size:1.2rem}.g-count{font-weight:800;font-size:1.1rem}
+.g-bar{height:8px;background:#1a4aa0;border-radius:999px;margin:10px 0;overflow:hidden}.g-bar>div{height:100%;background:var(--sun);border-radius:999px}
+.g-chip{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.92rem;margin-bottom:10px;flex-wrap:wrap}
+.g-chip .chip{background:#fff;margin:0}
+.g-card{background:#fff;color:var(--ink);border-radius:28px;max-width:1120px;margin:0 auto;padding:clamp(16px,3vw,32px);text-align:center;min-height:300px;box-shadow:0 6px 0 #1a4aa0}
+.g-card .qbox{box-shadow:none;border:0;padding:0;max-width:none}
+.g-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.g-note{flex-basis:100%;text-align:center;margin:0;font-size:.85rem;opacity:.85}
+.gpill{background:#fff;color:var(--ink);border:0;border-radius:999px;min-height:52px;padding:10px 28px;font-weight:800;font-size:1.05rem;cursor:pointer}
+.gpill.sun{background:var(--sun)}
+.gpill:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:760px){.g-title{font-size:1rem}.gpill{padding:10px 18px}.g-top{gap:8px}}
+.flash{display:grid;place-items:center;text-align:center;min-height:280px;user-select:none}
+.flash .en{font-size:clamp(2rem,9vw,3rem);font-weight:900;letter-spacing:.02em;overflow-wrap:anywhere}
+.flash .syl{color:var(--dim);font-size:1rem}
+.flash .zh{font-size:1.6rem;font-weight:700;margin-top:6px}
+.flash .ex{color:var(--dim);margin-top:4px}
+.qbox{text-align:center;max-width:860px;margin:0 auto}
+.qbox .prompt{font-size:clamp(1.8rem,7vw,2.4rem);font-weight:900;margin:6px 0;overflow-wrap:anywhere}
+.qbox .prompt.zh{font-size:1.8rem}
+.hint-line{font-size:1.3rem;letter-spacing:.1em;font-weight:700}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.opt{min-height:64px;border:3px solid var(--line);background:#fff;border-radius:18px;font-size:1.25rem;font-weight:800;cursor:pointer;padding:8px}
+.opt:hover:not(:disabled){border-color:var(--teal)}
+.opt.ok{background:var(--ok-l);border-color:var(--ok);color:var(--ok)}
+.opt.bad{background:var(--bad-l);border-color:var(--bad);color:var(--bad)}
+.opt:disabled{cursor:default}
+.feedback{min-height:1.7em;font-weight:800;margin-top:10px}
+.feedback.ok{color:var(--ok)}.feedback.bad{color:var(--bad)}
+.speak{background:var(--ink);color:#fff;border:0;border-radius:999px;min-height:48px;padding:8px 20px;font-weight:800;cursor:pointer}
+.speak.playing{background:var(--blue)}
+.audio-note{font-size:.85rem;color:var(--warn);background:var(--warn-l);border-radius:12px;padding:6px 10px;margin-top:8px;display:inline-block}
+.teacher-tip{font-size:.85rem;background:#fff1cc;border-radius:10px;padding:4px 10px;display:inline-block;margin-top:6px}
+.zh-line{font-size:1.4rem;font-weight:800;min-height:1.6em}
+.spell-in{display:block;width:min(100%,320px);margin:14px auto 0;font-family:inherit;font-weight:700;font-size:1.6rem;line-height:1.2;text-align:center;padding:12px 14px;border:3px solid var(--blue);border-radius:14px;background:#fff;color:var(--ink)}
+.spell-in:focus{outline:4px solid var(--sun);outline-offset:2px}
+.spell-in:disabled{background:#eef1f8;border-color:#9fb0d6}
+.spell-in.ok{border-color:var(--ok)}.spell-in.no{border-color:var(--bad)}
+.sb-answer{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:64px;margin:14px auto 8px;padding:10px;border:3px dashed #b9c6e4;border-radius:16px;max-width:520px;align-items:center}
+.sb-answer.correct{border-color:var(--ok);border-style:solid}.sb-answer.wrong{border-color:var(--bad);border-style:solid}
+.sb-pool{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;min-height:60px}
+.sb-chip{font:inherit;font-size:1.6rem;font-weight:800;padding:10px 20px;border-radius:14px;border:0;background:var(--sun);color:var(--ink);box-shadow:0 4px 0 #c99a00;cursor:pointer}
+.sb-chip:disabled{opacity:.5;cursor:not-allowed}
+.sb-empty{color:var(--dim)}

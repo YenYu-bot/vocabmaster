@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="data:,">
+<title>百宏英文學習平台（整合測試版・合成資料）</title>
+<link rel="stylesheet" href="./styles/base.css">
+<link rel="stylesheet" href="./styles/layout.css">
+<link rel="stylesheet" href="./styles/game.css">
+<script type="module" src="./main.mjs"></script>
+</head>
+<body>
+<header class="top">
+ <div class="wrap top-row">
+  <a class="brand" href="#home"><p class="title">百宏英文學習平台</p></a>
+  <span class="demo-flag">整合測試版<span class="long">・合成資料</span></span>
+  <span class="spacer"></span>
+  <nav class="tabs" aria-label="主要入口" id="topnav"></nav>
+  <a class="pillbtn who" id="who" href="#login" hidden aria-label="目前帳號，點一下切換"></a>
+  <button class="pillbtn" id="tools-btn" type="button" aria-expanded="false" aria-controls="tools-panel">工具</button>
+  <button class="pillbtn hide-m" id="help-btn" type="button">操作說明</button>
+ </div>
+ <div class="shelf" id="shelf" hidden><div class="wrap"><div class="spines" id="spines"></div></div></div>
+</header>
+<main class="wrap" id="view" tabindex="-1"><p class="dim">載入中…</p></main>
+<nav class="bottom" aria-label="主要入口" id="bottomnav"></nav>
+<div class="tools-panel" id="tools-panel" hidden></div>
+<footer class="wrap">整合測試版：資料全是自編合成資料，只存在這個瀏覽器，不連 Firebase、不寫入任何正式資料。單字發音用瀏覽器內建語音；字母音只用授權真人錄音（尚未啟用）。</footer>
+<noscript>這個頁面需要開啟 JavaScript。</noscript>
+</body>
+</html>

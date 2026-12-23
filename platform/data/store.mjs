@@ -1,0 +1,26 @@
+// 本機存檔的 key 都從這裡出，一律帶帳號 ID，換帳號不會讀到別人的東西。
+export const PREFIX = 'bhcsPlatform.v1';
+export const userDocKey = uid => `${PREFIX}.synthetic.user.${uid}`;
+export const writeLogKey = uid => `${PREFIX}.synthetic.writes.${uid}`;
+export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
+export const SESSION_KEY = `${PREFIX}.session`;
+export const CUE_KEY = `${PREFIX}.cue`;
+
+export function readJSON(storage, key, fallback = null) {
+  try { const v = storage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
+}
+export function writeJSON(storage, key, value) {
+  try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+}
+export function removeKey(storage, key) { try { storage.removeItem(key); } catch {} }
+
+export function keysWithPrefix(storage, prefix) {
+  const out = [];
+  try { for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(prefix)) out.push(k); } } catch {}
+  return out;
+}
+
+// 清掉這個帳號前幾天沒做完的任務暫存（照 VocabMaster taskSweep）
+export function sweepOldTasks(storage, uid, today) {
+  keysWithPrefix(storage, `${PREFIX}.task.${uid}.`).filter(k => !k.endsWith('.' + today)).forEach(k => removeKey(storage, k));
+}
