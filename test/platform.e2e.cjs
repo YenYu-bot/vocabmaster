@@ -286,7 +286,9 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await noSideScroll(); await shot('phonics-result');
       const p = await kv('bhcsPlatform.v1.synthetic.skills.demo-s1.demo-A');
       assert.deepEqual(p.lessons['9'].swap.first, { s1: false, s2: true, s3: true, s4: true });
-      await page.click('#menu'); await page.locator('#ph-lesson').waitFor();
+      // 站上的畫面下面原本就有這一堂的頁面（重新整理時先畫的），回這一堂會重新讀拼讀技能再畫一次：等新的畫面
+      await page.click('#menu'); await page.locator('#game[hidden]').waitFor({ state: 'attached' });
+      await page.waitForFunction(() => /1 \/ 4 項/.test(document.querySelector('#ph-skills')?.textContent || ''));
       assert.match(await text('#ph-skills'), /1 \/ 4 項/);
       assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
     });
