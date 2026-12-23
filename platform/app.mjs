@@ -1,7 +1,7 @@
 // 新平台學生端的組裝：資料層、聲音、題目號碼、遊戲外框、路由和各畫面。
 // 所有會變的狀態都在 createApp 裡面（不放在模組層），換帳號、換班或重新整理都從乾淨的狀態開始。
 import { todayStr } from '../modules/daily-task.js';
-import { createAdapter, visibleCourses } from './data/adapter.mjs';
+import { createAdapter, visibleCourses, lockedCourses } from './data/adapter.mjs';
 import { SESSION_KEY, readJSON, writeJSON, removeKey } from './data/store.mjs';
 import { parseHash } from './core/router.mjs';
 import { esc, toast } from './core/dom.mjs';
@@ -14,6 +14,8 @@ import { viewHome } from './views/home.mjs';
 import { viewToday } from './views/today.mjs';
 import { createTodayRunner } from './views/today-run.mjs';
 import { viewPlaceholder } from './views/placeholder.mjs';
+import { viewCourse } from './views/course.mjs';
+import { createCourseRunner } from './views/course-run.mjs';
 import { viewLogin } from './views/login.mjs';
 import { createTools, viewTeacher } from './views/tools.mjs';
 
@@ -31,6 +33,7 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   ctx.frame = createGameFrame({ doc, token, onTools: () => ctx.tools.open() });
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);
+  ctx.courseRun = createCourseRunner(ctx);
 
   // 帳號、班級、課程、單字、學習紀錄一次載入；畫面只讀 ctx.state。
   async function loadContext(uid, classId) {
@@ -40,10 +43,12 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     const classInfo = classes.find(c => c.id === classId) || classes[0];
     if (!classInfo) return false;
     // 畫面上只列這班的課程；正式版真正的班級隔離由 Firestore 規則保證，不靠這裡
-    const courses = visibleCourses(await adapter.getCourses(), classInfo.id);
+    const allCourses = await adapter.getCourses();
+    const courses = visibleCourses(allCourses, classInfo.id);
     const [settings, words, user] = await Promise.all([adapter.getClassSettings(classInfo.id), adapter.getWords(courses.map(c => c.id)), adapter.getUser(uid)]);
     const epoch = ctx.state.epoch + 1;
-    ctx.state = { epoch, account, classes, classInfo, settings, courses, words, user };
+    // 沒分派給這班的課本只留名字（灰色書背），不載入單字
+    ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user };
     ctx.state.todayPlan = plan();
     writeJSON(storage, SESSION_KEY, { uid, classId: classInfo.id });
     return true;
@@ -53,7 +58,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
 
   // 換人或換班：關掉遊戲、作廢舊題目、清掉記憶體裡的狀態，再重新載入
   function resetMemory() {
-    ctx.frame.close(); token.bump(); ctx.runner.reset(); audio.teacher = false;
+    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.courseRun.reset(); audio.teacher = false; audio.rate = 0.85;
+    ctx.courseUI = null;   // 課程練習的選取、設定也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
   }
   ctx.switchAccount = async uid => { resetMemory(); ready = loadContext(uid); await ready; ctx.go('#home', true); };
@@ -69,7 +75,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
       if (page === 'teacher') return viewTeacher(ctx);
       if (page === 'login' || !ctx.state.account) return await viewLogin(ctx);
       if (page === 'today') return viewToday(ctx);
-      if (['course', 'phonics', 'me'].includes(page)) return viewPlaceholder(ctx, page, rest);
+      if (page === 'course') return await viewCourse(ctx, rest);
+      if (['phonics', 'me'].includes(page)) return viewPlaceholder(ctx, page, rest);
       return viewHome(ctx);
     } catch (e) {
       ctx.shell.show(`<div class="card notice warn" id="app-error"><h1>畫面出了問題</h1><p>${esc(e && e.message)}</p><a class="btn" href="#home">回首頁</a></div>`, '');

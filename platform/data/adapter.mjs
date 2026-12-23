@@ -13,6 +13,11 @@
  * @property {string} name
  * @property {string[]} classIds  分派到哪些班
  * @property {number} [sortOrder]
+ * @property {{id:string,name:string,lesson?:number}[]} [units]  選填：這本的單元順序和名稱（lesson＝和自然拼讀第幾堂同一批字）
+ *
+ * 課程練習的對應方式：一門 VocabMaster 課程＝一本課本（一個書背）。單元、發音規則組是單字和課程上的選填欄位，
+ * 舊資料沒有這些欄位也能用：沒標單元的字放在「全部單字」，沒標規則的字放在「單字」組（features/course-select.mjs）。
+ * 同一個字只有一個 ID，今日任務、課程練習、之後的自然拼讀都用同一個 ID；英文、中文、音節都從這裡和 modules/syllables.js 來。
  *
  * @typedef {Object} Word         單字（vm_words）
  * @property {string} id
@@ -22,6 +27,8 @@
  * @property {string} pos
  * @property {string} [ex]        例句
  * @property {string} [phonetic]
+ * @property {string} [unit]      選填：課程 units 裡的單元 id
+ * @property {string} [rule]      選填：發音規則組，例如 "-at"、"兩拍"
  *
  * @typedef {Object} UserDoc      學生的學習紀錄（vm_users/{學號}）
  * @property {number} score                          正式積分
@@ -37,6 +44,22 @@
  * @property {string} name
  * @property {string[]} classes
  *
+ * @typedef {Object} ExamRecord   考試紀錄（一場一份；對應 bhcs-system 草稿規則 PR #4）
+ *   文件 ID＝`${studentId}_${16 碼英數}`，開考時產生；只能新增、不能修改，同一個 ID 第二次寫入一律拒絕。
+ * @property {string} studentId
+ * @property {string} classId
+ * @property {string} courseId
+ * @property {string} range       範圍文字（120 字以內）
+ * @property {number} total       1～50
+ * @property {number} correct     第一次作答答對的題數
+ * @property {string[]} wrongIds  答錯的單字 ID（不重複，最多 total−correct 個）
+ * @property {number} completedAt 資料層補的伺服器時間（正式版 serverTimestamp；合成資料用 Date.now()）
+ *   老師只能查自己班、學生只能查自己、主管查全部——這要由 Firestore 規則保證（另開 PR），不是畫面。
+ *
+ * @typedef {Object} PracticeLog  錯題紀錄和待訂正（每個帳號、每個班一份；正式版存哪裡另案決定，不放進 quiz_stats、notebook、sr）
+ * @property {{id:string,from:string,at:string,courseId:string}[]} mistakes  答錯就記，訂正後保留，最多 50 筆
+ * @property {Object<string,{n:number,from:string}>} pending                 還沒訂正的字；訂正答對就移出
+ *
  * @typedef {Object} DataAdapter
  * @property {string} kind                                          'synthetic' | 'vocabmaster'
  * @property {() => Promise<Account[]>} listAccounts
@@ -47,6 +70,13 @@
  * @property {(courseIds:string[]) => Promise<Word[]>} getWords
  * @property {(uid:string) => Promise<UserDoc>} getUser
  * @property {(uid:string, patch:Object) => Promise<void>} updateUser  照 Firestore updateDoc：頂層欄位整個換掉
+ * @property {(examId:string, rec:Object) => Promise<ExamRecord>} saveExamRecord  rec 不含 completedAt；ID 已存在時丟 code='already-exists'
+ * @property {(examId:string) => Promise<ExamRecord|null>} getExamRecord
+ * @property {(uid:string, classId?:string) => Promise<ExamRecord[]>} listExamRecords
+ * @property {(uid:string, classId:string) => Promise<PracticeLog>} getPracticeLog
+ * @property {(uid:string, classId:string, log:PracticeLog) => Promise<void>} savePracticeLog
+ *
+ * 課程練習、遊戲、單元闖關、考試都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
  */
 import { createSyntheticAdapter } from './synthetic.mjs';
 import { createVocabmasterAdapter } from './vocabmaster.mjs';
@@ -62,6 +92,14 @@ export function visibleCourses(courses, classId) {
   return courses
     .filter(c => (c.classIds || (c.classId ? [c.classId] : [])).includes(classId))
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+// 沒分派給這個班的課程：畫面上顯示成灰色、鎖住的書背（主管未分派），只留名字，不載入單字。
+// 注意：這只是畫面上的鎖。正式版目前教材的讀取權限比班級分派寬，真正的班級隔離必須由 Firestore 規則擋讀取。
+export function lockedCourses(courses, classId) {
+  const open = new Set(visibleCourses(courses, classId).map(c => c.id));
+  return courses.filter(c => !open.has(c.id)).map(c => ({ id: c.id, name: c.name, sortOrder: c.sortOrder ?? 0, locked: true }))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 // 複習排程的 key：和 VocabMaster getSR 一樣，班級 ID_單字 ID，舊資料可能只有單字 ID。

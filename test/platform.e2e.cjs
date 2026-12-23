@@ -1,4 +1,4 @@
-// 新平台學生端的瀏覽器測試（Playwright）：390px 手機、1280px 桌機各跑一次完整的今日任務，
+// 新平台學生端的瀏覽器測試（Playwright）：390px 手機、1280px 桌機各跑一次完整的今日任務，以及課程練習的一種練習、一種遊戲、一場考試（考到一半真正重新整理），
 // 中途用真正的 page.reload() 重新整理（背誦、測驗、訂正各一次），檢查接續、不重複加分、完成後重整仍看得到結果。
 // 檔案用 page.route 從 repo 直接供應，不連網路、不碰 Firebase；瀏覽器語音換成假的（播完就觸發 onend）。
 // 執行：npm i -D playwright && npx playwright install chromium && node test/platform.e2e.cjs   （VM_UI_SCREENSHOTS＝截圖資料夾）
@@ -147,7 +147,108 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await openToday(); assert.equal(await page.locator('#today-result').count(), 0);
       assert.doesNotMatch(await text('#today-card'), /basket|apple/);
     });
-    await step('下一批開發的入口', async () => { await page.evaluate(() => { location.hash = '#course'; }); await page.locator('#placeholder').waitFor(); assert.match(await text('#placeholder'), /下一批開發/); await shot('placeholder'); });
+    // ── 課程練習（第 2 批）：一種練習、一種遊戲、一場考試；考到一半真正重新整理 ──
+    const mobile = width < 1100;
+    const kv = key => page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null'), key);
+    const examsOf = () => kv('bhcsPlatform.v1.synthetic.exams.demo-s1').then(v => v || {});
+    async function cq() {
+      return page.evaluate(() => {
+        const q = document.querySelector('#q'), zh = () => q.querySelector('.pic-zh b').textContent.trim();
+        if (q.querySelector('#sb-pool')) return { type: 'blocks', key: q.querySelector('.zh-line').textContent.trim(), by: 'zh' };
+        if (q.querySelector('#ty') && q.querySelector('.pic-zh')) return { type: 'type', key: zh(), by: 'zh' };
+        if (q.querySelector('#ty')) return { type: 'spell', key: q.querySelector('.prompt.zh').textContent.trim(), by: 'zh' };
+        if (q.querySelector('.tile.key')) return { type: 'hang', key: zh(), by: 'zh' };
+        if (q.querySelector('.opt') && q.querySelector('.pic-zh')) return { type: 'pic', key: zh(), by: 'zh' };
+        return { type: 'mc', key: q.querySelector('.prompt').textContent.trim(), by: 'en' };
+      });
+    }
+    async function courseAnswer(right, { next = true, exam = false } = {}) {
+      await page.locator('#q .feedback').waitFor();
+      const c = await cq(), w = c.by === 'en' ? byEn(c.key) : byZh(c.key);
+      assert.ok(w, 'unknown word ' + c.key);
+      if (c.type === 'mc' || c.type === 'pic') {
+        const other = await page.evaluate(id => [...document.querySelectorAll('#q .opt')].find(b => b.dataset.v !== id).dataset.v, w.id);
+        await page.click(`#q .opt[data-v="${right ? w.id : other}"]`);
+      } else if (c.type === 'type' || c.type === 'spell') {
+        if (c.type === 'type') { await page.click('#q [data-speak]'); await page.locator('#ty:not([disabled])').waitFor(); }
+        await page.fill('#ty', right ? w.en : w.en + 'x'); await page.click('#ty-ok');
+      } else if (c.type === 'blocks') {
+        await page.click('#q [data-speak]');
+        await page.waitForFunction(() => [...document.querySelectorAll('#sb-pool .sb-chip')].every(b => !b.disabled));
+        const parts = teachingSpellingBlocks(w.en), order = right ? parts : parts.slice().reverse();
+        for (const p of order) await page.evaluate(x => [...document.querySelectorAll('#sb-pool .sb-chip')].find(b => b.textContent === x && !b.disabled).click(), p);
+        await page.click('#sb-ok');
+      } else {
+        const ls = right ? [...new Set(w.en)] : 'qjxzvykw'.split('').filter(l => !w.en.includes(l)).slice(0, 6);
+        for (const l of ls) await page.click(`#q .tile.key[data-l="${l}"]`);
+      }
+      if (exam) { await page.locator('#q .feedback', { hasText: '已作答' }).waitFor(); assert.equal(await page.locator('#q .opt.ok, #q .opt.bad, #q .spell-in.ok, #q .spell-in.no, #q .feedback.ok, #q .feedback.bad').count(), 0, '考試不顯示對錯'); }
+      else await page.locator(`#q .feedback.${right ? 'ok' : 'bad'}`).waitFor();
+      if (next) await page.click('#g-next');
+      return { ...c, w };
+    }
+    const openCourse = async () => { await page.evaluate(() => { location.hash = '#course-cA1'; }); await page.locator('#sel-title').waitFor(); };
+    const chooseGame = async key => {
+      if (mobile) { await page.click('#sb-pick'); await page.click(`.modal [data-game="${key}"]`); }
+      else await page.click(`#sel-panel [data-game="${key}"]`);
+      await page.locator('#game:not([hidden]) #q').waitFor();
+    };
+    let before;
+    await step('課程練習：選課本、單元，鎖住別班的課本', async () => {
+      await page.evaluate(() => { location.hash = '#login'; }); await page.click('[data-login="demo-s1"]'); await page.locator('#home-points').waitFor();
+      before = { score: await score(), writes: await writes() };
+      await openCourse();
+      assert.equal(await page.locator('#spines .spine.locked').count(), 2);
+      assert.match(await text('#sel-title'), /已選 1 課、5 個單字/);
+      await noSideScroll(); await shot('course');
+    });
+    await step('課程練習：看圖選字（中文＋詞性卡）5 題錯 1 題，結果列出每一題', async () => {
+      await chooseGame('p:pic');
+      await page.locator('#q .pic-zh').waitFor(); await noSideScroll(); await shot('practice');
+      for (let k = 0; k < 5; k++) await courseAnswer(k !== 2);
+      await page.locator('#course-result').waitFor();
+      assert.match(await text('#cr-score'), /4 \/ 5/); assert.equal(await page.locator('#course-items li').count(), 5);
+      await shot('practice-result'); await page.click('#menu'); await page.locator('#sel-title').waitFor();
+    });
+    await step('課程練習：遊戲（猜字母）5 題全對', async () => {
+      await chooseGame('g:hang');
+      await page.locator('#q .tile.key').first().waitFor(); await noSideScroll(); await shot('game');
+      for (let k = 0; k < 5; k++) await courseAnswer(true);
+      await page.locator('#course-result').waitFor(); assert.match(await text('#cr-score'), /5 \/ 5/);
+      await page.click('#menu'); await page.locator('#sel-title').waitFor();
+    });
+    await step('考試：考到第 3 題重新整理，接著考同一場（同一個考試 ID），考完只寫一筆', async () => {
+      await page.click('[data-mode="考試"]');
+      await page.locator(mobile ? '#sb-go' : '#p-go', { hasText: '開始考試' }).waitFor();
+      await page.click(mobile ? '#sb-go' : '#p-go');
+      await page.locator('#game:not([hidden]) #q').waitFor();
+      const id0 = (await kv('bhcsPlatform.v1.course.demo-s1.demo-A.exam')).examId;
+      assert.match(id0, /^demo-s1_[A-Za-z0-9]{16}$/);
+      await shot('exam');
+      await courseAnswer(true, { exam: true }); await courseAnswer(false, { exam: true }); await courseAnswer(true, { exam: true, next: false });
+      await page.reload();
+      await page.locator('#view .card, #view .hero, #view .layout').first().waitFor();
+      await page.evaluate(() => { location.hash = '#course-cA1'; });
+      await page.locator('#resume-exam').waitFor();
+      assert.match(await text('#resume-exam'), /第 4 \/ 5 題/);
+      await page.click('[data-resume="exam"]');
+      await page.locator('.g-count', { hasText: '4 / 5' }).waitFor();
+      assert.equal((await kv('bhcsPlatform.v1.course.demo-s1.demo-A.exam')).examId, id0);
+      await courseAnswer(true, { exam: true }); await courseAnswer(true, { exam: true });
+      await page.locator('#course-result').waitFor();
+      assert.match(await text('#cr-score'), /4 \/ 5/);
+      const E = await examsOf();
+      assert.deepEqual(Object.keys(E), [id0]);
+      assert.deepEqual(Object.keys(E[id0]).sort(), ['classId', 'completedAt', 'correct', 'courseId', 'range', 'studentId', 'total', 'wrongIds']);
+      assert.equal(E[id0].correct, 4); assert.equal(E[id0].total, 5); assert.equal(E[id0].wrongIds.length, 1);
+      await noSideScroll(); await shot('exam-result');
+      await page.click('#menu'); await page.locator('#sel-title').waitFor();
+      await page.click('[data-mode="練習"]');
+    });
+    await step('課程練習、遊戲、考試都不加分、不寫學生資料', async () => {
+      assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
+    });
+    await step('下一批開發的入口', async () => { await page.evaluate(() => { location.hash = '#me'; }); await page.locator('#placeholder').waitFor(); assert.match(await text('#placeholder'), /下一批開發/); await shot('placeholder'); });
     await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });
     await context.close();
   }

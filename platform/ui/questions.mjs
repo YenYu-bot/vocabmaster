@@ -8,13 +8,19 @@ import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 
 export const syllableLine = en => teachingSpellingBlocks(en)?.join('・') || syllableText(en);
 
-function finishCommon(env, ok, html) {
+// 原型有圖的地方一律改成「中文＋詞性」的卡（VocabMaster 的單字沒有圖）。
+export const zhBox = w => `<div class="pic-zh" role="img" aria-label="中文意思：${esc(w.zh)}"><b>${esc(w.zh)}</b>${w.pos ? `<small>${esc(w.pos)}</small>` : ''}</div>`;
+// 答案裡的中文：課程練習的「中文意思：不顯示」時不出現
+export const zhAns = (env, w) => (env.zhMode === '不顯示' ? '' : esc(w.zh));
+// 考試：作答後不顯示對錯和答案（不能偷看），只記第一次作答
+export const markOk = (env, el, ok, cls = ['ok', 'bad']) => { if (!env.exam && el) el.classList.add(ok ? cls[0] : cls[1]); };
+
+export function finishCommon(env, ok, html) {
   const { box, actions, word, audio, token } = env;
   const fb = box.querySelector('.feedback');
-  fb.className = 'feedback ' + (ok ? 'ok' : 'bad');
-  fb.innerHTML = html;
+  if (env.exam) { fb.className = 'feedback'; fb.textContent = '已作答，按「下一題」繼續。'; }
+  else { fb.className = 'feedback ' + (ok ? 'ok' : 'bad'); fb.innerHTML = html; audio.speakWord(word.en).catch(() => {}); }
   const my = token.capture();
-  audio.speakWord(word.en).catch(() => {});
   actions.innerHTML = '<button class="gpill sun" id="g-next" type="button">下一題</button>';
   const next = actions.querySelector('#g-next');
   next.onclick = () => { if (my.alive()) env.onNext(ok); };
@@ -36,8 +42,8 @@ export function renderMC(env) {
     const ok = b.dataset.v === word.id;
     env.onRecord(ok, b.textContent);
     box.querySelectorAll('[data-answer]').forEach(x => { x.disabled = true; });
-    b.classList.add(ok ? 'ok' : 'bad');
-    if (!ok) box.querySelectorAll('.opt').forEach(x => { if (x.dataset.v === word.id) x.classList.add('ok'); });
+    markOk(env, b, ok);
+    if (!ok && !env.exam) box.querySelectorAll('.opt').forEach(x => { if (x.dataset.v === word.id) x.classList.add('ok'); });
     finishCommon(env, ok, ok ? '答對了！' : `正確答案：<b>${esc(word.zh)}</b>（${esc(word.en)}）`);
   });
 }
@@ -61,8 +67,8 @@ export function renderSpell(env) {
     box.dataset.done = '1';
     const ok = keys.has(spellingKey(v));
     env.onRecord(ok, v);
-    inp.disabled = true; inp.classList.add(ok ? 'ok' : 'no');
-    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${esc(syllableLine(word.en))}）${esc(word.zh)}`);
+    inp.disabled = true; markOk(env, inp, ok, ['ok', 'no']);
+    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${esc(syllableLine(word.en))}）${zhAns(env, word)}`);
   };
   actions.querySelector('#ty-ok').onclick = check;
   actions.querySelector('#ty-clr').onclick = () => { if (box.dataset.done !== '1') { inp.value = ''; inp.focus(); } };
@@ -102,8 +108,8 @@ export function renderBlocks(env) {
     box.dataset.done = '1';
     env.onRecord(ok, given);
     render();
-    box.querySelector('#sb-answer').classList.add(ok ? 'correct' : 'wrong');
-    finishCommon(env, ok, ok ? `答對了！<b lang="en">${parts.map(esc).join('・')}</b>` : `正確順序：<b lang="en">${parts.map(esc).join('・')}</b>　${esc(word.zh)}`);
+    markOk(env, box.querySelector('#sb-answer'), ok, ['correct', 'wrong']);
+    finishCommon(env, ok, ok ? `答對了！<b lang="en">${parts.map(esc).join('・')}</b>` : `正確順序：<b lang="en">${parts.map(esc).join('・')}</b>　${zhAns(env, word)}`);
   };
 }
 

@@ -20,7 +20,7 @@ test('學生資料欄位照 VocabMaster vm_users；sr 的 key 是 班級ID_單�
     for (const k of Object.keys(u.sr)) assert.ok(a.classes.includes(k.split('_')[0]), '排程只在自己的班');
   }
   const ws = await ad.getWords(['cA1']);
-  for (const w of ws) { assert.deepEqual(Object.keys(w).filter(k => !['ex', 'phonetic'].includes(k)).sort(), ['cid', 'en', 'id', 'pos', 'zh']); }
+  for (const w of ws) { assert.deepEqual(Object.keys(w).filter(k => !['ex', 'phonetic', 'unit', 'rule'].includes(k)).sort(), ['cid', 'en', 'id', 'pos', 'zh']); }
   const cs = await ad.getCourses();
   for (const c of cs) assert.ok(Array.isArray(c.classIds) && c.id && c.name);
 });
