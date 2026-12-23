@@ -12,7 +12,7 @@
 - `data/`：資料層。`adapter.mjs` 是介面說明；`synthetic.mjs` 是合成資料（形狀照 VocabMaster 的 vm_ 集合，存在本機、每個帳號分開存）；`vocabmaster.mjs` 是之後接正式資料層的空殼，呼叫就丟錯。
 - `features/`：今日任務的規則（純函式），排程、出題計算直接用 `modules/daily-task.js`、`modules/syllables.js`。
 - `ui/`：共用元件——遊戲外框、題目（選意思、打字、拼字積木）、題目號碼（換題後舊語音回呼作廢）、聽完才作答、聲音模組（單字用瀏覽器語音；字母音只用授權真人錄音，`verified` 才計分，目前清單是空的）。
-- `views/`：首頁、今日任務、帳號選擇、工具；自然拼讀、我的學習先顯示「下一批開發」。
+- `views/`：首頁、今日任務、帳號選擇、工具；我的學習先顯示「下一批開發」（自然拼讀在第 3 批做好了）。
 - 班級只看得到 `classIds` 有本班的課程，這只是畫面上的篩選；真正的班級隔離要由 Firestore 規則保證（另開 PR）。
 
 ## 第 2 批（platform-2-practice）：課程練習
@@ -26,4 +26,14 @@
 - 單元闖關：選的字照每日任務分關（每關 5 題、星星），答錯的字變魔王，打倒才通關；出題、訂正用 `features/today-task.mjs`，地圖和魔王血條用 `modules/word-games.js`。
 - 接續：練習、考試、闖關各一格存本機（帳號＋班級），真正重新整理後從中斷處接著做，答過的題不能重答，魔王關打倒的字不會再出現。翻牌配對、單字雨是即時遊戲，不接續。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`（jsdom，需要 jsdom）、`node test/platform.e2e.cjs`（Playwright，CI 會跑）。
+## 第 3 批（platform-3-phonics）：自然拼讀
+
+- 流程照第 5 版原型：書背（5 段）→ 每段 8 堂（堂次、名稱照百宏自然拼讀課程）→ 這一堂：① 先學單字（課程練習的字卡）→ ② 練習（課程練習的 7 種練習、3 種遊戲，用這一堂的字）→ ③ 挑戰四個拼讀技能：字母音辨識、拼讀列車、換音列車、陌生字救援。
+- 一個字庫：這一堂教的字＝課程單元 `unit.lesson` 接過來的那批單字（同一個 ID、同一筆資料）。這個班看不到的課程不會接進來；沒有接到單元的堂次照樣列出，寫「單字還沒載入」。課程單元的「＝自然拼讀第 N 堂」可以跳到那一堂，這一堂也可以回課程練習（同一批字已選好）。換音列車的字串、陌生字救援的字是每一堂另外的內容（`getPhonicsLessons`）。
+- 聲音：整個字用瀏覽器語音；字母音、子音組合只走授權錄音清單（`ui/audio.mjs`，目前是空的）。一題只要用到還沒有人聽過確認（verified）的音，就只能練習、不計成績，畫面寫「這個音還沒確認，不計成績」；合成資料下沒有錄音的音用替代音（短提示音）練習。絕不用瀏覽器語音唸字母音，也不用 Phonicademy 的音檔。所以這一版只有換音列車（只用整個字）會計分。
+- 陌生字救援：答完以前不顯示拼法、中文、圖，也不唸整個字，只播一個一個的字母音；題目物件只有代號和字母數，答案另外放（`rescueSecret`）。
+- 拼讀技能（`getSkillProgress`／`saveSkillProgress`）：每個帳號、每個班一份，每站每題記第一次作答對不對（只記一次），再試次數另外記；只記計分的題目，一站做完（或中途重來）寫一次。不加分，不改 score、sr、daily_progress、quiz_stats、複習本。
+- 接續：每一站每作答一次就存本機（帳號＋班級＋堂次＋技能），重新整理停在同一站、同一題，第一次作答的結果不能重來。
+- 圖卡：`data/pictures.mjs` 是唯一的圖卡來源（英文 → 自繪 SVG，40 張），來自百宏自然拼讀課程自己畫的 SVG；emoji 和草稿預覽圖不收（見檔頭）。今日任務、課程練習（中文＋詞性卡有圖就放圖）、自然拼讀都用同一張圖；沒有圖的字照舊是中文卡。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`（jsdom，需要 jsdom）、`node test/platform.e2e.cjs`（Playwright，CI 會跑）。

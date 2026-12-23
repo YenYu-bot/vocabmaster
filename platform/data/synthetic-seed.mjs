@@ -1,5 +1,7 @@
 // 合成資料（全部自編，不是任何教材）。形狀照 VocabMaster：vm_classes、vm_class_settings、vm_courses、vm_words、vm_users。
 // 三個合成學生：甲只在 A 班、乙只在 B 班、丙同時在 A、B 兩班。另有一門只分派給 C 班的課程，用來測「看不到別班的課」。
+// 自然拼讀（第 3 批）：課程單元的 lesson 把一批字接到第幾堂。第 9 堂（A 課本 1 Unit 1）只有 A 班有；第 10 堂（共用課本 Unit 3）兩班都有；
+// 第 11 堂（A 課本 2 Unit 3）只有 A 班；第 12 堂（B 課本 1 Unit 3）只有 B 班。其他堂這一版沒有放字。
 import { dayShift } from '../../modules/daily-task.js';
 
 export const CLASSES = Object.freeze({
@@ -18,10 +20,10 @@ export const CLASS_SETTINGS = Object.freeze({
 // 一門課程＝一本課本（書背）。units 是這本的單元順序和名稱（選填）；單字用 unit、rule 標在哪個單元、哪個發音規則組（選填）。
 // lesson：這個單元和自然拼讀第幾堂是同一批字（之後拼讀課用同一批單字 ID）。
 export const COURSES = Object.freeze([
-  { id: 'cS', name: '合成共用課本', classIds: ['demo-A', 'demo-B'], sortOrder: 0, units: [{ id: 'u0', name: 'Unit 0' }] },
+  { id: 'cS', name: '合成共用課本', classIds: ['demo-A', 'demo-B'], sortOrder: 0, units: [{ id: 'u0', name: 'Unit 0' }, { id: 'u3', name: 'Unit 3', lesson: 10 }] },
   { id: 'cA1', name: '合成 A 課本 1', classIds: ['demo-A'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1', lesson: 9 }, { id: 'u2', name: 'Unit 2' }] },
-  { id: 'cA2', name: '合成 A 課本 2', classIds: ['demo-A'], sortOrder: 2, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }] },
-  { id: 'cB1', name: '合成 B 課本 1', classIds: ['demo-B'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }] },
+  { id: 'cA2', name: '合成 A 課本 2', classIds: ['demo-A'], sortOrder: 2, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3', lesson: 11 }] },
+  { id: 'cB1', name: '合成 B 課本 1', classIds: ['demo-B'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3', lesson: 12 }] },
   { id: 'cX', name: '合成 C 班專用', classIds: ['demo-C'], sortOrder: 1 },
 ]);
 
@@ -37,7 +39,21 @@ export const WORDS = Object.freeze([
   W('cB1', 'box', '盒子', 'n.', 'u1', '-ox'), W('cB1', 'melon', '甜瓜', 'n.', 'u2', '兩拍'), W('cB1', 'pizza', '披薩', 'n.', 'u2', '兩拍'),
   W('cB1', 'pillow', '枕頭', 'n.', 'u2', '兩拍'), W('cB1', 'water', '水', 'n.', 'u2', '兩拍'),
   W('cX', 'zebra', '斑馬', 'n.'), W('cX', 'lion', '獅子', 'n.'),
+  // 自然拼讀第 10～12 堂的字（加在每本最後面，不影響原本「新字從最後學到的字往後接」的順序）。這幾個字都有自繪圖卡（data/pictures.mjs）。
+  W('cS', 'peg', '衣夾', 'n.', 'u3', '短 e'), W('cS', 'nest', '鳥巢', 'n.', 'u3', '短 e'), W('cS', 'desk', '書桌', 'n.', 'u3', '短 e'), W('cS', 'belt', '皮帶', 'n.', 'u3', '短 e'),
+  W('cA2', 'wig', '假髮', 'n.', 'u3', '短 i'), W('cA2', 'zip', '拉鍊', 'n.', 'u3', '短 i'), W('cA2', 'lid', '蓋子', 'n.', 'u3', '短 i'), W('cA2', 'sink', '水槽', 'n.', 'u3', '短 i'),
+  W('cB1', 'mop', '拖把', 'n.', 'u3', '短 o'), W('cB1', 'cot', '行軍床', 'n.', 'u3', '短 o'), W('cB1', 'doll', '洋娃娃', 'n.', 'u3', '短 o'), W('cB1', 'pots', '鍋子（很多個）', 'n.', 'u3', '短 o'),
 ]);
+
+// 自然拼讀每一堂另外要的內容（全部自編合成資料）：換音列車的字串、陌生字救援的字（沒在這一堂教過的字）。
+// 這一堂教的字不放這裡，一律用課程單元（unit.lesson）裡的同一批單字 ID。陌生字救援的字只在拼讀出現，答完才顯示拼法、中文和圖。
+const X = (en, zh) => ({ en, zh });
+export const PHONICS_LESSONS = Object.freeze({
+  9: { swap: [X('cat', '貓'), X('hat', '帽子'), X('mat', '墊子'), X('map', '地圖'), X('cap', '棒球帽')], rescue: [X('dam', '水壩'), X('tab', '標籤'), X('lad', '小伙子'), X('wag', '搖（尾巴）')] },
+  10: { swap: [X('peg', '衣夾'), X('leg', '腿'), X('let', '讓'), X('net', '網子'), X('pet', '寵物')], rescue: [X('web', '蜘蛛網'), X('den', '洞穴'), X('vet', '獸醫'), X('hem', '衣服的摺邊')] },
+  11: { swap: [X('wig', '假髮'), X('dig', '挖'), X('dip', '沾'), X('lip', '嘴唇'), X('lid', '蓋子')], rescue: [X('fin', '魚鰭'), X('kit', '工具組'), X('rib', '肋骨'), X('bib', '圍兜')] },
+  12: { swap: [X('mop', '拖把'), X('top', '頂端'), X('hop', '跳'), X('hot', '熱的'), X('cot', '行軍床')], rescue: [X('jog', '慢跑'), X('sob', '啜泣'), X('nod', '點頭'), X('rod', '竿子')] },
+});
 
 export const ACCOUNTS = Object.freeze([
   { id: 'demo-s1', name: '合成同學甲', classes: ['demo-A'] },
@@ -64,12 +80,14 @@ export function seedUser(uid, today) {
       } };
   }
   if (uid === 'demo-s2') {
-    const ks = ['star', 'kite'].map(e => id('cS', e)).concat(['dog', 'frog', 'bed'].map(e => id('cB1', e)));
+    const ks = ['star', 'kite', 'peg'].map(e => id('cS', e)).concat(['dog', 'frog', 'bed'].map(e => id('cB1', e)));
     return { ...base, score: 80, known: knownOf(ks),
       sr: {
         ['demo-B_' + id('cS', 'star')]: at(today, 4, 6), ['demo-B_' + id('cS', 'kite')]: at(today, 4, 6),
         ['demo-B_' + id('cB1', 'dog')]: at(today, 1, 0), ['demo-B_' + id('cB1', 'frog')]: at(today, 2, 0),
         ['demo-B_' + id('cB1', 'bed')]: { level: 5, grad: true, gradDate: dayShift(today, -70), nextDate: dayShift(today, -10) },
+        // 有圖卡的字：今日任務、課程練習、自然拼讀第 10 堂看到的是同一個字、同一張圖
+        ['demo-B_' + id('cS', 'peg')]: at(today, 1, 0),
       } };
   }
   if (uid === 'demo-s3') {

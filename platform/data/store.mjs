@@ -4,6 +4,9 @@ export const userDocKey = uid => `${PREFIX}.synthetic.user.${uid}`;
 export const writeLogKey = uid => `${PREFIX}.synthetic.writes.${uid}`;
 export const examsKey = uid => `${PREFIX}.synthetic.exams.${uid}`;
 export const practiceLogKey = (uid, classId) => `${PREFIX}.synthetic.log.${uid}.${classId}`;
+export const skillKey = (uid, classId) => `${PREFIX}.synthetic.skills.${uid}.${classId}`;
+// 自然拼讀每一站的接續狀態：每個帳號、每個班、每一堂、每個技能一格
+export const phonicsRunKey = (uid, classId, n, skill) => `${PREFIX}.phonics.${uid}.${classId}.L${n}.${skill}`;
 // 課程練習的接續狀態：每個帳號、每個班，練習、考試、闖關各一格
 export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${classId}.${slot}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;

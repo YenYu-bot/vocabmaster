@@ -7,6 +7,7 @@ import { courseUnits, unitIds, toggleIds, cleanSelection, selectedIds, chosenUni
 import { PRACTICE, GAMES, QUEST, gameName, runWhere } from '../features/course-session.mjs';
 import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
+import { picSpan } from '../ui/picture.mjs';
 
 const COLORS = ['c-blue', 'c-red', 'c-green', 'c-orange', 'c-purple', 'c-teal', 'c-ocean'], IMGS = ['🐸', '🦁', '🦒', '🦉', '🐳', '🐼', '🦊'];
 export const RATES = Object.freeze({ '慢': 0.65, '中': 0.85, '快': 1 });
@@ -47,8 +48,8 @@ export async function viewCourse(ctx, rest = []) {
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
     const card = u => {
       const ids = unitIds(u), all = ids.every(id => sel.has(id)), some = ids.some(id => sel.has(id));
-      return `<div class="unit ${some ? 'on' : ''}" data-unit="${esc(u.id)}"><div class="pics" aria-hidden="true">${ids.slice(0, 3).map(id => `<span class="pz">${esc(byId.get(id).zh)}</span>`).join('')}</div>
-        <div class="body"><div class="uh"><b>${esc(u.name)}</b><small>${ids.length} 字${u.lesson ? `・＝自然拼讀第 ${u.lesson} 堂` : ''}</small><input type="checkbox" data-whole="${esc(u.id)}" ${all ? 'checked' : ''} aria-label="${esc(u.name)} 整課"></div>
+      return `<div class="unit ${some ? 'on' : ''}" data-unit="${esc(u.id)}"><div class="pics" aria-hidden="true">${ids.slice(0, 3).map(id => { const w = byId.get(id), p = picSpan(w.en); return p ? `<span>${p}</span>` : `<span class="pz">${esc(w.zh)}</span>`; }).join('')}</div>
+        <div class="body"><div class="uh"><b>${esc(u.name)}</b><small>${ids.length} 字${u.lesson ? `・<a class="lesson-link" href="#phonics-${+u.lesson}" data-lesson-link="${+u.lesson}">＝自然拼讀第 ${+u.lesson} 堂</a>` : ''}</small><input type="checkbox" data-whole="${esc(u.id)}" ${all ? 'checked' : ''} aria-label="${esc(u.name)} 整課"></div>
         <div class="groups">${u.groups.map((g, k) => { const on = g.ids.every(id => sel.has(id)); return `<label class="grp ${on ? 'on' : ''}"><input type="checkbox" data-grp="${esc(u.id)}:${k}" ${on ? 'checked' : ''}><b>${esc(g.rule)}</b><span lang="en">${g.ids.map(id => esc(byId.get(id).en)).join('、')}</span></label>`; }).join('')}</div></div></div>`;
     };
     const pend = pendingIds(log).filter(id => byId.has(id));
@@ -85,7 +86,7 @@ export async function viewCourse(ctx, rest = []) {
     doc.body.classList.add('has-startbar');
     const $ = id => doc.getElementById(id);
     doc.querySelectorAll('[data-spine]').forEach(s => { if (s.getAttribute('aria-disabled') === 'true') s.onclick = () => toast(doc, '這本主管還沒分派給這班'); });
-    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => { if (e.target.closest('label.grp')) return; const u = units.find(x => x.id === c.dataset.unit); setSel(toggleIds(sel, unitIds(u))); });
+    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => { if (e.target.closest('label.grp') || e.target.closest('[data-lesson-link]')) return; const u = units.find(x => x.id === c.dataset.unit); setSel(toggleIds(sel, unitIds(u))); });
     doc.querySelectorAll('[data-grp]').forEach(i => i.onchange = () => { const [uid, k] = i.dataset.grp.split(':'); setSel(toggleIds(sel, units.find(x => x.id === uid).groups[+k].ids, i.checked)); });
     doc.querySelectorAll('[data-unchip]').forEach(c => c.onclick = () => setSel(toggleIds(sel, unitIds(units.find(u => u.id === c.dataset.unchip)), false)));
     $('all-on').onclick = () => setSel(new Set(units.flatMap(unitIds)));

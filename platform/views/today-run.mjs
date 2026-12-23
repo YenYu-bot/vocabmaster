@@ -5,6 +5,7 @@ import { taskKey, readJSON, writeJSON, removeKey, sweepOldTasks } from '../data/
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
 import { renderQuestion, syllableLine } from '../ui/questions.mjs';
+import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
 import { stepsHtml } from './home.mjs';
 
@@ -53,7 +54,7 @@ export function createTodayRunner(ctx) {
     const open = isNew && !second;
     const { box, actions } = ctx.frame.show({ title: '今日任務・背誦', i: st.si, n: st.queue.length, chip: ['今日', tag], info: `第 ${st.si + 1} 張・共 ${st.queue.length} 張`, back });
     const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
-    box.innerHTML = `<div class="flash" id="flash"><div><div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
+    box.innerHTML = `<div class="flash" id="flash"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
       <div id="back" ${open ? '' : 'hidden'}><div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}</div>
       ${open ? '' : '<button class="btn ghost small" type="button" id="reveal">先想一下意思，再點這裡看答案</button>'}
       <p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">🔊 聽發音</button></p></div></div>`;

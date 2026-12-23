@@ -35,7 +35,8 @@ export function createCourseRunner(ctx) {
       if (!st && raw) R.clear(slot);
       return st;
     },
-    back: st => ctx.go('#course-' + (st?.courseId || ''), true),
+    // 從自然拼讀那一堂開的練習（backHash）做完回那一堂；其他回課本
+    back: st => ctx.go(/^#phonics-\d{1,2}$/.test(st?.backHash || '') ? st.backHash : '#course-' + (st?.courseId || ''), true),
     env(parts, w, st, more = {}) {
       const pool = (st.pool || []).map(R.word).filter(Boolean);
       return { ...parts, doc, word: w, pool: pool.length >= 4 ? pool : ctx.state.words, batch: (st.qs || st.quiz || []).map(q => R.word(q[0])).filter(Boolean),
@@ -61,7 +62,7 @@ export function createCourseRunner(ctx) {
   // ── 開始一場：info＝{key:'p:mc'|'g:hang'|'exam'|'q:quest', course, ids, pool, chip, range, zh} ──
   function start(info) {
     const [k, id] = info.key === 'exam' ? ['exam', 'exam'] : info.key.split(':');
-    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: S.gameName(info.key) };
+    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: S.gameName(info.key), ...(info.backHash ? { backHash: info.backHash } : {}) };
     if (k === 'q') return quest.start({ ...base, slot: 'quest' }, info.ids);
     if (id === 'match') return games.match({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
     if (id === 'rain') return games.rain({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
@@ -147,7 +148,7 @@ export function createCourseRunner(ctx) {
     parts.actions.querySelector('#again').onclick = () => {
       R.clear(st.slot);
       const ids = [...new Set(st.qs.map(q => q[0]))];
-      start({ key: st.kind === 'exam' ? 'exam' : `${st.kind}:${st.id}`, course: { id: st.courseId }, ids, pool: st.pool, chip: st.chip, range: st.range, zh: st.zh });
+      start({ key: st.kind === 'exam' ? 'exam' : `${st.kind}:${st.id}`, course: { id: st.courseId }, ids, pool: st.pool, chip: st.chip, range: st.range, zh: st.zh, backHash: st.backHash });
     };
     const fx = parts.actions.querySelector('#fix');
     if (fx) fx.onclick = () => { const f = { ...st, phase: 'fix', fixQ: shuffle(left).map(id => [id, 'fill']), fixed: [], fixMiss: 0 }; R.save(f); fixRound(f); };

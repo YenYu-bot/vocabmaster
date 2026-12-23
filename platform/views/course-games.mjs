@@ -1,9 +1,10 @@
 // 課程練習的圖卡、翻牌配對、單字雨，和選單元後的「先學單字」字卡。都用統一的遊戲外框（ui/frame.mjs）。
-// 原型的圖一律換成中文＋詞性。計時器都綁題目號碼（token.later）或 frame.onCleanup，換畫面就停，不會回頭改到新畫面。
+// 原型的圖：有自繪圖卡就放圖，沒有就是中文＋詞性。計時器都綁題目號碼（token.later）或 frame.onCleanup，換畫面就停，不會回頭改到新畫面。
 // 都不加分、不寫學習紀錄；單字雨答錯的字和其他練習一樣記進錯題紀錄（在結果頁）。
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { spellingKey } from '../core/words.mjs';
 import { zhBox, syllableLine } from '../ui/questions.mjs';
+import { picSpan } from '../ui/picture.mjs';
 import * as S from '../features/course-session.mjs';
 
 export function createCourseGames(R) {
@@ -117,7 +118,7 @@ export function createCourseGames(R) {
       const parts = ctx.frame.show({ title: '先學單字', i, n: ws.length, chip: ['先學', '字卡'], info: `第 ${i + 1} 張・共 ${ws.length} 張`, back });
       const draw = () => {
         const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
-        parts.box.innerHTML = `<div class="flash" id="learn-card"><div><div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
+        parts.box.innerHTML = `<div class="flash" id="learn-card"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
           ${zhMode === '不顯示' ? '' : open ? `<div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}` : '<button class="btn ghost small" type="button" id="learn-zh">看中文意思</button>'}
           <p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">🔊 聽發音</button></p></div></div>`;
         const z = parts.box.querySelector('#learn-zh');

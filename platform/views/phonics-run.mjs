@@ -1,0 +1,160 @@
+// 自然拼讀一站（一個技能）的作答流程：一題一題 → 這一站完成（結果）。題目畫面在 ui/phonics-skills.mjs，規則在 features/phonics-skills.mjs。
+// 每作答一次就存本機（帳號＋班級＋堂次＋技能一格），重新整理後從中斷處接著做，第一次作答的結果不能重來。
+// 字母音只走授權錄音清單（ctx.audio.playSound）；合成資料下沒有錄音的音用替代音（短提示音）練習，永遠不計分。
+// 這一站做完才把「計分」的題目寫進拼讀技能（資料層 saveSkillProgress，一站一次）。完全不呼叫 updateUser：不加分、不改複習排程。
+import { esc, toast } from '../core/dom.mjs';
+import { phonicsRunKey, readJSON, writeJSON, removeKey } from '../data/store.mjs';
+import { lessonOf, lessonSet, skillOf } from '../features/phonics-route.mjs';
+import * as P from '../features/phonics-skills.mjs';
+import { scorable, soundKind, UNSCORED_NOTE, TEACHER_NOTE } from '../features/phonics-sounds.mjs';
+import { SYNTHETIC_PLACEHOLDERS } from '../ui/audio.mjs';
+import { RENDER } from '../ui/phonics-skills.mjs';
+import { postCue } from './tools.mjs';
+
+const STAND_IN = Object.fromEntries(SYNTHETIC_PLACEHOLDERS.map(p => [p.kind, p.id]));
+
+export function createPhonicsRunner(ctx) {
+  const { doc, audio, token } = ctx;
+  const uid = () => ctx.state.account.id, cid = () => ctx.state.classInfo.id;
+  const key = (n, skill) => phonicsRunKey(uid(), cid(), n, skill);
+  let flushing = false;
+
+  // 這一堂：教的字一律是課程單元接過來的同一批單字（同一個 ID、同一筆資料）
+  function lesson(n) {
+    const meta = lessonOf(n);
+    if (!meta || !ctx.state.account) return null;
+    const set = lessonSet(n, ctx.state.courses, ctx.state.words);
+    const byId = new Map(ctx.state.words.map(w => [w.id, w]));
+    const words = set ? set.ids.map(id => byId.get(id)).filter(Boolean) : [];
+    return { ...meta, set, words, extra: (ctx.state.phonics || {})[n] || {} };
+  }
+  // 換音列車的字：在字庫裡就用字庫那一筆，不在就用這一堂另外給的中文
+  const wordFor = (L, en) => L.words.find(w => w.en === en) || ctx.state.words.find(w => w.en === en) || (L.extra.swap || []).find(x => x.en === en) || { en, zh: '' };
+
+  const items = (L, skill, run) => {
+    const list = P.buildItems(skill, L);
+    return run?.opts ? list.map(x => (run.opts[x.key] ? { ...x, options: run.opts[x.key] } : x)) : list;
+  };
+  const isScored = (L, skill, item) => scorable(P.itemSounds(skill, L, item), { canScore: id => audio.canScore(id), teacher: audio.teacher });
+  const noteFor = (L, skill, item) => (isScored(L, skill, item) ? '' : audio.teacher ? TEACHER_NOTE : UNSCORED_NOTE);
+  // 這一站現在能不能計分（給這一堂的頁面標示）
+  const stationScorable = (L, skill) => { const it = P.buildItems(skill, L); return it.length ? it.some(x => isScored(L, skill, x)) : null; };
+
+  const load = (L, skill) => {
+    const raw = readJSON(ctx.storage, key(L.n, skill));
+    const run = P.validRun(raw, L.n, skill, items(L, skill, raw));
+    if (!run && raw) removeKey(ctx.storage, key(L.n, skill));
+    return run;
+  };
+  const save = run => writeJSON(ctx.storage, key(run.n, run.skill), run);
+
+  // 一個一個播字母音：只用錄音清單；合成資料下沒有錄音就用替代音。換題、關掉畫面以後就停。
+  async function speakSounds(ids, onStep) {
+    const my = token.capture();
+    for (let k = 0; k < ids.length; k++) {
+      if (!my.alive()) return false;
+      onStep && onStep(k);
+      let ok = await audio.playSound(ids[k]);
+      const standIn = STAND_IN[soundKind(ids[k])];
+      if (!ok && ctx.synthetic && my.alive() && audio.isPlaceholder(standIn)) ok = await audio.playSound(standIn);
+      if (!ok || !my.alive()) return false;
+      await new Promise(r => ctx.win.setTimeout(r, 120));
+    }
+    return my.alive();
+  }
+
+  function open(n, skill) {
+    const L = lesson(n);
+    if (!L || !L.set || !skillOf(skill)) return false;
+    const list = items(L, skill);
+    if (!list.length) { toast(doc, '這一堂沒有這一站的題目'); return false; }
+    let run = load(L, skill);
+    if (!run) { run = P.newRun(n, skill, list); save(run); }
+    if (run.phase === 'result') return result(L, run);
+    ask(L, run);
+    return true;
+  }
+
+  const back = n => () => ctx.go('#phonics-' + n, true);
+
+  function ask(L, run) {
+    const i = P.current(run);
+    if (i < 0) return finish(L, run);
+    const S = skillOf(run.skill), list = items(L, run.skill, run), item = list.find(x => x.key === run.keys[i]);
+    const parts = ctx.frame.show({ title: S.name, i, n: run.keys.length, chip: [`第 ${L.n} 堂`, L.set.unit.name.replace('Unit ', 'U')], info: `＝${L.set.course.name} ${L.set.unit.name}`, back: back(L.n) });
+    const secret = run.skill === 'check' ? P.rescueSecret(L, item.key) : null;
+    const env = {
+      ...parts, doc, audio, token, skill: run.skill, item, bank: P.letterBank(L), last: P.finished({ att: run.att.map((a, j) => (j === i ? { done: true } : a)) }),
+      word: run.skill === 'swap' ? wordFor(L, item.to) : L.words.find(w => w.id === item.wid),
+      note: noteFor(L, run.skill, item), speakSounds,
+      // 老師朗讀模式才會把要唸的內容寫到老師端畫面；陌生字救援的拼法用函式包起來，題目和畫面都沒有它
+      postCue: x => postCue(ctx, typeof x === 'function' ? x() : x),
+      cue: run.skill === 'check' ? () => `一個音一個音唸，不要唸整個字：${secret.en.split('').join('・')}` : run.skill === 'blend' ? `一個音一個音唸，再連起來唸：${L.words.find(w => w.id === item.wid).en}` : undefined,
+      onAttempt: (ok, given) => { run = P.attempt(run, i, ok, isScored(L, run.skill, item), given); save(run); return run.att[i]; },
+      onReveal: () => { run = P.reveal(run, i); save(run); },
+      onNext: () => ask(L, run),
+    };
+    if (secret) {
+      env.sounds = () => secret.sounds;
+      env.check = g => String(g).toLowerCase() === secret.en.toLowerCase();
+      env.reveal = () => ({ en: secret.en, zh: secret.zh });
+    }
+    RENDER[run.skill](env);
+  }
+
+  // 這一站做完：計分的題目併進拼讀技能，寫一次；失敗可以再按（同一站不會記兩次）
+  async function finish(L, run) {
+    if (run.phase !== 'result') { run = { ...run, phase: 'result' }; save(run); }
+    return result(L, run);
+  }
+  async function flush(L, run) {
+    if (run.flushed || flushing) return true;
+    flushing = true;
+    const epoch = ctx.state.epoch;
+    try {
+      const prog = await ctx.adapter.getSkillProgress(uid(), cid());
+      const next = P.applyRun(prog, run, ctx.today());
+      if (next) await ctx.adapter.saveSkillProgress(uid(), cid(), next);
+      if (ctx.state.epoch !== epoch) return false;
+      run.flushed = true; save(run);
+      return true;
+    } catch { return false; } finally { flushing = false; }
+  }
+
+  async function result(L, run) {
+    const S = skillOf(run.skill), sum = P.runSummary(run), epoch = ctx.state.epoch;
+    const ok = await flush(L, run);
+    if (ctx.state.epoch !== epoch) return;
+    const parts = ctx.frame.show({ title: `${S.name} 完成`, chip: [`第 ${L.n} 堂`, L.set.unit.name.replace('Unit ', 'U')], back: () => leave(L, run) });
+    parts.box.innerHTML = `<div id="ph-result"><div class="big" aria-hidden="true">🚂</div><h1>${esc(S.name)} 完成</h1>
+      ${sum.scoredN ? `<p id="ph-first">第一次就答對 ${sum.firstOk} / ${sum.scoredN}${run.skill === 'check' ? '。這是本輪練習觀察，不是正式成績。' : ''}</p>` : ''}
+      ${sum.unscored ? `<p class="notice warn" id="ph-unscored-sum">有 ${sum.unscored} 題用到還沒確認的字母音，只算練習，不計成績，也不記進拼讀技能。</p>` : ''}
+      <p class="dim" id="ph-saved">${!sum.scoredN ? '這一站的題目都還不計成績，拼讀技能沒有記錄。' : ok ? '拼讀技能已記下，不加積分。' : '拼讀技能還沒存起來，按「再存一次」。'}</p>
+      <ul class="list" id="ph-items">${run.att.map((a, j) => `<li><span>第 ${j + 1} 題</span><span class="spacer"></span><span class="pill ${a.scored === false ? '' : a.first ? 'ok' : 'bad'}">${a.scored === false ? '練習（不計分）' : a.first ? '第一次就對' : a.revealed ? '看了答案' : `再試 ${a.tries - 1} 次才對`}</span></li>`).join('')}</ul></div>`;
+    parts.actions.innerHTML = `${ok ? '' : '<button class="gpill sun" id="ph-retry" type="button">再存一次</button>'}<button class="gpill" id="ph-again" type="button">再做一次</button><button class="gpill ${ok ? 'sun' : ''}" id="menu" type="button">回這一堂</button>`;
+    parts.actions.querySelector('#menu').onclick = () => leave(L, run);
+    parts.actions.querySelector('#ph-again').onclick = async () => { if (await flush(L, run)) { removeKey(ctx.storage, key(L.n, run.skill)); open(L.n, run.skill); } else toast(doc, '拼讀技能還沒存起來，先按「再存一次」'); };
+    const r = parts.actions.querySelector('#ph-retry');
+    if (r) r.onclick = () => result(L, run);
+  }
+  async function leave(L, run) {
+    if (await flush(L, run)) removeKey(ctx.storage, key(L.n, run.skill));
+    ctx.frame.close(); back(L.n)();
+  }
+
+  // 這一站重新開始（中途放棄）：已經作答、計分的題目先記進拼讀技能（第一次的結果不會因為重來而消失），再清掉接續
+  async function drop(n, skill) {
+    const L = lesson(n), run = L && load(L, skill);
+    if (run && !(await flush(L, run))) { toast(doc, '拼讀技能還沒存起來，等一下再試'); return false; }
+    removeKey(ctx.storage, key(n, skill));
+    return true;
+  }
+
+  // 這一堂的頁面用：做完、已經記好的那一站不再當成「還沒做完」（下次點進去重新開始）
+  const pending = (n, skill) => {
+    const L = lesson(n), run = L && L.set ? load(L, skill) : null;
+    if (run && run.phase === 'result' && run.flushed) { removeKey(ctx.storage, key(n, skill)); return null; }
+    return run;
+  };
+  return { lesson, open, load: pending, drop, stationScorable, reset() { flushing = false; } };
+}

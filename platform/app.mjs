@@ -18,22 +18,28 @@ import { viewCourse } from './views/course.mjs';
 import { createCourseRunner } from './views/course-run.mjs';
 import { viewLogin } from './views/login.mjs';
 import { createTools, viewTeacher } from './views/tools.mjs';
+import { viewPhonics } from './views/phonics.mjs';
+import { createPhonicsRunner } from './views/phonics-run.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now() } = {}) {
+// recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
+export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
   const doc = win.document, storage = win.localStorage;
   const today = () => todayStr(now());
   const adapter = createAdapter(adapterKind, { storage, today });
   const synthetic = adapter.kind === 'synthetic';
-  const registry = createRecordingRegistry([...LICENSED_RECORDINGS, ...(synthetic ? SYNTHETIC_PLACEHOLDERS : [])], { allowPlaceholders: synthetic });
-  const audio = createAudio(win, { registry });
+  // 真人授權錄音優先：同一個音已經有錄音，就不放替代音
+  const real = [...LICENSED_RECORDINGS, ...recordings], realIds = new Set(real.map(r => r.id));
+  const registry = createRecordingRegistry([...real, ...(synthetic ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic });
+  const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
-  const ctx = { win, doc, storage, adapter, audio, token, today, state: { epoch: 0 } };
+  const ctx = { win, doc, storage, adapter, audio, token, today, synthetic, state: { epoch: 0 } };
   ctx.frame = createGameFrame({ doc, token, onTools: () => ctx.tools.open() });
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);
   ctx.courseRun = createCourseRunner(ctx);
+  ctx.phonicsRun = createPhonicsRunner(ctx);
 
   // 帳號、班級、課程、單字、學習紀錄一次載入；畫面只讀 ctx.state。
   async function loadContext(uid, classId) {
@@ -45,10 +51,10 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     // 畫面上只列這班的課程；正式版真正的班級隔離由 Firestore 規則保證，不靠這裡
     const allCourses = await adapter.getCourses();
     const courses = visibleCourses(allCourses, classInfo.id);
-    const [settings, words, user] = await Promise.all([adapter.getClassSettings(classInfo.id), adapter.getWords(courses.map(c => c.id)), adapter.getUser(uid)]);
+    const [settings, words, user, phonics] = await Promise.all([adapter.getClassSettings(classInfo.id), adapter.getWords(courses.map(c => c.id)), adapter.getUser(uid), adapter.getPhonicsLessons()]);
     const epoch = ctx.state.epoch + 1;
     // 沒分派給這班的課本只留名字（灰色書背），不載入單字
-    ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user };
+    ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user, phonics };
     ctx.state.todayPlan = plan();
     writeJSON(storage, SESSION_KEY, { uid, classId: classInfo.id });
     return true;
@@ -58,8 +64,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
 
   // 換人或換班：關掉遊戲、作廢舊題目、清掉記憶體裡的狀態，再重新載入
   function resetMemory() {
-    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.courseRun.reset(); audio.teacher = false; audio.rate = 0.85;
-    ctx.courseUI = null;   // 課程練習的選取、設定也從頭開始
+    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
+    ctx.courseUI = null; ctx.phonicsUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
   }
   ctx.switchAccount = async uid => { resetMemory(); ready = loadContext(uid); await ready; ctx.go('#home', true); };
@@ -76,7 +82,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
       if (page === 'login' || !ctx.state.account) return await viewLogin(ctx);
       if (page === 'today') return viewToday(ctx);
       if (page === 'course') return await viewCourse(ctx, rest);
-      if (['phonics', 'me'].includes(page)) return viewPlaceholder(ctx, page, rest);
+      if (page === 'phonics') return await viewPhonics(ctx, rest);
+      if (page === 'me') return viewPlaceholder(ctx, page, rest);
       return viewHome(ctx);
     } catch (e) {
       ctx.shell.show(`<div class="card notice warn" id="app-error"><h1>畫面出了問題</h1><p>${esc(e && e.message)}</p><a class="btn" href="#home">回首頁</a></div>`, '');

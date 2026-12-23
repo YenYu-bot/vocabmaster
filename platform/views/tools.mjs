@@ -30,7 +30,8 @@ export function createTools(ctx) {
      <li><b>今日任務</b>背誦 → 測驗 → 訂正 → 結果。測驗第一次答對每題 10 分，訂正不加分。中途離開或重新整理，會從中斷處接著做。</li>
      <li><b>聽完才作答</b>要聽的題目，聲音播完才能作答；沒播完不算錯，可以再聽一次或請老師朗讀。</li>
      <li><b>課程練習</b>點書背選課本，勾單元或發音規則組，先學單字，再選練習、遊戲、單元闖關或考試。都不加正式積分、不改複習排程；考試考完寫一次考試紀錄。中途重新整理可以接著做。</li>
-     <li><b>自然拼讀、我的學習</b>下一批開發。</li>
+     <li><b>自然拼讀</b>點書背選段，點一堂，照①先學單字 ②練習 ③挑戰走。字母音只用授權真人錄音，還沒確認的音只能練習、不計成績。中途重新整理會接著做。</li>
+     <li><b>我的學習</b>下一批開發。</li>
      <li><b>工具</b>右上角（遊戲中在上方列）：老師朗讀模式、寫入紀錄、切換合成帳號、重設合成資料。</li></ul>
      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="hp-ok" data-close>知道了</button></div>`);
   doc.getElementById('help-btn').onclick = help;
