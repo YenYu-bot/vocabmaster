@@ -1550,6 +1550,49 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       db.vm_users.bhcs00001=user;
     },original);
   });
+  await step('單元闖關：同一套遊戲畫面練一個課程；不加分、不改複習排程和每日進度，全程不寫雲端', async () => {
+    const snap=()=>page.evaluate(()=>{ const db=window.__FAKE.stores['[DEFAULT]'];
+      return JSON.stringify({u:db.vm_users.bhcs00001,r:db.vm_rank.bhcs00001||null,p:Object.keys(db).filter(k=>k.startsWith('vm_class_progress')).map(k=>[k,db[k]])}); });
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.evaluate(()=>window.stuTab('practice'));
+    const opts=await page.$$eval('#quest-course option',o=>o.map(x=>x.value));
+    assert.ok(opts.includes('c1'),'單元闖關只列本班課程：'+opts);
+    await page.selectOption('#quest-course','c1');
+    const before=await snap();
+    await page.click('#quest-panel button:has-text("開始闖關")');
+    await tk('.tk-h1').filter({hasText:'單元闖關'}).waitFor();
+    const intro=await tk('.tk').textContent();
+    assert.ok(intro.includes('不加積分')&&intro.includes('不改複習排程'),intro);
+    const n=Number(intro.match(/共 (\d+) 題/)[1]);
+    assert.ok(n>=4&&n<=10,'一場最多 10 個字：'+n);
+    await tk('button:has-text("開始測驗")').click();
+    for(let i=0;i<n;i++){
+      if(i>0&&i%5===0) await tk('button:has-text("前往第")').click();
+      await tk('.gm-q').waitFor();
+      if(i===0){ await answer(false); continue; }
+      await page.waitForFunction(()=>document.querySelector('#s-task .gm-q'));
+      const words=Object.values(await W());
+      if(await tk('.tk-opt').count()){ const en=await tk('.tk-qw h1').textContent(); await tk(`.tk-opt span:text-is("${words.find(w=>w.en===en).zh}")`).click(); }
+      else { const zh=await tk('.tk-qw h1').textContent(); await tk('#tk-fill').fill(words.find(w=>w.zh===zh).en); await tk('#tk-fill').press('Enter'); }
+      await page.waitForFunction(()=>document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了'));
+      assert.ok(!(await tk('#tk-sheet').textContent()).includes('+10'),'單元闖關答對不顯示 +10');
+      await page.waitForFunction(()=>!document.querySelector('#tk-sheet.ok'));
+    }
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 1 個字要訂正'));
+    assert.ok((await tk('.tk-info').textContent()).includes('不會改複習時間'));
+    await tk('button:has-text("開始訂正")').click();
+    await answer(true);
+    await tk('.tk-h1').filter({hasText:'單元闖關完成'}).waitFor();
+    const res=await tk('.tk').textContent();
+    assert.ok(res.includes(`${n-1} / ${n}`)&&res.includes('不加分')&&!res.includes('+10'),res);
+    assert.equal(await snap(),before,'單元闖關不寫積分、排名、複習排程、每日進度或班級摘要');
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('_pr_')).length),0,'玩完清掉這台裝置的暫存');
+    await tk('button:has-text("回到練習")').click();
+    assert.equal(await page.isVisible('#t-practice'),true);
+    assert.deepEqual(await page.evaluate(()=>window.__FAKE.denied),[]);
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+  });
+
   await step('老師登入、查看學生分頁不查排名，也看不到帳號管理', async () => {
     const rankBefore=(await rankReads()).length;
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');

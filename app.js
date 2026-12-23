@@ -1219,10 +1219,12 @@ window.stuBack = function(){
   stuTab(STU_GROUP[_stuTab]||'home');
 };
 function fillBattleCourses(){
-  const sel=document.getElementById('battle-course'); if(!sel) return;
-  const keep=sel.value; sel.innerHTML='';
-  AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
-  if(keep&&AC.some(c=>c.id===keep)) sel.value=keep;
+  ['battle-course','quest-course'].forEach(id=>{
+    const sel=document.getElementById(id); if(!sel) return;
+    const keep=sel.value; sel.innerHTML='';
+    AC.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.appendChild(o);});
+    if(keep&&AC.some(c=>c.id===keep)) sel.value=keep;
+  });
 }
 
 function renderNotebook(){
@@ -2197,11 +2199,12 @@ window.taskExit=async function(){
   if(!T) return;
   if(T.phase==='study'&&T.si>0&&!T.peek){ if(!await uiConfirm(`要先離開嗎？\n背到第 ${T.si+1} 張，下次在這台裝置打開會接著背。`)) return; }
   else if(T.phase==='quiz'||T.phase==='fix'){ if(!await uiConfirm('要先離開嗎？\n已經作答的題目會留著，下次接著做。')) return; }
-  taskClose(); stuTab('home');
+  const back=T.kind==='practice'?'practice':'home';
+  taskClose(); stuTab(back);
 };
 function taskStart(o){
   taskSweep();
-  T={kind:o.kind,key:o.key,words:o.words,cid:CURRENT_CLASS?.id||'',forgot:new Set(o.forgot||[]),quiz:[],ans:[],phase:'study'};
+  T={kind:o.kind,key:o.key,words:o.words,cid:CURRENT_CLASS?.id||'',course:o.course||'',forgot:new Set(o.forgot||[]),quiz:[],ans:[],phase:'study'};
   taskBox().style.display='flex'; document.body.style.overflow='hidden';
   const saved=taskLoad();
   if(saved?.quiz?.length){
@@ -2311,7 +2314,7 @@ window.taskStudyMark=function(ok){
   T.si++; T.revealed=false;
   if(T.si<T.queue.length){ taskSave(); taskStudyShow(); return; }
   T.studied=true;
-  if(T.kind!=='overdue'){   // 背完存一次：老師那邊看得到「背完、還沒測驗」
+  if(T.kind!=='overdue'&&T.kind!=='practice'){   // 背完存一次（單元闖關是自由練習，不寫雲端）：老師那邊看得到「背完、還沒測驗」
     const u=CU_DATA, dp={...(u.daily_progress||{})};
     dp[T.key]={...(dp[T.key]||{}),total:T.words.length,done:T.words.length,doneIds:T.words.map(x=>x.id),studyDone:true,quizDone:false,forgotIds:[...T.forgot]};
     u.daily_progress=dp;
@@ -2326,7 +2329,7 @@ window.taskStudyMark=function(ok){
 
 // ── 2 測驗 ──
 function taskBuildQuiz(){
-  const n=APP_SETTINGS.quizCount||0; let list;
+  const n=T.kind==='practice'?T.words.length:(APP_SETTINGS.quizCount||0); let list;
   if(n>0&&n>T.words.length) list=[...shuffle([...T.words]),...shuffle([...T.words])].slice(0,n);
   else list=shuffle([...T.words]).slice(0,n>0?n:T.words.length);
   // 新字（還沒複習答對過）只考選意思；複習過的字才輪流考拼字，國小生不會第一天就要拼。
@@ -2338,7 +2341,8 @@ function taskQuizIntro(resumed){
   const n=T.quiz.length;
   quizGame(n-1);
   taskRender(taskHead(2,0,n)+`
-    <h1 class="tk-h1">${resumed?'字卡已經背完了':'字卡背完了'}<br>接著測驗 ${n} 題</h1>
+    <h1 class="tk-h1">${T.kind==='practice'?'單元闖關：'+esc(T.course)+'<br>共 '+n+' 題':(resumed?'字卡已經背完了':'字卡背完了')+'<br>接著測驗 '+n+' 題'}</h1>
+    ${T.kind==='practice'?'<div class="tk-note" style="margin-top:0">自由練習：不加積分、不改複習排程，答錯的字也不會自動加進複習本。</div>':''}
     <div class="tk-p">${stageCount(n)>1?'分成 '+stageCount(n)+' 關，每關 '+STAGE_SIZE+' 題':'一關 '+n+' 題'}，每題換一種小遊戲。每題只算第一次作答，答錯的字最後變成魔王，只要打倒那幾個字，不用整份重考。</div>
     ${mapHtml({total:n,current:0})}
     <div class="gm-legend-h">這次會玩到</div>${gamesLegend(T.games)}
@@ -2472,9 +2476,10 @@ function taskVerdict(ok,given,anchor){
   if(ok){
     const combo=fix?0:comboOf(T.ans);
     sfx.play(fix?'hit':combo>=3?'combo':'ok');
-    const extra=fix?'<span class="gm-plus">命中魔王！</span>':'<span class="gm-plus">+10</span>'+(combo>=2?`<span class="gm-combo-b">🔥 連對 ${combo}</span>`:'');
+    const free=T.kind==='practice';   // 單元闖關不加分，不顯示 +10
+    const extra=fix?'<span class="gm-plus">命中魔王！</span>':(free?'':'<span class="gm-plus">+10</span>')+(combo>=2?`<span class="gm-combo-b">🔥 連對 ${combo}</span>`:'');
     sheet.outerHTML=`<div class="tk-sheet ok" id="tk-sheet" role="status"><div class="h">${IC.ok}答對了${extra}</div></div>`;
-    burst(anchor||document.getElementById('tk-sheet'),fix?'💥':'+10');
+    burst(anchor||document.getElementById('tk-sheet'),fix?'💥':free?'⭐':'+10');
     if(fix) taskBox().querySelector('.gm-boss')?.classList.add('hit');
     if(c.game==='chest') window.speakWord?.(w.en);
     T.timer=setTimeout(()=>{ if(T&&T.cur===c) c.o.next(); },750);
@@ -2555,7 +2560,7 @@ function taskFixIntro(){
     <div class="tk-p">每答對一個字就打掉魔王一格血，只考這 ${k} 個字，全部答對就通關，不用整份重考。</div>
     <div class="tk-list">${wrong.map(x=>`<div><div style="flex:1;min-width:0"><div class="en num">${esc(x.w.en)}</div><div class="zh">${esc(x.w.zh)}</div></div>
       <div class="miss">${x.type==='mc'?'選成「'+esc(x.given)+'」':'拼成 '+esc(x.given)}</div></div>`).join('')}</div>
-    <div class="tk-info">這 ${k} 個字很快會再排進複習，其他的字照正常間隔複習。</div>
+    <div class="tk-info">${T.kind==='practice'?'這是自由練習，打倒魔王只是練熟這幾個字，不會改複習時間。':'這 '+k+' 個字很快會再排進複習，其他的字照正常間隔複習。'}</div>
     <div class="tk-foot"><button type="button" class="tk-btn gm-go boss" onclick="taskFixBegin()">⚔️ 開始訂正（${k} 題）</button>
     <button type="button" class="tk-btn text" onclick="taskFixCards()">先再看一次這 ${k} 張字卡</button></div>`);
 }
@@ -2576,6 +2581,7 @@ function taskFixShow(){
 
 // ── 完成：算分、排複習、存檔（一次寫入）──
 async function taskFinish(){
+  if(T?.kind==='practice'){ practiceResult(); return; }
   if(!T||T.saving) return; T.saving=true; T.phase='result';
   const task=T, owner=CU;
   const u=CU_DATA, total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length;
@@ -2673,6 +2679,46 @@ window.taskNbRemove=async function(){
   await updateOne('users',CU.id,{notebook:[...nb]}).catch(()=>{});
 };
 window.taskHome=function(){ taskClose(); stuTab('home'); };
+
+// ── 單元闖關：選一個課程，用每日任務同一套遊戲畫面練習 ──
+// 自由練習：不加積分、不改複習排程、不改每日進度、不加複習本，整個過程不寫雲端（只在這台裝置暫存作答，方便接著玩）。
+const PRACTICE_MAX=10;   // 一場最多幾個字（兩關）
+function practiceKey(cid){ return cid+'_pr_'+todayStr(); }
+function practiceResult(){
+  T.phase='result';
+  const total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length, wrong=taskWrongList();
+  const stars=allStars(T.ans,total), got=stars.reduce((a,b)=>a+b,0), perfect=total>0&&okN===total;
+  taskClear();
+  taskRender(`<div class="tk-done gm-trophy" aria-hidden="true">🏆</div>
+    <h1 class="tk-h1" style="margin-top:18px;text-align:center">單元闖關完成</h1>
+    ${total?`<div class="gm-result-stars">${starsHtml(Math.round(got/stars.length))}<span>${perfect?'完美通關！':'通關！'}・共 ${got} / ${stars.length*3} 顆星</span></div>`:''}
+    <div class="trio" style="margin-top:24px;margin-bottom:0;text-align:center">
+      <div><div class="k">第一次就答對</div><div class="v num" id="pr-ok">${okN}<small> / ${total}</small></div></div>
+      <div><div class="k">訂正後</div><div class="v num">${total}<small> / ${total}</small></div></div>
+      <div><div class="k">積分</div><div class="v num">不加分</div></div>
+    </div>
+    <div class="tk-note">單元闖關是自由練習，正式積分只算每日任務。</div>
+    ${wrong.length?`<div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">這次答錯過的字</div><div class="tk-chips">${wrong.map(x=>`<span>${esc(x.w.en)}</span>`).join('')}</div></div>`:''}
+    <div class="tk-foot"><button type="button" class="tk-btn" onclick="practiceAgain()">再玩一次這個單元</button><button type="button" class="tk-btn text" onclick="practiceBack()">回到練習</button></div>`);
+  sfx.play('win'); confetti(taskBox(),perfect?60:36);
+}
+window.practiceBack=function(){ taskClose(); stuTab('practice'); };
+window.practiceAgain=function(){ const cid=T?.practiceCid; taskClose(); if(cid) startCoursePractice(cid); };
+window.startCoursePractice=function(cidArg){
+  const cid=typeof cidArg==='string'?cidArg:document.getElementById('quest-course')?.value;
+  const course=AC.find(c=>c.id===cid);   // AC 只有這個學生班上的課程
+  const pool=AW.filter(w=>w.cid===cid);
+  if(!course||pool.length<4){ uiAlert('這個課程的單字不到 4 個，還沒辦法闖關。'); return; }
+  const key=practiceKey(cid);
+  let words=null;
+  // 上次沒玩完：用同一批字接著玩
+  try{ const saved=JSON.parse(localStorage.getItem('vm_task_'+CU.id+'_'+key)||'null');
+    if(saved?.quiz?.length){ const ids=[...new Set(saved.quiz.map(x=>x[0]))], ws=ids.map(id=>pool.find(w=>w.id===id)); if(ws.every(Boolean)) words=ws; } }catch(e){}
+  if(!words) words=shuffle([...pool]).slice(0,PRACTICE_MAX);
+  dailyMode=false; makeupDate=null; window._overdueReviewMode=false;
+  taskStart({kind:'practice',key,words,course:course.name,studyDone:true});
+  if(T) T.practiceCid=cid;
+};
 window.taskGo=function(kind,cid){ taskClose(); if(kind==='overdue') startOverdueReview(cid); else startDailyForClass(cid); };
 
 window.__vmTest={ updateScore:(w,c)=>updateScore(w,c), dayShift, todayStr, finishBattle:()=>finishDailyTask(), curWord:()=>T?.cur?.q.w, setCourse:(id,d)=>setOne('courses',id,d), delCourse:id=>delOne('courses',id), setWord:(id,d)=>setOne('words',id,d), reloadAdmin:()=>loadAllForAdmin(), fixRankNames:()=>fixRankNames(), rankName, rankWeek };   // 給 test/auth.e2e.cjs 用
