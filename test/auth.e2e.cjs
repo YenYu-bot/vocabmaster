@@ -1453,13 +1453,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.match(await tk('#tk-sheet.ok').innerText(),/命中魔王/);
     await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
     const res=await tk('.tk').innerText();
-    const u0=(await S()).vm_users.bhcs00001, bonus=((u0.completed_courses||[]).length-(original.user.completed_courses||[]).length)*50;
-    assert.ok(res.includes('5 / 6')&&res.includes('+'+(50+bonus))&&res.includes('通關！')&&!res.includes('完美通關'),res);
+    assert.ok(res.includes('5 / 6')&&res.includes('+50')&&res.includes('通關！')&&!res.includes('完美通關')&&!/多 \d+ 分/.test(res),res);   // 完成課程不另外加分
     await fits('result-360',{small:false});   // 結果頁下面「移出複習本」是原本就有的小按鈕
     const u=(await S()).vm_users.bhcs00001, d=u.daily_progress[original.key];
     assert.ok(d.quizDone&&d.finalPct===83&&d.quizCorrect===5&&d.quizTotal===6&&d.retries===1,JSON.stringify(d));
     assert.deepEqual(d.wrongWords,['w3']);
-    assert.equal(u.score,original.score+50+bonus,'只算第一次作答 5 題 × 10，訂正不加分');
+    assert.equal(u.score,original.score+50,'只算第一次作答 5 題 × 10，訂正和完成課程都不另外加分');
     assert.ok(u.notebook.includes('w3'));
     await page.setViewportSize({width:420,height:900});
     await page.evaluate(()=>{window.taskHome();localStorage.setItem('vm_force_games','balloon,spell-type');});
