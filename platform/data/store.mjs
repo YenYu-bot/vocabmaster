@@ -2,6 +2,10 @@
 export const PREFIX = 'bhcsPlatform.v1';
 export const userDocKey = uid => `${PREFIX}.synthetic.user.${uid}`;
 export const writeLogKey = uid => `${PREFIX}.synthetic.writes.${uid}`;
+export const examsKey = uid => `${PREFIX}.synthetic.exams.${uid}`;
+export const practiceLogKey = (uid, classId) => `${PREFIX}.synthetic.log.${uid}.${classId}`;
+// 課程練習的接續狀態：每個帳號、每個班，練習、考試、闖關各一格
+export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${classId}.${slot}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
 export const SESSION_KEY = `${PREFIX}.session`;
 export const CUE_KEY = `${PREFIX}.cue`;

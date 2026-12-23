@@ -15,25 +15,27 @@ export const CLASS_SETTINGS = Object.freeze({
   'demo-C': { planTotal: 10, planNewMax: 4 },
 });
 
+// 一門課程＝一本課本（書背）。units 是這本的單元順序和名稱（選填）；單字用 unit、rule 標在哪個單元、哪個發音規則組（選填）。
+// lesson：這個單元和自然拼讀第幾堂是同一批字（之後拼讀課用同一批單字 ID）。
 export const COURSES = Object.freeze([
-  { id: 'cS', name: '合成共用 Unit 0', classIds: ['demo-A', 'demo-B'], sortOrder: 0 },
-  { id: 'cA1', name: '合成 A 課本 Unit 1', classIds: ['demo-A'], sortOrder: 1 },
-  { id: 'cA2', name: '合成 A 課本 Unit 2', classIds: ['demo-A'], sortOrder: 2 },
-  { id: 'cB1', name: '合成 B 課本 Unit 1', classIds: ['demo-B'], sortOrder: 1 },
+  { id: 'cS', name: '合成共用課本', classIds: ['demo-A', 'demo-B'], sortOrder: 0, units: [{ id: 'u0', name: 'Unit 0' }] },
+  { id: 'cA1', name: '合成 A 課本 1', classIds: ['demo-A'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1', lesson: 9 }, { id: 'u2', name: 'Unit 2' }] },
+  { id: 'cA2', name: '合成 A 課本 2', classIds: ['demo-A'], sortOrder: 2, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }] },
+  { id: 'cB1', name: '合成 B 課本 1', classIds: ['demo-B'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }] },
   { id: 'cX', name: '合成 C 班專用', classIds: ['demo-C'], sortOrder: 1 },
 ]);
 
-const W = (cid, en, zh, pos, ex) => ({ id: 'w-' + cid + '-' + en, cid, en, zh, pos, ...(ex ? { ex } : {}) });
+const W = (cid, en, zh, pos, unit, rule, ex) => ({ id: 'w-' + cid + '-' + en, cid, en, zh, pos, ...(unit ? { unit } : {}), ...(rule ? { rule } : {}), ...(ex ? { ex } : {}) });
 export const WORDS = Object.freeze([
-  W('cS', 'star', '星星', 'n.', 'I see a star.'), W('cS', 'kite', '風箏', 'n.'),
-  W('cA1', 'cat', '貓', 'n.', 'The cat is on the mat.'), W('cA1', 'hat', '帽子', 'n.'), W('cA1', 'map', '地圖', 'n.'),
-  W('cA1', 'bag', '包包', 'n.'), W('cA1', 'sun', '太陽', 'n.', 'The sun is hot.'), W('cA1', 'apple', '蘋果', 'n.', 'I like the red apple.'),
-  W('cA1', 'basket', '籃子', 'n.'), W('cA1', 'rabbit', '兔子', 'n.'),
-  W('cA2', 'pen', '筆', 'n.'), W('cA2', 'cup', '杯子', 'n.'), W('cA2', 'panda', '貓熊', 'n.'),
-  W('cA2', 'pencil', '鉛筆', 'n.'), W('cA2', 'robot', '機器人', 'n.'), W('cA2', 'fish', '魚', 'n.'),
-  W('cB1', 'dog', '狗', 'n.'), W('cB1', 'frog', '青蛙', 'n.'), W('cB1', 'bed', '床', 'n.'),
-  W('cB1', 'box', '盒子', 'n.'), W('cB1', 'melon', '甜瓜', 'n.'), W('cB1', 'pizza', '披薩', 'n.'),
-  W('cB1', 'pillow', '枕頭', 'n.'), W('cB1', 'water', '水', 'n.'),
+  W('cS', 'star', '星星', 'n.', 'u0', '一拍', 'I see a star.'), W('cS', 'kite', '風箏', 'n.', 'u0', '一拍'),
+  W('cA1', 'cat', '貓', 'n.', 'u1', '-at', 'The cat is on the mat.'), W('cA1', 'hat', '帽子', 'n.', 'u1', '-at'), W('cA1', 'map', '地圖', 'n.', 'u1', '-ap'),
+  W('cA1', 'bag', '包包', 'n.', 'u1', '-ag'), W('cA1', 'sun', '太陽', 'n.', 'u1', '-un', 'The sun is hot.'), W('cA1', 'apple', '蘋果', 'n.', 'u2', '兩拍', 'I like the red apple.'),
+  W('cA1', 'basket', '籃子', 'n.', 'u2', '兩拍'), W('cA1', 'rabbit', '兔子', 'n.', 'u2', '兩拍'),
+  W('cA2', 'pen', '筆', 'n.', 'u1', '短 e'), W('cA2', 'cup', '杯子', 'n.', 'u1', '短 u'), W('cA2', 'panda', '貓熊', 'n.', 'u2', '兩拍'),
+  W('cA2', 'pencil', '鉛筆', 'n.', 'u2', '兩拍'), W('cA2', 'robot', '機器人', 'n.', 'u2', '兩拍'), W('cA2', 'fish', '魚', 'n.', 'u1', '短 i'),
+  W('cB1', 'dog', '狗', 'n.', 'u1', '-og'), W('cB1', 'frog', '青蛙', 'n.', 'u1', '-og'), W('cB1', 'bed', '床', 'n.', 'u1', '-ed'),
+  W('cB1', 'box', '盒子', 'n.', 'u1', '-ox'), W('cB1', 'melon', '甜瓜', 'n.', 'u2', '兩拍'), W('cB1', 'pizza', '披薩', 'n.', 'u2', '兩拍'),
+  W('cB1', 'pillow', '枕頭', 'n.', 'u2', '兩拍'), W('cB1', 'water', '水', 'n.', 'u2', '兩拍'),
   W('cX', 'zebra', '斑馬', 'n.'), W('cX', 'lion', '獅子', 'n.'),
 ]);
 
