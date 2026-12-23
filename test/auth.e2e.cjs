@@ -49,6 +49,14 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       users: { 'admin@bhcs.local': { uid: 'adminUid', pass: 'adminpw' }, 'bhcst0002@bhcs.local': { uid: 'tUid', pass: 'teachpw' } },
       stores: { '[DEFAULT]': { vm_classes: structuredClone(legacy.classes), vm_class_settings: structuredClone(legacy.class_settings), vm_bundles: { _index: { c: 5, w: { c1: 5 } }, courses: { ver: 5, items: structuredClone(legacy.courses) }, w_c1: { cid: 'c1', ver: 5, words: structuredClone(legacy.words) } }, teachers: { tUid: { userId: 'bhcst0002', name: '合成老師' } }, logins: { bhcst0002: { authEmail: 'bhcst0002@bhcs.local', uid: 'tUid' } } } } };
   });
+  // 真正的網頁重新整理：假的 Firebase 資料和登入狀態放在 sessionStorage 帶過去（像 Firebase 會記住登入），頁面上的程式與記憶體全部重來
+  await page.addInitScript(() => {
+    const raw=sessionStorage.getItem('__e2eReload'); if(!raw) return;
+    sessionStorage.removeItem('__e2eReload');
+    const k=JSON.parse(raw), F=window.__FAKE;
+    F.stores=k.stores; F.users=k.users; F.seq=k.seq; F.denied=k.denied;
+    for(const [name,currentUser] of Object.entries(k.auths)) F.auths[name]={name,currentUser,listeners:[]};
+  });
   const {masked:coverageTokens,gap:gapTokens,rulers:coverageRulers}=require('./fixtures/pdf-coverage.cjs');
   let mammothRequests = 0;   // docx 解析器只在主管匯入文法時載入
   await page.route('**/*', route => {
@@ -99,6 +107,12 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
   const S = () => page.evaluate(() => window.__FAKE.stores['[DEFAULT]']);
   const login = async (id, pw) => { await page.fill('#login-id', id); await page.fill('#login-pw', pw); await page.click('#s-login button.btn-p'); };
   const waitScreen = id => page.waitForFunction(i => document.querySelector('.screen.active')?.id === i, id, { timeout: 5000 });
+  const reloadPage = async () => {
+    await page.evaluate(() => { const F=window.__FAKE;
+      sessionStorage.setItem('__e2eReload',JSON.stringify({stores:F.stores,users:F.users,seq:F.seq,denied:F.denied,
+        auths:Object.fromEntries(Object.entries(F.auths).map(([n,a])=>[n,a.currentUser]))})); });
+    await page.reload();
+  };
   const waitTodayCounts = async (done, progress, missing, none) => {
     const expected=[done, progress, missing, none];
     await page.waitForFunction(nums=>JSON.stringify([...document.querySelectorAll('#at-today .tw-stats strong')].map(el=>Number(el.textContent)))===JSON.stringify(nums),expected);
@@ -1550,6 +1564,160 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
       db.vm_users.bhcs00001=user;
     },original);
   });
+  await step('單元闖關：同一套遊戲畫面練一個課程；不加分、不改複習排程和每日進度，全程不寫雲端；訂正可接續；只列本班課程，換帳號不沿用', async () => {
+    // 合成的別班課程和別班學生，用完還原
+    const saved=await page.evaluate(()=>{
+      const f=window.__FAKE, db=f.stores['[DEFAULT]'], cls='國小-合成班', id='bhcs00026', uid='questOtherUid', authEmail=id+'@stu.bhcs.local';
+      const old={classes:structuredClone(db.vm_classes),settings:structuredClone(db.vm_class_settings),hadUser:!!f.users[authEmail]};
+      db.vm_classes[cls]={id:cls,level:'國小',grade:'合成',createdAt:9};
+      db.vm_class_settings[cls]={newWordsPerDay:5,dailyLimit:5,startDate:'2026-01-01',reviewCap:20};
+      const b=db.vm_bundles;
+      b.courses.items.cOther={id:'cOther',name:'別班課程',classId:cls,classIds:[cls],createdAt:50}; b.courses.ver++; b._index.c=b.courses.ver;
+      b.w_cOther={cid:'cOther',ver:1,words:Object.fromEntries(['cat','dog','pig','hen','fox'].map((en,i)=>['o'+i,{id:'o'+i,cid:'cOther',en,zh:'別班字'+i,pos:'n.',createdAt:i}]))};
+      b._index.w.cOther=1;
+      f.users[authEmail]={uid,pass:'synthetic26'};
+      db.logins[id]={uid,authEmail};
+      db.vm_uids[uid]={accountId:id,role:'student'};
+      db.vm_accounts[id]={role:'student',name:'測試 26',classes:[cls],uid,authEmail};
+      db.vm_users[id]={...structuredClone(db.vm_users.bhcs00001),score:0,sr:{},daily_progress:{},notebook:[],quiz_stats:{},known:{},completed_courses:[]};
+      return old;
+    });
+    const snap=()=>page.evaluate(()=>{ const db=window.__FAKE.stores['[DEFAULT]'];
+      return JSON.stringify({u:db.vm_users.bhcs00001,r:db.vm_rank?.bhcs00001||null,p:Object.keys(db).filter(k=>k.startsWith('vm_class_progress')).map(k=>[k,db[k]])}); });
+    const play=async(i,right)=>{
+      if(!right) return answer(false);
+      const words=Object.values(await W());
+      if(await tk('.tk-opt').count()){ const en=await tk('.tk-qw h1').textContent(); await tk(`.tk-opt span:text-is("${words.find(w=>w.en===en).zh}")`).click(); }
+      else { const zh=await tk('.tk-qw h1').textContent(); await tk('#tk-fill').fill(words.find(w=>w.zh===zh).en); await tk('#tk-fill').press('Enter'); }
+      await page.waitForFunction(()=>document.querySelector('#tk-sheet.ok')?.textContent.includes('答對了'));
+      assert.ok(!(await tk('#tk-sheet').textContent()).includes('+10'),'單元闖關答對不顯示 +10');
+      await page.waitForFunction(()=>!document.querySelector('#tk-sheet.ok'));
+    };
+    const openQuest=async cid=>{ await page.evaluate(()=>window.stuTab('practice')); await page.selectOption('#quest-course',cid); await page.click('#quest-panel button:has-text("開始闖關")'); };
+    const stuOpts=()=>page.$$eval('#quest-course option',o=>o.map(x=>x.value));
+    const dialogsBefore=uiDialogs.length, deniedBefore=await page.evaluate(()=>window.__FAKE.denied.length);
+    await page.evaluate(()=>localStorage.setItem('vm_force_games','balloon,spell-type'));
+
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.evaluate(()=>window.stuTab('practice'));
+    assert.deepEqual((await stuOpts()).includes('c1'),true);
+    assert.equal((await stuOpts()).includes('cOther'),false,'別班課程不出現在清單');
+    await page.evaluate(()=>window.startCoursePractice('cOther'));   // 直接叫別班課程也開不了
+    assert.equal(await page.isVisible('#s-task'),false);
+    assert.ok(uiDialogs.slice(dialogsBefore).some(d=>d.message.includes('沒有分派給你的班級')));
+    const before=await snap();
+
+    await openQuest('c1');
+    await tk('.tk-h1').filter({hasText:'單元闖關'}).waitFor();
+    const intro=await tk('.tk').textContent();
+    assert.ok(intro.includes('不加積分')&&intro.includes('不改複習排程'),intro);
+    const n=Number(intro.match(/共 (\d+) 題/)[1]);
+    assert.ok(n>=4&&n<=10,'一場最多 10 個字：'+n);
+    await tk('button:has-text("開始測驗")').click();
+    for(let i=0;i<n;i++){
+      if(i>0&&i%5===0) await tk('button:has-text("前往第")').click();
+      await tk('.gm-q').waitFor();
+      await play(i,i>=2);   // 前兩題故意答錯
+    }
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
+    assert.ok((await tk('.tk-info').textContent()).includes('不會改複習時間'));
+    // 再看字卡：沒有「加入複習本」，不會寫雲端
+    await tk('button:has-text("先再看一次這 2 張字卡")').click();
+    await tk('.tk-card').waitFor();
+    assert.equal(await tk('.tk-ghost').count(),0,'單元闖關的字卡沒有加入複習本');
+    await tk('button:has-text("下一張")').click();
+    await tk('button:has-text("開始訂正")').click();
+    await play(0,true);   // 打倒一個字
+    // 真的重新整理：打倒的字不再出現
+    await page.evaluate(()=>{window.__beforeReload=1;});
+    await reloadPage(); await waitScreen('s-student');
+    assert.equal(await page.evaluate(()=>window.__beforeReload),undefined,'頁面真的重新載入');
+    await openQuest('c1');
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 1 個字要訂正'));
+    // 離開再回來也一樣
+    await page.evaluate(()=>window.taskExit());
+    assert.equal(await page.isVisible('#t-practice'),true,'離開回到練習頁');
+    await openQuest('c1');
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 1 個字要訂正'));
+
+    // 換帳號：別班學生只看到自己班的課程，拿不到前一個人的暫存
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    assert.equal(await page.isVisible('#s-task'),false);
+    await login('bhcs00026','synthetic26'); await waitScreen('s-student');
+    await page.evaluate(()=>window.stuTab('practice'));
+    assert.deepEqual(await stuOpts(),['cOther'],'別班學生只看到自己班的課程');
+    await page.evaluate(()=>window.startCoursePractice('c1'));
+    assert.equal(await page.isVisible('#s-task'),false,'別班學生開不了 c1');
+    await openQuest('cOther');
+    await tk('.tk-h1').filter({hasText:'別班課程'}).waitFor();
+    assert.ok((await tk('.tk-h1').textContent()).includes('共 5 題'),'不沿用前一個帳號的作答');
+    await page.evaluate(()=>window.taskExit());
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+
+    // 換回原帳號：接著訂正最後一個字
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await openQuest('c1');
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 1 個字要訂正'));
+    await tk('button:has-text("開始訂正")').click();
+    await play(0,true);
+    await tk('.tk-h1').filter({hasText:'單元闖關完成'}).waitFor();
+    const res=await tk('.tk').textContent();
+    assert.ok(res.includes(`${n-2} / ${n}`)&&res.includes('不加分')&&res.includes('本次練習不計入正式積分')&&!res.includes('+10'),res);
+    assert.equal(await snap(),before,'單元闖關不寫積分、排名、複習排程、每日進度、複習本或班級摘要');
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('vm_task_bhcs00001_')&&k.includes('_pr_')).length),0,'玩完清掉這台裝置的暫存');
+    await tk('button:has-text("回到練習")').click();
+    assert.equal(await page.isVisible('#t-practice'),true);
+    assert.deepEqual(await page.evaluate(n=>window.__FAKE.denied.slice(n),deniedBefore),[]);
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    await page.evaluate(old=>{
+      const f=window.__FAKE, db=f.stores['[DEFAULT]'], id='bhcs00026';
+      db.vm_classes=old.classes; db.vm_class_settings=old.settings;
+      const b=db.vm_bundles; delete b.courses.items.cOther; delete b.w_cOther; delete b._index.w.cOther; b.courses.ver++; b._index.c=b.courses.ver;   // 版本只往上加，不讓快取以為沒變
+      delete db.logins[id]; delete db.vm_uids.questOtherUid; delete db.vm_accounts[id]; delete db.vm_users[id];
+      if(!old.hadUser) delete f.users[id+'@stu.bhcs.local'];
+      Object.keys(localStorage).filter(k=>k.startsWith('vm_task_'+id)).forEach(k=>localStorage.removeItem(k));
+    },saved);
+  });
+
+  await step('每日任務：訂正到一半真的重新整理，只剩沒打倒的字；完成只加一次分', async () => {
+    const setup=await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];
+      const old=structuredClone(db.vm_users.bhcs00001), oldRank=structuredClone(db.vm_rank?.bhcs00001??null);
+      const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10), key='國中-國一_'+day;
+      db.vm_users.bhcs00001.daily_progress={...(db.vm_users.bhcs00001.daily_progress||{}),[key]:{studyDone:true,quizDone:false,doneIds:['w0','w1','w2','w3','w4','w5']}};
+      // 測驗已做完：w0、w1 第一次答錯，其他 4 題答對
+      localStorage.setItem('vm_task_bhcs00001_'+key,JSON.stringify({quiz:[['w0','mc'],['w1','mc'],['w2','mc'],['w3','mc'],['w4','mc'],['w5','mc']],
+        ans:[{ok:false,given:'x'},{ok:false,given:'x'},{ok:true,given:''},{ok:true,given:''},{ok:true,given:''},{ok:true,given:''}],forgot:[]}));
+      return {old,oldRank,key,score:db.vm_users.bhcs00001.score||0,rank:db.vm_rank?.bhcs00001?.score??null};
+    });
+    await page.evaluate(()=>localStorage.setItem('vm_force_games','balloon,spell-type'));
+    await login('bhcs00001','newpass1'); await waitScreen('s-student');
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 2 個字要訂正'));
+    await tk('button:has-text("開始訂正")').click();
+    await answer(true);   // 打倒一個字
+    assert.equal((await S()).vm_users.bhcs00001.score,setup.score,'訂正中不加分');
+    await reloadPage(); await waitScreen('s-student');
+    assert.ok((await page.textContent('#daily-tasks-container')).includes('繼續訂正'),await page.textContent('#daily-tasks-container'));
+    await page.click('#daily-tasks-container .go');
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('剩 1 個字要訂正'));
+    await tk('button:has-text("開始訂正")').click();
+    await answer(true);
+    await page.waitForFunction(()=>document.querySelector('#s-task .tk-h1')?.textContent.includes('今天的任務完成了'));
+    const res=await tk('.tk').textContent();
+    const shown=Number(res.match(/這次積分\s*\+(\d+)/)[1]), bonus=Number(res.match(/多 (\d+) 分/)?.[1]||0);
+    assert.equal(shown,40+bonus,'第一次答對 4 題 × 10（加上完成課程獎勵，如果有）：'+res);
+    const after=await S();
+    assert.equal(after.vm_users.bhcs00001.score,setup.score+shown,'只加一次分');
+    assert.equal(after.vm_users.bhcs00001.daily_progress[setup.key].quizCorrect,4);
+    assert.deepEqual([...after.vm_users.bhcs00001.daily_progress[setup.key].wrongWords].sort(),['w0','w1']);
+    // 完成後再重新整理：不會再算一次
+    await reloadPage(); await waitScreen('s-student');
+    assert.equal((await S()).vm_users.bhcs00001.score,setup.score+shown,'重新整理後分數不變');
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    await page.evaluate(({old,oldRank})=>{ const db=window.__FAKE.stores['[DEFAULT]']; db.vm_users.bhcs00001=old; if(oldRank) db.vm_rank.bhcs00001=oldRank; },setup);
+  });
+
   await step('老師登入、查看學生分頁不查排名，也看不到帳號管理', async () => {
     const rankBefore=(await rankReads()).length;
     await login('bhcst0002', 'teachpw'); await waitScreen('s-admin');
