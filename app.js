@@ -2179,6 +2179,7 @@ const taskBox=()=>document.getElementById('s-task');
 function taskStoreKey(){ return 'vm_task_'+CU.id+'_'+T.key; }
 function taskSave(){
   const o={quiz:T.phase==='intro'?[]:T.quiz.map(q=>[q.w.id,q.type]),ans:T.phase==='intro'?[]:T.ans,forgot:[...T.forgot]};
+  if(T.fixed?.size) o.fixed=[...T.fixed];   // 訂正已打倒的字：重新整理後不用再訂正一次
   // 字卡背到一半：記下這一輪的順序、背到第幾張、哪些字按了「還不熟」，下次接著背
   if(T.phase==='study'&&!T.peek&&T.queue) o.study={q:T.queue.map(w=>w.id),si:T.si,again:[...(T.again||[])]};
   else if(T.studied) o.studied=true;
@@ -2204,13 +2205,14 @@ window.taskExit=async function(){
 };
 function taskStart(o){
   taskSweep();
-  T={kind:o.kind,key:o.key,words:o.words,cid:CURRENT_CLASS?.id||'',course:o.course||'',forgot:new Set(o.forgot||[]),quiz:[],ans:[],phase:'study'};
+  T={kind:o.kind,key:o.key,words:o.words,cid:CURRENT_CLASS?.id||'',course:o.course||'',forgot:new Set(o.forgot||[]),quiz:[],ans:[],fixed:new Set(),phase:'study'};
   taskBox().style.display='flex'; document.body.style.overflow='hidden';
   const saved=taskLoad();
   if(saved?.quiz?.length){
     const quiz=saved.quiz.map(([id,type])=>({w:T.words.find(w=>w.id===id),type}));
     if(quiz.every(q=>q.w)){
       T.quiz=quiz; T.ans=(saved.ans||[]).slice(0,quiz.length); (saved.forgot||[]).forEach(id=>T.forgot.add(id));
+      (saved.fixed||[]).forEach(id=>T.fixed.add(id));
       taskQuizShow(); return;
     }
     taskClear();
@@ -2297,12 +2299,13 @@ function taskStudyShow(){
       <div class="tk-sub">${sub}</div>
       <button type="button" class="tk-speak" style="margin-top:18px" aria-label="聽發音" onclick="taskSpeak()">${IC.speak}</button>
       ${mean}
-      <button type="button" class="tk-ghost${inNb?' on':''}" onclick="taskPin()">${IC.pin}${inNb?'已在複習本':'加入複習本'}</button>
+      ${T.kind==='practice'?'':`<button type="button" class="tk-ghost${inNb?' on':''}" onclick="taskPin()">${IC.pin}${inNb?'已在複習本':'加入複習本'}</button>`}
     </div>${foot}`);
 }
 window.taskSpeak=function(){ const w=T?.cur?.q?.w||T?.queue?.[T.si]; if(w) window.speakWord(w.en); };
 window.taskReveal=function(){ if(!T) return; T.revealed=true; taskStudyShow(); };
 window.taskPin=async function(){
+  if(T?.kind==='practice') return;   // 單元闖關不寫雲端，複習本要從單字本加
   const w=T?.queue?.[T.si]; if(!w) return;
   if(getNotebook().has(w.id)) await removeFromNotebook(w.id); else await addToNotebook(w.id);
   if(T&&T.queue?.[T.si]===w&&T.phase!=='quiz') taskStudyShow();
@@ -2334,7 +2337,7 @@ function taskBuildQuiz(){
   else list=shuffle([...T.words]).slice(0,n>0?n:T.words.length);
   // 新字（還沒複習答對過）只考選意思；複習過的字才輪流考拼字，國小生不會第一天就要拼。
   let k=0;
-  T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[]; T.games=[]; T.clearAt=null;
+  T.quiz=list.map(w=>({w,type:(getSR(w.id)?.level??-1)>=1&&k++%2===1?'fill':'mc'})); T.ans=[]; T.games=[]; T.clearAt=null; T.fixed=new Set();
 }
 function taskQuizIntro(resumed){
   T.phase='intro'; taskBuildQuiz(); taskSave();
@@ -2550,9 +2553,10 @@ function taskWrongList(){
   T.ans.forEach((a,i)=>{ const q=T.quiz[i]; if(!a.ok&&q&&!m.has(q.w.id)) m.set(q.w.id,{w:q.w,type:q.type,given:a.given}); });
   return [...m.values()];
 }
+function taskFixLeft(){ return taskWrongList().filter(x=>!T.fixed?.has(x.w.id)); }   // 還沒打倒的字
 function taskFixIntro(){
   T.phase='fix'; T.peek=false;
-  const wrong=taskWrongList(), total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length, k=wrong.length;
+  const wrong=taskFixLeft(), total=T.quiz.length, okN=T.ans.filter(a=>a.ok).length, k=wrong.length;
   if(!k){ taskFinish(); return; }
   taskRender(taskHead(3,0,k)+`
     <div class="gm-boss-intro"><img src="${questBoss()}" alt="" aria-hidden="true" onerror="this.hidden=true"><div class="gm-boss-say">答錯的 ${k} 個字變成魔王了！</div></div>
@@ -2564,11 +2568,11 @@ function taskFixIntro(){
     <div class="tk-foot"><button type="button" class="tk-btn gm-go boss" onclick="taskFixBegin()">⚔️ 開始訂正（${k} 題）</button>
     <button type="button" class="tk-btn text" onclick="taskFixCards()">先再看一次這 ${k} 張字卡</button></div>`);
 }
-window.taskFixCards=function(){ if(!T) return; T.peek=true; T.queue=taskWrongList().map(x=>x.w); T.si=0; taskStudyShow(); };
+window.taskFixCards=function(){ if(!T) return; T.peek=true; T.queue=taskFixLeft().map(x=>x.w); T.si=0; taskStudyShow(); };
 window.taskPeekNext=function(){ if(!T) return; T.si++; if(T.si>=T.queue.length){ T.peek=false; taskFixBegin(); } else taskStudyShow(); };
 window.taskFixBegin=function(){
   if(!T) return;
-  T.phase='fix'; T.peek=false; T.fixQ=shuffle(taskWrongList().map(x=>({w:x.w,type:x.type}))); T.fixTotal=T.fixQ.length; T.fixMiss=0; T.fixN=0; T.fixGame=null;
+  T.phase='fix'; T.peek=false; T.fixQ=shuffle(taskFixLeft().map(x=>({w:x.w,type:x.type}))); T.fixTotal=taskWrongList().length; T.fixMiss=0; T.fixN=0; T.fixGame=null;
   taskFixShow();
 };
 function taskFixShow(){
@@ -2576,7 +2580,7 @@ function taskFixShow(){
   const q=T.fixQ[0];
   T.fixN=(T.fixN||0)+1; T.fixGame=taskGameFor(q,T.key+'|fix|'+T.fixN+'|'+q.w.id,T.fixGame);
   taskAsk(q,{step:3,done:T.fixTotal-T.fixQ.length,total:T.fixTotal,last:false,note:'這個字等一下會再出現一次。',game:T.fixGame,hp:new Set(T.fixQ.map(x=>x.w.id)).size,
-    onAnswer:ok=>{ T.fixQ.shift(); if(!ok){ T.fixMiss++; T.fixQ.push(q); } }, next:taskFixShow});
+    onAnswer:ok=>{ T.fixQ.shift(); if(!ok){ T.fixMiss++; T.fixQ.push(q); } else { T.fixed.add(q.w.id); taskSave(); } }, next:taskFixShow});
 }
 
 // ── 完成：算分、排複習、存檔（一次寫入）──
@@ -2706,9 +2710,11 @@ window.practiceBack=function(){ taskClose(); stuTab('practice'); };
 window.practiceAgain=function(){ const cid=T?.practiceCid; taskClose(); if(cid) startCoursePractice(cid); };
 window.startCoursePractice=function(cidArg){
   const cid=typeof cidArg==='string'?cidArg:document.getElementById('quest-course')?.value;
-  const course=AC.find(c=>c.id===cid);   // AC 只有這個學生班上的課程
+  // 只擋畫面：AC 只有這個學生班上的課程。真正的資料隔離要靠 Firestore 讀取規則，目前教材的讀取權限比班級分派寬。
+  const course=AC.find(c=>c.id===cid);
+  if(!course){ uiAlert('這個課程沒有分派給你的班級。'); return; }
   const pool=AW.filter(w=>w.cid===cid);
-  if(!course||pool.length<4){ uiAlert('這個課程的單字不到 4 個，還沒辦法闖關。'); return; }
+  if(pool.length<4){ uiAlert('這個課程的單字不到 4 個，還沒辦法闖關。'); return; }
   const key=practiceKey(cid);
   let words=null;
   // 上次沒玩完：用同一批字接著玩
