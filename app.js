@@ -2607,7 +2607,8 @@ async function taskFinish(){
     if(T.kind==='makeup') dp[T.key].isMakeup=true;
     const known={...(u.known||{})}, comp=[...(u.completed_courses||[])];
     T.words.forEach(w=>{known[w.id]=true;});
-    AC.forEach(c=>{ const ws=AW.filter(x=>x.cid===c.id); if(ws.length&&ws.every(x=>known[x.id])&&!comp.includes(c.id)){ comp.push(c.id); gain+=50; T.bonus=(T.bonus||[]).concat(c.name); } });
+    // 完成課程只記進度、不另外加分（2026-12-24 決定拿掉 +50）
+    AC.forEach(c=>{ const ws=AW.filter(x=>x.cid===c.id); if(ws.length&&ws.every(x=>known[x.id])&&!comp.includes(c.id)){ comp.push(c.id); T.bonus=(T.bonus||[]).concat(c.name); } });
     Object.assign(patch,{daily_progress:dp,known,completed_courses:comp});
   }
   patch.score=(u.score||0)+gain;
@@ -2655,7 +2656,7 @@ function taskResult(r){
       <div><div class="k">訂正後</div><div class="v num">${r.total}<small> / ${r.total}</small></div></div>
       <div><div class="k">這次積分</div><div class="v num" style="color:var(--brand-d)">+${r.gain}</div></div>
     </div>
-    <div class="tk-note">積分只算第一次作答，訂正不重複加分${T.bonus?.length?'・完成「'+esc(T.bonus.join('、'))+'」多 '+T.bonus.length*50+' 分':''}</div>
+    <div class="tk-note">積分只算第一次作答，訂正不重複加分${T.bonus?.length?'・完成課程「'+esc(T.bonus.join('、'))+'」':''}</div>
     <div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">很快會再複習的字</div>
       ${again.length?`<div class="tk-chips">${again.map(w=>`<span>${esc(w.en)}</span>`).join('')}</div>`:'<div style="margin-top:6px;font-size:13px;color:var(--muted)">沒有。這次的字都記住了，會照間隔慢慢拉長複習。</div>'}</div>
     ${T.graduated?.length?`<div class="panel" style="margin-top:12px;margin-bottom:0"><div style="font-size:15px;font-weight:700">🎓 ${T.graduated.length===1?'這個字畢業了':'這 '+T.graduated.length+' 個字畢業了'}</div><div class="tk-chips ok">${T.graduated.map(w=>`<span>${esc(w.en)}</span>`).join('')}</div><div style="margin-top:6px;font-size:13px;color:var(--muted)">隔 30 天還記得，之後不會再排進每日任務，只會偶爾抽查。</div></div>`:''}
