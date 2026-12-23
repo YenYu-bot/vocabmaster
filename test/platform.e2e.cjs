@@ -1,0 +1,156 @@
+// 新平台學生端的瀏覽器測試（Playwright）：390px 手機、1280px 桌機各跑一次完整的今日任務，
+// 中途用真正的 page.reload() 重新整理（背誦、測驗、訂正各一次），檢查接續、不重複加分、完成後重整仍看得到結果。
+// 檔案用 page.route 從 repo 直接供應，不連網路、不碰 Firebase；瀏覽器語音換成假的（播完就觸發 onend）。
+// 執行：npm i -D playwright && npx playwright install chromium && node test/platform.e2e.cjs   （VM_UI_SCREENSHOTS＝截圖資料夾）
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const { pathToFileURL } = require('url');
+const REPO = path.join(__dirname, '..');
+const BASE = 'https://vm.test/platform/';
+const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': 'application/javascript', '.css': 'text/css' };
+
+(async () => {
+  const seed = await import(pathToFileURL(path.join(REPO, 'platform/data/synthetic-seed.mjs')).href);
+  const { teachingSpellingBlocks } = await import(pathToFileURL(path.join(REPO, 'modules/syllables.js')).href);
+  const byZh = zh => seed.WORDS.find(w => w.zh === zh), byEn = en => seed.WORDS.find(w => w.en === en);
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
+  const shots = process.env.VM_UI_SCREENSHOTS;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  let count = 0;
+  const step = async (name, fn) => { try { await fn(); count++; console.log('  ✓ ' + name); } catch (e) { console.log('  ✗ ' + name); throw e; } };
+
+  for (const width of [390, 1280]) {
+    console.log(`今日任務 ${width}px`);
+    const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const problems = [];
+    page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push('console: ' + m.text()); });
+    await page.addInitScript(() => {
+      window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      const fake = { getVoices: () => [{ lang: 'en-US' }], cancel() {}, speak(u) { window.__spoken = (window.__spoken || []).concat(u.text); setTimeout(() => u.onend && u.onend(), 30); } };
+      Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+    });
+    const external = [];
+    await page.route('**/*', route => {
+      const u = new URL(route.request().url());
+      if (u.origin !== 'https://vm.test') { external.push(u.href); return route.fulfill({ status: 404, body: '' }); }
+      let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+      if (rel === 'platform/' || rel === 'platform') rel = 'platform/index.html';
+      const file = path.join(REPO, rel);
+      if (!file.startsWith(REPO + path.sep) || !/^(platform|modules)\//.test(rel) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+    });
+    const shot = async name => { if (shots) await page.screenshot({ path: path.join(shots, `platform-${name}-${width}.png`), fullPage: false }); };
+    const noSideScroll = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '畫面不能左右捲動');
+    const score = () => page.evaluate(() => JSON.parse(localStorage.getItem('bhcsPlatform.v1.synthetic.user.demo-s1')).score);
+    const writes = () => page.evaluate(() => JSON.parse(localStorage.getItem('bhcsPlatform.v1.synthetic.writes.demo-s1') || '[]').length);
+    const text = sel => page.locator(sel).innerText();
+    const openToday = async () => { await page.evaluate(() => { location.hash = '#today'; }); await page.locator('#today-card, #today-result').first().waitFor(); };
+    const realReload = async () => { await page.reload(); await page.locator('#view .card, #view .hero, #view .layout').first().waitFor(); await openToday(); };
+    async function current() {
+      return page.evaluate(() => {
+        const q = document.querySelector('#q');
+        if (q.querySelector('#sb-pool')) return { type: 'blocks', key: q.querySelector('.zh-line').textContent.trim() };
+        if (q.querySelector('#ty')) return { type: 'spell', key: q.querySelector('.prompt.zh').textContent.trim() };
+        return { type: 'mc', key: q.querySelector('.prompt').textContent.trim() };
+      });
+    }
+    async function answer(right, { next = true } = {}) {
+      const c = await current(), w = c.type === 'mc' ? byEn(c.key) : byZh(c.key);
+      assert.ok(w, 'unknown word ' + c.key);
+      if (c.type === 'mc') {
+        const other = await page.evaluate(id => [...document.querySelectorAll('#q .opt')].find(b => b.dataset.v !== id).dataset.v, w.id);
+        await page.click(`#q .opt[data-v="${right ? w.id : other}"]`);
+      } else if (c.type === 'spell') {
+        await page.fill('#ty', right ? w.en : w.en + 'x'); await page.click('#ty-ok');
+      } else {
+        await page.click('#q [data-speak]');
+        await page.waitForFunction(() => [...document.querySelectorAll('#sb-pool .sb-chip')].every(b => !b.disabled));
+        const parts = teachingSpellingBlocks(w.en), order = right ? parts : parts.slice().reverse();
+        for (const p of order) await page.evaluate(x => [...document.querySelectorAll('#sb-pool .sb-chip')].find(b => b.textContent === x && !b.disabled).click(), p);
+        await page.click('#sb-ok');
+      }
+      await page.locator(`#q .feedback.${right ? 'ok' : 'bad'}`).waitFor();
+      if (next) await page.click('#g-next');
+      return { ...c, w };
+    }
+
+    await page.goto(BASE);
+    await step('合成帳號選擇畫面', async () => { await page.locator('#login').waitFor(); assert.equal(await page.locator('[data-login]').count(), 3); await noSideScroll(); await shot('login'); });
+    await step('首頁：積分、書背入口、導覽', async () => {
+      await page.click('[data-login="demo-s1"]');
+      await page.locator('#home-points').waitFor();
+      assert.equal(await text('#home-points'), '120');
+      assert.equal(await page.locator('#spines .spine').count(), 4);
+      assert.equal(await page.locator(width < 761 ? '#bottomnav a' : '#topnav a').first().isVisible(), true, width < 761 ? '手機用底部導覽' : '桌機用上方分頁');
+      await noSideScroll(); await shot('home');
+    });
+    await step('今日任務總覽', async () => { await openToday(); assert.match(await text('#today-card'), /新字 4[\s\S]*複習 4/); await noSideScroll(); await shot('today'); });
+    let forgot;
+    await step('背誦：還不熟、重新整理後從第 3 張接著背', async () => {
+      await page.click('#go'); await page.locator('#flash').waitFor();
+      forgot = (await text('#flash .en')).trim();
+      await shot('study');
+      await page.click('#again'); await page.click('#know');
+      assert.match(await text('.g-chip'), /第 3 張/);
+      await realReload();
+      assert.match(await text('#resume-note'), /背誦第 3 張/);
+      await page.click('#go'); assert.match(await text('.g-chip'), /第 3 張/);
+      for (let k = 0; k < 7; k++) await page.click('#know');
+      await page.locator('.g-count', { hasText: '1 / 8' }).waitFor();
+      assert.equal(await writes(), 1, '背完寫入 1 次');
+    });
+    const wrong = [];
+    await step('測驗：答完還沒按下一題就重新整理，從下一題接著考', async () => {
+      for (let k = 0; k < 3; k++) { const c = await answer(k !== 1); if (k === 1) wrong.push(c.w.en); if (k === 0) await shot('quiz'); }
+      await answer(true, { next: false });
+      await realReload();
+      assert.match(await text('#resume-note'), /測驗第 5 \/ 8 題/);
+      await page.click('#go'); assert.equal((await text('.g-count')).trim(), '5 / 8');
+      let blocksShot = false;
+      for (let k = 4; k < 8; k++) {
+        if (!blocksShot && (await current()).type === 'blocks') { blocksShot = true; await shot('blocks'); }
+        const c = await answer(k !== 6); if (k === 6) wrong.push(c.w.en);
+      }
+      assert.equal(await writes(), 1, '測驗沒有每題寫入');
+    });
+    await step('訂正：訂正好的字重新整理後不再出現', async () => {
+      await page.locator('#fix-card').waitFor(); assert.match(await text('#fix-card'), /訂正 2 個字/);
+      await page.click('#go');
+      const first = await answer(true);
+      await realReload();
+      assert.match(await text('#resume-note'), /訂正還有 1 個字/);
+      await page.click('#go');
+      const c = await current(), w = c.type === 'mc' ? byEn(c.key) : byZh(c.key);
+      assert.notEqual(w.en, first.w.en); assert.ok(wrong.includes(w.en));
+      await answer(false); await answer(true);
+    });
+    await step('結果：第一次答對 6 / 8、+60，積分 180、只寫 2 次', async () => {
+      await page.locator('#today-result').waitFor();
+      assert.match(await text('#r-first'), /6 \/ 8/); assert.equal((await text('#r-gain')).trim(), '+60');
+      assert.equal(await score(), 180); assert.equal(await writes(), 2);
+      await noSideScroll(); await shot('result');
+    });
+    await step('完成後重新整理：結果和明細還在，不重複加分', async () => {
+      await realReload();
+      await page.locator('#today-result').waitFor();
+      assert.equal(await page.locator('#today-items li').count(), 8);
+      for (const en of wrong) assert.match(await text(`#today-items li[data-word="${en}"]`), /答錯・已訂正/);
+      assert.equal(await score(), 180); assert.equal(await writes(), 2);
+      const sr = await page.evaluate(id => JSON.parse(localStorage.getItem('bhcsPlatform.v1.synthetic.user.demo-s1')).sr['demo-A_' + id], byEn(forgot).id);
+      assert.equal(sr.level, 0, '還不熟的新字明天再來');
+    });
+    await step('換帳號：乙看不到甲的結果', async () => {
+      await page.evaluate(() => { location.hash = '#login'; }); await page.click('[data-login="demo-s2"]');
+      await page.locator('#home-points').waitFor(); assert.equal(await text('#home-points'), '80');
+      await openToday(); assert.equal(await page.locator('#today-result').count(), 0);
+      assert.doesNotMatch(await text('#today-card'), /basket|apple/);
+    });
+    await step('下一批開發的入口', async () => { await page.evaluate(() => { location.hash = '#course'; }); await page.locator('#placeholder').waitFor(); assert.match(await text('#placeholder'), /下一批開發/); await shot('placeholder'); });
+    await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });
+    await context.close();
+  }
+  await browser.close();
+  console.log(`\n全部通過：${count} 項`);
+})().catch(e => { console.error(e); process.exit(1); });
