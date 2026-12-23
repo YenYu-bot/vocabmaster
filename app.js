@@ -2701,7 +2701,7 @@ function practiceResult(){
       <div><div class="k">訂正後</div><div class="v num">${total}<small> / ${total}</small></div></div>
       <div><div class="k">積分</div><div class="v num">不加分</div></div>
     </div>
-    <div class="tk-note">單元闖關是自由練習，正式積分只算每日任務。</div>
+    <div class="tk-note">本次練習不計入正式積分。</div>
     ${wrong.length?`<div class="panel" style="margin-top:18px;margin-bottom:0"><div style="font-size:15px;font-weight:700">這次答錯過的字</div><div class="tk-chips">${wrong.map(x=>`<span>${esc(x.w.en)}</span>`).join('')}</div></div>`:''}
     <div class="tk-foot"><button type="button" class="tk-btn" onclick="practiceAgain()">再玩一次這個單元</button><button type="button" class="tk-btn text" onclick="practiceBack()">回到練習</button></div>`);
   sfx.play('win'); confetti(taskBox(),perfect?60:36);
