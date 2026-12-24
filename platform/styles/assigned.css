@@ -28,3 +28,11 @@
 .reward-reject textarea{width:100%;padding:10px;border:1px solid #b9c9df;border-radius:9px;font:inherit;resize:vertical}
 
 #reward-review{scroll-margin-top:120px}
+.pilot-unit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(214px,1fr));gap:12px}
+.pilot-unit{display:flex;flex-direction:column;gap:9px;min-height:118px;border:2px solid #b9d3fc;text-decoration:none;color:#143e83;background:#eef6ff}
+.pilot-unit b{font-size:1.11rem}.pilot-unit span{font-size:.9rem;line-height:1.55}
+.pilot-unit[data-color="1"]{background:#fff0d9;border-color:#efbb62;color:#733b08}
+.pilot-unit[data-color="2"]{background:#e5f9eb;border-color:#7dca97;color:#145a35}
+.pilot-unit[data-color="3"]{background:#f4eaff;border-color:#c9a5ed;color:#573384}
+.pilot-unit:focus-visible{outline:3px solid #143e83;outline-offset:2px}
+#assign-unit{max-width:100%;font:inherit;padding:10px;border:1px solid #b9c9df;border-radius:9px;background:white}

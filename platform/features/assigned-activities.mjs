@@ -10,7 +10,7 @@ export const activityName = id => ASSIGNED_ACTIVITIES.find(a=>a.id===id)?.name |
 // 只從該日必學 CVC 字中找相差一個字母的配對，不引入尚未學過的目標字。
 export function changePairs(wordIds) {
   const words=wordIds.map(id=>({id,en:id.replace(/^w-ph-/,'')}));
-  return words.flatMap(from=>words.filter(to=>from.id!==to.id && /^[a-z]a[a-z]$/.test(from.en)&&/^[a-z]a[a-z]$/.test(to.en)&&[...from.en].filter((c,i)=>c!==to.en[i]).length===1).map(to=>({fromId:from.id,wordId:to.id})));
+  return words.flatMap(from=>words.filter(to=>from.id!==to.id && from.en[1]===to.en[1] && /^[bcdfghjklmnprstvwyz][aiu][bcdfghjklmnprstvwyz]$/.test(from.en)&&/^[bcdfghjklmnprstvwyz][aiu][bcdfghjklmnprstvwyz]$/.test(to.en)&&[...from.en].filter((c,i)=>c!==to.en[i]).length===1).map(to=>({fromId:from.id,wordId:to.id})));
 }
 // 依凍結活動及每日字表生成固定順序，數量較多時循環，從不加入課外新字。
 export function assignedQuestions(spec) {

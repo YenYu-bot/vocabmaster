@@ -46,3 +46,14 @@ export function sweepOldTasks(storage, uid, today, kind = 'task') {
 // 第 4 批：合成資料的課程分派（老師、主管改過的 classIds 蓋在 COURSES 上）、老師端課程指派還沒存的草稿（每個老師帳號、每門課一格）
 export const courseClassesKey = () => `${PREFIX}.synthetic.courseClasses`;
 export const assignDraftKey = (staffId, courseId) => `${PREFIX}.assign.${staffId}.${courseId}`;
+
+// 12 課合成試跑的獨立瀏覽器命名空間，不搬移原試跑紀錄。
+export function scopedStorage(storage, prefix) {
+  const keys=()=>Array.from({length:storage.length},(_,i)=>storage.key(i)).filter(k=>k?.startsWith(prefix));
+  return {
+    get length(){return keys().length;}, key:i=>keys()[i]?.slice(prefix.length)??null,
+    getItem:k=>storage.getItem(prefix+k), setItem:(k,v)=>storage.setItem(prefix+k,v),
+    removeItem:k=>storage.removeItem(prefix+k), eventKey:k=>prefix+k,
+    volatile:storage.volatile
+  };
+}
