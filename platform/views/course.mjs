@@ -3,7 +3,7 @@
 // 書背：這個班分派到的課本可以點；沒分派的課本顯示成灰色鎖住（主管未分派），點了也打不開、不載入單字。
 // 注意：這只是畫面上的鎖。真正的班級教材隔離必須由 Firestore 規則保證（正式版教材讀取權限目前比班級分派寬）。
 import { esc, toast, modal, shuffle } from '../core/dom.mjs';
-import { courseUnits, unitIds, toggleIds, cleanSelection, selectedIds, chosenUnits, sessionIds, rangeLabel, rangeChip, EXAM_MAX } from '../features/course-select.mjs';
+import { courseUnits, unitIds, toggleIds, toggleSource, dropUnit, cleanSelection, selectedIds, chosenUnits, sourceUnits, sessionIds, rangeLabel, rangeChip, EXAM_MAX } from '../features/course-select.mjs';
 import { PRACTICE, GAMES, QUEST, gameName, runWhere } from '../features/course-session.mjs';
 import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
@@ -34,7 +34,8 @@ function zhField(opt, ws) {
 const MORE = `<div class="row"><a class="btn small" href="#course-quiz" id="go-quiz">📝 自由測驗</a><a class="btn small" href="#course-grammar" id="go-grammar">✏️ 文法</a>
   <span class="dim">這兩種照 VocabMaster 原本的規則加正式積分：自由測驗答對每題 10 分（一天最多 100），文法答對每題 5 分（同一組一天只算第一次）。下面的課本練習、遊戲、考試不加分。</span></div>`;
 
-export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, sel: {} });
+// sel＝選到的字；src＝來源單元（學生實際從哪幾課選的，照點的順序；platform-11），每本課本一份
+export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, sel: {}, src: {} });
 
 const spinesOf = (ctx, book, selCount) => [...ctx.state.courses, ...ctx.state.lockedCourses].map((c, k) => ({
   s1: c.locked ? '未分派' : '課本', s2: c.name, img: IMGS[k % IMGS.length], color: COLORS[k % COLORS.length], data: c.id,
@@ -58,14 +59,16 @@ export async function viewCourse(ctx, rest = []) {
   if (ctx.state.epoch !== epoch) return;
   const [log, exams] = await Promise.all([ctx.adapter.getPracticeLog(account.id, classInfo.id), ctx.adapter.listExamRecords(account.id, classInfo.id)]);
   if (ctx.state.epoch !== epoch) return;
-  if (!ui.sel[book.id]) ui.sel[book.id] = units.length ? unitIds(units[0]) : [];
+  if (!ui.sel[book.id]) { ui.sel[book.id] = units.length ? unitIds(units[0]) : []; ui.src[book.id] = units.length ? [units[0].id] : []; }
   const byId = new Map(words.map(w => [w.id, w]));
   const saved = SLOTS.map(s => [s, ctx.courseRun.load(s)]).filter(x => x[1]);
 
   const render = () => {
     let sel = cleanSelection(new Set(ui.sel[book.id]), units);
-    const setSel = s => { ui.sel[book.id] = [...s]; render(); };
-    const chosen = chosenUnits(units, sel), n = sel.size, exam = opt.mode === '考試';
+    const src = ui.src[book.id];
+    // 改選取：字和來源單元一起改（src 不給就不動）
+    const setSel = (s, nextSrc) => { ui.sel[book.id] = [...s]; if (nextSrc) ui.src[book.id] = nextSrc; render(); };
+    const chosen = chosenUnits(units, sel, src), chosenIds = new Set(chosen.map(u => u.id)), n = sel.size, exam = opt.mode === '考試';
     const dis = n ? '' : 'disabled';
     const selWords = [...sel].map(id => byId.get(id)).filter(Boolean);
     const goLabel = exam ? '開始考試' : `開始：${gameLabel(opt.game, selWords)}`;
@@ -74,10 +77,11 @@ export async function viewCourse(ctx, rest = []) {
     const gameLists = () => `<h3>練習</h3><div class="glist">${PRACTICE.map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
     const card = u => {
-      const ids = unitIds(u), all = ids.every(id => sel.has(id)), some = ids.some(id => sel.has(id));
+      // 卡片打勾＝這一課是選的課（來源單元）。字被別課選到、這一課沒點過的，卡片不打勾（共用的字算在選的那一課）
+      const ids = unitIds(u), mine = chosenIds.has(u.id), all = mine && ids.every(id => sel.has(id)), some = mine && ids.some(id => sel.has(id));
       return `<div class="unit ${some ? 'on' : ''}" data-unit="${esc(u.id)}"><div class="pics" aria-hidden="true">${ids.slice(0, 3).map(id => { const w = byId.get(id), p = picSpan(w.en); return p ? `<span>${p}</span>` : `<span class="pz">${esc(w.zh)}</span>`; }).join('')}</div>
         <div class="body"><div class="uh"><b>${esc(u.name)}</b><small>${ids.length} 字${u.lesson ? `・<a class="lesson-link" href="#phonics-${+u.lesson}" data-lesson-link="${+u.lesson}">＝自然拼讀第 ${+u.lesson} 堂</a>` : ''}</small><input type="checkbox" data-whole="${esc(u.id)}" ${all ? 'checked' : ''} aria-label="${esc(u.name)} 整課"></div>
-        <div class="groups">${u.groups.map((g, k) => { const on = g.ids.every(id => sel.has(id)); return `<label class="grp ${on ? 'on' : ''}"><input type="checkbox" data-grp="${esc(u.id)}:${k}" ${on ? 'checked' : ''}><b>${esc(g.rule)}</b><span lang="en">${g.ids.map(id => esc(byId.get(id).en)).join('、')}</span></label>`; }).join('')}</div></div></div>`;
+        <div class="groups">${u.groups.map((g, k) => { const on = mine && g.ids.every(id => sel.has(id)); return `<label class="grp ${on ? 'on' : ''}"><input type="checkbox" data-grp="${esc(u.id)}:${k}" ${on ? 'checked' : ''}><b>${esc(g.rule)}</b><span lang="en">${g.ids.map(id => esc(byId.get(id).en)).join('、')}</span></label>`; }).join('')}</div></div></div>`;
     };
     const pend = pendingIds(log).filter(id => byId.has(id));
     const resumeHtml = saved.map(([slot, st]) => `<div class="notice" id="resume-${slot}"><b>上次的${SLOT_NAME[slot]}「${esc(st.title)}」還沒做完</b>（${esc(runWhere(st))}）
@@ -114,24 +118,27 @@ export async function viewCourse(ctx, rest = []) {
     doc.body.classList.add('has-startbar');
     const $ = id => doc.getElementById(id);
     doc.querySelectorAll('[data-spine]').forEach(s => { if (s.getAttribute('aria-disabled') === 'true') s.onclick = () => toast(doc, '這本主管還沒分派給這班'); });
-    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => { if (e.target.closest('label.grp') || e.target.closest('[data-lesson-link]')) return; const u = units.find(x => x.id === c.dataset.unit); setSel(toggleIds(sel, unitIds(u))); });
-    doc.querySelectorAll('[data-grp]').forEach(i => i.onchange = () => { const [uid, k] = i.dataset.grp.split(':'); setSel(toggleIds(sel, units.find(x => x.id === uid).groups[+k].ids, i.checked)); });
-    doc.querySelectorAll('[data-unchip]').forEach(c => c.onclick = () => setSel(toggleIds(sel, unitIds(units.find(u => u.id === c.dataset.unchip)), false)));
-    $('all-on').onclick = () => setSel(new Set(units.flatMap(unitIds)));
-    $('all-off').onclick = $('clear').onclick = () => setSel(new Set());
+    // 整課：這一課已經是選的課、而且字都選了 → 取消；不然 → 選這一課（字全選，記成來源單元）
+    const wholeOn = u => !(chosenIds.has(u.id) && unitIds(u).every(id => sel.has(id)));
+    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => { if (e.target.closest('label.grp') || e.target.closest('[data-lesson-link]')) return; const u = units.find(x => x.id === c.dataset.unit); if (wholeOn(u)) setSel(toggleIds(sel, unitIds(u), true), toggleSource(chosen.map(x => x.id), u.id, true)); else drop(u.id); });
+    doc.querySelectorAll('[data-grp]').forEach(i => i.onchange = () => { const [uid, k] = i.dataset.grp.split(':'); const cur = chosen.map(x => x.id); setSel(toggleIds(sel, units.find(x => x.id === uid).groups[+k].ids, i.checked), i.checked && !cur.includes(uid) ? [...cur, uid] : cur); });
+    const drop = uid => { const r = dropUnit(units, sel, src, uid); setSel(r.sel, r.src); };
+    doc.querySelectorAll('[data-unchip]').forEach(c => c.onclick = () => drop(c.dataset.unchip));
+    $('all-on').onclick = () => setSel(new Set(units.flatMap(unitIds)), units.map(u => u.id));
+    $('all-off').onclick = $('clear').onclick = () => setSel(new Set(), []);
     doc.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { opt.mode = b.dataset.mode; render(); });
     $('o-count').onchange = e => { opt.count = e.target.value; };
     $('o-shuffle').onchange = e => { opt.shuffle = e.target.checked; };
     $('o-rate').onchange = e => { opt.rate = e.target.value; ctx.audio.rate = RATES[opt.rate]; };
     if ($('o-zh')) $('o-zh').onchange = e => { opt.zh = e.target.value; };
-    $('pick').onclick = () => pickWords(ctx, units, byId, sel, setSel);
+    $('pick').onclick = () => pickWords(ctx, units, byId, sel, chosen.map(x => x.id), setSel);
     $('learn').onclick = () => ctx.courseRun.learn(selectedIds(units, sel), opt.zh, () => render());
     const go = key => {
       if (!sel.size) return toast(doc, '先勾單元或單字組');
       if (key !== 'exam') opt.game = key;
       const ids = sessionIds(units, sel, { count: opt.count, shuffle: opt.shuffle, exam: key === 'exam' }, shuffle);
       const all = selectedIds(units, sel), pool = all.length >= 4 ? all : [...new Set(units.flatMap(unitIds))];
-      ctx.courseRun.start({ key, course: book, ids, pool, chip: rangeChip(book, units, sel), range: rangeLabel(book, units, sel), zh: opt.zh });
+      ctx.courseRun.start({ key, course: book, ids, pool, chip: rangeChip(book, units, sel, src), range: rangeLabel(book, units, sel, src), zh: opt.zh, units: sourceUnits(units, sel, src) });
     };
     const bindGames = root => root.querySelectorAll('[data-game]').forEach(b => b.onclick = () => { b.closest('.modal-back')?.remove(); go(b.dataset.game); });
     bindGames(doc);
@@ -152,15 +159,19 @@ export async function viewCourse(ctx, rest = []) {
 }
 
 // 看字表／挑單字：照原型，按單元、規則組列出每個字
-function pickWords(ctx, units, byId, sel, setSel) {
+// 在某一課打勾一個字：那一課也記成來源單元（共用的字算在你勾的那一課）
+function pickWords(ctx, units, byId, sel, src, setSel) {
   const m = modal(ctx.doc, `<h2 id="pk-t">看字表／挑單字</h2>
-    ${units.map(u => `<h3 style="margin-top:12px">${esc(u.name)}</h3>${u.groups.map(g => `<div class="row" style="margin:4px 0"><b style="color:var(--blue);min-width:48px">${esc(g.rule)}</b>${g.ids.map(id => `<label class="pill pick"><input type="checkbox" data-w="${esc(id)}" ${sel.has(id) ? 'checked' : ''}> <span lang="en">${esc(byId.get(id).en)}</span> ${esc(byId.get(id).zh)}</label>`).join('')}</div>`).join('')}`).join('')}
+    ${units.map(u => `<h3 style="margin-top:12px">${esc(u.name)}</h3>${u.groups.map(g => `<div class="row" style="margin:4px 0"><b style="color:var(--blue);min-width:48px">${esc(g.rule)}</b>${g.ids.map(id => `<label class="pill pick"><input type="checkbox" data-w="${esc(id)}" data-u="${esc(u.id)}" ${sel.has(id) ? 'checked' : ''}> <span lang="en">${esc(byId.get(id).en)}</span> ${esc(byId.get(id).zh)}</label>`).join('')}</div>`).join('')}`).join('')}
     <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" id="pk-ok" type="button">完成</button></div>`);
   const ok = m.el.querySelector('#pk-ok');
   ok.onclick = () => {
-    let s = new Set(sel);
-    m.el.querySelectorAll('[data-w]').forEach(i => { s = toggleIds(s, [i.dataset.w], i.checked); });
-    m.close(); setSel(s);
+    let s = new Set(sel), next = src.slice();
+    // 同一個字出現在好幾課：有一格打勾就算選了（打勾的那幾課記成來源單元），每一格都沒勾才算取消
+    const want = new Map();
+    m.el.querySelectorAll('[data-w]').forEach(i => { want.set(i.dataset.w, want.get(i.dataset.w) || i.checked); if (i.checked && !sel.has(i.dataset.w) && !next.includes(i.dataset.u)) next.push(i.dataset.u); });
+    want.forEach((on, id) => { s = toggleIds(s, [id], on); });
+    m.close(); setSel(s, next);
   };
   ok.focus();
 }

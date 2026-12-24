@@ -51,13 +51,40 @@ export function cleanSelection(sel, units) {
 
 // 選到的字（照單元順序）：同一個字在好幾個單元（單元引用單字 ID）也只算一次
 export function selectedIds(units, sel) { const seen = new Set(); return units.flatMap(unitIds).filter(id => sel.has(id) && !seen.has(id) && seen.add(id)); }
-// 選了哪幾課：先算整課都選的；剩下還沒被算到的字，照順序算進第一個有它的單元。
-//   一個字在好幾個單元時，選第 9 堂的字不會讓有同一個字的第 14 堂也算「選了」。
-export function chosenUnits(units, sel) {
+// 選了哪幾課。src＝學生實際從哪幾個單元選的（來源單元，照點的順序記；畫面在 views/course.mjs 記）。
+//   platform-11：單元引用單字（多對多）以後，以前用「整課的字都選到了」來猜，第 38 堂的字都在第 40 堂裡，
+//   從第 40 堂跳過來就也算選了第 38 堂（已選 2 課），範圍、錯題紀錄跟著歸錯。現在：
+//   有 src：src 裡還有選到字的單元（照課本順序）；選到、但不在這些單元的字，算進第一個有它的單元。
+//   沒有 src（舊的呼叫）：照舊先算整課都選的，再把剩下的字算進第一個有它的單元。
+export function chosenUnits(units, sel, src) {
   const got = new Set(), pick = new Set();
-  units.forEach(u => { const ids = unitIds(u); if (ids.length && ids.every(id => sel.has(id))) { pick.add(u.id); ids.forEach(id => got.add(id)); } });
+  if (Array.isArray(src)) {
+    const want = new Set(src);
+    units.forEach(u => { if (!want.has(u.id)) return; const ids = unitIds(u).filter(id => sel.has(id)); if (ids.length) { pick.add(u.id); ids.forEach(id => got.add(id)); } });
+  } else {
+    units.forEach(u => { const ids = unitIds(u); if (ids.length && ids.every(id => sel.has(id))) { pick.add(u.id); ids.forEach(id => got.add(id)); } });
+  }
   units.forEach(u => { if (pick.has(u.id)) return; const left = unitIds(u).filter(id => sel.has(id) && !got.has(id)); if (left.length) { pick.add(u.id); left.forEach(id => got.add(id)); } });
   return units.filter(u => pick.has(u.id));
+}
+// 每個選到的字算在哪一個單元（來源單元）：第一個選了、而且有它的單元。錯題紀錄、待訂正記這個（不是字的家那一課）。
+export function sourceUnits(units, sel, src) {
+  const out = {};
+  for (const u of chosenUnits(units, sel, src)) for (const id of unitIds(u)) if (sel.has(id) && !(id in out)) out[id] = u.id;
+  return out;
+}
+// 取消一課：拿掉這一課的字，但還在別的選了的課裡的字留著（共用的字改算那一課）
+export function dropUnit(units, sel, src, unitId) {
+  const rest = chosenUnits(units, sel, src).filter(u => u.id !== unitId);
+  const keep = new Set(rest.flatMap(unitIds));
+  const u = units.find(x => x.id === unitId), s = new Set(sel);
+  if (u) unitIds(u).forEach(id => { if (!keep.has(id)) s.delete(id); });
+  return { sel: s, src: rest.map(x => x.id) };
+}
+// 來源單元跟著選取改：整課打勾＝加進來（記在最後）；整課取消＝拿掉；一組字打勾＝加進這一課。
+export function toggleSource(src, unitId, on) {
+  const s = (Array.isArray(src) ? src : []).filter(x => x !== unitId);
+  return on ? [...s, unitId] : s;
 }
 
 // 這次要練的字：可以打亂、限制題數；考試最多 50 題（考試紀錄的 total 是 1～50）。
@@ -71,8 +98,8 @@ export function sessionIds(units, sel, { count = '全部', shuffle = false, exam
 }
 
 // 範圍文字：考試紀錄的 range（120 字以內）和遊戲畫面上方的標籤。
-export function rangeLabel(course, units, sel) {
-  const parts = chosenUnits(units, sel).map(u => {
+export function rangeLabel(course, units, sel, src) {
+  const parts = chosenUnits(units, sel, src).map(u => {
     const all = u.groups.every(g => g.ids.every(id => sel.has(id)));
     if (all) return u.name;
     const gs = u.groups.filter(g => g.ids.some(id => sel.has(id))).map(g => g.rule);
@@ -82,8 +109,8 @@ export function rangeLabel(course, units, sel) {
   return s.length > 120 ? s.slice(0, 119) + '…' : s;
 }
 
-export function rangeChip(course, units, sel) {
-  const us = chosenUnits(units, sel);
+export function rangeChip(course, units, sel, src) {
+  const us = chosenUnits(units, sel, src);
   const short = course.short || course.name;
   return us.length === 1 ? [short, us[0].name.replace('Unit ', 'U')] : [short, `${us.length} 課`];
 }

@@ -110,7 +110,7 @@ export function createQuest(R) {
     const lr = parts.actions.querySelector('#log-retry');
     if (lr) lr.onclick = () => result(st);
     parts.actions.querySelector('#menu').onclick = () => leave(st);
-    parts.actions.querySelector('#again').onclick = () => { R.clear('quest'); start({ v: 1, slot: 'quest', courseId: st.courseId, chip: st.chip, range: st.range, pool: st.pool, zh: st.zh, ...(st.backHash ? { backHash: st.backHash } : {}) }, [...new Set(st.quiz.map(q => q[0]))]); };
+    parts.actions.querySelector('#again').onclick = () => { R.clear('quest'); start({ v: 1, slot: 'quest', courseId: st.courseId, chip: st.chip, range: st.range, pool: st.pool, zh: st.zh, ...(st.backHash ? { backHash: st.backHash } : {}), ...(st.units ? { units: st.units } : {}) }, [...new Set(st.quiz.map(q => q[0]))]); };
   }
   const leave = st => { R.clear('quest'); ctx.frame.close(); R.back(st); };
 

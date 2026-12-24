@@ -69,7 +69,7 @@ export function createCourseRunner(ctx) {
       const epoch = ctx.state.epoch;
       if (!st.logOp) {
         st.logOp = newOpId('m');
-        outbox.add({ opId: st.logOp, add: { ids: ids.slice(), from, at: ctx.today(), courseId: st.courseId || '', pend } });
+        outbox.add({ opId: st.logOp, add: { ids: ids.slice(), units: ids.map(id => String((st.units || {})[id] || '')), from, at: ctx.today(), courseId: st.courseId || '', pend } });
         R.save(st);
       }
       await outbox.flush({ quiet: true });
@@ -92,10 +92,12 @@ export function createCourseRunner(ctx) {
     return listName(id, ws.filter(hasPic).length, ws.length).name;
   };
 
-  // ── 開始一場：info＝{key:'p:mc'|'g:hang'|'exam'|'q:quest', course, ids, pool, chip, range, zh} ──
+  // ── 開始一場：info＝{key:'p:mc'|'g:hang'|'exam'|'q:quest', course, ids, pool, chip, range, zh, units?} ──
+  //   units＝{單字ID: 來源單元ID}（學生實際從哪一課選的，features/course-select.mjs sourceUnits）：錯題紀錄、待訂正記這個（platform-11）
   function start(info) {
     const [k, id] = info.key === 'exam' ? ['exam', 'exam'] : info.key.split(':');
-    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: setTitle(info.key, info.ids), ...(info.backHash ? { backHash: info.backHash } : {}) };
+    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: setTitle(info.key, info.ids), ...(info.backHash ? { backHash: info.backHash } : {}),
+      ...(info.units ? { units: Object.fromEntries(info.ids.filter(id => info.units[id]).map(id => [id, String(info.units[id])])) } : {}) };
     if (k === 'q') return quest.start({ ...base, slot: 'quest' }, info.ids);
     if (id === 'match') return games.match({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
     if (id === 'rain') return games.rain({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
@@ -191,7 +193,7 @@ export function createCourseRunner(ctx) {
     parts.actions.querySelector('#again').onclick = () => {
       R.clear(st.slot);
       const ids = [...new Set(st.qs.map(q => q[0]))];
-      start({ key: st.kind === 'exam' ? 'exam' : `${st.kind}:${st.id}`, course: { id: st.courseId }, ids, pool: st.pool, chip: st.chip, range: st.range, zh: st.zh, backHash: st.backHash });
+      start({ key: st.kind === 'exam' ? 'exam' : `${st.kind}:${st.id}`, course: { id: st.courseId }, ids, pool: st.pool, chip: st.chip, range: st.range, zh: st.zh, backHash: st.backHash, units: st.units });
     };
     const fx = parts.actions.querySelector('#fix');
     if (fx) fx.onclick = () => { const f = { ...st, phase: 'fix', fixQ: shuffle(left).map(id => [id, 'fill']), fixed: [], fixMiss: 0 }; R.save(f); fixRound(f); };

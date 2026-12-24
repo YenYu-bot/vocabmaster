@@ -42,6 +42,13 @@ test('課程練習自己選、有共用的字：選了哪一課就算哪一課�
   assert.ok(l38.every(id => m[id] === 'L38') && l40.filter(id => !l38.includes(id)).every(id => m[id] === 'L40'));
   // 從第 40 堂取消一組字以後，第 40 堂還有字就還是第 40 堂
   assert.deepEqual(chosenUnits(units, new Set(l40.slice(3)), ['L40']).map(u => u.id), ['L40']);
+  // 選了第 38、40 堂，取消第 38 堂：共用的字還在第 40 堂裡，留著、改算第 40 堂
+  const { dropUnit } = await SEL;
+  const d = dropUnit(units, both, ['L38', 'L40'], 'L38');
+  assert.deepEqual(d.src, ['L40']); assert.equal(d.sel.size, l40.length);
+  assert.deepEqual(chosenUnits(units, d.sel, d.src).map(u => u.id), ['L40']);
+  // 只選第 40 堂、取消第 40 堂：全部拿掉
+  assert.equal(dropUnit(units, new Set(l40), ['L40'], 'L40').sel.size, 0);
   // 沒有來源單元的字（舊的選取）：算進第一個有它的單元
   assert.deepEqual(chosenUnits(units, new Set(l40.slice(0, 1)), []).map(u => u.id).length, 1);
 });

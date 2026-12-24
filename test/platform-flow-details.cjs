@@ -90,6 +90,11 @@ const unlocked = t => $$(t, '#q [data-answer]').length > 0 && $$(t, '#q [data-an
   await click($(t, '#clear'), 30);
   await click($(t, '.unit[data-unit="L40"] .body'), 30);
   ok(/已選 1 課、19 個單字/.test(txt(t, '#sel-title')), `只點第 40 堂：${txt(t, '#sel-title')}`);
+  ok(!$(t, '.unit[data-unit="L38"]').classList.contains('on'), '第 38 堂的字都在第 40 堂裡，但沒點第 38 堂：卡片不打勾');
+  await click($(t, '.unit[data-unit="L38"] .body'), 30);
+  ok(/已選 2 課、19 個單字/.test(txt(t, '#sel-title')) && $(t, '.unit[data-unit="L38"]').classList.contains('on'), `再點第 38 堂：2 課，字還是 19 個（${txt(t, '#sel-title')}）`);
+  await click($(t, '#sel-panel [data-unchip="L38"]'), 30);
+  ok(/已選 1 課、19 個單字/.test(txt(t, '#sel-title')), `取消第 38 堂：共用的字還在第 40 堂裡，留著（${txt(t, '#sel-title')}）`);
   await click($(t, '#all-on'), 30);
   ok(/已選 8 課/.test(txt(t, '#sel-title')), `全選這冊：${txt(t, '#sel-title')}`);
 
