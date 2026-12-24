@@ -4,6 +4,9 @@ import { esc } from '../core/dom.mjs';
 
 function formalLogin(ctx){
   const signed=ctx.adapter.whoami();
+  // Multiple routes for the same signed-out state must not clear an in-progress form.
+  const existing=ctx.doc.getElementById('firebase-login-form');
+  if(!signed&&existing&&(ctx.doc.getElementById('login-issue')?.textContent||'')===(ctx.loginIssue||''))return;
   ctx.shell.show(`<div class="card" id="firebase-login"><h1>百宏英文學習平台</h1>
     <p class="dim">使用 VocabMaster 的學生學號或老師帳號登入。</p>
     ${ctx.loginIssue?`<p class="notice warn" role="alert" id="login-issue">${esc(ctx.loginIssue)}</p>`:''}

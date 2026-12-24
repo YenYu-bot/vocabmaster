@@ -92,6 +92,14 @@ async function run(){
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
    await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   // Repeated navigation while signed out must not replace a filled form.
+   await p.fill('#firebase-id',people[0].id);await p.fill('#firebase-password','synthetic-form-probe');
+   const form=await p.locator('#firebase-login-form').elementHandle();
+   await p.evaluate(async()=>{location.hash='#home';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));location.hash='#login';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+   await wait(p,'#firebase-login-form');
+   assert.equal(await form.evaluate(el=>el.isConnected),true);
+   assert.equal(await p.locator('#firebase-id').inputValue(),people[0].id);
+   assert.equal(await p.locator('#firebase-password').inputValue(),'synthetic-form-probe');
    await login(p,people[0],'not-the-password');await has(p,'#login-issue','帳號或密碼錯誤');
    await login(p,people[0]);await has(p,'#who','合成甲');await has(q,'#who','合成甲');await has(p,'#who',A);await has(q,'#who',A);
    await p.locator('[data-class="'+B+'"]').click();await has(p,'#who',B);await has(q,'#who',A);
