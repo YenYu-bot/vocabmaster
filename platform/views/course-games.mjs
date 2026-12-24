@@ -3,7 +3,7 @@
 // 都不加分、不寫學習紀錄；單字雨答錯的字和其他練習一樣記進錯題紀錄（在結果頁）。
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { spellingKey } from '../core/words.mjs';
-import { zhBox, spokenSyllableHtml } from '../ui/questions.mjs';
+import { zhBox, spokenSyllableHtml, spokenSyllableLine } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { hasPic, typeName, zhVisible } from '../ui/prompt.mjs';
 import * as S from '../features/course-session.mjs';
@@ -120,7 +120,7 @@ export function createCourseGames(R) {
       let open = zhVisible(w, zhMode);
       const parts = ctx.frame.show({ title: '先學單字', i, n: ws.length, chip: ['先學', '字卡'], info: `第 ${i + 1} 張・共 ${ws.length} 張`, back });
       const draw = () => {
-        const sub = [spokenSyllableHtml(w.en), ...[w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc)].join('　');
+        const sub = [ctx.pilotSecondary ? `<span class="syl-tag">拼字切塊</span> <span lang="en">${esc(spokenSyllableLine(w.en))}</span>` : spokenSyllableHtml(w.en), ...[w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc)].join('　');
         parts.box.innerHTML = `<div class="flash" id="learn-card"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
           ${!open && zhMode === '不顯示' ? '' : open ? `<div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}` : '<button class="btn ghost small" type="button" id="learn-zh">看中文意思</button>'}
           <p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">🔊 聽發音</button></p></div></div>`;

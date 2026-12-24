@@ -6,7 +6,8 @@ import { esc, toast, modal, shuffle } from '../core/dom.mjs';
 import { courseUnits, unitIds, selectedIds, sessionIds, EXAM_MAX } from '../features/course-select.mjs';
 import { cleanPicks, pickedSet, pickedUnits, sourceUnits, unitState, addPicks, removePicks, removeWord, allPicks, rangeLabel, rangeChip } from '../features/course-picks.mjs';
 import { coursePicksKey, readJSON } from '../data/store.mjs';
-import { PRACTICE, GAMES, QUEST, gameName, runWhere } from '../features/course-session.mjs';
+import { PRACTICE, CONTEXT, GAMES, QUEST, gameName, runWhere } from '../features/course-session.mjs';
+import { contextCoverage } from '../features/context-cloze.mjs';
 import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
 import { picSpan } from '../ui/picture.mjs';
@@ -43,7 +44,7 @@ function loadPicks(ctx) {
   const k = picksKey(ctx), v = k ? readJSON(ctx.storage, k, null) : null;
   return v && v.v === 1 && v.books && typeof v.books === 'object' ? v.books : {};
 }
-export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, picks: loadPicks(ctx), note: '' });
+export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: ctx.pilotSecondary ? 'p:mc' : 'p:card' }, picks: loadPicks(ctx), note: '' });
 const savePicks = ctx => { const k = picksKey(ctx); if (k) ctx.saveLocal(k, { v: 1, books: courseUI(ctx).picks }); };
 // 別的畫面（自然拼讀跳轉）設定這本課本的選取：picks＝[[單元, 單字]]
 export function setCoursePicks(ctx, courseId, picks) { const ui = courseUI(ctx); ui.picks[courseId] = picks; ui.note = ''; savePicks(ctx); }
@@ -86,8 +87,12 @@ export async function viewCourse(ctx, rest = []) {
     const goLabel = exam ? '開始考試' : `開始：${gameLabel(opt.game, selWords)}`;
     const total = new Set(units.flatMap(unitIds)).size;   // 一個字在好幾個單元只算一次
     const btn = (g, kind) => gameBtn(g, kind, selWords, dis);
-    const gameLists = () => `<h3>練習</h3><div class="glist">${PRACTICE.map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
+    const contextReady = contextCoverage(selWords);
+    const contextNote = contextReady < n ? `<p class="dim" id="context-coverage">語境填詞：${contextReady} / ${n} 字有合適例句，請只選有合適例句的字。</p>` : '';
+    const contextButton = () => gameBtn(CONTEXT, 'p', selWords, contextReady && contextReady === n ? '' : 'disabled');
+    const allGames = () => `<h3>練習</h3><div class="glist">${PRACTICE.filter(g=>!ctx.pilotSecondary||!['mc','listen','blocks','type'].includes(g[0])).map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
+    const gameLists = () => ctx.pilotSecondary ? `<h3>本課五種練習</h3><p class="dim">先學字卡，再從認字、聽辨、拼字到語境應用。每一站都使用你選的字表。</p><div class="glist" data-secondary-stations>${['mc','listen','blocks','type'].map(id=>btn(PRACTICE.find(g=>g[0]===id),'p')).join('')}${contextButton()}</div>${contextNote}<details><summary>更多練習與遊戲</summary>${allGames()}</details>` : allGames();
     const card = u => {
       // 卡片、整課、每一組的勾都只看這一課自己選了什麼（共用的字被別課選了，這一課不打勾）
       const ids = unitIds(u), st = unitState(u, picks);
@@ -161,6 +166,7 @@ export async function viewCourse(ctx, rest = []) {
     $('learn').onclick = () => ctx.courseRun.learn(selectedIds(units, sel), opt.zh, () => render());
     const go = key => {
       if (!sel.size) return toast(doc, '先勾單元或單字組');
+      if(key==='p:context' && contextReady!==n) return toast(doc, '語境填詞需要每個字都有可挖空的例句，請重新選字');
       if (key !== 'exam') opt.game = key;
       const ids = sessionIds(units, sel, { count: opt.count, shuffle: opt.shuffle, exam: key === 'exam' }, shuffle);
       const all = selectedIds(units, sel), pool = all.length >= 4 ? all : [...new Set(units.flatMap(unitIds))];

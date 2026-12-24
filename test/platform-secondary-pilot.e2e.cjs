@@ -4,11 +4,12 @@ const {pathToFileURL}=require('node:url');
 const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY=SINGLE?pathToFileURL(path.resolve(SINGLE)).href:'https://vm.test/platform/',MIME={'.html':'text/html','.mjs':'application/javascript','.js':'application/javascript','.css':'text/css'};
 (async()=>{
  const {SECONDARY_PILOT_WORDS:words}=await import('../platform/data/secondary-pilot-seed.mjs');
+ const {teachingSpellingBlocks}=await import('../modules/syllables.js');
  const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),args:['--no-sandbox']});
  try{for(const width of [390,1280]){
   const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],external=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await context.addInitScript(()=>{window.SpeechSynthesisUtterance=function(t){this.text=t};Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{lang:'en-US'}],cancel(){},speak(u){setTimeout(()=>u.onend?.(),5)}}})});
+  await context.addInitScript(()=>{window.SpeechSynthesisUtterance=function(t){this.text=t};Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{lang:'en-US'}],cancel(){},speak(u){window.testLastSpoken=u.text;setTimeout(()=>u.onend?.(),5)}}})});
   await context.route('**/*',r=>{
    const u=new URL(r.request().url());if(SINGLE&&u.protocol==='file:'&&u.pathname===new URL(ENTRY).pathname)return r.continue();
    if(u.origin!=='https://vm.test'){external.push(u.href);return r.fulfill({status:404,body:''});}
@@ -24,12 +25,12 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
   assert.equal(await page.locator('[data-login]').count(),2);assert.equal(await page.locator('[data-staff]').count(),3);
   await page.click('[data-login="demo-s6"]');await wait('#secondary-course');const score=await text('#home-points');
   await page.click('#secondary-course');await wait('#sel-title');assert.match(await text('#sel-title'),/已選 1 課、6 個單字/);
-  assert.equal(await page.locator('.unit').count(),2);await noOverflow();
+  assert.equal(await page.locator('.unit').count(),2);assert.equal(await page.locator('[data-secondary-stations] [data-game]').count(),5);await noOverflow();
   await go('#course-sec-h1','#course-locked');assert.equal(await page.locator('.unit').count(),0);
   await go('#course-sec-j2','#sel-title');assert.match(await text('#sel-title'),/6 個單字/);
   await page.click('#learn');await wait('#learn-card');
   const book=words.filter(w=>w.cid==='sec-j2'&&w.unit==='u1');
-  for(const w of book){assert.equal(await text('#learn-card .en'),w.en);assert.equal(await text('#learn-card .ex'),w.ex);await page.click('#learn-next');}
+  for(const w of book){assert.equal(await text('#learn-card .en'),w.en);assert.equal(await text('#learn-card .ex'),w.ex);assert.match(await text('#learn-card .syl'),/拼字切塊/);await page.click('#learn-next');}
   await wait('#sel-title');
   if(width<1100){await page.click('#sb-pick');await page.click('.modal [data-game="p:mc"]');}
   else await page.click('#sel-panel [data-game="p:mc"]');
@@ -38,6 +39,41 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
    assert.ok(w,en);await page.click('#q .opt[data-v="'+w.id+'"]');await wait('#g-next');await page.click('#g-next');
   }
   await wait('#course-result');assert.match(await text('#cr-score'),/6 \/ 6/);
+  await page.click('#menu');await wait('#sel-title');
+  // 語境填詞：同一本第二冊 u1，先錯一題、刷新接續，完成並訂正。
+  if(width<1100){await page.click('#sb-pick');await page.click('.modal [data-game="p:context"]');}
+  else await page.click('#sel-panel [data-game="p:context"]');
+  for(let i=0;i<book.length;i++){
+   await wait('#context-input');const displayed=await text('#context-sentence');
+   const w=book.find(x=>displayed.replace('＿＿＿＿',x.en)===x.ex);
+   assert.ok(w,displayed);
+   await noOverflow();assert.ok(await page.locator('#context-input').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));assert.ok(!displayed.toLowerCase().includes(w.en));assert.equal(await page.locator('#q [data-say]').count(),0);
+   await page.fill('#context-input',i===0?'wrong-answer':w.en);await page.click('#context-check');await page.click('#g-next');
+   if(i===0){await page.reload();await wait('#resume-practice');await page.click('[data-resume="practice"]');}
+  }
+  await wait('#course-result');assert.match(await text('#cr-score'),/5 \/ 6/);
+  await page.click('#fix');await wait('#ty');await page.fill('#ty',book[0].en);await page.click('#ty-ok');await page.click('#g-next');await wait('#sel-title');
+
+  for(const kind of ['listen','blocks','type']){
+   if(width<1100){await page.click('#sb-pick');await page.click('.modal [data-game="p:'+kind+'"]');}
+   else await page.click('#sel-panel [data-game="p:'+kind+'"]');
+   for(let i=0;i<book.length;i++){
+    await wait('#q .feedback');const w=book[i];
+    if(await page.locator('#q [data-speak]').count()){
+     assert.ok(await page.locator('#q [data-answer]:disabled').count()>0);
+     await page.click('#q [data-speak]');
+     await page.waitForFunction(()=>document.querySelectorAll('#q [data-answer]:not([disabled])').length>0);
+    }
+    if(kind==='listen')await page.click('#q .opt[data-v="'+w.id+'"]');
+    else if(await page.locator('#sb-pool').count()){
+     assert.match(await text('#q'),/不代表口語音節/);const blocks=teachingSpellingBlocks(w.en);
+     for(const b of blocks)await page.locator('#sb-pool .sb-chip',{hasText:b}).evaluateAll((els,exact)=>els.find(x=>x.textContent===exact&&!x.disabled).click(),b);
+     await page.click('#sb-ok');
+    }else{await page.fill('#ty',w.en);await page.click('#ty-ok');}
+    await wait('#q .feedback.ok');await page.click('#g-next');
+   }
+   await wait('#course-result');assert.match(await text('#cr-score'),/6 \/ 6/);await page.click('#menu');await wait('#sel-title');
+  }
   await go('#home','#home-points');assert.equal(await text('#home-points'),score);
   await go('#login','[data-login="demo-s7"]');await page.click('[data-login="demo-s7"]');await wait('#secondary-course');
   await page.click('#secondary-course');await wait('#sel-title');assert.match(await text('#sel-title'),/6 個單字/);

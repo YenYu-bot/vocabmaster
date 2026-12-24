@@ -6,6 +6,7 @@ export const PRACTICE = Object.freeze([
   ['card', '圖卡', '看中文想單字，下一步才出現答案', '🃏'], ['blocks', '拼字積木', '聽整個單字，把積木排成完整單字', '🧱'], ['type', '打字拼字', '看中文聽音，把字打出來', '⌨️'],
   ['scramble', '字母重組', '把打散的字母排回去', '🔤'], ['pic', '看圖選字', '四選一', '🖼️'], ['listen', '聽音選圖', '聽單字，選出意思', '🎧'], ['mc', '看英文選中文', '看單字，選出意思', '🈶'],
 ]);
+export const CONTEXT = Object.freeze(['context', '語境填詞', '閱讀挖空例句，填入本課單字', '🧩']);
 export const GAMES = Object.freeze([['match', '翻牌配對', '中文和英文配成一對', '🎴'], ['rain', '單字雨', '落地前把字打出來', '🌧️'], ['hang', '猜字母', '氣球飛走前猜出單字', '🎈']]);
 export const QUEST = Object.freeze(['quest', '單元闖關', '分關卡作答，答錯的字變成魔王', '🗺️']);
 
@@ -13,7 +14,7 @@ export function gameName(key) {
   const [k, id] = String(key || '').split(':');
   if (k === 'exam') return '考試';
   if (k === 'q') return QUEST[1];
-  return ((k === 'g' ? GAMES : PRACTICE).find(g => g[0] === id) || [0, '練習'])[1];
+  return ((k === 'g' ? GAMES : [...PRACTICE, CONTEXT]).find(g => g[0] === id) || [0, '練習'])[1];
 }
 
 // 一題一個 [單字ID, 題型]。考試：選意思和打字拼字輪流（照原型）。

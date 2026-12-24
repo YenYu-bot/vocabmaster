@@ -47,3 +47,8 @@ body.in-game{overflow:hidden}
 .sb-chip{font:inherit;font-size:1.6rem;font-weight:800;padding:10px 20px;border-radius:14px;border:0;background:var(--sun);color:var(--ink);box-shadow:0 4px 0 #c99a00;cursor:pointer}
 .sb-chip:disabled{opacity:.5;cursor:not-allowed}
 .sb-empty{color:var(--dim)}
+
+/* 國高中語境題：例句比單字大標題長，手機也保留清楚行距與填空。 */
+#context-sentence{max-width:36em;margin:12px auto 16px;font-size:clamp(1.2rem,4.5vw,1.65rem);font-weight:650;line-height:1.6;text-align:left}
+#context-sentence .pill{display:inline-block;white-space:nowrap;background:#fff2c5;color:#25457a;border:1px dashed #ab8026;vertical-align:baseline}
+#context-cue{max-width:32em;margin:12px auto}

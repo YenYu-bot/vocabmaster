@@ -9,9 +9,10 @@ import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { renderMC, renderSpell, renderBlocks, renderQuestion, finishCommon, zhBox, zhAns, markOk, spokenSyllableLine, SPOKEN_LABEL } from './questions.mjs';
 import { picSpan } from './picture.mjs';
 import { hasPic, listenPool, zhVisible } from './prompt.mjs';
+import { renderContextCloze } from './context-cloze.mjs';
 import { hasHomophone, homophonesOf, CONTEXT_NOTE } from '../features/homophones.mjs';
 
-const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${spokenSyllableLine(w.en).includes('・') ? `（${SPOKEN_LABEL} ${esc(spokenSyllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
+const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${spokenSyllableLine(w.en).includes('・') ? `（${env.spellingOnly ? '拼字切塊' : SPOKEN_LABEL} ${esc(spokenSyllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
 
 function choose(env, opts, label) {
   const { box, word } = env;
@@ -157,6 +158,7 @@ export function renderHang(env) {
 
 // 題型 → 元件（今日任務的 mc / fill 也走這裡）
 export function renderCourseQuestion(env, type) {
+  if (type === 'context') return renderContextCloze(env);
   if (type === 'mc') return renderMC(env);
   if (type === 'pic') return renderPic(env);
   if (type === 'listen') return renderListen(env);
