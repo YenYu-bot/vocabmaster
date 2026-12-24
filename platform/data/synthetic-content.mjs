@@ -118,11 +118,12 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           s.staff[id] = { name: cleanName(name), role: 'teacher', assignedClasses: ids }; put(accountsKey(), s);
           return { id, ...clone(s.staff[id]) };
         },
-        async updateStaff(id, { name, assignedClasses } = {}) {
+        async updateStaff(id, { name, assignedClasses, expectedClasses, expectedName } = {}) {
           const a = actor(); requireAdmin(a, '改老師帳號');
           const cur = staffList().find(x => x.id === id);
           if (!cur) throw new AccessError('沒有這個老師帳號', { code: 'not-found', reason: 'no-account' });
           if (cur.isSuper) throw new AccessError('主管帳號不能在這裡改', { reason: 'admin-account' });
+          if((expectedClasses!==undefined&&JSON.stringify([...expectedClasses].sort())!==JSON.stringify([...(cur.assignedClasses||[])].sort()))||(expectedName!==undefined&&expectedName!==cur.name))throw new AccessError('教師資料已變更，請重新整理',{code:'aborted',reason:'stale-roster'});
           const s = acc(), next = { name: cur.name, role: 'teacher', assignedClasses: (cur.assignedClasses || []).slice() };
           if (name !== undefined) next.name = cleanName(name);
           if (assignedClasses !== undefined) { const ids = [...new Set(assignedClasses)]; if (ids.some(c => !allClassIds.includes(c))) throw bad('有不存在的班級', 'unknown-class'); next.assignedClasses = ids; }

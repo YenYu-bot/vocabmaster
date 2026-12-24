@@ -24,7 +24,7 @@ export function sessionMethods(c) {
     const t = await io.get(io.ref('teachers', user.uid)).catch(() => null);
     if (t && t.exists()) {
       const td = t.data(), acct = await io.get(io.ref('vm_accounts', td.userId)).catch(() => null);
-      return { id: td.userId, role: 'teacher', name: td.name || td.userId, assignedClasses: (acct?.exists() ? acct.data().assignedClasses || [] : []).slice(), isSuper: false, uid: user.uid };
+      return { id: td.userId, role: 'teacher', name: (acct?.exists() && acct.data().role === 'admin' && acct.data().name) || td.name || td.userId, assignedClasses: (acct?.exists() ? acct.data().assignedClasses || [] : []).slice(), isSuper: false, uid: user.uid };
     }
     const ad = await io.get(io.ref('admins', user.uid)).catch(() => null);
     if (ad && ad.exists()) return { id: 'admin', role: 'admin', name: '主管', isSuper: true, uid: user.uid };
