@@ -102,8 +102,9 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       for (;;) {
         st = await local(key);
         if (st.stage === 'quiz' && st.ans.length < st.quiz.length) { await answerWord(st.quiz[st.ans.length][0]); await p.click('#g-next'); continue; }
-        if (await p.locator('#fix-card').count()) { await p.click('#go'); continue; }
+        // 訂正：遊戲畫面蓋在「訂正 n 個字」那張卡上面，先看遊戲畫面
         if (st.stage === 'fix' && (await inGame())) { await answerWord(st.fixQ[0][0]); await p.click('#g-next'); continue; }
+        if (await p.locator('#fix-card').count()) { await p.click('#go'); continue; }
         break;
       }
       await p.locator('#overdue-result').waitFor();
