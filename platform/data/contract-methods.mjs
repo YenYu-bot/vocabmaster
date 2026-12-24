@@ -253,6 +253,12 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         return d.ok ? { ok: true, id: d.id, resubmitted: d.op === 'resubmit', entry: { id: d.id, ...d.entry, createdAt: d.op === 'create' ? now() : d.entry.createdAt, ...(d.op === 'resubmit' ? { resubmittedAt: now() } : {}) } } : d;
       });
     },
+    // 老師畫面只能讀開關，設定獎勵不會順便啟用確認。
+    async rewardConfirmationStatus() {
+      const a=actor();
+      if(!isStaff(a)) throw new AccessError('只有老師和主管能查詢獎勵確認狀態',{reason:'not-staff'});
+      return {enabled:(await store.get('vm_settings','class_progress_rollout'))?.rewardConfirm===true};
+    },
     // 老師確認（該班老師、主管；vm_settings/class_progress_rollout.rewardConfirm＝true 才行，預設關）：一筆只能一次；同一個 transaction 寫
     //   這一班的明細 vm_reward_totals/{學號}_{班級}、總覽 vm_reward_totals/{學號}（INCREMENT）、排名摘要的 rewardTotal（有的話）。不動 vm_users。
     async confirmReward(id) {
@@ -327,5 +333,5 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
   };
 }
 export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'listClassTaskRuns', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
-  'saveRewardSetting', 'getRewardSetting', 'recordPracticeAttempt', 'listPracticeAttempts', 'claimReward', 'confirmReward', 'rejectReward', 'listRewardLedger', 'lessonRewards',
+  'saveRewardSetting', 'getRewardSetting', 'recordPracticeAttempt', 'listPracticeAttempts', 'claimReward', 'rewardConfirmationStatus', 'confirmReward', 'rejectReward', 'listRewardLedger', 'lessonRewards',
   'getRewardTotals', 'pointsOverview']);

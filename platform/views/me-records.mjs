@@ -13,9 +13,9 @@ export const examTime = ms => { try { return new Date(ms).toLocaleString('zh-TW'
 const points = {
   async html(ctx) {
     const { account, classInfo, user, courses, words } = ctx.state;
-    const exams = await ctx.adapter.listExamRecords(account.id, classInfo.id).catch(() => null);
+    const [exams,overview] = await Promise.all([ctx.adapter.listExamRecords(account.id, classInfo.id).catch(() => null),ctx.pilotFastPhonics?ctx.adapter.pointsOverview(account.id).catch(()=>null):null]);
     const cname = id => courses.find(c => c.id === id)?.name || '（這班已看不到的課程）', byId = new Map(words.map(w => [w.id, w]));
-    return `<h2 id="me-score">正式積分 ${user.score || 0}</h2>
+    return `<h2 id="me-score">${overview?'總積分 '+overview.total:'正式積分 '+(user.score || 0)}</h2>${overview?'<p class="dim">原有積分 '+overview.legacy+'＋已確認獎勵 '+overview.rewards+'。待確認不計入。</p>':''}
       <p>正式積分是整個帳號一起算的，照 VocabMaster 原本的規則。新平台的課程練習、遊戲、單元闖關、考試、自然拼讀都不加分；VocabMaster 原有的加分來源照舊。</p>
       <ul class="list" id="score-sources">${SCORE_SOURCES.map(s => `<li><b>${esc(s.name)}</b><span class="dim">${esc(s.rule)}</span><span class="spacer"></span><span class="pill ${s.counts ? 'ok' : ''}">${s.counts ? '計入' : '不計入'}</span>${s.counts && !s.here ? '<span class="pill warn">在 VocabMaster 做</span>' : ''}</li>`).join('')}</ul>
       <p class="dim">今日任務、逾期複習（今日任務頁）、自由測驗和文法（課程練習頁）照 VocabMaster 原本的規則加分；在 VocabMaster 原本的網站做的也一樣算進這裡。已經拿到的分數不會重算。</p>

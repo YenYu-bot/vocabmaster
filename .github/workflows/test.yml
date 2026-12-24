@@ -34,6 +34,9 @@ jobs:
       - run: node test/platform-assigned-pilot.e2e.cjs
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node test/platform-pilot-rewards.e2e.cjs
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
       # P0 回歸：同一個瀏覽器兩個分頁（跨班覆寫、考試答案外洩），原始檔和打包好的單一 HTML（file://）各跑 390、1280
       - run: node tools/build-platform-single.cjs dist/platform-single.html
       - run: node test/platform-assigned-pilot.e2e.cjs
