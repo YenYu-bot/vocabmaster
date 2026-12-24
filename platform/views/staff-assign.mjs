@@ -26,7 +26,7 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
   if(!alive())return;
   const selectedRuns=runs.filter(r=>r.spec?.scope?.courseId===course.id && r.spec.scope.unitIds?.includes(unit.id));
   const date=ctx.today(), names=new Map(students.map(s=>[s.id,s.name]));
-  staffPage(ctx,'staff','指派學習任務',`${classChips(ctx)}<div class="card pilot-callout">${ctx.pilotFull?`<label>選課<select id="assign-unit">${course.units.map(u=>`<option value="${esc(u.id)}" ${u.id===unit.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>`:''}<h2>${esc(unit.name)}</h2><p>目標：${esc(unit.goal)} 本課 16 字，試跑不計正式積分。</p>${ctx.pilotFull?'<p class="dim">只列本課已可操作的活動。未完成的第五站、需辨義或口音確認的聽力題暫不派發；中譯待審。</p>':''}${selectedRuns.length?'<button class="btn ghost small" id="assign-jump" type="button">直接看已指派任務</button>':''}</div>
+  staffPage(ctx,'staff','指派學習任務',`${classChips(ctx)}<div class="card pilot-callout">${ctx.pilotFull?`<label>選課<select id="assign-unit">${course.units.map(u=>`<option value="${esc(u.id)}" ${u.id===unit.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>`:''}<h2>${esc(unit.name)}</h2><p>目標：${esc(unit.goal)} 本課 16 字，試跑不計正式積分。</p>${ctx.pilotFull?'<p class="dim">只列本課已可操作的活動。未完成活動、需辨義或口音確認的聽力題暫不派發；中譯待審。</p>':''}${selectedRuns.length?'<button class="btn ghost small" id="assign-jump" type="button">直接看已指派任務</button>':''}</div>
     <div class="layout pilot-layout"><form class="card stack" id="assign-form">
     <h2>新增任務</h2>
     <label>對象<select id="assign-audience"><option value="*">全班</option>${students.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>

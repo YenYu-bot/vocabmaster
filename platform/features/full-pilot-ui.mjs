@@ -1,4 +1,4 @@
-// 12 課畫面只呈現已接實際題型。本批先接共同核心站及合規的換音列車；其他第五站下一批。
+// 12 課畫面只呈現已接實際題型。已接共同核心站、合規換音列車與拼法分類站；長母音修補站另批。
 import { FAST_PHONICS_WORD_LISTS } from '../data/fast-phonics-catalog.mjs';
 import { phonicsWordId } from '../data/phonics-lessons.mjs';
 import { ASSIGNED_ACTIVITIES, changePairs } from './assigned-activities.mjs';
@@ -10,10 +10,10 @@ export function validPilotUnit(unit, words) {
 }
 export const unitTitle = unit => unit?.name || '教材暫不可用';
 export function pilotActivities(unit, full) {
-  if(!full) return ASSIGNED_ACTIVITIES;
+  if(!full) return ASSIGNED_ACTIVITIES.filter(a=>a.id!=='pattern-sort');
   if(!unit) return [];
   const unsafeAudio=Object.values(unit.pilotWordRules||{}).some(r=>r.sound);
-  return ASSIGNED_ACTIVITIES.filter(a=>a.id!=='change'||(unit.plannedActivities?.includes('change')&&changePairs(idsFor(unit)).length))
+  return ASSIGNED_ACTIVITIES.filter(a=>!['change','pattern-sort'].includes(a.id)||(unit.plannedActivities?.includes(a.id)&&(a.id!=='change'||changePairs(idsFor(unit)).length)))
     .filter(a=>!unsafeAudio||!['listen','dictation','change'].includes(a.id))
     .map(a=>a.id==='build'?{...a,name:'拼字組裝',description:'依中文和拼法提示，排列正確字母組合。'}:a);
 }
