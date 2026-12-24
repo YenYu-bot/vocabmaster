@@ -5,6 +5,7 @@ import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID } from '../data/fast-phoni
 import { newAttemptId } from '../features/contract/rewards.mjs';
 import { PILOT_REWARD_CONDITION } from '../features/pilot-rewards.mjs';
 import { idsFor, unitTitle, pilotActivities, practiceLink, letterTiles, validPilotUnit, practiceCount } from '../features/full-pilot-ui.mjs';
+import { pilotContext } from '../features/pilot-context.mjs';
 import { vowelPairs } from '../features/pilot-vowel-repair.mjs';
 import { assignedQuestions, assignedResult, activityName, progressLabel } from '../features/assigned-activities.mjs';
 
@@ -37,11 +38,11 @@ export async function viewAssigned(ctx,rid='') {
   const practice=!!practiceActivity&&!!practiceUnit;
   const titleFor=run=>ctx.pilotFull?unitTitle(pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])):oldTitle;
   if(ctx.pilotFull&&rid==='practice'&&pilotCourse){
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span>16 個單字・${pilotActivities(u,true).length} 個可玩活動</span><span>${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span class="pilot-unit-meta">16 字・${pilotActivities(u,true).length} 個活動</span><span class="pilot-unit-goal">${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
   if(pilotCourse&&((!ctx.pilotFull&&rid==='practice')||(ctx.pilotFull&&unitMatch&&!unitMatch[2]&&practiceUnit))){
     const menu=activities.map(a=>`<a class="station" href="${practiceLink(ctx.pilotFull,practiceUnit,a.id)}"><b>${esc(a.name)}</b><span class="dim">${esc(a.description)}</span></a>`).join('');
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.pilotFull?esc(unitTitle(practiceUnit)):'Unit 1'} 自主闖關</h1><p>${ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯待審；未支援或需確認的活動不開放。此批暫不申領獎勵。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div><div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏或與原書不符，請先由老師確認。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.pilotFull?esc(unitTitle(practiceUnit)):'Unit 1'} 自主闖關</h1><p>${ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。此批暫不申領獎勵。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div><div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏或與原書不符，請先由老師確認。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
   }
   const data=practice?{runs:[],overdue:[],history:[]}:await ctx.adapter.myTaskRuns(account.id,classInfo.id);
   if(!alive())return;
@@ -68,6 +69,7 @@ export async function viewAssigned(ctx,rid='') {
     ctx.shell.show('<div class="card notice warn"><h1>教材暫不可用</h1><p>老師指派的部分單字已無法讀取。不會偷偷換題、也不會把任務標成完成，請老師確認教材。</p><a class="btn" href="#assigned">回任務列表</a></div>','home');return;
   }
   const reload=()=>{if(alive())ctx.go(linkFor(run),true);};
+  const studyContext=ctx.pilotFull&&run.spec.activities.some(a=>['context-cloze','spelling-repair'].includes(a.id));
   const byId=new Map(pool.map(w=>[w.id,w])), chip=ctx.pilotFull?[unit?.id||'教材',unitTitle(unit)]:['Unit 1','CVC 短 a'];
   const name=id=>pilotActivities(unit,ctx.pilotFull).find(a=>a.id===id)?.name||activityName(id);
   if(progress?.status==='done'){clearDraft(ctx,key);return renderResult();}
@@ -76,8 +78,8 @@ export async function viewAssigned(ctx,rid='') {
   let draft=taskDraft(ctx,key,questions), submitting=false;
   if(practice && draft.submitted===true&&draft.answers.length===questions.length&&draft.attemptId)return await renderPracticeResult();
   const save=(next)=>{if(!saveDraft(ctx,key,next))return false;draft=next;return true;};
-  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
-    <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(w.zh)}</span><p class="dim" lang="en">${esc(ctx.pilotFull?(unit.pilotWordRules?.[w.id]?.label||'拼法').toString():w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
+  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯及自編例句待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
+    <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(studyContext?pilotContext(unit.id,w.id)?.zh||w.zh:w.zh)}</span>${studyContext?`<p class="dim" lang="en">${esc(pilotContext(unit.id,w.id)?.sentence.replace("____",w.en)||"")}</p>`: ''}<p class="dim" lang="en">${esc(ctx.pilotFull?(unit.pilotWordRules?.[w.id]?.label||'拼法').toString():w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
     ${run.spec.activities.some(a=>a.id==='vowel-repair')?`<div class="card stack"><h2>短字與長字對照（複習）</h2><p class="dim">短字只是對照用，不加入原書長母音字表。字尾 e 不另算一拍；先聽完整兩字再練習。</p><div class="pilot-compare-grid">${vowelPairs(unit.id,run.spec.wordIds).map(p=>`<div class="pilot-compare-row"><div><b lang="en">${esc(p.short)}</b><span>${esc(p.shortZh)}</span><button class="btn ghost small" data-say="${esc(p.short)}">聽短字</button></div><div><b lang="en">${esc(p.long)}</b><span>${esc(p.longZh)}</span><button class="btn ghost small" data-say="${esc(p.long)}">聽長字</button></div></div>`).join('')}</div></div>`:''}
     <div class="card"><h2>2 ${practice?'完成自主練習':'完成老師指定活動'}</h2><ul class="list">${run.spec.activities.map(a=>`<li><b>${esc(name(a.id))}</b><span class="spacer"></span>${a.count} 題</li>`).join('')}</ul>
     <p id="assigned-resume">${draft.answers.length?'這次已作答 '+draft.answers.length+' / '+questions.length+' 題，可接續。':'還沒開始作答。'}</p><button class="btn" id="assigned-start" type="button">${draft.answers.length===questions.length?'重新送出結果':draft.studied?'接續闖關':'我已認識單字，開始闖關'}</button><p id="assigned-error" role="status">${ctx.taskDraftStorage.volatile?'此裝置無法保存分頁進度，重新整理可能重頭開始。':''}</p></div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');
@@ -106,10 +108,10 @@ export async function viewAssigned(ctx,rid='') {
     const call=ctx.token.capture(), active=()=>alive()&&call.alive();
     let locked=false, ready=!['listen','dictation','change','vowel-repair'].includes(q.activityId), playing=false;
     const action=msg=>{part.actions.innerHTML=msg;};
-    const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(q.repair?.answer||w.en)}</p><p>${esc(q.repair?.meaning||w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p>${q.pattern?`<p class="notice">${esc(q.pattern.explain)}</p>`:''}${q.repair?`<p class="notice">本題目標：<b lang="en">${esc(q.repair.answer)}</b>・${esc(q.repair.meaning)}。比較 ${esc(q.repair.short)}（${esc(q.repair.shortZh)}）和 ${esc(q.repair.long)}（${esc(q.repair.longZh)}），字尾 e 改變母音的讀法。</p>`:''}</div>`;
+    const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(q.repair?.answer||w.en)}</p><p>${esc(q.repair?.meaning||q.context?.zh||w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p>${q.pattern?`<p class="notice">${esc(q.pattern.explain)}</p>`:''}${q.context?`<div class="notice"><p lang="en">${esc(q.context.sentence.replace("____",q.context.en))}</p><p>${esc(q.context.zh)}${q.context.capital?"。月份名稱首字母大寫。":""}</p></div>`: ''}${q.repair?`<p class="notice">本題目標：<b lang="en">${esc(q.repair.answer)}</b>・${esc(q.repair.meaning)}。比較 ${esc(q.repair.short)}（${esc(q.repair.shortZh)}）和 ${esc(q.repair.long)}（${esc(q.repair.longZh)}），字尾 e 改變母音的讀法。</p>`:''}</div>`;
     function finish(given,correct){
       if(!active()||locked||!ready)return;
-      const ok=normalized(given)===normalized(correct),next={...draft,answers:[...draft.answers,{wordId:w.id,activityId:q.activityId,ok}]};
+      const ok=q.context?.capital?String(given).trim()===correct:normalized(given)===normalized(correct),next={...draft,answers:[...draft.answers,{wordId:w.id,activityId:q.activityId,ok}]};
       if(!save(next))return;
       locked=true;part.box.innerHTML=feedback(ok);action(`<button class="gpill sun" id="assigned-next" type="button">${next.answers.length===questions.length?'送出測驗成果':'下一題'}</button>`);part.actions.querySelector('#assigned-next').onclick=drawQuestion;
     }
@@ -140,6 +142,13 @@ export async function viewAssigned(ctx,rid='') {
     else if(q.activityId==='listen'){options('聽英文，找出正確拼法','en');}
     else if(q.activityId==='dictation'){form('聽英文，輸入單字');}
     else if(q.activityId==='change'){form('從 '+byId.get(q.fromId).en+' 出發！聽目標字，只改一個字母。');}
+    else if(['context-cloze','spelling-repair'].includes(q.activityId)){
+      const p=q.context,editing=q.activityId==='spelling-repair',typed=editing||p.options.length===0;
+      const story=`<div class="pilot-context"><span>情境提示</span><p lang="en">${esc(p.sentence)}</p><b>${esc(p.zh)}</b></div>`;
+      part.box.innerHTML=story+(typed?`<form class="pilot-repair-form" id="context-form"><label for="context-answer">${editing?'修改下面的拼字草稿':'寫出符合本句的單字'}</label><input id="context-answer" class="spell-in" value="${editing?esc(p.typo):''}" autocomplete="off" autocapitalize="none" spellcheck="false" lang="en" required><p class="dim">${p.capital?'提示：英文月份名稱的第一個字母要大寫。':editing?'這份草稿可能是另一個真字，請依本句意思修正。':'本題字表不足四選一，改成自己輸入。'}</p><button class="btn" type="submit" id="context-submit">確認答案</button></form>`:`<div class="pilot-context-options">${p.options.map(word=>`<button type="button" data-context="${esc(word)}" lang="en" class="btn ghost">${esc(word)}</button>`).join('')}</div>`);
+      if(typed)part.box.querySelector('#context-form').onsubmit=e=>{e.preventDefault();finish(part.box.querySelector('#context-answer').value,p.en);};
+      else part.box.querySelectorAll('[data-context]').forEach(b=>b.onclick=()=>finish(b.dataset.context,p.en));
+    }
     else if(q.activityId==='vowel-repair'){
       const p=q.repair, order=shuffle([p.short,p.long]);
       part.box.innerHTML=`<p class="dim">先聽整字，再依意思找出正確字卡。</p><div class="pilot-repair-target"><span>本題意思</span><b>${esc(p.meaning)}</b></div><div class="pilot-repair-options" role="group" aria-label="短長母音字卡">${order.map(word=>`<button type="button" class="pilot-repair-card" data-repair="${esc(word)}"><span aria-hidden="true">▱</span><b lang="en">${esc(word)}</b><span>選這張字卡</span></button>`).join('')}</div><p class="dim">兩個拼法都是真實英文單字，不一定選有 e 的字。</p>`;
@@ -224,7 +233,7 @@ export async function viewAssigned(ctx,rid='') {
     ctx.doc.getElementById('assigned-correct')?.addEventListener('click',()=>correct(remaining[0]));
   }
   function correct(id){
-    const w=byId.get(id),repairPair=run.spec.activities.some(a=>a.id==='vowel-repair')?vowelPairs(unit.id,[id])[0]:null,part=ctx.frame.show({title:'錯題訂正',chip,info:'練習後輸入正確單字',back:reload});
+    const w=byId.get(id),capital=run.spec.activities.some(a=>['context-cloze','spelling-repair'].includes(a.id))&&pilotContext(unit.id,id)?.capital,repairPair=run.spec.activities.some(a=>a.id==='vowel-repair')?vowelPairs(unit.id,[id])[0]:null,part=ctx.frame.show({title:'錯題訂正',chip,info:'練習後輸入正確單字',back:reload});
     part.root.querySelector('#g-tools').hidden=true;
     const call=ctx.token.capture(),active=()=>alive()&&call.alive();
     part.box.innerHTML=`<p class="pilot-prompt">${esc(w.zh)}</p>${repairPair?`<p class="dim">比較短字 ${esc(repairPair.short)}（${esc(repairPair.shortZh)}）；現在重拼原書長母音字（${esc(repairPair.longZh)}）。</p>`: ''}<p class="dim" id="assigned-correct-hint">想想正確拼法。</p><form><label for="assigned-correct-input">輸入英文單字</label><input class="spell-in" id="assigned-correct-input" autocomplete="off" autocapitalize="none" spellcheck="false" required><button type="submit" class="btn" id="assigned-correct-submit">確認訂正</button></form><p role="status" id="assigned-correct-status"></p>`;
@@ -234,7 +243,7 @@ export async function viewAssigned(ctx,rid='') {
     let saving=false;
     part.box.querySelector('form').onsubmit=async e=>{
       e.preventDefault();if(saving||!active())return;const msg=part.box.querySelector('#assigned-correct-status'),b=part.box.querySelector('#assigned-correct-submit');
-      if(normalized(part.box.querySelector('input').value)!==normalized(w.en)){msg.textContent='還沒拼對，再試試。';return;}
+      if(capital?part.box.querySelector('input').value.trim()!==w.en:normalized(part.box.querySelector('input').value)!==normalized(w.en)){msg.textContent=capital?'月份名稱首字母要大寫，請再試。':'還沒拼對，再試試。';return;}
       saving=true;b.disabled=true;
       try{const r=await ctx.adapter.commitTaskProgress(run.id,account.id,{type:'correct',ids:[w.id]});if(!active())return;if(!r.applied&&r.reason!=='nothing')throw new Error(r.reason);ctx.frame.close();reload();}
       catch(err){if(active()){msg.textContent='訂正尚未存好：'+err.message; b.disabled=false; saving=false;}}

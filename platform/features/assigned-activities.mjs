@@ -1,4 +1,5 @@
 // 指派任務活動。
+import { contextQuestion } from "./pilot-context.mjs";
 import { vowelRepairQuestions } from "./pilot-vowel-repair.mjs";
 import { patternSortQuestion } from "./pilot-pattern-sort.mjs";
 //只有整字語音，不模擬未授權的孤立字母音。
@@ -9,7 +10,9 @@ export const ASSIGNED_ACTIVITIES = Object.freeze([
   {id:'dictation',name:'聽寫挑戰',description:'聽完整單字，自己輸入拼法。'},
   {id:'change',name:'換音列車',description:'從既有單字出發，聽目標字，找出改變的一個音。'},
   {id:'pattern-sort',name:'拼法分類站',description:'觀察字母組合，把單字送到正確的拼法區，不把拼法當成音素。'},
-  {id:'vowel-repair',name:'長母音修補站',description:'比較真實短字與長字，聽整字並依意思辨認正確拼法。每組2題。'}
+  {id:'vowel-repair',name:'長母音修補站',description:'比較真實短字與長字，聽整字並依意思辨認正確拼法。每組2題。'},
+  {id:'context-cloze',name:'情境填字站',description:'看完整英文語境與中文提示，填進符合意思的原書單字。'},
+  {id:'spelling-repair',name:'拼字修復站',description:'依語境將草稿改為正確單字；不是只猜一個字母。'}
 ]);
 export const activityName = id => ASSIGNED_ACTIVITIES.find(a=>a.id===id)?.name || id;
 // 只從該日必學 CVC 字中找相差一個字母的配對，不引入尚未學過的目標字。
@@ -30,6 +33,11 @@ export function assignedQuestions(spec) {
     }
     return Array.from({length:a.count},(_,i)=>{
       const wordId=spec.wordIds[(i+j)%spec.wordIds.length];
+      if(['context-cloze','spelling-repair'].includes(a.id)){
+        const context=contextQuestion(spec.scope?.unitIds?.[0],wordId,spec.wordIds,i);
+        if(!context)throw new Error('這個字沒有核定的文字語境，請老師確認原任務。');
+        return {activityId:a.id,wordId,context};
+      }
       if(a.id==='pattern-sort'){
         const pattern=patternSortQuestion(spec.scope?.unitIds?.[0],wordId,i);
         if(!pattern)throw new Error('這個字沒有核定的拼法分類，請老師確認原任務。');

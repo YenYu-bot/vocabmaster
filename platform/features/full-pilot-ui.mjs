@@ -11,11 +11,12 @@ export function validPilotUnit(unit, words) {
 }
 export const unitTitle = unit => unit?.name || '教材暫不可用';
 export function pilotActivities(unit, full) {
-  if(!full) return ASSIGNED_ACTIVITIES.filter(a=>!['pattern-sort','vowel-repair'].includes(a.id));
+  if(!full) return ASSIGNED_ACTIVITIES.filter(a=>!['pattern-sort','vowel-repair','context-cloze','spelling-repair'].includes(a.id));
   if(!unit) return [];
   const unsafeAudio=Object.values(unit.pilotWordRules||{}).some(r=>r.sound);
-  return ASSIGNED_ACTIVITIES.filter(a=>!['change','pattern-sort','vowel-repair'].includes(a.id)||(unit.plannedActivities?.includes(a.id)&&(a.id!=='change'||changePairs(idsFor(unit)).length)&&(a.id!=='vowel-repair'||vowelPairs(unit.id,idsFor(unit)).length)))
+  return ASSIGNED_ACTIVITIES.filter(a=>!['change','pattern-sort','vowel-repair','context-cloze','spelling-repair'].includes(a.id)||(unit.plannedActivities?.includes(a.id)&&(a.id!=='change'||changePairs(idsFor(unit)).length)&&(a.id!=='vowel-repair'||vowelPairs(unit.id,idsFor(unit)).length)))
     .filter(a=>!unsafeAudio||!['listen','dictation','change'].includes(a.id))
+    .sort((a,b)=>(unit.plannedActivities||[]).indexOf(a.id)-(unit.plannedActivities||[]).indexOf(b.id))
     .map(a=>a.id==='build'?{...a,name:'拼字組裝',description:'依中文和拼法提示，排列正確字母組合。'}:a);
 }
 export const practiceCount=(unit,activityId)=>activityId==='vowel-repair'?vowelPairs(unit.id,idsFor(unit)).length*2:16;
