@@ -1,3 +1,4 @@
+import {taskMaterial} from '../features/contract/task-material.mjs';
 // 合成資料層：資料只存在這個瀏覽器的 localStorage，不連網路、不碰 Firebase。
 // 每個帳號的學習紀錄分開存（key 帶帳號 ID），寫入次數另外記一份，給測試檢查「只在背完、完成時寫」。
 // 第 4 批：signIn(帳號) 記下「現在登入的人」（actor），讀寫學生資料時檢查是不是本人（老師、主管走 synthetic-staff.mjs 的班級方法）。
@@ -90,6 +91,10 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   const cstore = syntheticStore({ storage, now });
   const contract = contractMethods({ store: cstore,
     getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })),
+    materialReader:async(t,scope,classId)=>{
+      const take=()=>{const course=courses().find(x=>x.id===scope.courseId&&x.classIds.includes(classId));return {course:course||null,words:course?wordsInCourses([course],content.words()):[]};};
+      const m=t.watch?t.watch(take):take();return taskMaterial(scope,m.course,m.words);
+    },
     wordPool: async (scope, classId) => {
       const c = courses().find(x => x.id === scope.courseId);
       if (!c || !c.classIds.includes(classId)) return [];

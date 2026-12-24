@@ -1,3 +1,4 @@
+import {taskMaterial} from '../features/contract/task-material.mjs';
 // 指派任務：綁定原實例的 spec、實際單字與每站題數。試跑不寫舊積分／今日進度／正式獎勵。
 import { picSpan } from '../ui/picture.mjs';
 import { esc, shuffle, toast } from '../core/dom.mjs';
@@ -92,6 +93,19 @@ export async function viewAssigned(ctx,rid='') {
   function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor(r.run))}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}
 
   const {run,progress}=row, unit=secondary?unitFor(run):pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])||(!ctx.pilotFull?practiceUnit:null), pool=run.spec.wordIds.map(id=>words.find(w=>w.id===id)), key=keyFor(account.id,run);
+  // Historical fully completed results remain read-only. Any work still to be
+  // submitted or corrected must use the exact assigned material.
+  if(!practice){
+    try{
+      const stamp=await ctx.adapter.checkTaskMaterial(run.id,account.id);
+      const material=await taskMaterial(run.spec.scope,courseFor(run),words);
+      if(!stamp||material.stamp!==stamp)throw Error('教材已變更，請重新整理或請老師重新派發。');
+    }catch(e){if(alive()){
+      if(progress?.status==='done'&&progress.fullyDone===true)ctx.shell.show(`<div class="card" id="assigned-result"><h1>原任務完成紀錄</h1><p>${esc(run.date)}・首次答對 ${progress.firstTryRate}%（目標 ${run.spec.pass.minAccuracy}%）</p><p>原教材版本無法確認，保留歷史成績，不顯示目前版本的單字或提供訂正。</p><a class="btn" href="#assigned">回任務列表</a></div>`,'home');
+      else ctx.shell.show(`<div class="card notice warn"><h1>教材版本無法確認</h1><p>${esc(e.message)}</p><p>不會變更原作答、重算分數或發放獎勵。</p><a class="btn" href="#assigned">回任務列表</a></div>`,'home');
+    }return;}
+    if(!alive())return;
+  }
   const unitOk=secondary?!!unit&&run.spec.wordIds.every(id=>unitIds(unit).includes(id))&&isUnitLessonId(run.spec.lessonId)&&await matchesTaskLesson(run.spec):true;
   if(!alive())return;
   if(!unitOk||pool.some(w=>!w)||(ctx.pilotFull&&(!unit||!validPilotUnit(unit,words)||run.spec.activities.some(a=>!pilotActivities(unit,true).some(x=>x.id===a.id))))){

@@ -120,12 +120,12 @@ export function dailyWords(pool, dailyCount, n) {
   return Array.from({ length: dailyCount }, (_, i) => pool[(start + i) % pool.length]);
 }
 // 實例的 spec（規則逐欄比對同一批的任務）：task 要有 version
-export function runSpec(task, wordIds) {
+export function runSpec(task, wordIds, stamp=null) {
   return { taskVersion: task.version, scope: JSON.parse(JSON.stringify(task.scope)), ...(task.lessonId !== undefined ? { lessonId: task.lessonId } : {}),
-    dailyCount: task.dailyCount, wordIds: wordIds.slice(), activities: task.activities.map(a => ({ id: a.id, count: a.count })), pass: { ...task.pass },
+    dailyCount: task.dailyCount, wordIds: wordIds.slice(), ...(stamp?{materialStamp:stamp}:{}), activities: task.activities.map(a => ({ id: a.id, count: a.count })), pass: { ...task.pass },
     requireCorrection: task.requireCorrection, reward: task.reward, rewardVersion: task.reward ? (task.rewardVersion ?? null) : null };
 }
-export const specForDay = (task, pool, date) => runSpec(task, dailyWords(pool, task.dailyCount, task.repeat === 'once' ? 0 : dayIndex(task.startDate, date)));
+export const specForDay = (task, pool, date, stamp=null) => runSpec(task, dailyWords(pool, task.dailyCount, task.repeat === 'once' ? 0 : dayIndex(task.startDate, date)),stamp);
 // 修訂明天以後的實例：spec 換成新的一版、revisions['v'+舊版本]＝{by, at, wasCancelled}，取消過的恢復
 export function revisionPatch(run, spec, by) {
   return { spec, [`revisions.v${run.spec.taskVersion}`]: { by, at: SERVER_TIME, wasCancelled: !!run.cancelled }, ...(run.cancelled ? { cancelled: DELETE_FIELD } : {}) };
