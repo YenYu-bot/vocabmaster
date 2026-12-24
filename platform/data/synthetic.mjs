@@ -19,6 +19,7 @@ import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from
 import { fullPilotPracticeEvidence } from '../features/full-pilot-rewards.mjs';
 import { validPilotUnit } from '../features/full-pilot-ui.mjs';
 import { contractMethods } from './contract-methods.mjs';
+import { phonicsTeacherAssessmentMethods } from './phonics-teacher-assessments.mjs';
 import { unitPracticeEvidence } from '../features/unit-practice-rewards.mjs';
 import { unitTaskProblems } from '../features/unit-task-activities.mjs';
 import { isUnitLessonId } from '../features/contract/lesson-identity.mjs';
@@ -118,6 +119,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     ...staffMethods({ storage, now, getActor, classes, loadUser: uid => loadUser(uid), rewardTotalOf: uid => (readJSON(storage, collectionKey('vm_reward_totals'), {}) || {})[uid]?.total || 0, courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
     ...contract,
+    ...phonicsTeacherAssessmentMethods({store:cstore,getActor,courses,accounts:content.accounts}),
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => classes[i]).filter(Boolean).map(clone); },

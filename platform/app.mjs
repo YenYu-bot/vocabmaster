@@ -168,7 +168,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.overdueRun.reset(); ctx.freeQuiz.reset(); ctx.grammarRun.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
     ctx.courseUI = null; ctx.phonicsUI = null; ctx.quizUI = null; ctx.accUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
-    ctx.staffUI = null;
+    ctx.staffUI = null; ctx.phAssessmentSelection = null; ctx.phAssessmentFocus = null;
     adapter.signOut && adapter.signOut();
   }
   // 自己選的（不是跟著別的分頁）：載入成功才記成整個瀏覽器的登入、最後用的班

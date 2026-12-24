@@ -66,3 +66,7 @@
 /* 任務報表等位在表單末端的操作，手機捲至可見區避免被固定導覽蓋住。 */
 @media(max-width:760px){#assign-existing{scroll-margin-block:80px}#assign-existing button,#assign-existing select{scroll-margin-bottom:90px}}
 @media(max-width:760px){#view:has(#assign-existing),#view:has(#reward-review){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+
+/* 教師評量表：不要預填標準或0，每項都須教師實際輸入。 */
+.assessment-part{border:1px solid #dae3f0;border-radius:14px;padding:12px;background:#f7faff}.assessment-part p{margin:4px 0 0}
+@media(max-width:760px){#view:has(#ph-assess-form){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
