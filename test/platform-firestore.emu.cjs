@@ -949,6 +949,42 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal((await peek('vm_rank', 'bhcs00003')).score, 320);
     });
 
+    await step('正式資料層教材 metadata／新增空課程：原子版本、清除欄位、班級權限與舊稿衝突', async () => {
+      const {courseMetaVersion}=await import('../platform/features/course-meta.mjs');
+      const t=client('course-edit-teacher',{now:()=>1});await login(t,'bhcst0001','bhcst0001@bhcs.local');
+      const admin=client('course-edit-admin',{now:()=>1});await admin.signInWithPassword('admin@bhcs.local',secrets.get('admin@bhcs.local'));
+      const s=client('course-edit-student');await login(s,'bhcs00001','bhcs00001@stu.bhcs.local');
+      const index0=await peek('vm_bundles','_index'),home0=await peek('vm_bundles','w_cA'),borrow0=await peek('vm_bundles','r_cA');
+      const before=(await t.getCourses()).find(x=>x.id==='cA'),version=courseMetaVersion(before);
+      const after=await t.updateCourse('cA',{meta:{category:'合成系列',edition:'自編',gradeLevel:'國小',volume:'第2冊'},expectedMeta:version});
+      assert.equal(after.category,'合成系列');assert.deepEqual(after.units,before.units);assert.deepEqual(after.classIds,before.classIds);
+      const ix1=await peek('vm_bundles','_index'),cs1=await peek('vm_bundles','courses');
+      assert.equal(ix1.c,cs1.ver);assert.ok(ix1.c>index0.c);
+      assert.deepEqual(ix1.w,index0.w);assert.deepEqual(ix1.r,index0.r);assert.deepEqual(ix1.s,index0.s);
+      assert.deepEqual(await peek('vm_bundles','w_cA'),home0);assert.deepEqual(await peek('vm_bundles','r_cA'),borrow0);
+      await rejects(t.updateCourse('cA',{meta:{category:'舊稿'},expectedMeta:version}),/stale-meta/,'舊教材編輯稿');
+      await rejects(t.updateCourse('cB',{meta:{gradeLevel:'國中'}}),/not-your-course/,'別班教材');
+      await rejects(s.updateCourse('cA',{name:'未授權'}),/not-staff/,'學生不可編輯');
+      await rejects(t.createCourse({name:'別班',classId:B}),/other-class/,'不可新增別班');
+      await rejects(t.updateCourse('cA',{meta:{classIds:[B]}}),/bad-meta/,'meta不能繞過指派');
+      await t.updateCourse('cA',{meta:{category:null,edition:'',volume:null,gradeLevel:null},expectedMeta:courseMetaVersion(after)});
+      const cleared=(await t.getCourses()).find(x=>x.id==='cA');
+      assert.equal(cleared.edition,undefined);assert.equal(cleared.category,undefined);
+      assert.ok((await peek('vm_bundles','_index')).c>ix1.c);
+      const made=await t.createCourse({name:'新增合成課本',classId:A});
+      assert.deepEqual(made.classIds,[A]);
+      const renamed=await t.updateCourse(made.id,{name:'合成改名',addUnit:'Unit 1'});
+      assert.equal(renamed.units.length,1);assert.equal(renamed.name,'合成改名');
+      assert.deepEqual(await t.getWords([made.id]),[],'課程還沒有單字');
+      const unassigned=await admin.createCourse({name:'合成未分派',classId:B});
+      assert.deepEqual(unassigned.classIds,[]);
+      await rejects(t.updateCourse(unassigned.id,{name:'不能改'}),/not-your-course/,'未分派只有主管');
+      assert.equal((await peek('vm_bundles','courses')).items[made.id].units[0].name,'Unit 1');
+      const latest=await peek('vm_bundles','_index');
+      assert.equal(latest.c,(await peek('vm_bundles','courses')).ver);
+      assert.deepEqual(latest.w,index0.w);assert.deepEqual(latest.r,index0.r);
+    });
+
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
