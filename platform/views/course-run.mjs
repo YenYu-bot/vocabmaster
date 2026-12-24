@@ -53,7 +53,7 @@ export function createCourseRunner(ctx) {
       const exam = examLive(st);
       return { ...parts, doc, word: w, pool: pool.length >= 4 ? pool : ctx.state.words, batch: (st.qs || st.quiz || []).map(q => R.word(q[0])).filter(Boolean),
         audio: exam ? examAudio(ctx.audio) : ctx.audio, token: ctx.token, postCue: exam ? null : x => postCue(ctx, x), ...(exam ? { audioNote: EXAM_NO_AUDIO_NOTE } : {}),
-        zhMode: st.zh, onCleanup: fn => ctx.frame.onCleanup(fn), ...more };
+        zhMode: st.zh, spellingOnly: !!ctx.pilotSecondary, onCleanup: fn => ctx.frame.onCleanup(fn), ...more };
     },
     // 一題的名稱：看圖選字、聽音選圖這類題，這一題的字沒有圖就叫看中文選字、聽音選意思（一題一題決定）
     title(st, type, w) {

@@ -74,7 +74,7 @@ export function renderSpell(env) {
     const ok = keys.has(spellingKey(v));
     env.onRecord(ok, v);
     inp.disabled = true; markOk(env, inp, ok, ['ok', 'no']);
-    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${SPOKEN_LABEL} ${esc(spokenSyllableLine(word.en))}）${zhAns(env, word)}`);
+    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${env.spellingOnly ? '拼字切塊' : SPOKEN_LABEL} ${esc(spokenSyllableLine(word.en))}）${zhAns(env, word)}`);
   };
   actions.querySelector('#ty-ok').onclick = check;
   actions.querySelector('#ty-clr').onclick = () => { if (box.dataset.done !== '1') { inp.value = ''; inp.focus(); } };
@@ -89,7 +89,7 @@ export function renderBlocks(env) {
   if (!pool) return renderSpell(env);
   box.dataset.done = '';
   const picked = []; let open = false;
-  box.innerHTML = `${picSpan(word.en, 'q-pic')}<div class="zh-line">${esc(word.zh)}</div><p class="dim">聽整個單字，把積木（照唸音節切開）排成完整單字。</p>${speakBtnHtml()}
+  box.innerHTML = `${picSpan(word.en, 'q-pic')}<div class="zh-line">${esc(word.zh)}</div><p class="dim">${env.spellingOnly ? '聽整個單字，把拼字切塊排成完整單字（不代表口語音節）。' : '聽整個單字，把積木（照唸音節切開）排成完整單字。'}</p>${speakBtnHtml()}
     <div class="sb-answer" id="sb-answer" aria-label="你排的順序"></div><div class="sb-pool" id="sb-pool" aria-label="拼字積木"></div><div class="feedback" aria-live="polite"></div>`;
   actions.innerHTML = '<button class="gpill" id="sb-reset" type="button" data-answer>重來</button><button class="gpill sun" id="sb-ok" type="button" data-answer>送出答案</button>';
   const locked = () => !open || box.dataset.done === '1';
