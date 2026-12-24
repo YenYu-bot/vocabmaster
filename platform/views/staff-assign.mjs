@@ -1,4 +1,4 @@
-// 教師任務試跑介面：只在新平台的 opt-in 合成資料開放。
+// 教師任務介面：依授權班級及單元派發，正式資料層先在本機模擬器驗證。
 import { esc, toast } from '../core/dom.mjs';
 import { classChips, bindChips, staffPage } from './staff.mjs';
 import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID, FAST_PHONICS_UNIT1_WORD_IDS } from '../data/fast-phonics-pilot.mjs';
@@ -14,7 +14,7 @@ const status = r => r.status==='done' ? (r.passed===false?'已作答／未達標
 export async function viewStaffAssign(ctx, requestedUnit='FP1') {
   const {classInfo,allCourses}=ctx.state, epoch=ctx.state.epoch, hash=ctx.win.location.hash;
   const alive=()=>ctx.state.epoch===epoch && ctx.win.location.hash===hash;
-  const secondary=ctx.pilotSecondary;
+  const secondary=ctx.pilotSecondary||!ctx.synthetic;
   const allUnits=secondary?await Promise.all(allCourses.filter(c=>c.classIds.includes(classInfo.id)).flatMap(c=>courseUnits(c,ctx.state.words).map(async u=>({course:c,unit:u,key:await unitLessonId(c.id,u.id)})))):[];
   if(!alive())return;
   const selected=allUnits.find(x=>x.key===requestedUnit)||allUnits[0];
@@ -35,7 +35,7 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
   if(!alive())return;
   const selectedRuns=runs.filter(r=>r.spec?.scope?.courseId===course.id && r.spec.scope.unitIds?.includes(unit.id));
   const date=ctx.today(), names=new Map(students.map(s=>[s.id,s.name]));
-  staffPage(ctx,'staff','指派學習任務',`${classChips(ctx)}<div class="card pilot-callout">${secondary?`<label>課本與單元<select id="assign-unit">${allUnits.map(x=>`<option value="${esc(x.key)}" ${x.key===selected.key?'selected':''}>${esc(x.course.name)}・${esc(x.unit.name)}</option>`).join('')}</select></label>`:ctx.pilotFull?`<label>選課<select id="assign-unit">${course.units.map(u=>`<option value="${esc(u.id)}" ${u.id===unit.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>`:''}<h2>${esc(unit.name)}</h2><p>${secondary?esc(course.name):'目標：'+esc(unit.goal)} 本課 ${ids.length} 字，試跑不計正式積分。</p>${ctx.pilotFull?'<p class="dim">只列本課已可操作的活動。未完成活動、需辨義或口音確認的聽力題暫不派發；中譯待審。</p>':''}${selectedRuns.length?'<button class="btn ghost small" id="assign-jump" type="button">直接看已指派任務</button>':''}</div>
+  staffPage(ctx,'staff','指派學習任務',`${classChips(ctx)}<div class="card pilot-callout">${secondary?`<label>課本與單元<select id="assign-unit">${allUnits.map(x=>`<option value="${esc(x.key)}" ${x.key===selected.key?'selected':''}>${esc(x.course.name)}・${esc(x.unit.name)}</option>`).join('')}</select></label>`:ctx.pilotFull?`<label>選課<select id="assign-unit">${course.units.map(u=>`<option value="${esc(u.id)}" ${u.id===unit.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>`:''}<h2>${esc(unit.name)}</h2><p>${secondary?esc(course.name):'目標：'+esc(unit.goal)} 本課 ${ids.length} 字，${ctx.synthetic?'試跑不計正式積分':'完成任務不自動增加積分'}。</p>${ctx.pilotFull?'<p class="dim">只列本課已可操作的活動。未完成活動、需辨義或口音確認的聽力題暫不派發；中譯待審。</p>':''}${selectedRuns.length?'<button class="btn ghost small" id="assign-jump" type="button">直接看已指派任務</button>':''}</div>
     <div class="layout pilot-layout"><form class="card stack" id="assign-form" data-lesson-key="${esc(secondary?selected.key:unit.id)}">
     <h2>新增任務</h2>
     <label>對象<select id="assign-audience"><option value="*">全班</option>${students.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
@@ -65,7 +65,7 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
     const count=Number($('assign-count').value), startDate=$('assign-start').value, dueDate=$('assign-due').value, audience=[$('assign-audience').value];
     const activities=[...form.querySelectorAll('[data-activity]:checked')].map(x=>({id:x.dataset.activity,count:Number(form.querySelector('[data-count-for="'+x.dataset.activity+'"]').value)}));
     if(!activities.length){notice.textContent='請至少選一個活動。';return;}
-    if(startDate<date||dueDate<startDate||(Date.parse(dueDate)-Date.parse(startDate))/86400000>13){notice.textContent='試跑請選今天起算、最多14日的有效期間。';return;}
+    if(startDate<date||dueDate<startDate||(Date.parse(dueDate)-Date.parse(startDate))/86400000>13){notice.textContent='請選今天起算、最多14日的有效期間。';return;}
     if(!audience.includes('*')&&!names.has(audience[0])){notice.textContent='學生不在這個班。';return;}
     if(activities.some(a=>a.id==='change')){
       const nDays=$('assign-repeat').value==='daily'?Math.round((Date.parse(dueDate)-Date.parse(startDate))/86400000)+1:1;
