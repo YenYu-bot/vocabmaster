@@ -60,7 +60,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const p = taskProblems(task);
       if (p.length) throw bad(p[0], 'bad-task');
       requireClass(a, task.classId);
-      const pool = await wordPool(task.scope);
+      const pool = await wordPool(task.scope, task.classId);
       if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
       return store.tx(async t => {
         const old = await t.get('vm_tasks', task.id), at = now(), today = twDate(at);
@@ -128,8 +128,11 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         const task = withId(taskId, await t.get('vm_tasks', taskId));
         if (!task) throw notFound('沒有這個任務', 'no-task');
         requireClass(a, task.classId);
-        const pool = await wordPool(task.scope);
-        return writeRuns(t, await missingRuns(t, task, from, to), by(a), task, pool);
+        const missing = await missingRuns(t, task, from, to);
+        if (!missing.length) return []; // 已凍結歷史不依賴現在教材是否仍分派。
+        const pool = await wordPool(task.scope, task.classId);
+        if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
+        return writeRuns(t, missing, by(a), task, pool);
       });
     },
     // 這一班的任務：老師、主管看全部；學生只看派給自己的（查詢本身就只拿得到派給自己的）
