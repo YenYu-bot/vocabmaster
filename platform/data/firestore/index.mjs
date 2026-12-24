@@ -40,7 +40,10 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
   };
   // platform-12 資料契約：老師任務、每課獎勵（data/contract-methods.mjs）；老師端看全班進度要用這一班的名單
   Object.assign(adapter, firestoreContractMethods(c, classId => adapter.listClassStudents(classId), {
-    wordPool: async scope => { const course = (await adapter.getCourses()).find(x => x.id === scope.courseId); return scopePool(scope, course, course ? await adapter.getWords([course.id]) : [], courseUnits); },
+    wordPool: async (scope, classId) => {
+      const course = (await adapter.getCourses()).find(x => x.id === scope.courseId && (x.classIds || []).includes(classId));
+      return course ? scopePool(scope, course, await adapter.getWords([course.id]), courseUnits) : [];
+    },
     legacyScore: async uid => { const s = await io.get(io.ref('vm_users', uid)).catch(e => rethrow(e, 'legacy score')); return s.exists() ? s.data().score || 0 : 0; },
   }));
   return adapter;

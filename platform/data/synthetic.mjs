@@ -80,9 +80,6 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const c = courses().find(x => x.id === scope.courseId);
       if (!c || !c.classIds.includes(classId)) return [];
       const words = wordsInCourses([c], content.words());
-      const units = courseUnits(c, words);
-      if (scope.type === 'unit' && scope.unitIds.some(id => !units.some(u => u.id === id))) return [];
-      if (scope.type === 'words') { const allowed = new Set(units.flatMap(u=>u.groups.flatMap(g=>g.ids))); if (scope.wordIds.some(id=>!allowed.has(id))) return []; }
       return scopePool(scope, c, words, courseUnits);
     },
     ...(fullPilot?{practiceValidator:attempt=>{

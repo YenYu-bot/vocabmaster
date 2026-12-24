@@ -93,12 +93,22 @@ export function taskWrite(task, { old, by, rewardVersion = null }) {
 // 範圍的題庫（照課程順序）：整門課＝每個單元的字表接起來；單元＝unitIds 的順序；部分單字＝scope.wordIds。不含未見挑戰字（courseUnits 已經拿掉）。
 //   courseUnits＝features/course-select.mjs 的 courseUnits（傳進來，這個檔案不 import 畫面用的模組）
 export function scopePool(scope, course, words, courseUnits) {
-  if (scope.type === 'words') return scope.wordIds.slice();
-  const units = courseUnits(course || { id: scope.courseId, units: [] }, words || []);
-  const pick = scope.type === 'unit' ? scope.unitIds.map(id => units.find(u => u.id === id)).filter(Boolean) : units;
-  const out = [];
-  for (const u of pick) for (const g of u.groups) for (const id of g.ids) if (!out.includes(id)) out.push(id);
-  return out;
+  if (!scope || !course || scope.courseId !== course.id || (scope.type==='unit'&&!Array.isArray(scope.unitIds))) return [];
+  const units = courseUnits(course, words || []);
+  if (new Set(units.map(u => u.id)).size !== units.length) return [];
+  // 指定了單元就必須全部存在，不可悄悄略過錯誤的單元。
+  const pick = scope.unitIds === undefined ? units :
+    Array.isArray(scope.unitIds) && scope.unitIds.length && new Set(scope.unitIds).size === scope.unitIds.length
+      ? scope.unitIds.map(id => units.find(u => u.id === id)) : [];
+  if (!pick.length || pick.some(u => !u)) return [];
+  const out = [...new Set(pick.flatMap(u => u.groups.flatMap(g => g.ids)))];
+  // 指定字必須全部屬於指定課程／單元，不能只驗老師是否負責某個有權限的班。
+  if (scope.type === 'words') {
+    const wanted = scope.wordIds;
+    return Array.isArray(wanted) && wanted.length && new Set(wanted).size === wanted.length &&
+      wanted.every(id => out.includes(id)) ? wanted.slice() : [];
+  }
+  return ['unit','course'].includes(scope.type) ? out : [];
 }
 // 開始日＝第 0 天
 export const dayIndex = (startDate, date) => Math.round((dayMs(date) - dayMs(startDate)) / DAY);

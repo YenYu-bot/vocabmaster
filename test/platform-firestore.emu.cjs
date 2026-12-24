@@ -588,6 +588,26 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       activities: [{ id: 'listen', count: 4 }], pass: { minAccuracy: 80 }, startDate: YESTERDAY, dueDate: day(3), requireCorrection: true, reward: false, repeat: 'daily', ...o });
     const toB = o => tAB({ scope: { type: 'unit', courseId: 'cA', unitIds: ['uB'] }, dailyCount: 1, pass: { minAccuracy: 50 }, ...o });
 
+    await step('通用單元識別及資料層範圍：同名單元分開、主管也不得把未分派課程派給班級、拒絕單元外及外班單字', async () => {
+      const {unitLessonId}=await import('../platform/features/contract/lesson-identity.mjs');
+      const aKey=await unitLessonId('cA','uA'), bKey=await unitLessonId('cA','uB');
+      const aFirst=await unitLessonId('cA','u1'), bFirst=await unitLessonId('cB2','u1');
+      assert.notEqual(aFirst,bFirst);
+      const sample=tAB({id:'tunitguard000001',startDate:day(20),dueDate:day(20),repeat:'once',lessonId:aKey});
+      await rejects(T1.saveTask({...sample,lessonId:bKey}),/bad-lesson/,'另一單元的鍵');
+      await rejects(T1.saveTask({...sample,scope:{type:'words',courseId:'cA',unitIds:['uA'],wordIds:['w_cA_rat']}}),/bad-task/,'同課本別單元的字');
+      await rejects(T1.saveTask({...sample,scope:{type:'words',courseId:'cA',unitIds:['uA'],wordIds:['w_cB_pen']}}),/bad-task/,'別班字');
+      await rejects(ADM.saveTask({...sample,lessonId:bFirst,scope:{type:'unit',courseId:'cB2',unitIds:['u1']}}),/bad-task/,'主管也只能派該班已分派課程');
+      assert.equal(await peek('vm_tasks',sample.id),null);
+      const a={studentId:'bhcs00001',classId:A,courseId:'cA',unitIds:['uA'],lessonId:aKey,activityId:'meaning',questionCount:3,firstTryRate:67,wrongIds:['w_cA_rat']};
+      await rejects(S1.recordPracticeAttempt(a),/bad-evidence/,'錯字不是該單元');
+      await rejects(S1.recordPracticeAttempt({...a,lessonId:bKey,wrongIds:['w_cA_cat']}),/bad-evidence/,'課鍵不符');
+      const saved=await T1.saveTask({...sample,lessonId:aFirst,scope:{type:'unit',courseId:'cA',unitIds:['u1']}});
+      const run=await peek('vm_task_runs',saved.runs[0]);
+      assert.deepEqual(run.spec.wordIds,['w_cRef_ship'],'允許明確借入且有效的單字');
+      assert.equal(run.spec.lessonId,aFirst);
+    });
+
     await step('P0-1 任務實例凍結：A 單元做到一半 → 老師改成 B 單元、新題數、新門檻 → 今天續做、隔天補做照 A；明天以後的實例、新任務才是 B（規則擋直接改）', async () => {
       const r1 = await T1.saveTask(tAB());
       assert.equal(r1.version, 1);
