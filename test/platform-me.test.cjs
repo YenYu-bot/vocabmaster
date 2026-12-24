@@ -141,12 +141,13 @@ test('課程指派的資料層：老師改不了別班；改好以後學生看�
   await assert.rejects(ad.setCourseClasses('cU', ['demo-A']), refused('admin-only'));
   await assert.rejects(ad.setCourseClasses('cA1', []), refused('keep-one', 'failed-precondition'));
   assert.deepEqual(await ad.setCourseClasses('cS', ['demo-B']), ['demo-B']);
-  assert.deepEqual(visibleCourses(await ad.getCourses(), 'demo-A').map(c => c.id), ['cA1', 'cA2']);
+  const book = list => list.map(c => c.id).filter(id => !/^ph\d$/.test(id));   // 百宏自然拼讀那 5 本不在這個測試裡改
+  assert.deepEqual(book(visibleCourses(await ad.getCourses(), 'demo-A')), ['cA1', 'cA2']);
   ad.signIn('demo-s1');
   await assert.rejects(ad.setCourseClasses('cS', ['demo-A', 'demo-B']), refused('not-staff'), '學生不能指派');
   ad.signIn('demo-admin');
   await ad.setCourseClasses('cU', ['demo-A']);
-  assert.deepEqual(visibleCourses(await ad.getCourses(), 'demo-A').map(c => c.id), ['cA1', 'cA2', 'cU']);
+  assert.deepEqual(book(visibleCourses(await ad.getCourses(), 'demo-A')), ['cA1', 'cA2', 'cU']);
 });
 
 test('考試紀錄：學生只看自己的；老師只看自己負責的班；主管看全部', async () => {

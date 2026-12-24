@@ -2,7 +2,7 @@
 // tallyClassWrongWords（全班易錯字：只算完成的每日任務、第一次作答的錯字，每人每天同一個字算 1 次，至少 3 名學生才排名）、
 // gradeCsvLine（CSV 防公式注入）。資料都來自資料層的班級方法，老師拿不到整份學習紀錄。
 import { dayShift } from '../../modules/daily-task.js';
-import { SKILLS } from './phonics-route.mjs';
+import { lessonSkills } from './phonics-route.mjs';
 
 export const BADGES = Object.freeze({ done: '今日任務已完成', studied: '已背完，待測驗', partial: '已收到部分進度', waiting: '未收到紀錄' });
 export const WRONG_SAMPLE_MIN = 3, WRONG_ID_CAP = 50, WRONG_TOP = 20;
@@ -56,7 +56,7 @@ export function examCsv(records, { names, courses, words, classes, time }) {
 export function skillOverview(rows) {
   const lessons = new Set(rows.flatMap(r => Object.keys(r.progress?.lessons || {})));
   return [...lessons].map(Number).sort((a, b) => a - b).map(n => ({ n,
-    skills: SKILLS.map(s => {
+    skills: lessonSkills(n).map(s => {
       const per = rows.map(r => ({ name: r.name, s: r.progress.lessons?.[String(n)]?.[s.id] })).filter(x => x.s);
       const firstOk = per.reduce((k, x) => k + Object.values(x.s.first || {}).filter(Boolean).length, 0), firstN = per.reduce((k, x) => k + Object.keys(x.s.first || {}).length, 0);
       return { id: s.id, name: s.name, done: per.filter(x => x.s.done).length, tried: per.length, firstOk, firstN };

@@ -181,7 +181,7 @@ async function answer(t, right, { next = true } = {}) {
   ok(txt(t, '#home-points') === '80' && /合成同學乙/.test(txt(t, '#view')) && /合成 B 班/.test(txt(t, '#who')), '換成乙：積分 80、B 班');
   await go(t, '#today');
   ok(!$(t, '#today-result') && !$(t, '#resume-note') && /dog|frog/.test(txt(t, '#today-card')) && !/basket|apple|zebra/.test(txt(t, '#today-card')), '乙的今日任務：B 班的字，沒有甲的進度或 A 班的字');
-  ok(t.app.ctx.state.words.every(w => ['cS', 'cB1'].includes(w.cid)), '乙只載入 B 班課程的字（C 班專用課程看不到）');
+  ok(t.app.ctx.state.words.every(w => ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4'].includes(w.cid)), '乙只載入 B 班課程的字（C 班專用課程、只分派給 A 班的拼讀第 5 段看不到）');
   await click($(t, '#go')); await click($(t, '#again'));
   await go(t, '#login'); await click($(t, '[data-login="demo-s3"]'), 30);
   ok(!gameOn(t) && /合成同學丙/.test(txt(t, '#view')) && t.d.querySelectorAll('#class-switch [data-class]').length === 2, '換成丙：遊戲畫面關掉，首頁可以切換兩個班');

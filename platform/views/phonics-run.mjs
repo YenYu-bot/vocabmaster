@@ -9,7 +9,8 @@ import { lessonOf, lessonSet, skillOf } from '../features/phonics-route.mjs';
 import * as P from '../features/phonics-skills.mjs';
 import { scorable, soundKind, UNSCORED_NOTE, TEACHER_NOTE } from '../features/phonics-sounds.mjs';
 import { SYNTHETIC_PLACEHOLDERS } from '../ui/audio.mjs';
-import { RENDER } from '../ui/phonics-skills.mjs';
+import { RENDER } from '../ui/phonics-render.mjs';
+import { phonicsLesson } from '../data/phonics-lessons.mjs';
 import { postCue } from './tools.mjs';
 
 const STAND_IN = Object.fromEntries(SYNTHETIC_PLACEHOLDERS.map(p => [p.kind, p.id]));
@@ -27,19 +28,21 @@ export function createPhonicsRunner(ctx) {
     const set = lessonSet(n, ctx.state.courses, ctx.state.words);
     const byId = new Map(ctx.state.words.map(w => [w.id, w]));
     const words = set ? set.ids.map(id => byId.get(id)).filter(Boolean) : [];
-    return { ...meta, set, words, extra: (ctx.state.phonics || {})[n] || {} };
+    return { ...meta, set, words, data: phonicsLesson(n), extra: (ctx.state.phonics || {})[n] || {} };
   }
   // 換音列車的字：在字庫裡就用字庫那一筆，不在就用這一堂另外給的中文
   const wordFor = (L, en) => L.words.find(w => w.en === en) || ctx.state.words.find(w => w.en === en) || (L.extra.swap || []).find(x => x.en === en) || { en, zh: '' };
 
   const items = (L, skill, run) => {
-    const list = P.buildItems(skill, L);
+    // 題目用到的字一定要是這個班看得到的字（同一個 ID）；看不到的不出題
+    const have = new Set(ctx.state.words.map(w => w.id));
+    const list = P.buildItems(skill, L).filter(x => !x.wid || have.has(x.wid));
     return run?.opts ? list.map(x => (run.opts[x.key] ? { ...x, options: run.opts[x.key] } : x)) : list;
   };
   const isScored = (L, skill, item) => scorable(P.itemSounds(skill, L, item), { canScore: id => audio.canScore(id), teacher: audio.teacher });
   const noteFor = (L, skill, item) => (isScored(L, skill, item) ? '' : audio.teacher ? TEACHER_NOTE : UNSCORED_NOTE);
   // 這一站現在能不能計分（給這一堂的頁面標示）
-  const stationScorable = (L, skill) => { const it = P.buildItems(skill, L); return it.length ? it.some(x => isScored(L, skill, x)) : null; };
+  const stationScorable = (L, skill) => { const it = items(L, skill); return it.length ? it.some(x => isScored(L, skill, x)) : null; };
 
   const load = (L, skill) => {
     const raw = readJSON(ctx.storage, key(L.n, skill));
@@ -86,11 +89,11 @@ export function createPhonicsRunner(ctx) {
     const secret = run.skill === 'check' ? P.rescueSecret(L, item.key) : null;
     const env = {
       ...parts, doc, audio, token, skill: run.skill, item, bank: P.letterBank(L), last: P.finished({ att: run.att.map((a, j) => (j === i ? { done: true } : a)) }),
-      word: run.skill === 'swap' ? wordFor(L, item.to) : L.words.find(w => w.id === item.wid),
+      word: run.skill === 'swap' ? wordFor(L, item.to) : item.wid ? ctx.state.words.find(w => w.id === item.wid) : null,
       note: noteFor(L, run.skill, item), speakSounds,
       // 老師朗讀模式才會把要唸的內容寫到老師端畫面；陌生字救援的拼法用函式包起來，題目和畫面都沒有它
       postCue: x => postCue(ctx, typeof x === 'function' ? x() : x),
-      cue: run.skill === 'check' ? () => `一個音一個音唸，不要唸整個字：${secret.en.split('').join('・')}` : run.skill === 'blend' ? `一個音一個音唸，再連起來唸：${L.words.find(w => w.id === item.wid).en}` : undefined,
+      cue: run.skill === 'check' ? () => `一個音一個音唸，不要唸整個字：${secret.en.split('').join('・')}` : run.skill === 'blend' ? `一個音一個音唸，再連起來唸：${ctx.state.words.find(w => w.id === item.wid).en}` : undefined,
       onAttempt: (ok, given) => { run = P.attempt(run, i, ok, isScored(L, run.skill, item), given); save(run); return run.att[i]; },
       onReveal: () => { run = P.reveal(run, i); save(run); },
       onNext: () => ask(L, run),

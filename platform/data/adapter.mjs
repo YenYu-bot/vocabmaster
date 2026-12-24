@@ -66,8 +66,10 @@
  *   lessons[堂次][技能]：first＝每題第一次作答對不對（只記第一次）；retries＝之後又試了幾次。只記「計分」的題目：
  *   用到還沒確認的字母音（授權錄音沒有 verified）的題目只能練習，不寫進這裡（features/phonics-skills.mjs）。
  *
- * @typedef {Object} PhonicsLessonExtra  自然拼讀每一堂另外的內容：{swap:[{en,zh}], rescue:[{en,zh}]}
- *   這一堂「教的字」不放這裡，一律用 Course.units[].lesson 接到的單元裡的單字（同一批單字 ID）。
+ * @typedef {Object} PhonicsLessonExtra  自然拼讀每一堂另外的內容：{swap:[{en,zh}], rescue:[{en,zh}]}（換字梯、新字遷移，來自百宏自然拼讀課程）
+ *   這一堂「教的字」不放這裡：字放在百宏自然拼讀那 5 本課程（Course.units[].lesson＝堂次）裡，字卡是 data/phonics-lessons.mjs 的必教字（同一批單字 ID）。
+ *   正式版：5 本課程、1169 個字要先匯入 VocabMaster（vm_courses／vm_words，主管分派給班級）；字卡、每堂的站、切音表是靜態的課程資料，跟著程式走。
+ *   SkillProgress.lessons[堂次] 的技能 id：name、listen、blend、swap、sort、syll、dict、check（features/phonics-route.mjs SKILLS）。
  *
  * @typedef {Object} DataAdapter
  * @property {string} kind                                          'synthetic' | 'vocabmaster'

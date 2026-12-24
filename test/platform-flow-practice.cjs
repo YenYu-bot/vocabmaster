@@ -54,6 +54,8 @@ const login = async (t, uid) => { await go(t, '#login'); await click($(t, `[data
 // 有圖卡、中文還沒出現（看答案時才出現）的題目：畫面上沒有中文，從這一場的接續狀態查這一題的字（只有測試查）
 const promptWord = (t, q) => { const b = q.querySelector('[data-prompt] b'); if (b) return byZh(b.textContent.trim());
   const { account, classInfo } = t.app.ctx.state; for (const s of ['exam', 'practice']) { const st = JSON.parse(t.w.localStorage.getItem(M.store.courseRunKey(account.id, classInfo.id, s)) || 'null'); if (st && st.qs && st.phase === 'q') return M.seed.WORDS.find(w => w.id === st.qs[st.ans.length][0]); } return null; };
+// 書背：百宏自然拼讀第 1～n 段（P1-3）
+const PH = n => Array.from({ length: n }, (_, i) => `課本 百宏自然拼讀 第 ${i + 1} 段`).join();
 // 目前題目：哪一種題型、考哪個字
 function current(t) {
   const q = $(t, '#q');
@@ -114,16 +116,16 @@ async function selectOnly(t, groups) {
 
   console.log('選課本：書背、鎖住的課本');
   await go(t, '#course');
-  ok($$(t, '#spines .spine').length === 5 && $$(t, '#spines .spine.locked').length === 2, 'A 班書背 5 本：分派的 3 本，沒分派的 2 本鎖住');
+  ok($$(t, '#spines .spine').length === 10 && $$(t, '#spines .spine.locked').length === 2, 'A 班書背 10 本：分派的 3 本合成課本＋百宏自然拼讀 5 本，沒分派的 2 本鎖住');
   ok($$(t, '#spines .spine.locked').every(s => /主管未分派/.test(s.getAttribute('aria-label')) && s.tagName === 'BUTTON'), '鎖住的書背標「主管未分派給這班」，不是連結');
   await click($(t, '#spines .spine.locked'));
   ok(/主管還沒分派/.test(txt(t, '.toast')) && t.w.location.hash === '#course', '點鎖住的書背：只提示，不會打開');
   await go(t, '#course-cB1');
-  ok($(t, '#course-locked') && !$(t, '#units') && t.app.ctx.state.words.every(w => ['cS', 'cA1', 'cA2'].includes(w.cid)), '直接開別班課本的網址：顯示沒分派，沒有載入別班的單字');
+  ok($(t, '#course-locked') && !$(t, '#units') && t.app.ctx.state.words.every(w => ['cS', 'cA1', 'cA2', 'ph1', 'ph2', 'ph3', 'ph4', 'ph5'].includes(w.cid)), '直接開別班課本的網址：顯示沒分派，沒有載入別班的單字');
 
   console.log('選單元及發音規則組、挑單字');
   await go(t, '#course-cA1');
-  ok($$(t, '.unit').length === 2 && /已選 1 課、5 個單字/.test(title(t)) && /自然拼讀第 9 堂/.test(txt(t, '.unit')), 'A 課本 1：2 個單元，預設選 Unit 1 的 5 字，標出和自然拼讀第 9 堂同一批字');
+  ok($$(t, '.unit').length === 2 && /已選 1 課、5 個單字/.test(title(t)) && !$(t, '[data-lesson-link]'), 'A 課本 1：2 個單元，預設選 Unit 1 的 5 字（合成課本不接自然拼讀的堂次）');
   ok($$(t, '.unit .pics .pz').length >= 3 && !$$(t, '.unit .pics').some(p => /[🐱🎩]/u.test(p.textContent)), '單元卡片原本放圖的地方改放中文');
   await change(t, $(t, '[data-grp="u1:0"]'), false);
   ok(/3 個單字/.test(title(t)), '取消 -at 組（cat、hat），剩 3 字');
@@ -311,20 +313,20 @@ async function selectOnly(t, groups) {
   console.log('換帳號、換班：資料不混用');
   const aLog = plog(t, 'demo-s1', 'demo-A');
   await login(t, 'demo-s2'); await go(t, '#course');
-  ok($$(t, '#spines .spine:not(.locked)').length === 2 && $$(t, '#spines .spine.locked').length === 3, '乙（B 班）：可以開 2 本，A 班的 2 本和 C 班的鎖住');
+  ok($$(t, '#spines .spine:not(.locked)').length === 6 && $$(t, '#spines .spine.locked').length === 4, '乙（B 班）：可以開 2 本合成課本＋拼讀第 1～4 段，A 班的 2 本、C 班的、拼讀第 5 段鎖住');
   ok(!$(t, '[id^="resume-"]') && /待訂正 0 個字/.test(txt(t, '#pending-card')) && /錯題紀錄 0 筆/.test(txt(t, '#pending-card')), '乙看不到甲的接續、錯題紀錄、待訂正');
   await go(t, '#course-cA1');
-  ok($(t, '#course-locked') && t.app.ctx.state.words.every(w => ['cS', 'cB1'].includes(w.cid)), '乙開 A 班課本的網址：打不開，也沒載入 A 班的字');
+  ok($(t, '#course-locked') && t.app.ctx.state.words.every(w => ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4'].includes(w.cid)), '乙開 A 班課本的網址：打不開，也沒載入 A 班的字');
   await go(t, '#course-cB1'); await click($(t, '[data-mode="考試"]'));
   ok(!$(t, '#exam-list'), '乙看不到甲的考試紀錄');
   await click($(t, '[data-mode="練習"]'));
   await login(t, 'demo-s3'); await go(t, '#course');
-  ok($$(t, '#spines .spine:not(.locked)').map(s => s.getAttribute('aria-label')).join() === '課本 合成共用課本,課本 合成 A 課本 1,課本 合成 A 課本 2' && /合成 B 課本 1（主管未分派給這班）/.test($$(t, '#spines .spine.locked').map(s => s.getAttribute('aria-label')).join()), '丙在 A 班：A 班的課本可以開，B 班課本鎖住');
+  ok($$(t, '#spines .spine:not(.locked)').map(s => s.getAttribute('aria-label')).join() === '課本 合成共用課本,課本 合成 A 課本 1,課本 合成 A 課本 2,' + PH(5) && /合成 B 課本 1（主管未分派給這班）/.test($$(t, '#spines .spine.locked').map(s => s.getAttribute('aria-label')).join()), '丙在 A 班：A 班的課本可以開，B 班課本鎖住');
   await go(t, '#course-cA1'); await selectOnly(t, ['u1:1']);
   await playAll(t, 'p:mc', 1, 0); await click($(t, '#menu'));
   ok(/待訂正 1 個字/.test(txt(t, '#pending-card')), '丙在 A 班答錯 1 個字：A 班待訂正 1');
   await go(t, '#home'); await click($(t, '#class-switch [data-class="demo-B"]'), 40); await go(t, '#course');
-  ok($$(t, '#spines .spine:not(.locked)').map(s => s.getAttribute('aria-label')).join() === '課本 合成共用課本,課本 合成 B 課本 1' && /待訂正 0 個字/.test(txt(t, '#pending-card')), '丙切到 B 班：B 班的課本，B 班的待訂正是 0（不混 A 班的）');
+  ok($$(t, '#spines .spine:not(.locked)').map(s => s.getAttribute('aria-label')).join() === '課本 合成共用課本,課本 合成 B 課本 1,' + PH(4) && /待訂正 0 個字/.test(txt(t, '#pending-card')), '丙切到 B 班：B 班的課本，B 班的待訂正是 0（不混 A 班的）');
   await go(t, '#course-cA1'); ok($(t, '#course-locked'), '丙在 B 班開 A 班課本：打不開');
   await go(t, '#home'); await click($(t, '#class-switch [data-class="demo-A"]'), 40); await go(t, '#course-cA1');
   ok(/待訂正 1 個字/.test(txt(t, '#pending-card')), '丙切回 A 班：A 班的待訂正還在');

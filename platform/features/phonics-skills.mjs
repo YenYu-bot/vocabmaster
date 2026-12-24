@@ -1,66 +1,9 @@
-// 四個拼讀技能的出題、作答、接續和「拼讀技能」進度（純函式，不碰畫面和存檔）。畫面在 views/phonics-run.mjs、ui/phonics-skills.mjs。
+// 拼讀技能的作答、接續和「拼讀技能」進度（純函式，不碰畫面和存檔）。出題在 features/phonics-items.mjs；畫面在 views/phonics-run.mjs、ui/phonics-skills*.mjs。
 // 每站最多 4 題（照原型）。每題可以一直試到對；只有第一次作答算「第一次就答對」，之後的再試另外記（retries）。
 // 計分：一題用到還沒確認的字母音就不計成績（features/phonics-sounds.mjs scorable）；不計成績的題目不寫進拼讀技能進度。
 // 拼讀技能不加正式積分，也不改 score、sr、daily_progress、quiz_stats、notebook。
-import { shuffle } from '../core/dom.mjs';
-import { segments, firstSound, graphemeSound } from './phonics-sounds.mjs';
-
-export const PER_STATION = 4;
-const FILL = 'bdfghjklmnprstvwz';
-
-// lesson：{ n, words:[課程單元的單字], extra:{ swap:[{en,zh}], rescue:[{en,zh}] } }
-const extra = lesson => lesson.extra || {};
-const oneLetterApart = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
-
-// 拼字用的字母盤：整堂共用一盤（照字母排），所以看字母盤猜不出是哪個字
-export function letterBank(lesson) {
-  const all = [...lesson.words.map(w => w.en), ...(extra(lesson).swap || []).map(x => x.en), ...(extra(lesson).rescue || []).map(x => x.en)].join('').toLowerCase();
-  const set = new Set(all.replace(/[^a-z]/g, ''));
-  for (const c of FILL) { if (set.size >= 14) break; set.add(c); }
-  return [...set].sort();
-}
-
-// 陌生字救援的答案只放在這裡（不放進題目物件、畫面或接續狀態），答完才拿出來顯示
-export function rescueSecret(lesson, key) {
-  const m = /^r(\d+)$/.exec(String(key || ''));
-  const x = m && (extra(lesson).rescue || [])[+m[1]];
-  const seg = x && segments(x.en);
-  return seg ? { en: x.en, zh: x.zh || '', sounds: seg.map(s => s.id) } : null;
-}
-
-// 出題。題目物件只有作答需要的東西；陌生字救援只有 key 和字母數（len）。
-export function buildItems(skill, lesson, rand = Math.random) {
-  if (skill === 'listen') {
-    const pool = new Set();
-    [...lesson.words.map(w => w.en), ...(extra(lesson).swap || []).map(x => x.en)].forEach(en => { const f = firstSound(en); if (f && f.g.length === 1 && !'aeiou'.includes(f.g)) pool.add(f.g); });
-    for (const c of FILL) pool.add(c);
-    return lesson.words.filter(w => firstSound(w.en)).slice(0, PER_STATION).map(w => {
-      const f = firstSound(w.en), others = shuffle([...pool].filter(c => c !== f.g), rand).slice(0, 2);
-      const options = shuffle([f.g, ...others], rand);
-      return { key: w.id, wid: w.id, answer: f.g, options, sounds: options.map(graphemeSound) };
-    });
-  }
-  if (skill === 'blend') {
-    return lesson.words.filter(w => segments(w.en) && w.en.length <= 5).slice(0, PER_STATION)
-      .map(w => ({ key: w.id, wid: w.id, len: w.en.length, sounds: segments(w.en).map(s => s.id) }));
-  }
-  if (skill === 'swap') {
-    const chain = (extra(lesson).swap || []).map(x => x.en.toLowerCase()), out = [];
-    for (let i = 1; i < chain.length && out.length < PER_STATION; i++) {
-      if (oneLetterApart(chain[i - 1], chain[i])) out.push({ key: 's' + i, from: chain[i - 1], to: chain[i], sounds: [] });
-      else break;
-    }
-    return out;
-  }
-  if (skill === 'check') {
-    return (extra(lesson).rescue || []).map((x, i) => ({ i, seg: segments(x.en), len: x.en.length }))
-      .filter(x => x.seg).slice(0, PER_STATION).map(x => ({ key: 'r' + x.i, len: x.len }));
-  }
-  return [];
-}
-
-// 題目用到的字母音（計分要看這些音有沒有確認）
-export const itemSounds = (skill, lesson, item) => (skill === 'check' ? (rescueSecret(lesson, item.key)?.sounds || []) : item.sounds || []);
+import { SKILL_IDS } from './phonics-route.mjs';
+export { PER_STATION, letterBank, rescueSecret, buildItems, itemSounds, syllableAnswers } from './phonics-items.mjs';
 
 // ── 一站的作答狀態（存本機接續）──
 export function newRun(n, skill, items) {
@@ -111,7 +54,7 @@ export function normalizeProgress(p) {
   for (const [n, skills] of Object.entries(ls)) {
     if (!/^\d{1,2}$/.test(n) || !skills || typeof skills !== 'object') continue;
     for (const [k, s] of Object.entries(skills)) {
-      if (!['listen', 'blend', 'swap', 'check'].includes(k) || !s || typeof s !== 'object') continue;
+      if (!SKILL_IDS.includes(k) || !s || typeof s !== 'object') continue;
       (out.lessons[n] ||= {})[k] = { first: { ...(s.first || {}) }, retries: { ...(s.retries || {}) }, runs: s.runs | 0, done: !!s.done, at: String(s.at || '') };
     }
   }

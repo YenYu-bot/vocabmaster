@@ -91,7 +91,7 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
 }
 
 (async () => {
-  M = { app: await imp('app.mjs'), seed: await imp('data/synthetic-seed.mjs'), store: await imp('data/store.mjs'), pics: await imp('data/pictures.mjs'), sel: await imp('features/course-select.mjs') };
+  M = { ph: await imp('data/phonics-lessons.mjs'), app: await imp('app.mjs'), seed: await imp('data/synthetic-seed.mjs'), store: await imp('data/store.mjs'), pics: await imp('data/pictures.mjs'), sel: await imp('features/course-select.mjs') };
   let t = await make();
   await login(t, 'demo-s1');
   const u0 = JSON.stringify(userDoc(t, 'demo-s1')), w0 = writes(t, 'demo-s1').length;
@@ -100,41 +100,41 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   await go(t, '#phonics');
   ok($$(t, '#spines .spine').length === 5 && /第 2 段 短母音 CVC/.test(txt(t, '#ph-seg-title')) && $$(t, '#ph-lessons .lesson').length === 8, '書背 5 段，預設第 2 段（第 9～16 堂）8 堂');
   const loaded = $$(t, '#ph-lessons .lesson:not(.locked)').map(a => +a.dataset.lesson);
-  ok(loaded.join() === '9,10,11', 'A 班：第 9、10、11 堂有字（第 12 堂只分派給 B 班）');
-  ok($$(t, '#ph-lessons .lesson.locked').every(a => /單字還沒載入/.test(a.textContent)), '其他堂列出路線，標「單字還沒載入」');
+  ok(loaded.join() === '9,10,11,12,13,14,15,16', 'A 班：第 2 段 8 堂都有字（百宏自然拼讀的字表，P1-3）');
   await go(t, '#phonics-seg1');
-  ok(/第 1 段 字母大小寫與常見發音/.test(txt(t, '#ph-seg-title')) && /A B C D/.test(txt(t, '#ph-lessons')) && $$(t, '#ph-lessons .lesson.locked').length === 8, '第 1 段：第 1～8 堂（堂名照百宏自然拼讀），單字還沒載入');
-  await go(t, '#phonics-13');
-  ok($(t, '#ph-not-loaded') && /第 13 堂 短 u/.test(txt(t, '#ph-title')) && !$(t, '[data-st]'), '沒放字的堂：顯示路線和「單字還沒載入」，沒有練習可以按');
+  ok(/第 1 段 字母大小寫與常見發音/.test(txt(t, '#ph-seg-title')) && /A B C D/.test(txt(t, '#ph-lessons')) && !$(t, '#ph-lessons .lesson.locked'), '第 1 段：第 1～8 堂（堂名照百宏自然拼讀），都有字');
+  await go(t, '#phonics-seg5');
+  ok($$(t, '#ph-lessons .lesson:not(.locked)').length === 8, '甲在 A 班：第 5 段也有（只分派給 A 班）');
 
   console.log('第 9 堂：同一批單字 ID');
   await go(t, '#phonics-9');
-  const L9 = t.app.ctx.phonicsRun.lesson(9), cA1 = M.seed.COURSES.find(c => c.id === 'cA1');
-  const unitIds = M.sel.unitIds(M.sel.courseUnits(cA1, t.app.ctx.state.words).find(u => u.lesson === 9));
-  ok(JSON.stringify(L9.set.ids) === JSON.stringify(unitIds) && L9.words.every(w => t.app.ctx.state.words.includes(w)), '第 9 堂的字＝A 課本 1 Unit 1 的同一批單字 ID、同一筆資料');
-  ok(/合成 A 課本 1 Unit 1」是同一批 5 個字/.test(txt(t, '#ph-same')) && txt(t, '#ph-words').trim() === 'cat hat map bag sun', '這一堂寫明和哪個單元同一批字');
-  ok(/只能練習/.test(txt(t, '[data-status="listen"]')) && /只能練習/.test(txt(t, '[data-status="blend"]')) && /只能練習/.test(txt(t, '[data-status="check"]')) && !/只能練習/.test(txt(t, '[data-status="swap"]')), '字母音還沒確認：字母音辨識、拼讀列車、陌生字救援標「只能練習」；換音列車只用整個字，可以計分');
+  const L9 = t.app.ctx.phonicsRun.lesson(9), DECK9 = M.ph.phonicsLesson(9).deck;
+  ok(L9.set.course.id === 'ph2' && L9.set.unit.id === 'L9' && L9.words.every(w => t.app.ctx.state.words.includes(w)) && L9.set.ids.join() === DECK9.map(M.ph.phonicsWordId).join(), '第 9 堂的字＝百宏自然拼讀 第 2 段「第 9 堂」的同一批單字 ID、同一筆資料');
+  ok(L9.words.map(w => w.en).join() === DECK9.join() && txt(t, '#ph-words').trim() === DECK9.join(' '), `字卡是這一堂的必教字（${DECK9.join(' ')}）`);
+  ok(/第 9 堂 短 a」/.test(txt(t, '#ph-same')) && /額外練習/.test(txt(t, '#ph-same')) && txt(t, '#ph-goal').length > 10, '這一堂寫明目標、和課程練習哪個單元是同一批字、還有額外練習的字');
+  ok(/只能練習/.test(txt(t, '[data-status="listen"]')) && /只能練習/.test(txt(t, '[data-status="blend"]')) && /只能練習/.test(txt(t, '[data-status="check"]')) && !/只能練習/.test(txt(t, '[data-status="swap"]')) && !/只能練習/.test(txt(t, '[data-status="dict"]')), '字母音還沒確認：字母音辨識、拼讀列車、陌生字救援標「只能練習」；換音列車、聽寫只用整個字，可以計分');
+  ok(!$(t, '[data-st="name"]') && /拼法分類/.test(txt(t, '#ph-off')) && /拆音節/.test(txt(t, '#ph-off')), '這一堂沒有的站寫原因（拼法分類、拆音節）');
 
   console.log('① 先學單字、② 練習（課程練習同一套）');
   await click($(t, '[data-learn]'));
   ok(gameOn(t) && /cat/.test(txt(t, '#learn-card')) && /先學單字/.test(txt(t, '.g-title')), '先學：用課程練習的字卡');
-  for (let k = 0; k < 5; k++) await click($(t, '#learn-next'));
+  for (let k = 0; k < DECK9.length; k++) await click($(t, '#learn-next'));
   ok(!gameOn(t) && t.w.location.hash === '#phonics-9', '字卡看完回這一堂');
   await click($(t, '#ph-practice [data-game="p:mc"]'));
   ok(gameOn(t) && /看英文選中文/.test(txt(t, '.g-title')) && /第 9 堂/.test(txt(t, '.g-chip')), '練習：課程練習的「看英文選中文」，用這一堂的字');
-  { const q = $(t, '#q'), w = byEn(q.querySelector('.prompt').textContent.trim()); await click([...q.querySelectorAll('.opt')].find(b => b.dataset.v === w.id)); }
+  { const q = $(t, '#q'), st = JSON.parse(t.w.localStorage.getItem(M.store.courseRunKey('demo-s1', 'demo-A', 'practice'))); await click([...q.querySelectorAll('.opt')].find(b => b.dataset.v === st.qs[0][0])); }
   await click($(t, '#g-back'));
   ok(t.w.location.hash === '#phonics-9' && $(t, '#ph-resume-practice'), '練習到一半回選單：回這一堂，顯示「接著做」');
   await click($(t, '#ph-resume-go'));
-  ok(gameOn(t) && /2 \/ 5/.test(txt(t, '.g-count')), '接著做第 2 題');
+  ok(gameOn(t) && new RegExp(`2 / ${DECK9.length}`).test(txt(t, '.g-count')), '接著做第 2 題');
   t.app.ctx.courseRun.clear('practice'); await click($(t, '#g-back'));
   await click($(t, '#ph-to-course'), 40);
-  ok(t.w.location.hash === '#course-cA1' && /已選 1 課、5 個單字/.test(txt(t, '#sel-title')), '「到課程練習」：開 A 課本 1，同一批 5 個字已選好');
+  ok(t.w.location.hash === '#course-ph2' && new RegExp(`已選 1 課、${DECK9.length} 個單字`).test(txt(t, '#sel-title')), '「到課程練習」：開百宏自然拼讀 第 2 段，第 9 堂的字已選好');
   await click($$(t, '.unit')[1]);
-  ok(/已選 2 課/.test(txt(t, '#sel-title')), '（再加選 Unit 2）');
+  ok(/已選 2 課/.test(txt(t, '#sel-title')), '（再加選第 10 堂）');
   await click($(t, '[data-lesson-link="9"]'), 40);
   ok(t.w.location.hash === '#phonics-9' && $(t, '#ph-lesson'), '課程單元的「＝自然拼讀第 9 堂」可以跳到那一堂');
-  await go(t, '#course-cA1');
+  await go(t, '#course-ph2');
   ok(/已選 2 課/.test(txt(t, '#sel-title')), '點「＝自然拼讀第 9 堂」不會改到單元勾選');
 
   console.log('③ 換音列車（可以計分）：答錯、做到一半重新整理接著做');
@@ -147,13 +147,13 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   await play(t, 'demo-s1', 'demo-A', 9, 'swap', { next: false });
   t = await reload(t); await sleep(40);
   ok(gameOn(t) && /換音列車/.test(txt(t, '.g-title')) && /3 \/ 4/.test(txt(t, '.g-count')), '重新整理：直接回到換音列車第 3 題（答過的題不能重答）');
-  ok(/mat/.test(txt(t, '#q .dim')) && runOf(t, 'demo-s1', 'demo-A', 9, 'swap').att[0].first === false, '列車接著是 mat；第 1 題「第一次算錯」沒有被改掉');
+  ok(/had/.test(txt(t, '#q .dim')) && runOf(t, 'demo-s1', 'demo-A', 9, 'swap').att[0].first === false, '列車接著是 had（百宏課程第 9 堂換字梯）；第 1 題「第一次算錯」沒有被改掉');
   await play(t, 'demo-s1', 'demo-A', 9, 'swap'); await play(t, 'demo-s1', 'demo-A', 9, 'swap'); await sleep(30);
   ok($(t, '#ph-result') && /第一次就答對 3 \/ 4/.test(txt(t, '#ph-first')) && /拼讀技能已記下/.test(txt(t, '#ph-saved')), '換音列車完成：第一次就答對 3 / 4，拼讀技能已記下');
   { const s = prog(t, 'demo-s1', 'demo-A').lessons['9'].swap;
     ok(JSON.stringify(s.first) === JSON.stringify({ s1: false, s2: true, s3: true, s4: true }) && s.retries.s1 === 1 && s.done && s.runs === 1, '拼讀技能：每題第一次的結果、再試次數分開記'); }
   await click($(t, '#menu'), 40);
-  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '[data-status="swap"]')) && /1 \/ 4 項/.test(txt(t, '#ph-skills')) && runOf(t, 'demo-s1', 'demo-A', 9, 'swap').phase === 'result', '回這一堂：換音列車完成 ✓，技能 1 / 4，做完的結果留著（P1：只有「再做一次」才清掉）');
+  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '[data-status="swap"]')) && /1 \/ 5 項/.test(txt(t, '#ph-skills')) && runOf(t, 'demo-s1', 'demo-A', 9, 'swap').phase === 'result', '回這一堂：換音列車完成 ✓，技能 1 / 4，做完的結果留著（P1：只有「再做一次」才清掉）');
   await go(t, '#phonics-9-swap'); ok($(t, '#ph-result'), '再點換音列車：還是結果畫面'); await click($(t, '#ph-again'), 40);
   await play(t, 'demo-s1', 'demo-A', 9, 'swap', { right: false });
   for (let k = 0; k < 3; k++) await play(t, 'demo-s1', 'demo-A', 9, 'swap');
@@ -200,7 +200,7 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   for (let k = 0; k < 4; k++) {
     const x = target(t, 'demo-s1', 'demo-A', 9, 'check'), g = $(t, '#game');
     const attrs = [...g.querySelectorAll('*')].flatMap(e => [...e.attributes].map(a => a.value)).join(' ');
-    const leak = [x.en, x.zh].some(s => g.innerHTML.includes(s) || attrs.includes(s)) || g.querySelector('svg, img, [data-say]') || L.rescue.some(r => t.d.body.innerHTML.includes('>' + r.en + '<'));
+    const leak = [x.en, x.zh].filter(Boolean).some(s => g.innerHTML.includes(s) || attrs.includes(s)) || g.querySelector('svg, img, [data-say]') || L.rescue.some(r => t.d.body.innerHTML.includes('>' + r.en + '<'));
     ok(!leak && !$(t, '#view').innerHTML.includes(x.en) && !JSON.stringify(runOf(t, 'demo-s1', 'demo-A', 9, 'check')).includes(x.en), `救援第 ${k + 1} 題作答前：畫面、aria-label、接續狀態都沒有拼法、中文、圖、唸字按鈕`);
     const sp = t.spoken.length;
     await listen(t);
@@ -242,41 +242,44 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
     ok(/陌生字救援第一次就答對 3 \/ 4/.test(txt(v, '#ph-rescue-first')), '這一堂顯示陌生字救援第一次的結果（練習觀察）');
     v.app.stop(); v.w.close(); }
 
-  console.log('同一個字在今日任務、課程練習、自然拼讀資料一樣（有圖卡的 peg）');
+  console.log('同一個字在今日任務、課程練習、自然拼讀資料一樣（有圖卡的 fan，第 9 堂的字）');
   await login(t, 'demo-s2');
-  const peg = byEn('peg'), PEG = (() => { const r = t.d.createElement('span'); r.innerHTML = M.pics.pictureOf('peg'); return r.innerHTML; })();
+  const fan = t.app.ctx.state.words.find(w => w.id === M.ph.phonicsWordId('fan')), FAN = (() => { const r = t.d.createElement('span'); r.innerHTML = M.pics.pictureOf('fan'); return r.innerHTML; })();
+  ok(fan && fan.cid === 'ph2' && fan.unit === 'L9', 'fan 是百宏自然拼讀 第 2 段第 9 堂的字（一個 ID）');
   await go(t, '#today'); await click($(t, '#go'), 30);
   { let seen = null;
-    for (let k = 0; k < 12 && gameOn(t); k++) { if (/peg/.test(txt(t, '#flash .en'))) { seen = $(t, '#flash'); break; } await click($(t, '#know'), 10); }
-    ok(seen && seen.querySelector('.pic-svg').innerHTML === PEG && /衣夾/.test(seen.textContent), '今日任務背誦卡：peg 的自繪圖、中文 衣夾'); }
+    for (let k = 0; k < 12 && gameOn(t); k++) { if (/fan/.test(txt(t, '#flash .en'))) { seen = $(t, '#flash'); break; } await click($(t, '#know'), 10); }
+    ok(seen && seen.querySelector('.pic-svg').innerHTML === FAN && seen.textContent.includes(fan.zh), `今日任務背誦卡：fan 的自繪圖、中文 ${fan.zh}`); }
   await click($(t, '#g-back'));
-  await go(t, '#course-cS');
-  ok($(t, '[data-lesson-link="10"]') && $$(t, '.unit .pics .pic-svg').length >= 3, '課程練習：共用課本 Unit 3（＝第 10 堂）單元卡片放圖');
-  await click($(t, '#clear')); await click($(t, '.unit[data-unit="u3"]'));
+  await go(t, '#course-ph2');
+  ok($(t, '[data-lesson-link="9"]') && $$(t, '.unit .pics .pic-svg').length >= 1, '課程練習：百宏自然拼讀 第 2 段的「第 9 堂」單元（＝自然拼讀第 9 堂），單元卡片放圖');
+  await click($(t, '#clear'));
+  { const g = $$(t, '.unit[data-unit="L9"] [data-grp]').find(i => /fan/.test(i.closest('label').textContent)); g.checked = true; g.dispatchEvent(new t.w.Event('change', { bubbles: true })); await sleep(20); }
   await click($(t, '#sel-panel [data-game="p:card"]'));
   { let card = null;
     // 預設「看答案時才出現」：有圖的字先只看圖，翻面才出現中文
-    for (let k = 0; k < 4 && gameOn(t); k++) { if ($(t, '#flash .pic-svg')?.innerHTML === PEG) { card = $(t, '#flash'); break; } await click($(t, '#g-next')); await click($(t, '#g-next')); }
-    ok(card && !/衣夾/.test(txt(t, '#flash')) && txt(t, '.g-title') === '圖卡', '課程練習圖卡：同一張圖，中文還沒出現（看答案時才出現）');
+    for (let k = 0; k < 8 && gameOn(t); k++) { if ($(t, '#flash .pic-svg')?.innerHTML === FAN) { card = $(t, '#flash'); break; } await click($(t, '#g-next')); await click($(t, '#g-next')); }
+    ok(card && !txt(t, '#flash').includes(fan.zh) && txt(t, '.g-title') === '圖卡', '課程練習圖卡：同一張圖，中文還沒出現（看答案時才出現）');
     await click($(t, '#g-next'));
-    ok($(t, '#flash .pic-svg').innerHTML === PEG && /衣夾/.test(txt(t, '#flash')) && /peg/.test(txt(t, '#flash .en')), '翻面：同一個中文 衣夾、英文 peg'); }
+    ok($(t, '#flash .pic-svg').innerHTML === FAN && txt(t, '#flash').includes(fan.zh) && /fan/.test(txt(t, '#flash .en')), '翻面：同一個中文、英文 fan'); }
   t.app.ctx.courseRun.clear('practice'); await click($(t, '#g-back'));
-  await go(t, '#phonics-10'); await click($(t, '[data-learn]'));
-  ok($(t, '#learn-card .pic-svg').innerHTML === PEG && /peg/.test(txt(t, '#learn-card .en')) && t.app.ctx.phonicsRun.lesson(10).words[0] === t.app.ctx.state.words.find(w => w.id === peg.id), '自然拼讀第 10 堂字卡：同一個單字 ID、同一張圖');
+  await go(t, '#phonics-9'); await click($(t, '[data-learn]'));
+  for (let k = 0; k < 10 && !/fan/.test(txt(t, '#learn-card .en')); k++) await click($(t, '#learn-next'));
+  ok($(t, '#learn-card .pic-svg').innerHTML === FAN && t.app.ctx.phonicsRun.lesson(9).words.includes(fan), '自然拼讀第 9 堂字卡：同一個單字 ID、同一筆資料、同一張圖');
   await click($(t, '#g-back'));
 
   console.log('換帳號、換班：拼讀技能不混用');
-  await go(t, '#phonics');
-  ok($$(t, '#ph-lessons .lesson:not(.locked)').map(a => +a.dataset.lesson).join() === '10,12' && !/技能 [1-9]/.test(txt(t, '#ph-lessons')), '乙（B 班）：第 10、12 堂有字，第 9、11 堂（只分派給 A 班）沒有；技能都是 0');
-  await go(t, '#phonics-9');
-  ok($(t, '#ph-not-loaded') && !t.app.ctx.state.words.some(w => w.cid === 'cA1'), '乙開第 9 堂：單字還沒載入（看不到 A 班課本的字）');
-  await go(t, '#phonics-9-swap');
-  ok(!gameOn(t) && !runOf(t, 'demo-s2', 'demo-B', 9, 'swap'), '乙直接開第 9 堂換音列車的網址：打不開');
+  await go(t, '#phonics-seg5');
+  ok($$(t, '#ph-lessons .lesson.locked').length === 8 && $$(t, '#ph-lessons .lesson.locked').every(a => /第 5 段.*還沒分派給這班/.test(a.textContent)) && !/技能 [1-9]/.test(txt(t, '#ph-lessons')), '乙（B 班）：第 5 段（只分派給 A 班）8 堂都打不開，寫明還沒分派');
+  await go(t, '#phonics-33');
+  ok($(t, '#ph-not-loaded') && /還沒分派/.test(txt(t, '#ph-not-loaded')) && !t.app.ctx.state.words.some(w => w.cid === 'ph5' || w.cid === 'cA1'), '乙開第 33 堂：寫明還沒分派給這班（看不到第 5 段、A 班課本的字）');
+  await go(t, '#phonics-33-dict');
+  ok(!gameOn(t) && !runOf(t, 'demo-s2', 'demo-B', 33, 'dict'), '乙直接開第 33 堂聽寫的網址：打不開');
   await assert.rejects(t.app.ctx.adapter.getSkillProgress('demo-s2', 'demo-A'), /not in this class/); pass++; console.log('  ✓ 資料層：B 班學生讀 A 班的拼讀技能被拒絕');
   ok(!prog(t, 'demo-s2', 'demo-B'), '乙沒有拼讀技能紀錄（看不到甲的）');
   await login(t, 'demo-s3');
   await go(t, '#phonics-9');
-  ok(/0 \/ 4 項/.test(txt(t, '#ph-skills')) && !/完成/.test(txt(t, '[data-status="swap"]')), '丙在 A 班：第 9 堂技能 0 / 4（甲的紀錄不會出現在丙身上）');
+  ok(/0 \/ 5 項/.test(txt(t, '#ph-skills')) && !/完成/.test(txt(t, '[data-status="swap"]')), '丙在 A 班：第 9 堂技能 0 / 5（甲的紀錄不會出現在丙身上）');
   await go(t, '#phonics-10-swap');
   await play(t, 'demo-s3', 'demo-A', 10, 'swap'); await play(t, 'demo-s3', 'demo-A', 10, 'swap', { next: false });
   await click($(t, '#g-back'));
@@ -284,10 +287,10 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   ok(/3 \/ 4/.test(txt(t, '.g-count')), '丙回到 A 班第 10 堂換音列車：接著第 3 題');
   for (let k = 0; k < 2; k++) await play(t, 'demo-s3', 'demo-A', 10, 'swap');
   await sleep(30); await click($(t, '#menu'), 40);
-  ok(prog(t, 'demo-s3', 'demo-A').lessons['10'].swap.done && /1 \/ 4 項/.test(txt(t, '#ph-skills')), '丙在 A 班做完第 10 堂換音列車');
+  ok(prog(t, 'demo-s3', 'demo-A').lessons['10'].swap.done && /1 \/ 5 項/.test(txt(t, '#ph-skills')), '丙在 A 班做完第 10 堂換音列車');
   await go(t, '#home'); await click($(t, '#class-switch [data-class="demo-B"]'), 40);
   await go(t, '#phonics-10');
-  ok(/0 \/ 4 項/.test(txt(t, '#ph-skills')) && !prog(t, 'demo-s3', 'demo-B'), '丙切到 B 班：同一堂（共用課本）技能是 B 班自己的，0 / 4');
+  ok(/0 \/ 5 項/.test(txt(t, '#ph-skills')) && !prog(t, 'demo-s3', 'demo-B'), '丙切到 B 班：同一堂（同一本拼讀課本）技能是 B 班自己的，0 / 5');
   await go(t, '#phonics-10-swap');
   ok(/1 \/ 4/.test(txt(t, '.g-count')) && runOf(t, 'demo-s3', 'demo-B', 10, 'swap').att.every(a => a.tries === 0), 'B 班的換音列車從第 1 題開始（不接 A 班的接續）');
   await click($(t, '#g-back'));

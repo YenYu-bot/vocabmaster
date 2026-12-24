@@ -5,7 +5,7 @@
 // 目前還沒有授權錄音，正式清單是空的；合成資料測試可以用 placeholder 音（短提示音），永遠不能計分。
 // Phonicademy 的音檔只留在原本的自然拼讀課程頁，不放進這裡。
 
-export const SOUND_KINDS = Object.freeze(['letter', 'blend']);
+export const SOUND_KINDS = Object.freeze(['letter', 'blend', 'pattern']);
 
 // 正式授權錄音清單：{id, kind, src, license, verified, label}。還沒有，留空。
 export const LICENSED_RECORDINGS = Object.freeze([]);
@@ -14,13 +14,14 @@ export const LICENSED_RECORDINGS = Object.freeze([]);
 export const SYNTHETIC_PLACEHOLDERS = Object.freeze([
   Object.freeze({ id: 'letter-a-short', kind: 'letter', label: '短 a（替代音）', src: null, tone: 440, placeholder: true, verified: false }),
   Object.freeze({ id: 'blend-st', kind: 'blend', label: 'st（替代音）', src: null, tone: 520, placeholder: true, verified: false }),
+  Object.freeze({ id: 'pattern-a_e', kind: 'pattern', label: 'a_e（替代音）', src: null, tone: 600, placeholder: true, verified: false }),
 ]);
 
 const BANNED_SOURCE = /phonicademy/i;
 
 function checkEntry(e) {
   if (!e || typeof e.id !== 'string' || !e.id) throw new Error('recording needs id');
-  if (!SOUND_KINDS.includes(e.kind)) throw new Error(`recording ${e.id}: kind must be letter or blend`);
+  if (!SOUND_KINDS.includes(e.kind)) throw new Error(`recording ${e.id}: kind must be letter, blend or pattern`);
   if (e.src && BANNED_SOURCE.test(e.src)) throw new Error(`recording ${e.id}: Phonicademy clips are not allowed here`);
   if (e.placeholder) {
     if (e.verified) throw new Error(`recording ${e.id}: a placeholder can never be verified`);

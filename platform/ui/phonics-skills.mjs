@@ -1,4 +1,4 @@
-// 四個拼讀技能的題目畫面（照第 5 版原型 phStation）：字母音辨識、拼讀列車、換音列車、陌生字救援。
+// 拼讀技能的題目畫面（照第 5 版原型 phStation）：字母音辨識、拼讀列車、換音列車、陌生字救援；另外四站在 ui/phonics-skills-more.mjs。
 // 都放在統一的遊戲外框裡，聽的部分用 audioGate（播完才解鎖 [data-answer]），換題後舊的語音回呼、計時器都作廢（qtoken）。
 // 一題可以一直試到對；第一次作答才算「第一次就答對」。試兩次還不會可以看答案（這題算沒過）。
 // 陌生字救援：答完以前畫面上沒有這個字的拼法、中文、圖，也不唸整個字（只播一個一個的字母音）；答案只在 env.check / env.reveal 裡。
@@ -6,9 +6,9 @@ import { esc } from '../core/dom.mjs';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
 
-const SOUND_FAIL = '字母音沒有播完，這題先不能作答，也不算錯。可以再聽一次，或請老師切到「老師朗讀」示範。';
+export const SOUND_FAIL = '字母音沒有播完，這題先不能作答，也不算錯。可以再聽一次，或請老師切到「老師朗讀」示範。';
 
-function frame(env, prompt, label, body) {
+export function frame(env, prompt, label, body) {
   const { box } = env;
   box.dataset.done = '';
   box.innerHTML = `<div id="ph" data-skill="${esc(env.skill)}">${env.note ? `<p class="notice warn unscored" id="ph-unscored">${esc(env.note)}</p>` : ''}
@@ -18,7 +18,7 @@ function frame(env, prompt, label, body) {
 }
 
 // 作答一次：答對 → 鎖住、顯示答案、只剩「下一題」；答錯 → 再試，試兩次以後可以看答案
-function settle(env, ph, ok, given, okHtml) {
+export function settle(env, ph, ok, given, okHtml) {
   if (env.box.dataset.done === '1') return;
   const a = env.onAttempt(ok, given), fb = ph.querySelector('.feedback');
   if (ok) return done(env, ph, `答對了！${okHtml()}`, 'ok');
@@ -40,14 +40,15 @@ function done(env, ph, html, cls) {
   n.focus();
 }
 
-const gate = (env, ph, extra = {}) => audioGate({ root: env.root, q: env.box, audio: env.audio, token: env.token, postCue: env.postCue, ...extra });
+export const gate = (env, ph, extra = {}) => audioGate({ root: env.root, q: env.box, audio: env.audio, token: env.token, postCue: env.postCue, ...extra });
 const tilesHtml = bank => `<div class="tiles">${bank.map(l => `<button class="tile" type="button" data-answer data-l="${esc(l)}" aria-label="字母 ${esc(l)}" lang="en">${esc(l)}</button>`).join('')}</div>`;
-const wordLine = w => `<b lang="en">${esc(w.en)}</b>${picSpan(w.en, 'ph-pic')}${w.zh ? ` ${esc(w.zh)}` : ''}`;
+export const wordLine = w => `<b lang="en">${esc(w.en)}</b>${picSpan(w.en, 'ph-pic')}${w.zh ? ` ${esc(w.zh)}` : ''}`;
 
-// ── 字母音辨識：聽整個字，選出它的第一個音（下面一排可以聽每個選項的字母音）──
+// ── 字母音辨識：聽整個字，選出它的第一個音（子音組合那幾堂：開頭或結尾是哪一組）。下面一排可以聽每個選項的音 ──
 export function renderListen(env) {
   const { item, word } = env;
-  const ph = frame(env, '聽這個字，它的第一個音是哪個字母？', '🔊 聽這個字',
+  const ask = item.pos === 'e' ? '聽這個字，它最後是哪一組音？' : item.answer.length > 1 ? '聽這個字，它開頭是哪一組音？' : '聽這個字，它的第一個音是哪個字母？';
+  const ph = frame(env, ask, '🔊 聽這個字',
     `<div class="opts ph-opts">${item.options.map(o => `<button class="opt" type="button" data-answer data-v="${esc(o)}" lang="en">${esc(o)}</button>`).join('')}</div>
      <div class="snd-row" aria-label="聽每個字母的音">${item.options.map((o, k) => `<button class="btn ghost small" type="button" data-snd="${k}" lang="en">🔈 ${esc(o)}</button>`).join('')}</div>`);
   ph.querySelectorAll('[data-snd]').forEach(b => b.onclick = () => env.speakSounds([item.sounds[+b.dataset.snd]]));
@@ -55,7 +56,7 @@ export function renderListen(env) {
     if (env.box.dataset.done === '1' || b.disabled) return;
     const ok = b.dataset.v === item.answer;
     b.classList.add(ok ? 'ok' : 'bad'); if (!ok) b.disabled = true;
-    settle(env, ph, ok, b.dataset.v, () => `${wordLine(word)}，第一個音是 <b lang="en">${esc(item.answer)}</b>`);
+    settle(env, ph, ok, b.dataset.v, () => `${wordLine(word)}，${item.pos === 'e' ? '最後' : '開頭'}是 <b lang="en">${esc(item.answer)}</b>`);
   });
   env.afterAnswer = () => env.audio.speakWord(word.en).catch(() => {});
   gate(env, ph, { word: word.en });
@@ -122,5 +123,3 @@ export function renderCheck(env) {
   env.afterAnswer = () => env.audio.speakWord(env.reveal().en).catch(() => {});
   gate(env, ph, { word: '', cue: env.cue, note: SOUND_FAIL, speak: () => env.speakSounds(env.sounds()) });
 }
-
-export const RENDER = Object.freeze({ listen: renderListen, blend: renderBlend, swap: renderSwap, check: renderCheck });

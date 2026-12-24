@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+// 把百宏自然拼讀課程（YenYu-bot/bhcs-phonics，YenYu 自己公開的課程）40 堂的字表、規則、教學目標，
+// 轉成新平台的資料檔 platform/data/phonics/seg1～seg5.mjs，並寫出盤點表 docs/platform-phonics-inventory.md。
+// 只讀資料檔：src/p12/d.json（第 1～16 堂）、src/p35/data3.js（第 17～40 堂，每一行是 const 名稱=JSON;，用 JSON.parse 讀，不執行）。
+// 不讀、不搬任何聲音：Phonicademy 的音檔只留在原本的課程頁（授權只給那兩個頁面）。圖卡用 platform/data/pictures.mjs 的 40 張自繪圖。
+// 用法：node tools/import-phonics.cjs <bhcs-phonics 的資料夾>
+const fs = require('fs'), path = require('path');
+const SRC = process.argv[2];
+if (!SRC) { console.error('用法：node tools/import-phonics.cjs <bhcs-phonics 資料夾>'); process.exit(2); }
+const REPO = path.join(__dirname, '..');
+const OUT = path.join(REPO, 'platform', 'data', 'phonics');
+const DOC = path.join(REPO, 'docs', 'platform-phonics-inventory.md');
+
+const P12 = JSON.parse(fs.readFileSync(path.join(SRC, 'src/p12/d.json'), 'utf8'));
+const P35 = {};
+for (const line of fs.readFileSync(path.join(SRC, 'src/p35/data3.js'), 'utf8').split('\n')) {
+  const m = /^const (\w+)=(.*);\s*$/.exec(line);
+  if (m) P35[m[1]] = JSON.parse(m[2]);
+}
+const TITLES = JSON.parse(/ALL40=(\[.*\]);/.exec(fs.readFileSync(path.join(SRC, 'shared/lessons.js'), 'utf8'))[1]);
+const ZH = { ...P12.ZH, ...P35.ZH };
+for (const ws of Object.values(P12.B1W)) for (const [en, , zh] of ws) ZH[en] = ZH[en] || zh;
+const PER = 4, CORE_N = 8, VOW = 'aeiou';
+
+// ── 切音：第 17～40 堂用課程的 SEG3（拼法、音標、種類、拼法代號），第 1～16 堂用短母音規則（和 platform/features/phonics-sounds.mjs 一樣）──
+const PAIRS = { sh: 'blend-sh', ch: 'blend-ch', th: 'blend-th', wh: 'blend-wh', ng: 'blend-ng', nk: 'blend-nk', qu: 'blend-qu', ck: 'letter-k', ll: 'letter-l', ss: 'letter-s', ff: 'letter-f', zz: 'letter-z' };
+const C_MAP = { ...PAIRS, tch: 'blend-ch', th2: 'blend-th-voiced', 'n.ng': 'blend-ng', gg: 'letter-g', cs: 'letter-s', gj: 'letter-j', dge: 'letter-j', x: 'blend-ks' };
+const clean = g => g.replace(/[^a-z0-9_]+/gi, '-').replace(/^-|-$/g, '');
+function unitId([, , type, gid]) {
+  if (type === 'b' || type === 'x') return null;
+  if (type === 'c') return C_MAP[gid] || (/^[a-z]$/.test(gid) ? `letter-${gid}` : `blend-${clean(gid)}`);
+  if (type === 'v') return VOW.includes(gid) ? `letter-${gid}-short` : gid === 'ə' ? 'pattern-schwa' : `pattern-${clean(gid)}`;
+  return gid === 'ə' ? 'pattern-schwa' : `pattern-${clean(gid)}`;
+}
+const segOf35 = en => { const s = P35.SEG3[en]; if (!s) return null; const u = s.map(x => [x[0], unitId(x)]).filter(x => x[1]); return u.length >= 2 ? u : null; };
+function segRule(en) {
+  const w = String(en).toLowerCase();
+  if (!/^[a-z]{2,8}$/.test(w) || /[aeiou]{2}|[^aeiou]e$|y/.test(w)) return null;
+  const out = [];
+  for (let i = 0; i < w.length;) { const two = w.slice(i, i + 2); if (PAIRS[two]) { out.push([two, PAIRS[two]]); i += 2; } else { out.push([w[i], VOW.includes(w[i]) ? `letter-${w[i]}-short` : `letter-${w[i]}`]); i++; } }
+  return out.some(x => /-short$/.test(x[1])) ? out : null;
+}
+const segOf = (n, en) => (n >= 17 ? segOf35(en) : segRule(en));
+const encode = u => u.map(([g, id]) => `${g}:${id}`).join('|');
+
+// ── 必教字：照原課程 src/shared/quest.js coreOf（每組拼法輪流挑，有圖的先挑，最多 8 個，不到 6 個就沒有）──
+function coreOf(L, PIC, HOMO) {
+  const fams = (L.fam || []).map(f => f[1].filter(w => ZH[w] && !HOMO[w] && (w.length >= 3 || L.n === 23)));
+  const ord = fams.map(ws => [...ws.filter(w => PIC[w]), ...ws.filter(w => !PIC[w])]);
+  const out = []; let i = 0;
+  while (out.length < CORE_N && ord.some(o => o.length > i)) { for (const o of ord) if (o[i] && out.length < CORE_N && !out.includes(o[i])) out.push(o[i]); i++; }
+  return out.length >= 6 ? out : [];
+}
+const lessons12 = P12.LS.map(L => ({ ...L, src: 12 })), lessons35 = P35.LS3.map(L => ({ ...L, src: 35 }));
+const ALL = [...lessons12, ...lessons35].sort((a, b) => a.n - b.n);
+const byN = Object.fromEntries(ALL.map(L => [L.n, L]));
+const CORE = {};
+for (const L of ALL) CORE[L.n] = L.src === 12 ? coreOf(L, P12.PIC, {}) : coreOf(L, P35.PIC, P35.HOMO);
+const rr = (lists, max) => { const out = []; for (let i = 0; out.length < max && lists.some(l => l.length > i); i++) for (const l of lists) if (l[i] && out.length < max && !out.includes(l[i])) out.push(l[i]); return out; };
+
+// ── 每一堂的字（字庫）：同一個字只放在一堂（同一個 ID）。先放「拼讀規則組」裡的字（第 9 堂以後的 fam，第一次出現的那一堂），
+//    再放第 1～8 堂的字母圖卡字，最後是對比組、高頻字。這樣讀字那一堂的必教字都在自己的單元裡，課程練習選那一堂就有。──
+const OWNER = new Map(), RULE = new Map();
+const own = (en, n, rule) => { const k = en.toLowerCase(); if (!ZH[en] || OWNER.has(k)) return; OWNER.set(k, n); RULE.set(k, [en, ZH[en], rule]); };
+for (const L of ALL) if (L.n >= 9) for (const [rule, ws] of L.fam || []) for (const en of ws) own(en, L.n, rule);
+for (const L of ALL) if (L.n <= 8) for (const c of L.letters || '') for (const [en] of P12.B1W[c] || []) own(en, L.n, `字母 ${c}`);
+for (const L of ALL) if (L.n >= 9) { for (const en of (L.sets || []).flat()) own(en, L.n, '對比'); for (const en of L.sight || (L.n === 16 ? P12.SIGHT : [])) own(en, L.n, '高頻字'); }
+const ownWords = L => [...RULE.entries()].filter(([k]) => OWNER.get(k) === L.n).map(([, v]) => v);
+// 陌生字：還沒在這一堂以前（含這一堂）教過的字
+const taughtBy = (en, n) => { const o = OWNER.get(en.toLowerCase()); return o !== undefined && o <= n; };
+
+// ── 這一堂的字卡（先學、練習、挑戰都用這一批）──
+function deckOf(L) {
+  if (L.n <= 7) return [...L.letters].flatMap(c => (P12.B1W[c] || []).map(x => x[0]));
+  if (L.n === 8) return Object.values(P12.B1W).map(ws => ws[0][0]);
+  if (L.n === 16) return P12.SIGHT.slice();
+  const core = CORE[L.n].slice(), sight = L.sight || [];
+  if (L.n === 24) return [...sight, ...rr(L.review.map(n => CORE[n]), 7)];
+  if (L.n === 38) return rr(L.review.map(n => CORE[n]), 13);
+  if (L.n === 39) return rr(L.review.map(n => CORE[n]), 12);
+  if (L.n === 40) return rr([17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37].map(n => CORE[n]), 19);
+  return [...core, ...sight];
+}
+
+// ── 活動（照每一堂的教學目的，不是每堂都一樣）──
+const SORT_SPELL = new Set(['aei', 'aiay', 'eeea', 'oo1', 'ii1', 'chtch', 'ngnk', 'gedge', 'aror', 'erirur', 'ouow', 'oioy', 'auaw', 'es', 'kck']);
+const ONSET = { 25: ['bl', 'cl', 'fl', 'gl', 'pl', 'sl', 'br', 'cr', 'dr', 'fr', 'gr', 'pr', 'tr'], 26: ['st', 'sp', 'sk', 'sn', 'sw', 'sm'], 27: ['sh', 'ch', 'th', 'wh'] };
+const CODA = { 26: ['nd', 'nt', 'mp', 'st', 'ft', 'lt', 'sk'], 27: ['sh', 'ch', 'tch', 'th'], 28: ['ng', 'nk'] };
+const LETTER_ONLY = new Set(['x']);
+function listenOf(L, deck) {
+  const items = [];
+  if (L.n <= 8) {
+    const letters = [...(L.n === 8 ? 'abcdefghijklmnopqrstuvwyz' : L.letters)].filter(c => !LETTER_ONLY.has(c));
+    const per = letters.map(c => (P12.B1W[c] || []).map(x => [x[0], c, 's']));
+    return { items: rr(per.map(p => p.map(x => x.join('/'))), 12).map(s => s.split('/')), opts: letters, kind: 'letter' };
+  }
+  if (L.n <= 15) {
+    for (const en of deck) { const s = segRule(en); if (s && !VOW.includes(s[0][0]) && s[0][0].length === 1) items.push([en, s[0][0], 's']); }
+    return items.length >= 2 ? { items, opts: [...new Set(items.map(x => x[1]))], kind: 'first' } : null;
+  }
+  const on = ONSET[L.n] || [], co = CODA[L.n] || [];
+  if (!on.length && !co.length) return null;
+  for (const en of [...deck, ...(L.fam || []).flatMap(f => f[1])]) {
+    if (items.some(x => x[0] === en)) continue;
+    const s = on.slice().sort((a, b) => b.length - a.length).find(p => en.startsWith(p));
+    const e = co.slice().sort((a, b) => b.length - a.length).find(p => en.endsWith(p));
+    if (s && (!e || items.length % 2 === 0 || !co.length)) items.push([en, s, 's']); else if (e) items.push([en, e, 'e']);
+    if (items.length >= 12) break;
+  }
+  return items.length >= 2 ? { items, opts: [...new Set([...on, ...co])], kind: 'cluster' } : null;
+}
+function chainOf(L) {
+  const apart = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
+  let best = [];
+  for (const lad of L.ladders || []) for (let i = 0; i < lad.length; i++) {
+    const run = [lad[i]];
+    for (let j = i + 1; j < lad.length && apart(lad[j - 1], lad[j]) && ZH[lad[j]]; j++) run.push(lad[j]);
+    if (run.length > best.length && ZH[lad[i]]) best = run;
+  }
+  return best.length >= 3 ? best.slice(0, PER + 1) : null;
+}
+function sortOf(L) {
+  const s = (L.sorts || [])[0];
+  if (L.n === 15) return { id: 'kck', title: 'c、k 還是 ck？', mode: 'spell', cats: ['c', 'k', 'ck'].map(c => [c, L.kitems.filter(x => x[1] === c).map(x => x[0])]) };
+  if (!s) return null;
+  return { id: s.id, title: s.title, mode: SORT_SPELL.has(s.id) ? 'spell' : 'read', cats: s.cats.map(([lab, ws]) => [lab, ws.filter(w => ZH[w])]) };
+}
+function syllOf(deck) {
+  const out = [];
+  for (const en of deck) { const y = P35.SYL3[en] || (P35.SPLIT[en] && { p: P35.SPLIT[en].split('|') }); if (y && y.p.length >= 2 && ZH[en]) out.push([en, y.p]); if (out.length >= 8) break; }
+  return out.length >= 2 ? out : null;
+}
+function rescueOf(L) {
+  let tr = (L.trans || []).filter(w => !/\|/.test(w));
+  if (L.n === 24) tr = [17, 18, 19, 20, 21, 22, 23].map(n => byN[n].trans[PER]).filter(Boolean);
+  if (L.n === 38) tr = L.review.map(n => byN[n].trans[PER + 1] || byN[n].trans[PER]).filter(Boolean);
+  if (L.n === 40) tr = [33, 34, 35, 36, 37].flatMap(n => byN[n].trans.slice(PER)).filter(Boolean);
+  const ok = tr.filter(w => segOf(L.n >= 17 ? 17 : L.n, w));
+  const fresh = ok.filter(w => !taughtBy(w, L.n));   // 已經教過的字不算陌生字
+  return fresh.length >= 2 ? fresh.slice(0, 8).map(w => [w, ZH[w] || '']) : null;
+}
+
+const WHY = {
+  name: '第 2 段以後不再練字母名和字母音的分別',
+  listen1: '這一堂練的是母音拼法、音節或長字，不練開頭、結尾是哪個字母',
+  blend1: '第 1 段先認字母和字母音，拼讀列車從第 9 堂開始',
+  swap1: '第 1 段先認字母和字母音，換音列車從第 9 堂開始',
+  blendSight: '高頻字不照拼讀規則，整個字記，不一個音一個音拼',
+  blendLong: '這一堂是多音節長字，用「拆音節」和「長字聽寫」練，不一個音一個音拼',
+  swap: '原課程這一堂沒有換字梯（換一個字母變新字的字串）',
+  sort: '原課程這一堂沒有拼法分類',
+  syll: '這一堂的字都是一個音節',
+  dict1: '第 1 段還在認字母；默寫 a～z 寫在紙上，原課程頁老師改',
+  check1: '第 1 段還沒開始拼字，陌生字救援從第 9 堂開始',
+  check16: '這一堂的新字遷移是讀句子，留在原課程頁（老師帶讀）',
+};
+const NOT_MIGRATED = {
+  write: ['寫字板（描寫大小寫）', '手寫要紙筆或觸控筆，新平台沒有寫字板；留在原課程頁'],
+  match: ['連連看', '換成課程練習的「翻牌配對」（同一批字）'],
+  sents: ['讀句子', '句子朗讀要老師聽，留在原課程頁；新平台只用整個字'],
+  test1: ['第 1 段過關測驗', '老師一對一打分、老師端過關紀錄，留在原課程頁'],
+  test2: ['第 2 段過關測驗', '老師打分、老師端過關紀錄，留在原課程頁'],
+  test3: ['第 3 段過關測驗', '老師打分、老師端過關紀錄，留在原課程頁'],
+  test4: ['第 4 段過關測驗', '老師打分、老師端過關紀錄，留在原課程頁'],
+  test5: ['期末過關測驗', '老師打分、老師端過關紀錄，留在原課程頁'],
+  sounds: ['聲音卡（口型提示）', '聲音卡用 Phonicademy 音檔，授權只給原課程頁；新平台等授權真人錄音'],
+  confuse: ['易混字母（b／d、p／q）', '要看字形、空中書寫，留在原課程頁'],
+  transS: ['句子新字遷移', '讀句子，留在原課程頁'],
+};
+const MAP = { cards: '先學單字', flash: '先學單字／圖卡', letters: '字母名還是字母音', hearL: '字母音辨識', listen: '課程練習：聽音選圖／選意思', hearP: '課程練習：聽音選圖／選意思',
+  spell: '課程練習：打字拼字', blend: '拼讀列車', ladder: '換音列車', dict: '聽寫', transfer: '陌生字救援', sort: '拼法分類', syll: '拆音節', kspell: '拼法分類（c、k、ck）', sight: '先學單字（高頻字）' };
+
+function build(L) {
+  const words = ownWords(L);
+  const deck = deckOf(L).filter((w, i, a) => a.indexOf(w) === i && ZH[w]);
+  const kind = L.n <= 8 ? 'letters' : L.n === 16 || L.n === 24 ? 'sight-review' : L.n <= 15 ? 'cvc' : L.n <= 23 ? 'vowel' : L.n <= 28 ? 'cluster' : L.n <= 31 ? 'chunk' : L.n === 32 ? 'review' : L.n <= 37 ? 'syllable' : 'review';
+  const sk = {}, off = {};
+  if (L.n <= 8) sk.name = { letters: L.n === 8 ? 'abcdefghijklmnopqrstuvwxyz' : L.letters }; else off.name = WHY.name;
+  const li = listenOf(L, deck); if (li) sk.listen = li; else off.listen = WHY.listen1;
+  const longWords = L.n >= 33 && L.n !== 38;
+  const bl = L.n <= 8 || L.n === 16 || longWords ? [] : deck.filter(w => { const s = segOf(L.n, w); return s && w.length <= 7 && !(L.sight || []).includes(w); });
+  if (bl.length >= 2) sk.blend = bl; else off.blend = L.n <= 8 ? WHY.blend1 : L.n === 16 ? WHY.blendSight : longWords ? WHY.blendLong : WHY.blendSight;
+  const ch = L.n >= 9 ? chainOf(L) : null; if (ch) sk.swap = ch.map(w => [w, ZH[w]]); else off.swap = L.n <= 8 ? WHY.swap1 : WHY.swap;
+  const so = sortOf(L); if (so) sk.sort = so; else off.sort = WHY.sort;
+  const sy = L.n >= 23 ? syllOf([...deck, ...(L.fam || []).flatMap(f => f[1])].filter((w, i, a) => a.indexOf(w) === i)) : null; if (sy) sk.syll = sy; else off.syll = WHY.syll;
+  if (L.n >= 9) sk.dict = deck.slice(); else off.dict = WHY.dict1;
+  const re = L.n >= 9 ? rescueOf(L) : null; if (re) sk.check = re; else off.check = L.n <= 8 ? WHY.check1 : WHY.check16;
+  const sounds = {};
+  if (L.n >= 17) for (const w of [...deck, ...(sk.blend || []), ...(sk.check || []).map(x => x[0]), ...(sk.swap || []).map(x => x[0])]) { const s = segOf35(w); if (s) sounds[w] = encode(s); }
+  const notMigrated = (L.acts || []).filter(a => NOT_MIGRATED[a]).map(a => NOT_MIGRATED[a]);
+  if (L.transS && L.transS.length && !notMigrated.some(x => x[0] === NOT_MIGRATED.transS[0])) notMigrated.push(NOT_MIGRATED.transS);
+  const mapped = (L.acts || []).filter(a => MAP[a]).map(a => MAP[a]);
+  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, deck, skills: sk, off, sounds, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
+}
+
+const built = ALL.map(build);
+if (built.length !== 40 || built.some((x, i) => x.n !== i + 1)) throw new Error('要剛好 40 堂');
+fs.mkdirSync(OUT, { recursive: true });
+for (let s = 0; s < 5; s++) {
+  const part = built.filter(x => x.seg === s);
+  const body = part.map(x => '  {\n' + Object.entries(x).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n') + '\n  },').join('\n');
+  fs.writeFileSync(path.join(OUT, `seg${s + 1}.mjs`), `// 百宏自然拼讀第 ${s * 8 + 1}～${s * 8 + 8} 堂（由 tools/import-phonics.cjs 從 YenYu-bot/bhcs-phonics 產生，不要直接改）。\n// 字表、規則、教學目標是百宏自己的課程；沒有任何聲音檔。\nexport default [\n${body}\n];\n`);
+}
+// 盤點表
+const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭結尾', blend: '拼讀列車', swap: '換音列車', sort: '拼法分類', syll: '拆音節', dict: '聽寫', check: '陌生字救援' };
+const rows = built.map(x => {
+  const on = Object.keys(x.skills).map(k => SK[k]).join('、');
+  const offs = Object.entries(x.off).filter(([k]) => !(x.n >= 9 && k === 'name')).map(([k, v]) => `${SK[k]}：${v}`).join('；');
+  return `| ${x.n} | ${x.title} | ${x.goal.replace(/\|/g, '／')} | ${x.words.length} | ${x.deck.length} | ${on} | ${offs || '—'} | ${x.notMigrated.map(([a, b]) => `${a}（${b}）`).join('；') || '—'} |`;
+});
+const total = built.reduce((a, x) => a + x.words.length, 0);
+fs.writeFileSync(DOC, `# 百宏自然拼讀 40 堂：新平台盤點表
+
+由 \`node tools/import-phonics.cjs <bhcs-phonics>\` 產生（不要直接改）。來源：YenYu-bot/bhcs-phonics 的 \`src/p12/d.json\`（第 1～16 堂）、\`src/p35/data3.js\`（第 17～40 堂）、\`shared/lessons.js\`（堂名）。只搬字表、規則、教學目標；**沒有搬任何聲音**（Phonicademy 音檔只留在原課程頁）。
+
+- 字庫：${total} 個字，每個字只在第一次出現的那一堂放一次（同一個 ID），分成 5 本課本「百宏自然拼讀 第 N 段」，每堂一個單元，單元裡照原課程的拼法組（rule）分組。課程練習、今日任務、自然拼讀都用同一筆。
+- 字卡：每堂的「必教字」照原課程 \`src/shared/quest.js\` 的 coreOf（每組輪流挑、有圖的先挑、最多 8 個）；第 1～8 堂是字母圖卡字，第 16、24、32、33 堂加上高頻字，複習堂（24、38、39、40）從複習的那幾堂輪流挑（第 40 堂原課程是老師過關測驗，抽字規則是百宏自編）。
+- 活動：照每堂目的選，不是每堂一樣。字母音、子音組合、母音拼法的聲音只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績；拼法分類、拆音節、聽寫、換音列車只用整個字（瀏覽器語音），可以計分。
+- 老師投影、老師過關紀錄、過關測驗留在原課程頁（bhcs-phonics），不搬。
+
+| 堂 | 堂名 | 教學目標 | 字庫字數 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |
+|---|---|---|---|---|---|---|---|
+${rows.join('\n')}
+`);
+console.log(`40 堂，字庫 ${total} 字 → ${path.relative(REPO, OUT)}/seg1～5.mjs、${path.relative(REPO, DOC)}`);

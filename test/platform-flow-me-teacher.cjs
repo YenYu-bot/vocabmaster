@@ -149,7 +149,7 @@ const typeSearch = async (t, q) => { const i = $(t, '#book-q'); i.value = q; i.d
   ok(t.w.location.hash === '#me-wrong' && $(t, '#pending-empty'), '訂正完回錯字本：待訂正清空');
   ok(txt(t, '#mistakes').includes(examWrong[0].en), '錯題紀錄訂正後還保留');
   await go(t, '#me-skills', 60);
-  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '#me-skills [data-lesson="9"] [data-skill="swap"]')) && /1 \/ 4 項/.test(txt(t, '#me-skills [data-lesson="9"]')), '拼讀技能：第 9 堂換音列車完成、第一次就答對 3 / 4');
+  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '#me-skills [data-lesson="9"] [data-skill="swap"]')) && /1 \/ 5 項/.test(txt(t, '#me-skills [data-lesson="9"]')), '拼讀技能：第 9 堂換音列車完成、第一次就答對 3 / 4');
   await go(t, '#me-badges', 40);
   ok($(t, '[data-badge="first_day"].done') && $(t, '[data-badge="score_100"].done') && !$(t, '[data-badge="score_500"].done') && /0 \/ 15 種/.test(txt(t, '#dex-title')), '成就：第一步、百分達人已解鎖；積分高手還沒；怪物圖鑑 0 / 15');
 
@@ -172,8 +172,8 @@ const typeSearch = async (t, q) => { const i = $(t, '#book-q'); i.value = q; i.d
   ok($(t, '#book-list [data-word="cat"]') && !$(t, '#book-list [data-word="hat"]') && writes(t, 'demo-s1').length === wn, '搜尋 cat：只重畫結果，打字沒有寫入');
   await typeSearch(t, '貓');
   ok($(t, '#book-list [data-word="cat"]') && $(t, '#book-list [data-word="panda"]') && /未學習/.test(txt(t, '#book-list [data-word="panda"]')), '搜中文「貓」：cat 和 panda（還沒學，標未學習）');
-  await typeSearch(t, 'dog');
-  ok($(t, '#book-none'), '別班的字（dog）搜不到');
+  await typeSearch(t, 'melon');
+  ok($(t, '#book-none'), '別班的字（melon，只在 B 課本 1）搜不到');
   await typeSearch(t, 'hat');
   const nb0 = userDoc(t, 'demo-s1').notebook.slice();
   const addHat = $(t, '#book-list [data-word="hat"] [data-nb="add"]');
@@ -269,7 +269,7 @@ const typeSearch = async (t, q) => { const i = $(t, '#book-q'); i.value = q; i.d
 
   console.log('課程指派：T1 只能改自己的班');
   await go(t, '#staff-courses', 60);
-  ok($$(t, '#assign-list [data-course]').map(li => li.dataset.course).join() === 'cS,cA1,cA2' && $$(t, '#assign-others [data-course]').map(li => li.dataset.course).join() === 'cB1,cX' && $(t, '#assign-loose [data-course="cU"]'), '可以指派：cS、cA1、cA2；別班的（cB1、cX）、未分派的（cU）鎖住');
+  ok($$(t, '#assign-list [data-course]').map(li => li.dataset.course).join() === 'cS,cA1,cA2,ph1,ph2,ph3,ph4,ph5' && $$(t, '#assign-others [data-course]').map(li => li.dataset.course).join() === 'cB1,cX' && $(t, '#assign-loose [data-course="cU"]'), '可以指派：cS、cA1、cA2、百宏自然拼讀 5 本；別班的（cB1、cX）、未分派的（cU）鎖住');
   ok($$(t, '[data-assign="cS"]').map(b => b.value).join() === 'demo-A' && /別班：合成 B 班/.test(txt(t, '[data-course="cS"]')), '共用課本：T1 只有 A 班可以勾，B 班寫「只有主管能改」');
   { const b = $(t, '[data-assign="cA1"]'); b.checked = false; b.dispatchEvent(new t.w.Event('change')); await sleep(40); }
   ok($(t, '[data-course="cA1"] [data-draft]') && J(t, M.store.assignDraftKey('demo-t1', 'cA1')).classIds.length === 0, '取消 cA1 的 A 班：只存草稿，還沒寫');

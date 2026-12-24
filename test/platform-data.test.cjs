@@ -37,8 +37,8 @@ test('畫面上只列 classIds 有本班的課程（真正隔離之後由 Firest
   const { createAdapter, visibleCourses } = await A;
   const ad = createAdapter('synthetic', { storage: memStorage(), today });
   const all = await ad.getCourses();
-  assert.deepEqual(visibleCourses(all, 'demo-A').map(c => c.id), ['cS', 'cA1', 'cA2']);
-  assert.deepEqual(visibleCourses(all, 'demo-B').map(c => c.id), ['cS', 'cB1']);
+  assert.deepEqual(visibleCourses(all, 'demo-A').map(c => c.id), ['cS', 'cA1', 'cA2', 'ph1', 'ph2', 'ph3', 'ph4', 'ph5']);
+  assert.deepEqual(visibleCourses(all, 'demo-B').map(c => c.id), ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4']);
   assert.deepEqual(visibleCourses(all, 'demo-X'), []);
   assert.deepEqual(visibleCourses([{ id: 'old', classId: 'demo-A' }], 'demo-A').map(c => c.id), ['old'], '舊資料只有 classId 也認得');
 });

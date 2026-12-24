@@ -27,3 +27,6 @@
 .ph-pic{width:48px;height:48px;vertical-align:middle;margin:0 4px}
 .unit .pics .pic-svg{width:52px;height:52px}
 .lesson-link{color:inherit;font-weight:800}
+.syl-board{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;font-size:clamp(1.6rem,7vw,2.4rem);font-weight:800;margin:10px 0}
+.syl-gap{border:0;background:transparent;color:#c8d0dd;font-size:.8em;padding:0 4px;min-width:28px;min-height:44px;cursor:pointer;border-radius:8px}.syl-gap.on{color:var(--red,#d1243f);background:#fff1f3}
+#ph-off .list li{flex-wrap:wrap;gap:6px}#ph-off summary{cursor:pointer;font-weight:700}

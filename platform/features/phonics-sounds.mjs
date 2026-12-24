@@ -2,18 +2,25 @@
 // 規則（YenYu 2026-12-24）：字母音、子音組合只用授權真人錄音，有人逐一聽過標 verified 才計分；
 // 一題只要用到一個還沒確認的音，這一題就只能練習、不計成績，也不記進拼讀技能。整個字用瀏覽器語音，不影響計分。
 
+import { soundsOf } from '../data/phonics-lessons.mjs';
+
 export const VOWELS = 'aeiou';
 // 兩個字母一個音：sh、ch… 是子音組合（blend）；ck、ll 這類雙寫就是那個字母的音
 const PAIRS = Object.freeze({ sh: 'blend-sh', ch: 'blend-ch', th: 'blend-th', wh: 'blend-wh', ng: 'blend-ng', nk: 'blend-nk', qu: 'blend-qu',
   ck: 'letter-k', ll: 'letter-l', ss: 'letter-s', ff: 'letter-f', zz: 'letter-z' });
 
-export const soundKind = id => (String(id).startsWith('blend-') ? 'blend' : 'letter');
+// 聲音的種類：letter 字母音、blend 子音組合（sh、bl、nd…）、pattern 母音拼法與字尾（a_e、ee、ar、-ed…）。三種都只走授權錄音。
+export const soundKind = id => (String(id).startsWith('blend-') ? 'blend' : String(id).startsWith('pattern-') ? 'pattern' : 'letter');
 export const letterSound = l => (VOWELS.includes(l) ? `letter-${l}-short` : `letter-${l}`);
-export const graphemeSound = g => PAIRS[g] || letterSound(g);
+const CLUSTER = Object.freeze({ tch: 'blend-ch', dge: 'letter-j' });
+export const graphemeSound = g => PAIRS[g] || CLUSTER[g] || (g.length > 1 ? `blend-${g}` : letterSound(g));
 
-// 把短母音的字切成一個一個的音：[{g:'c', id:'letter-c'}, {g:'a', id:'letter-a-short'}, {g:'t', id:'letter-t'}]。
-// 只處理短母音、子音（第 2 段的字）；長母音、母音組合、字尾 e 這一版還不切（回傳 null，那個字就不出拼讀題）。
+// 把字切成一個一個的音：[{g:'c', id:'letter-c'}, {g:'a', id:'letter-a-short'}, {g:'t', id:'letter-t'}]。
+// 第 17～40 堂的字用課程的切音表（data/phonics-lessons.mjs soundsOf：長母音、母音組合、字尾 e、多音節都切好了，不發音的字母不算一格）；
+// 其他字用短母音規則（第 2 段的字）。都切不了回傳 null（那個字就不出要切音的題目，畫面寫原因）。
 export function segments(en) {
+  const table = soundsOf(en);
+  if (table) return table;
   const w = String(en || '').toLowerCase();
   if (!/^[a-z]{2,8}$/.test(w)) return null;
   if (/[aeiou]{2}|[^aeiou]e$|y/.test(w)) return null;

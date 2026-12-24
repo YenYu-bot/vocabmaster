@@ -4,7 +4,7 @@ import { esc } from '../core/dom.mjs';
 import { SCORE_SOURCES } from '../features/me-data.mjs';
 import { RANK_MODES, rankRows, rankWeek } from '../features/rank.mjs';
 import { achievementList, MONSTERS, monsterDex, dexKinds } from '../features/achievements.mjs';
-import { LESSONS, SKILLS, lessonSet } from '../features/phonics-route.mjs';
+import { LESSONS, lessonSkills } from '../features/phonics-route.mjs';
 import { skillSummary } from '../features/phonics-skills.mjs';
 
 export const examTime = ms => { try { return new Date(ms).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return new Date(ms).toISOString(); } };
@@ -57,15 +57,16 @@ const badges = {
 
 const skills = {
   async html(ctx) {
-    const { account, classInfo, courses, words } = ctx.state;
+    const { account, classInfo } = ctx.state;
     const prog = await ctx.adapter.getSkillProgress(account.id, classInfo.id).catch(() => null);
     if (!prog) return '<p class="notice warn" id="skills-error">拼讀技能暫時讀不到，請重新整理再試。</p>';
-    const rows = LESSONS.filter(l => lessonSet(l.n, courses, words) || prog.lessons[String(l.n)]);
+    // 只列做過的堂（40 堂都列太長）；每一堂只列那一堂有的站
+    const rows = LESSONS.filter(l => prog.lessons[String(l.n)]);
     return `<h2>自然拼讀技能</h2><p class="dim">${esc(classInfo.name)}的拼讀技能。每一站做完算完成；只記計分的題目，不加正式積分。</p>
-      ${rows.length ? `<ul class="list" id="me-skills">${rows.map(l => { const sums = SKILLS.map(s => [s, skillSummary(prog, l.n, s.id)]), done = sums.filter(([, x]) => x?.done).length;
-        return `<li data-lesson="${l.n}"><a href="#phonics-${l.n}"><b>第 ${l.n} 堂</b> ${esc(l.title)}</a><span class="spacer"></span><span class="pill ${done === SKILLS.length ? 'ok' : ''}">${done} / ${SKILLS.length} 項</span>
+      ${rows.length ? `<ul class="list" id="me-skills">${rows.map(l => { const SK = lessonSkills(l.n), sums = SK.map(s => [s, skillSummary(prog, l.n, s.id)]), done = sums.filter(([, x]) => x?.done).length;
+        return `<li data-lesson="${l.n}"><a href="#phonics-${l.n}"><b>第 ${l.n} 堂</b> ${esc(l.title)}</a><span class="spacer"></span><span class="pill ${done === SK.length ? 'ok' : ''}">${done} / ${SK.length} 項</span>
           <span class="row me-skill-pills">${sums.map(([s, x]) => `<span class="pill ${x?.done ? 'ok' : ''}" data-skill="${s.id}">${esc(s.name)}${x?.done ? `・完成・第一次就答對 ${x.firstOk} / ${x.firstN}` : "・未完成"}</span>`).join('')}</span></li>`; }).join('')}</ul>`
-        : '<p class="dim" id="me-skills-empty">這個班還沒有拼讀課的字。</p>'}`;
+        : '<p class="dim" id="me-skills-empty">這個班還沒有做過拼讀技能（只記計分的題目）。到「自然拼讀」選一堂開始。</p>'}`;
   },
 };
 
