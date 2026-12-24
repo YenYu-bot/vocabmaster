@@ -22,6 +22,8 @@ export function createIo(fs, db) {
     stats, ref,
     col: (...parts) => fs.collection(db, ...parts),
     async get(r) { const s = await fs.getDoc(r); note('read', r.path); return s; },
+    async getServer(r){const s=await fs.getDocFromServer(r);note('read',r.path);return s;},
+    async batchSet(rows){const b=fs.writeBatch(db);for(const [r,d] of rows)b.set(r,d);await b.commit();for(const [r] of rows)note('write',r.path);},
     // 查詢：計費至少 1 次（沒有結果也算）
     async list(q, label) { const s = await fs.getDocs(q); note('read', label, Math.max(1, s.size)); return s; },
     async set(r, data, opt) { await (opt ? fs.setDoc(r, data, opt) : fs.setDoc(r, data)); note('write', r.path); },

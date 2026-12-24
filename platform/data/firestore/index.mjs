@@ -1,3 +1,4 @@
+import {studentProvisioning} from './provisioning.mjs';
 import {formalClassSettingsMethods} from './class-settings.mjs';
 // 新平台的正式資料層（VocabMaster 的 Firestore）。介面和合成資料層一樣（data/adapter.mjs），畫面不用改。
 // 只有明確選用才會用到：
@@ -20,7 +21,7 @@ import { staffMethods } from './staff.mjs';
 import { firestoreContractMethods } from './contract.mjs';
 import { todayStr } from '../../../modules/daily-task.js';
 
-export function createFirestoreAdapter({ sdk, db, auth, emulator = false, production = false, now = () => Date.now(), today } = {}) {
+export function createFirestoreAdapter({ sdk, db, auth, emulator = false, production = false, secondaryAuth = null, now = () => Date.now(), today } = {}) {
   if (!sdk || !sdk.firestore || !sdk.auth || !db || !auth) throw new Error('Firestore adapter needs { sdk:{firestore,auth}, db, auth }');
   if (!emulator && production !== true) throw new Error('Firestore adapter: only the emulator is allowed unless production: true is set explicitly');
   const fs = sdk.firestore;
@@ -38,6 +39,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     ...studentMethods(c),
     ...recordMethods(c),
     ...staffMethods(c, content),
+    ...studentProvisioning(c,db,secondaryAuth,emulator),
     // 測試、讀取量估算用：這個資料層讀寫了幾份文件（規則裡的 get()/exists() 另外計費，不在這裡）
     readStats() { return { reads: io.stats.reads, writes: io.stats.writes, txs: io.stats.txs, log: io.stats.log.slice() }; },
     resetStats() { io.resetStats(); },

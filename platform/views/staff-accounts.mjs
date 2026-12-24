@@ -29,11 +29,11 @@ export async function viewStaffAccounts(ctx) {
     ${s.otherClasses ? `<span class="dim">另外在 ${s.otherClasses} 個別的班</span>` : ''}<span class="spacer"></span>${admin ? `<button class="btn ghost small" type="button" data-rename="${esc(s.id)}">改姓名</button>` : ''}<button class="btn ghost small" type="button" data-classes="${esc(s.id)}">班級</button></li>`;
   const staffRow = s => `<li data-staff-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.isSuper ? '<span class="pill ok">主管（全部的班）</span>' : (s.assignedClasses || []).map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有負責的班</span>'}
     <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">英文平台名稱</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
-  const pickable = admin ? allClasses : classes;
+  const pickable = admin ? allClasses : classes, canCreate=ctx.synthetic||ctx.adapter.canCreateStudents?.();
   staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以把學生移到自己負責的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
-     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
+     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':canCreate?'學生帳號沿用 VocabMaster，新增初始密碼只在本次輸入，重設仍在舊版管理。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
     <div class="grid g3"><div class="stat"><div class="k">學生帳號</div><div class="v" id="acc-n">${data.students.length}</div></div>${admin ? `<div class="stat"><div class="k">老師帳號</div><div class="v" id="acc-staff-n">${data.staff.length}</div></div>` : ''}</div>
-    ${ctx.synthetic?'<div class="card" id="acc-add"><h2>新增學生</h2>'+`<p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
+    ${canCreate?'<div class="card" id="acc-add"><h2>新增學生</h2>'+`<p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
       <textarea id="acc-names" rows="3" aria-label="學生姓名，一行一個" placeholder="王小明&#10;李小華"></textarea>
       <div class="row" style="margin-top:8px"><label>班級 <select id="acc-class">${pickable.map(c => `<option value="${esc(c.id)}" ${c.id === ctx.state.classInfo?.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
        <button class="btn small" type="button" id="acc-create">預覽新增</button><span class="dim" id="acc-msg" role="status"></span></div></div>`:'<div class="card" id="acc-add"><h2>新增學生</h2><p class="dim">正式帳號建立尚未開放，請先用既有 VocabMaster 帳號管理。</p><button class="btn ghost small" type="button" id="acc-create" disabled>尚未開放新增</button></div>'}
@@ -64,7 +64,7 @@ function bind(ctx, data, allClasses, pickable, cname) {
     }
     $('acc-empty').style.display=count?'none':'';
   };
-  if(ctx.synthetic)$('acc-create').onclick = () => {
+  if(ctx.synthetic||ctx.adapter.canCreateStudents?.())$('acc-create').onclick = () => {
     if(!active())return;
     const classId=$('acc-class').value,msg=$('acc-msg');
     if(!pickable.some(c=>c.id===classId)){msg.textContent='請選班級';return;}
