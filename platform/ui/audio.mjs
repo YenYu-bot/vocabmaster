@@ -54,11 +54,11 @@ export function createSpeech(win, { timeoutMs = 5000, lang = 'en-US' } = {}) {
   return {
     available: has,
     cancel() { try { if (has()) win.speechSynthesis.cancel(); } catch {} },
-    speak(text, { rate = 0.85 } = {}) {
+    speak(text, { rate = 0.85, timeoutMs: requestTimeout = timeoutMs } = {}) {
       return new Promise(res => {
         if (!has() || !String(text || '').trim()) { res(false); return; }
         let done = false;
-        const t = win.setTimeout(() => finish(false), timeoutMs);
+        const t = win.setTimeout(() => finish(false), requestTimeout);
         function finish(ok) { if (!done) { done = true; win.clearTimeout(t); res(ok); } }
         try {
           const s = win.speechSynthesis;
@@ -116,7 +116,7 @@ export function createAudio(win, { registry = createRecordingRegistry(), speech 
     speakWord(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },
     speakSentence(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },
     // 不管老師朗讀模式，一定用裝置語音唸（考試用：考試沒有老師朗讀）
-    speakReal(text) { return speech.speak(text, { rate: st.rate }); },
+    speakReal(text, { timeoutMs: extendedTimeout } = {}) { return speech.speak(text, { rate: st.rate, ...(Number.isFinite(extendedTimeout) ? { timeoutMs: Math.min(30000, Math.max(5000, extendedTimeout)) } : {}) }); },
     // 字母音：不在清單或不能用就是 false，絕不改用瀏覽器語音
     playSound(soundId) {
       if (!registry.usable(soundId)) return Promise.resolve(false);
