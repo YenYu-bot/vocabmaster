@@ -51,18 +51,21 @@ export function studentMethods(c) {
       const patch = clone(r.patch);
       if (patch.point_ops) patch.point_op_ids = patch.point_ops.map(o => o.id);
       const scoreChanged = typeof patch.score === 'number' && patch.score !== (latest.score || 0);
+      // A daily completion can learn words and finish a course without earning
+      // any first-try points. Publish those rank counters in the same transaction.
+      const rankChanged = scoreChanged || (day && patch.daily_progress?.[day.classId+'_'+day.day]?.quizDone===true);
       // 讀要讀的全部讀完才寫（transaction 規定先讀後寫）
       const roll = day ? await tx.get(rolloutRef()).then(s => (s.exists() ? s.data() : null)) : null;
-      const rk = scoreChanged ? await tx.get(rankRef(uid)) : null;
-      const acct = scoreChanged ? await tx.get(io.ref('vm_accounts', uid)) : null;
+      const rk = rankChanged ? await tx.get(rankRef(uid)) : null;
+      const acct = rankChanged ? await tx.get(io.ref('vm_accounts', uid)) : null;
       const prevRank = rk && rk.exists() ? rk.data() : null;
-      const rewardTotal = !scoreChanged ? 0 : prevRank && typeof prevRank.rewardTotal === 'number' ? prevRank.rewardTotal
+      const rewardTotal = !rankChanged ? 0 : prevRank && typeof prevRank.rewardTotal === 'number' ? prevRank.rewardTotal
         : await tx.get(io.ref('vm_reward_totals', uid)).then(s => (s.exists() ? Number(s.data().total) || 0 : 0));
       if (day) patch.classProgressReceipt = { classId: day.classId, day: day.day };
       tx.update(userRef(uid), patch);
       if (day) tx.set(io.ref('vm_class_progress', day.classId, 'days', day.day, 'students', uid), summaryOf(patch.daily_progress[day.classId + '_' + day.day], roll));
       const next = { ...latest, ...patch };
-      if (scoreChanged) tx.set(rankRef(uid), rankDoc({ id: uid, ...(acct.exists() ? acct.data() : c.actor) }, next, prevRank, patch.score, rewardTotal));
+      if (rankChanged) tx.set(rankRef(uid), rankDoc({ id: uid, ...(acct.exists() ? acct.data() : c.actor) }, next, prevRank, Number(next.score)||0, rewardTotal));
       delete next.classProgressReceipt; delete next.point_op_ids;
       return { ...r, user: clone(next) };
     }).catch(e => rethrow(e, what));
