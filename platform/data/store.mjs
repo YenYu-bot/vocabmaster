@@ -11,6 +11,8 @@ export const phonicsRunKey = (uid, classId, n, skill) => `${PREFIX}.phonics.${ui
 export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${classId}.${slot}`;
 // 錯題紀錄、訂正還沒存進資料層的變更（每個帳號、每個班一格）：每一筆帶自己的 opId，存好才拿掉，重送只記一次
 export const outboxKey = (uid, classId) => `${PREFIX}.outbox.${uid}.${classId}`;
+// platform-12：課程練習的選取（哪一課選了哪個字，features/course-picks.mjs），每個帳號、每個班一格，重新整理還在
+export const coursePicksKey = (uid, classId) => `${PREFIX}.picks.${uid}.${classId}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
 // P2：逾期複習（補複習）這一批的接續狀態（帳號＋班級＋日期；這一批的字和 opId 開始時就固定）
 export const overdueKey = (uid, classId, date) => `${PREFIX}.overdue.${uid}.${classId}.${date}`;

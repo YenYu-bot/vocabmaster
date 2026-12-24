@@ -8,7 +8,7 @@ import { phonicsLesson, phonicsCourseId } from '../data/phonics-lessons.mjs';
 import { skillSummary, current } from '../features/phonics-skills.mjs';
 import { PRACTICE, GAMES } from '../features/course-session.mjs';
 import { picSpan } from '../ui/picture.mjs';
-import { courseUI, gameBtn } from './course.mjs';
+import { courseUI, gameBtn, setCoursePicks } from './course.mjs';
 
 const COLORS = ['c-blue', 'c-green', 'c-orange', 'c-purple', 'c-ocean'], IMGS = ['🔤', '🐱', '🦁', '🚂', '🦉'];
 const phUI = ctx => (ctx.phonicsUI ||= { seg: 1 });
@@ -106,8 +106,8 @@ function lessonPage(ctx, n, prog) {
     ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n, units: Object.fromEntries(ids.map(id => [id, L.set.unit.id])) });
   });
   doc.getElementById('ph-to-course').onclick = () => {
-    // 來源單元＝這一堂（platform-11：以前沒記，第 40 堂跳過去會連第 38 堂也算選了）
-    const ui = courseUI(ctx); ui.sel[L.set.course.id] = ids.slice(); ui.src[L.set.course.id] = [L.set.unit.id]; ui.opt.mode = '練習';
+    // 選取＝這一堂選了這一堂的字（platform-12：只有一份選取；第 40 堂跳過去只算第 40 堂，不會連第 38 堂也算選了）
+    setCoursePicks(ctx, L.set.course.id, ids.map(id => [L.set.unit.id, id])); courseUI(ctx).opt.mode = '練習';
     ctx.go('#course-' + L.set.course.id);
   };
   doc.querySelectorAll('.station.off').forEach(a => a.onclick = e => e.preventDefault());

@@ -3,7 +3,9 @@
 // 書背：這個班分派到的課本可以點；沒分派的課本顯示成灰色鎖住（主管未分派），點了也打不開、不載入單字。
 // 注意：這只是畫面上的鎖。真正的班級教材隔離必須由 Firestore 規則保證（正式版教材讀取權限目前比班級分派寬）。
 import { esc, toast, modal, shuffle } from '../core/dom.mjs';
-import { courseUnits, unitIds, toggleIds, toggleSource, dropUnit, cleanSelection, selectedIds, chosenUnits, sourceUnits, sessionIds, rangeLabel, rangeChip, EXAM_MAX } from '../features/course-select.mjs';
+import { courseUnits, unitIds, selectedIds, sessionIds, EXAM_MAX } from '../features/course-select.mjs';
+import { cleanPicks, pickedSet, pickedUnits, sourceUnits, unitState, addPicks, removePicks, removeWord, allPicks, rangeLabel, rangeChip } from '../features/course-picks.mjs';
+import { coursePicksKey, readJSON } from '../data/store.mjs';
 import { PRACTICE, GAMES, QUEST, gameName, runWhere } from '../features/course-session.mjs';
 import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
@@ -34,8 +36,17 @@ function zhField(opt, ws) {
 const MORE = `<div class="row"><a class="btn small" href="#course-quiz" id="go-quiz">📝 自由測驗</a><a class="btn small" href="#course-grammar" id="go-grammar">✏️ 文法</a>
   <span class="dim">這兩種照 VocabMaster 原本的規則加正式積分：自由測驗答對每題 10 分（一天最多 100），文法答對每題 5 分（同一組一天只算第一次）。下面的課本練習、遊戲、考試不加分。</span></div>`;
 
-// sel＝選到的字；src＝來源單元（學生實際從哪幾課選的，照點的順序；platform-11），每本課本一份
-export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, sel: {}, src: {} });
+// picks＝這本課本的選取（哪一課選了哪個字，platform-12，features/course-picks.mjs），每本課本一份；存本機（帳號＋班級一格），重新整理還在。
+//   note＝上一次改選取以後畫面要說的話（例：cake 從第 38、40 堂一起拿掉）。
+const picksKey = ctx => (ctx.state.account && ctx.state.classInfo ? coursePicksKey(ctx.state.account.id, ctx.state.classInfo.id) : null);
+function loadPicks(ctx) {
+  const k = picksKey(ctx), v = k ? readJSON(ctx.storage, k, null) : null;
+  return v && v.v === 1 && v.books && typeof v.books === 'object' ? v.books : {};
+}
+export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, picks: loadPicks(ctx), note: '' });
+const savePicks = ctx => { const k = picksKey(ctx); if (k) ctx.saveLocal(k, { v: 1, books: courseUI(ctx).picks }); };
+// 別的畫面（自然拼讀跳轉）設定這本課本的選取：picks＝[[單元, 單字]]
+export function setCoursePicks(ctx, courseId, picks) { const ui = courseUI(ctx); ui.picks[courseId] = picks; ui.note = ''; savePicks(ctx); }
 
 const spinesOf = (ctx, book, selCount) => [...ctx.state.courses, ...ctx.state.lockedCourses].map((c, k) => ({
   s1: c.locked ? '未分派' : '課本', s2: c.name, img: IMGS[k % IMGS.length], color: COLORS[k % COLORS.length], data: c.id,
@@ -59,16 +70,15 @@ export async function viewCourse(ctx, rest = []) {
   if (ctx.state.epoch !== epoch) return;
   const [log, exams] = await Promise.all([ctx.adapter.getPracticeLog(account.id, classInfo.id), ctx.adapter.listExamRecords(account.id, classInfo.id)]);
   if (ctx.state.epoch !== epoch) return;
-  if (!ui.sel[book.id]) { ui.sel[book.id] = units.length ? unitIds(units[0]) : []; ui.src[book.id] = units.length ? [units[0].id] : []; }
+  if (!Array.isArray(ui.picks[book.id])) ui.picks[book.id] = units.length ? addPicks(units, [], units[0].id, unitIds(units[0])) : [];
   const byId = new Map(words.map(w => [w.id, w]));
   const saved = SLOTS.map(s => [s, ctx.courseRun.load(s)]).filter(x => x[1]);
 
   const render = () => {
-    let sel = cleanSelection(new Set(ui.sel[book.id]), units);
-    const src = ui.src[book.id];
-    // 改選取：字和來源單元一起改（src 不給就不動）
-    const setSel = (s, nextSrc) => { ui.sel[book.id] = [...s]; if (nextSrc) ui.src[book.id] = nextSrc; render(); };
-    const chosen = chosenUnits(units, sel, src), chosenIds = new Set(chosen.map(u => u.id)), n = sel.size, exam = opt.mode === '考試';
+    const picks = cleanPicks(units, ui.picks[book.id]), sel = pickedSet(units, picks), note = ui.note;
+    // 改選取（只有這一份）：存本機、記下要說的話、重畫
+    const setPicks = (next, msg = '') => { ui.picks[book.id] = next; ui.note = msg; savePicks(ctx); render(); };
+    const chosen = pickedUnits(units, picks), n = sel.size, exam = opt.mode === '考試';
     const dis = n ? '' : 'disabled';
     const selWords = [...sel].map(id => byId.get(id)).filter(Boolean);
     const goLabel = exam ? '開始考試' : `開始：${gameLabel(opt.game, selWords)}`;
@@ -77,11 +87,11 @@ export async function viewCourse(ctx, rest = []) {
     const gameLists = () => `<h3>練習</h3><div class="glist">${PRACTICE.map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
     const card = u => {
-      // 卡片打勾＝這一課是選的課（來源單元）。字被別課選到、這一課沒點過的，卡片不打勾（共用的字算在選的那一課）
-      const ids = unitIds(u), mine = chosenIds.has(u.id), all = mine && ids.every(id => sel.has(id)), some = mine && ids.some(id => sel.has(id));
-      return `<div class="unit ${some ? 'on' : ''}" data-unit="${esc(u.id)}"><div class="pics" aria-hidden="true">${ids.slice(0, 3).map(id => { const w = byId.get(id), p = picSpan(w.en); return p ? `<span>${p}</span>` : `<span class="pz">${esc(w.zh)}</span>`; }).join('')}</div>
-        <div class="body"><div class="uh"><b>${esc(u.name)}</b><small>${ids.length} 字${u.lesson ? `・<a class="lesson-link" href="#phonics-${+u.lesson}" data-lesson-link="${+u.lesson}">＝自然拼讀第 ${+u.lesson} 堂</a>` : ''}</small><input type="checkbox" data-whole="${esc(u.id)}" ${all ? 'checked' : ''} aria-label="${esc(u.name)} 整課"></div>
-        <div class="groups">${u.groups.map((g, k) => { const on = mine && g.ids.every(id => sel.has(id)); return `<label class="grp ${on ? 'on' : ''}"><input type="checkbox" data-grp="${esc(u.id)}:${k}" ${on ? 'checked' : ''}><b>${esc(g.rule)}</b><span lang="en">${g.ids.map(id => esc(byId.get(id).en)).join('、')}</span></label>`; }).join('')}</div></div></div>`;
+      // 卡片、整課、每一組的勾都只看這一課自己選了什麼（共用的字被別課選了，這一課不打勾）
+      const ids = unitIds(u), st = unitState(u, picks);
+      return `<div class="unit ${st.any ? 'on' : ''}" data-unit="${esc(u.id)}"><div class="pics" aria-hidden="true">${ids.slice(0, 3).map(id => { const w = byId.get(id), p = picSpan(w.en); return p ? `<span>${p}</span>` : `<span class="pz">${esc(w.zh)}</span>`; }).join('')}</div>
+        <div class="body"><div class="uh"><b>${esc(u.name)}</b><small>${ids.length} 字${u.lesson ? `・<a class="lesson-link" href="#phonics-${+u.lesson}" data-lesson-link="${+u.lesson}">＝自然拼讀第 ${+u.lesson} 堂</a>` : ''}</small><input type="checkbox" data-whole="${esc(u.id)}" ${st.all ? 'checked' : ''} aria-label="${esc(u.name)} 整課"></div>
+        <div class="groups">${u.groups.map((g, k) => `<label class="grp ${st.groups[k] ? 'on' : ''}"><input type="checkbox" data-grp="${esc(u.id)}:${k}" ${st.groups[k] ? 'checked' : ''}><b>${esc(g.rule)}</b><span lang="en">${g.ids.map(id => esc(byId.get(id).en)).join('、')}</span></label>`).join('')}</div></div></div>`;
     };
     const pend = pendingIds(log).filter(id => byId.has(id));
     const resumeHtml = saved.map(([slot, st]) => `<div class="notice" id="resume-${slot}"><b>上次的${SLOT_NAME[slot]}「${esc(st.title)}」還沒做完</b>（${esc(runWhere(st))}）
@@ -98,7 +108,7 @@ export async function viewCourse(ctx, rest = []) {
        ${pend.length ? `<p lang="en" id="pending-words">${pend.map(id => esc(byId.get(id).en)).join('、')}</p><button class="btn small" type="button" id="pending-fix">訂正這些字</button>` : ''}</div>
      </section>
      <aside class="panel" id="sel-panel" aria-label="已選">
-      <h2 id="sel-title">已選 ${chosen.length} 課、${n} 個單字</h2>
+      <h2 id="sel-title">已選 ${chosen.length} 課、${n} 個單字</h2>${note ? `<p class="dim" id="sel-note" role="status">${esc(note)}</p>` : ''}
       <div>${chosen.map(u => `<button class="chip" type="button" data-unchip="${esc(u.id)}" aria-label="取消 ${esc(u.name)}"><b>${esc(book.name)}</b><span>${esc(u.name.replace('Unit ', 'U'))}</span></button>`).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn ghost small" id="pick" type="button">看字表／挑單字</button><button class="btn ghost small" id="clear" type="button">全部取消</button></div>
       <div class="row" style="margin-top:12px"><button class="btn ghost wide" id="learn" type="button" ${dis}>先學單字（字卡）</button></div>
@@ -118,27 +128,41 @@ export async function viewCourse(ctx, rest = []) {
     doc.body.classList.add('has-startbar');
     const $ = id => doc.getElementById(id);
     doc.querySelectorAll('[data-spine]').forEach(s => { if (s.getAttribute('aria-disabled') === 'true') s.onclick = () => toast(doc, '這本主管還沒分派給這班'); });
-    // 整課：這一課已經是選的課、而且字都選了 → 取消；不然 → 選這一課（字全選，記成來源單元）
-    const wholeOn = u => !(chosenIds.has(u.id) && unitIds(u).every(id => sel.has(id)));
-    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => { if (e.target.closest('label.grp') || e.target.closest('[data-lesson-link]')) return; const u = units.find(x => x.id === c.dataset.unit); if (wholeOn(u)) setSel(toggleIds(sel, unitIds(u), true), toggleSource(chosen.map(x => x.id), u.id, true)); else drop(u.id); });
-    doc.querySelectorAll('[data-grp]').forEach(i => i.onchange = () => { const [uid, k] = i.dataset.grp.split(':'); const cur = chosen.map(x => x.id); setSel(toggleIds(sel, units.find(x => x.id === uid).groups[+k].ids, i.checked), i.checked && !cur.includes(uid) ? [...cur, uid] : cur); });
-    const drop = uid => { const r = dropUnit(units, sel, src, uid); setSel(r.sel, r.src); };
+    // 整課：這一課的字這一課都選了 → 取消這一課；不然 → 這一課全選
+    const nameOf = id => units.find(u => u.id === id)?.name || id;
+    const dropMsg = (label, r) => {
+      const next = pickedSet(units, r.picks).size, where = pickedUnits(units, r.picks).filter(u => r.kept.some(id => unitIds(u).includes(id))).map(u => u.name);
+      return `${label}：${r.gone.length ? `拿掉 ${r.gone.length} 個字` : '沒有字離開這次練習'}${r.kept.length ? `；${r.kept.length} 個字還在${where.join('、')}裡，留著` : ''}（已選 ${n} → ${next} 個字${next === n ? '，不變' : ''}）`;
+    };
+    const drop = uid => { const r = removePicks(units, picks, uid); setPicks(r.picks, dropMsg(`取消${nameOf(uid)}`, r)); };
+    doc.querySelectorAll('.unit').forEach(c => c.onclick = e => {
+      if (e.target.closest('label.grp') || e.target.closest('[data-lesson-link]')) return;
+      const u = units.find(x => x.id === c.dataset.unit);
+      if (unitState(u, picks).all) return drop(u.id);
+      const next = addPicks(units, picks, u.id, unitIds(u));
+      setPicks(next, `選${u.name}（已選 ${n} → ${pickedSet(units, next).size} 個字）`);
+    });
+    doc.querySelectorAll('[data-grp]').forEach(i => i.onchange = () => {
+      const [uid, k] = i.dataset.grp.split(':'), g = units.find(x => x.id === uid).groups[+k];
+      if (i.checked) { const next = addPicks(units, picks, uid, g.ids); return setPicks(next, `選${nameOf(uid)}「${g.rule}」（已選 ${n} → ${pickedSet(units, next).size} 個字）`); }
+      const r = removePicks(units, picks, uid, g.ids); setPicks(r.picks, dropMsg(`取消${nameOf(uid)}「${g.rule}」`, r));
+    });
     doc.querySelectorAll('[data-unchip]').forEach(c => c.onclick = () => drop(c.dataset.unchip));
-    $('all-on').onclick = () => setSel(new Set(units.flatMap(unitIds)), units.map(u => u.id));
-    $('all-off').onclick = $('clear').onclick = () => setSel(new Set(), []);
+    $('all-on').onclick = () => setPicks(allPicks(units));
+    $('all-off').onclick = $('clear').onclick = () => setPicks([]);
     doc.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { opt.mode = b.dataset.mode; render(); });
     $('o-count').onchange = e => { opt.count = e.target.value; };
     $('o-shuffle').onchange = e => { opt.shuffle = e.target.checked; };
     $('o-rate').onchange = e => { opt.rate = e.target.value; ctx.audio.rate = RATES[opt.rate]; };
     if ($('o-zh')) $('o-zh').onchange = e => { opt.zh = e.target.value; };
-    $('pick').onclick = () => pickWords(ctx, units, byId, sel, chosen.map(x => x.id), setSel);
+    $('pick').onclick = () => pickWords(ctx, units, byId, picks, setPicks);
     $('learn').onclick = () => ctx.courseRun.learn(selectedIds(units, sel), opt.zh, () => render());
     const go = key => {
       if (!sel.size) return toast(doc, '先勾單元或單字組');
       if (key !== 'exam') opt.game = key;
       const ids = sessionIds(units, sel, { count: opt.count, shuffle: opt.shuffle, exam: key === 'exam' }, shuffle);
       const all = selectedIds(units, sel), pool = all.length >= 4 ? all : [...new Set(units.flatMap(unitIds))];
-      ctx.courseRun.start({ key, course: book, ids, pool, chip: rangeChip(book, units, sel, src), range: rangeLabel(book, units, sel, src), zh: opt.zh, units: sourceUnits(units, sel, src) });
+      ctx.courseRun.start({ key, course: book, ids, pool, chip: rangeChip(book, units, picks), range: rangeLabel(book, units, picks), zh: opt.zh, units: sourceUnits(units, picks) });
     };
     const bindGames = root => root.querySelectorAll('[data-game]').forEach(b => b.onclick = () => { b.closest('.modal-back')?.remove(); go(b.dataset.game); });
     bindGames(doc);
@@ -158,20 +182,31 @@ export async function viewCourse(ctx, rest = []) {
   render();
 }
 
-// 看字表／挑單字：照原型，按單元、規則組列出每個字
-// 在某一課打勾一個字：那一課也記成來源單元（共用的字算在你勾的那一課）
-function pickWords(ctx, units, byId, sel, src, setSel) {
-  const m = modal(ctx.doc, `<h2 id="pk-t">看字表／挑單字</h2>
+// 看字表／挑單字：照原型，按單元、規則組列出每個字。打勾＝這個字在這次練習裡（不管是哪一課選的）。
+//   取消一個字＝從這次練習整個拿掉（每一課都拿掉；同一個字的每一格跟著取消）；勾一個字＝加在勾的那一課（platform-12）。
+function pickWords(ctx, units, byId, picks, setPicks) {
+  const sel = pickedSet(units, picks);
+  const m = modal(ctx.doc, `<h2 id="pk-t">看字表／挑單字</h2><p class="dim">取消一個字＝這次練習不練這個字（每一課都拿掉）；勾一個字＝算在勾的那一課。</p>
     ${units.map(u => `<h3 style="margin-top:12px">${esc(u.name)}</h3>${u.groups.map(g => `<div class="row" style="margin:4px 0"><b style="color:var(--blue);min-width:48px">${esc(g.rule)}</b>${g.ids.map(id => `<label class="pill pick"><input type="checkbox" data-w="${esc(id)}" data-u="${esc(u.id)}" ${sel.has(id) ? 'checked' : ''}> <span lang="en">${esc(byId.get(id).en)}</span> ${esc(byId.get(id).zh)}</label>`).join('')}</div>`).join('')}`).join('')}
     <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn" id="pk-ok" type="button">完成</button></div>`);
+  // 同一個字的每一格跟著改（畫面上一個字只有一種狀態）；自己點勾的那一格記 data-mine（字算在那一課）。
+  // 按完成時照每一格最後的勾算：原本在練習裡的字有一格取消＝整個拿掉；原本不在的字，加在點勾的那一課（沒有點的紀錄就用打勾的那幾課）
+  m.el.querySelectorAll('[data-w]').forEach(i => i.addEventListener('change', () => m.el.querySelectorAll('[data-w]').forEach(x => {
+    if (x.dataset.w !== i.dataset.w) return;
+    x.checked = i.checked; if (x === i && i.checked) x.dataset.mine = '1'; else delete x.dataset.mine;
+  })));
   const ok = m.el.querySelector('#pk-ok');
   ok.onclick = () => {
-    let s = new Set(sel), next = src.slice();
-    // 同一個字出現在好幾課：有一格打勾就算選了（打勾的那幾課記成來源單元），每一格都沒勾才算取消
-    const want = new Map();
-    m.el.querySelectorAll('[data-w]').forEach(i => { want.set(i.dataset.w, want.get(i.dataset.w) || i.checked); if (i.checked && !sel.has(i.dataset.w) && !next.includes(i.dataset.u)) next.push(i.dataset.u); });
-    want.forEach((on, id) => { s = toggleIds(s, [id], on); });
-    m.close(); setSel(s, next);
+    let p = picks; const off = new Map(), on = new Map(), boxes = new Map();
+    m.el.querySelectorAll('[data-w]').forEach(i => { if (!boxes.has(i.dataset.w)) boxes.set(i.dataset.w, []); boxes.get(i.dataset.w).push(i); });
+    for (const [w, bs] of boxes) {
+      if (sel.has(w) && bs.some(b => !b.checked)) { const r = removeWord(units, p, w); p = r.picks; off.set(w, r.from); }
+      else if (!sel.has(w)) for (const b of (bs.some(x => x.dataset.mine) ? bs.filter(x => x.dataset.mine) : bs.filter(x => x.checked))) { p = addPicks(units, p, b.dataset.u, [w]); if (!on.has(w)) on.set(w, b.dataset.u); }
+    }
+    const name = id => units.find(u => u.id === id)?.name || id, en = w => byId.get(w)?.en || w;
+    const gone = [...off], back = [...on], before = sel.size, after = pickedSet(units, p).size;
+    const parts = [...gone.map(([w, from]) => `${en(w)} 從${from.map(name).join('、')}${from.length > 1 ? '一起' : ''}拿掉`), ...back.map(([w, u]) => `${en(w)} 加回${name(u)}`)];
+    m.close(); setPicks(p, parts.length ? `${parts.join('；')}（已選 ${before} → ${after} 個字）` : '');
   };
   ok.focus();
 }

@@ -141,11 +141,11 @@ test('老師：進度表的課程字數＝這門課程的字（一個一次）�
 });
 
 test('課程練習選字：選第 9 堂的字只算 1 課；一個字在兩個單元，這次練習也只出一次', async () => {
-  const { courseUnits, selectedIds, chosenUnits, sessionIds, unitIds } = await CS, { lessonSet } = await R;
+  const { courseUnits, selectedIds, sessionIds, unitIds } = await CS, { lessonSet } = await R, { addPicks, pickedUnits } = await import('../platform/features/course-picks.mjs');
   const { courses, words } = await classView('demo-s1', 'demo-A');
   const set = lessonSet(9, courses, words), units = courseUnits(set.course, words);
   const sel = new Set(set.ids);
-  assert.deepEqual(chosenUnits(units, sel).map(u => u.lesson), [9]);
+  assert.deepEqual(pickedUnits(units, addPicks(units, [], set.unit.id, [...sel])).map(u => u.lesson), [9]);
   const all = new Set(units.flatMap(unitIds)), every = sessionIds(units, all);
   assert.equal(every.length, all.size, '全選這冊：每個字一次');
   assert.equal(selectedIds(units, all).length, all.size);
