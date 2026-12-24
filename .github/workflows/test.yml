@@ -37,6 +37,11 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
           VM_UI_SCREENSHOTS: ui-screenshots
+      # 班級選擇每個分頁一份：兩個分頁一個 A 班一個 B 班，重新整理各回各的班、接著做；另一個分頁換帳號不能顯示前一個人的東西
+      - run: node test/platform-tab.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()
