@@ -13,6 +13,7 @@
 //   P0-2 進度照實例的 spec 批改、訂正只增不減、fullyDone
 //   P0-3 recordPracticeAttempt（作答證據）、claimReward 要證據、rejectReward、駁回後重送、確認要開關、pointsOverview（總點數＝舊積分＋已確認獎勵）
 //   P0-4 getRewardTotals(學號, 班級)＝這一班的明細；總覽只有本人、主管
+import {isMaterialStamp} from '../features/contract/task-material.mjs';
 import { matchesTaskLesson } from '../features/contract/lesson-identity.mjs';
 import { AccessError, requireClass, isStaff, isAdmin } from '../features/access.mjs';
 import { taskProblems, taskEditProblems, taskWrite, runsInRange, runDoc, runStatus, mergeTaskProgress, progressId, progressView, parseRunId, taskApplies, twDate, addDays, newTaskId,
@@ -26,7 +27,7 @@ export const INITIAL_RUN_DAYS = 31, MAX_RUN_DAYS = 62;
 const withId = (id, d) => (d ? { id, ...d } : null);
 
 // wordPool(scope)＝這個範圍的題庫（照課程順序的單字 ID，features/contract/tasks.mjs scopePool）；legacyScore(學號)＝舊積分 vm_users.score
-export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0, practiceValidator = null, taskValidator = null }) {
+export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0, materialReader = null, practiceValidator = null, taskValidator = null }) {
   const actor = () => { const a = getActor(); if (!a) throw new AccessError('還沒登入', { code: 'unauthenticated', reason: 'signed-out' }); return a; };
   // 學生本人、而且在這一班
   const studentIn = (a, studentId, classId) => {
@@ -44,7 +45,14 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
     const have = fresh ? runs.map(() => null) : await Promise.all(runs.map(r => t.get('vm_task_runs', r.id)));
     return runs.filter((_, i) => !have[i]);
   }
-  const writeRuns = (t, runs, by, task, pool) => runs.map(r => { t.set('vm_task_runs', r.id, runDoc(r, by, specForDay(task, pool, r.date))); return r.id; });
+  const writeRuns = (t, runs, by, task, pool,stamp) => runs.map(r => { t.set('vm_task_runs', r.id, runDoc(r, by, specForDay(task, pool, r.date,stamp))); return r.id; });
+  const loadMaterial=async(t,scope,classId)=>materialReader?materialReader(t,scope,classId):{pool:await wordPool(scope,classId),stamp:null};
+  async function assertMaterial(t,run){
+    if(!materialReader)return;
+    if(!isMaterialStamp(run.spec?.materialStamp))throw new AccessError('這項舊任務沒有可驗證的教材版本，請老師重新派發。',{code:'failed-precondition',reason:'material-unverified'});
+    const next=await loadMaterial(t,run.spec.scope,run.classId);
+    if(next.stamp!==run.spec.materialStamp||!run.spec.wordIds.every(id=>next.pool.includes(id)))throw new AccessError('指派後教材已變更，原作答不會被改寫，請老師重新派發或確認原教材。',{code:'failed-precondition',reason:'material-changed'});
+  }
   const by = a => (isAdmin(a) ? 'admin' : a.id);
   // 學生查自己班派給自己的實例（規則：classId＋audience）
   const runsFor = (classId, studentId) => store.query('vm_task_runs', [['classId', '==', classId], ['audience', 'array-contains-any', ['*', studentId]]]);
@@ -71,10 +79,10 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       if (p.length) throw bad(p[0], 'bad-task');
       requireClass(a, task.classId);
       if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
-      const pool = await wordPool(task.scope, task.classId);
-      if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
-      if(taskValidator){const errors=await taskValidator(task,pool);if(errors.length)throw bad(errors[0],'bad-task');}
       return store.tx(async t => {
+        const {pool,stamp}=await loadMaterial(t,task.scope,task.classId);
+        if (!pool.length) throw bad('這個範圍沒有字或教材已失效', 'bad-task');
+        if(taskValidator){const errors=await taskValidator(task,pool);if(errors.length)throw bad(errors[0],'bad-task');}
         const old = await t.get('vm_tasks', task.id), at = now(), today = twDate(at);
         if (old && old.classId !== task.classId) throw new AccessError('任務不能換班', { reason: 'other-class' });
         const ep = taskEditProblems(old, task, today);
@@ -86,7 +94,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (!old) {
           const todo = await missingRuns(t, task, task.startDate, end(task.startDate), { fresh: true });
           t.set('vm_tasks', task.id, w.data);
-          return { task: next, version: 1, runs: writeRuns(t, todo, by(a), next, pool), created: todo.map(r => r.id), revised: [], cancelled: [], frozen: [] };
+          return { task: next, version: 1, runs: writeRuns(t, todo, by(a), next, pool,stamp), created: todo.map(r => r.id), revised: [], cancelled: [], frozen: [] };
         }
         // 改任務：看明天以後（舊範圍、新範圍）的日期
         const tomorrow = addDays(today, 1), from = task.startDate > tomorrow ? task.startDate : tomorrow;
@@ -100,11 +108,11 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         const wanted = new Set(newRuns.map(r => r.date));
         for (const d of dates) {
           const run = have[d], rid = `${task.id}_${d}`;
-          if (d <= today) { if (run) out.frozen.push(rid); else if (wanted.has(d)) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool); out.created.push(rid); } continue; }
+          if (d <= today) { if (run) out.frozen.push(rid); else if (wanted.has(d)) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool,stamp); out.created.push(rid); } continue; }
           if (!wanted.has(d)) { if (run && !run.cancelled) { t.update('vm_task_runs', rid, cancelPatch(by(a), 'outOfRange')); out.cancelled.push(rid); } continue; }
-          if (!run) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool); out.created.push(rid); continue; }
+          if (!run) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool,stamp); out.created.push(rid); continue; }
           const nr = newRuns.find(r => r.date === d);
-          t.update('vm_task_runs', rid, { ...revisionPatch(run, specForDay(next, pool, d), by(a)), audience: nr.audience, dueDate: nr.dueDate });
+          t.update('vm_task_runs', rid, { ...revisionPatch(run, specForDay(next, pool, d,stamp), by(a)), audience: nr.audience, dueDate: nr.dueDate });
           out.revised.push(rid);
         }
         // 今天以前的（還在舊範圍裡的）實例：不動
@@ -143,10 +151,10 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         const missing = await missingRuns(t, task, from, to);
         if (!missing.length) return []; // 已凍結歷史不依賴現在教材是否仍分派。
         if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
-        const pool = await wordPool(task.scope, task.classId);
+        const {pool,stamp}=await loadMaterial(t,task.scope,task.classId);
         if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
         if(taskValidator){const errors=await taskValidator(task,pool);if(errors.length)throw bad(errors[0],'bad-task');}
-        return writeRuns(t, missing, by(a), task, pool);
+        return writeRuns(t, missing, by(a), task, pool,stamp);
       });
     },
     // 這一班的任務：老師、主管看全部；學生只看派給自己的（查詢本身就只拿得到派給自己的）
@@ -174,6 +182,10 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         history: runs.filter(r => at >= twDayEndMs(r.dueDate)).sort(byDate).reverse().map(row).filter(x => x.status === 'done').slice(0,14) };
     },
     // 學生提交進度：{type:'start'}、{type:'complete', firstTryRate 0～100, wrongIds}、{type:'correct', ids}；逾期補做記在原日期的實例（late＝true）。已完成就不動。
+    async checkTaskMaterial(rid,studentId){
+      const a=actor();if(!parseRunId(rid))throw bad('任務實例 ID 不對','bad-run');if(a.role!=='student'||a.id!==studentId)throw new AccessError('只能核對自己的任務',{reason:'not-self'});
+      return store.tx(async t=>{const run=withId(rid,await t.get('vm_task_runs',rid));if(!run)throw notFound('沒有任務實例','no-run');studentIn(a,studentId,run.classId);if(!taskApplies(run,studentId,run.classId)||run.cancelled)throw new AccessError('這個任務無法存取',{reason:'not-assigned'});await assertMaterial(t,run);return run.spec.materialStamp||null;});
+    },
     async commitTaskProgress(rid, studentId, event) {
       const a = actor(), parsed = parseRunId(rid);
       if (!parsed) throw bad('任務實例 ID 不對', 'bad-run');
@@ -187,6 +199,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         const r = mergeTaskProgress(prev, event, { run, studentId, at: now() });
         if (r.reason === 'bad-event') throw bad(r.problem, 'bad-event');
         if (r.reason === 'cancelled') throw new AccessError('這一天的任務已經取消', { code: 'failed-precondition', reason: 'cancelled' });
+        if(r.applied||event.type==='start'&&r.reason==='started')await assertMaterial(t,run);
         if (r.applied) t[r.write.op]('vm_task_progress', pid, r.write.data);
         return { applied: r.applied, reason: r.reason, progress: progressView(r.progress) };
       });
@@ -267,6 +280,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (parsed) {
           progress = await t.get('vm_task_progress', progressId(claim.runId, claim.studentId));
           run = withId(claim.runId, await t.get('vm_task_runs', claim.runId));
+          if(materialReader&&run&&!isMaterialStamp(run.spec?.materialStamp))return {ok:false,reason:'task-not-qualified'};
         } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
           attempt = await t.get('vm_practice_attempts', claim.attemptId);
           if(attempt&&(!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt))))return {ok:false,reason:'bad-evidence'};
@@ -366,6 +380,6 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
     },
   };
 }
-export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'listClassTaskRuns', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
+export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'listClassTaskRuns', 'myTaskRuns', 'checkTaskMaterial', 'commitTaskProgress', 'listRunProgress',
   'saveRewardSetting', 'getRewardSetting', 'recordPracticeAttempt', 'listPracticeAttempts', 'claimReward', 'rewardConfirmationStatus', 'confirmReward', 'rejectReward', 'listRewardLedger', 'lessonRewards',
   'getRewardTotals', 'pointsOverview']);

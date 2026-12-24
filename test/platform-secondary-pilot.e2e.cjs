@@ -162,6 +162,20 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
    assert.equal(await page.locator('[data-confirm-reward]').count(),0);
   }
   await go('#login','[data-login="demo-s6"]');await page.click('[data-login="demo-s6"]');await wait('#home-points');assert.equal(Number(await text('#home-points')),prior+30);
+  // 另一位老師在作答途中改了同一 ID 的中文。原本的分頁再載入，不能拿新字繼續，原進度與草稿都保留。
+  await go('#assigned-'+rid2,'#assigned-start');await page.click('#assigned-start');
+  await wait('#context-input');await page.fill('#context-input',book[0].en);await page.click('#context-check');await page.click('#g-next');
+  const {contentKey}=await import('../platform/data/synthetic-content.mjs'),ck='secondary.'+contentKey(),pk='secondary.'+collectionKey('vm_task_progress');
+  const oldOverlay=await page.evaluate(k=>localStorage.getItem(k),ck),oldProgress=await page.evaluate(k=>localStorage.getItem(k),pk);
+  await page.evaluate(({k,id})=>{const d=JSON.parse(localStorage.getItem(k)||'{"courses":{},"words":{}}');d.words[id]={...(d.words[id]||{}),zh:'教材已換成另一個意思'};localStorage.setItem(k,JSON.stringify(d));},{k:ck,id:book[0].id});
+  await page.reload();await page.getByText('教材版本無法確認',{exact:true}).waitFor();assert.equal(await page.locator('#assigned-start').count(),0);
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),pk),oldProgress,'舊作答不被覆寫');
+  await page.evaluate(({k,v})=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v),{k:ck,v:oldOverlay});
+  await page.reload();await wait('#assigned-start');assert.match(await text('#assigned-resume'),/1 \/ 2/,'恢復原教材可接續原草稿');
+  // 完成紀錄不依新文字重算；素材失效時只顯示原成績，不提供錯誤的新字訂正。
+  await page.evaluate(({k,id})=>{const d=JSON.parse(localStorage.getItem(k)||'{"courses":{},"words":{}}');d.words[id]={...(d.words[id]||{}),zh:'新中文'};localStorage.setItem(k,JSON.stringify(d));},{k:ck,id:targets[0].id});
+  await go('#assigned-'+rid1,'#assigned-result');assert.match(await text('#assigned-result'),/原任務完成紀錄.*90%/s);assert.equal(await page.locator('#assigned-correct').count(),0);
+  await page.evaluate(({k,v})=>v===null?localStorage.removeItem(k):localStorage.setItem(k,v),{k:ck,v:oldOverlay});
   await go('#login','[data-login="demo-s7"]');await page.click('[data-login="demo-s7"]');await wait('#assigned-go');await go('#assigned-'+rid1,'#home-assigned, #staff, a[href="#home"]');
   assert.equal(await page.locator('#assigned-start').count(),0);
   await go('#login','[data-staff="demo-t4"]');await page.click('[data-staff="demo-t4"]');await wait('[data-student="demo-s7"]');

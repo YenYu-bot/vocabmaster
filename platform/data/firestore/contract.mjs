@@ -38,4 +38,4 @@ export function firestoreStore(c) {
   };
 }
 // platform-14：wordPool(scope)＝範圍的題庫（實例凍結這一天的字）；legacyScore(學號)＝舊積分（學生本人、主管讀得到 vm_users）
-export const firestoreContractMethods = (c, classStudents, { wordPool, legacyScore } = {}) => contractMethods({ store: firestoreStore(c), getActor: () => c.actor, now: c.now, classStudents, wordPool, legacyScore });
+export const firestoreContractMethods = (c, classStudents, { wordPool, legacyScore, materialReader } = {}) => contractMethods({ store: firestoreStore(c), getActor: () => c.actor, now: c.now, classStudents, wordPool, legacyScore,materialReader });

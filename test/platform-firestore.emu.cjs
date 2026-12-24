@@ -883,7 +883,9 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(T1.listRunProgress(rid(TASK, TODAY)), /rules/, '老師改到乙班後看甲班進度');
       await rejects(T1.saveRewardSetting(A, 'L1', SET), /rules/, '老師改到乙班後改甲班獎勵');
       await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcst0001'), { assignedClasses: [A] }, { merge: true }));
-      assert.ok((await S1.commitTaskProgress(rid(ONLY1, TODAY), 'bhcs00001', { type: 'start' })).applied, '移回來就可以');
+      await rejects(S1.commitTaskProgress(rid(ONLY1,TODAY),'bhcs00001',{type:'start'}),/material-changed/,'移回原班也不可使用已修改的舊教材');
+      const fresh='tMaterialMoveBack01';await T1.saveTask(task({id:fresh,startDate:TODAY,dueDate:TODAY,repeat:'once',reward:false,audience:['bhcs00001'],dailyCount:2}));
+      assert.ok((await S1.commitTaskProgress(rid(fresh,TODAY),'bhcs00001',{type:'start'})).applied,'移回來且重新指派就可以');
     });
 
     await step('任務獎勵：凍結版號、必做活動、達標及訂正，後續停用設定不改原任務', async () => {
@@ -1015,6 +1017,36 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await t.deleteWord(batch.added[0],course.id);
       assert.equal((await t.getWords([course.id])).length,1);
       assert.deepEqual(await peek('vm_users','bhcs00001'),beforeUser);
+    });
+
+    await step('教材指紋：同一字 ID 改意思後不可以續做／補做／訂正，回復原教材不重算成績',async()=>{
+      await rollout({...STRICT,taskMaterialsRequired:true});
+      const t=client('material-t');await login(t,'bhcst0001','bhcst0001@bhcs.local');
+      const st=client('material-s');await login(st,'bhcs00001','bhcs00001@stu.bhcs.local');
+      const course=await t.createCourse({name:'合成版本教材',classId:A});const c=await t.updateCourse(course.id,{addUnit:'Unit 1'}),unit=c.units[0].id;
+      const words=await t.importWords(course.id,[{en:'apple',zh:'蘋果',unit,accept:[]},{en:'pear',zh:'梨子',unit,accept:[]}]);
+      const wid=words.added[0],id='tMaterialFrozen01',runId=rid(id,TODAY),pid=runId+'_bhcs00001';
+      await t.saveTask(task({id,scope:{type:'unit',courseId:course.id,unitIds:[unit]},startDate:TODAY,dueDate:TODAY,repeat:'once',reward:false,dailyCount:2,audience:['bhcs00001']}));
+      const run=await peek('vm_task_runs',runId);assert.match(run.spec.materialStamp,/^m1-[0-9a-f]{64}$/);
+      assert.equal(await st.checkTaskMaterial(runId,'bhcs00001'),run.spec.materialStamp);
+      await st.commitTaskProgress(runId,'bhcs00001',{type:'start'});const initial=await peek('vm_task_progress',pid);
+      const original=(await t.getWords([course.id])).find(w=>w.id===wid);
+      await t.updateHomeWords(course.id,{[wid]:{zh:'已變更'}});
+      await rejects(st.checkTaskMaterial(runId,'bhcs00001'),/material-changed/,'舊任務不可繼續學不同的意思');
+      await rejects(st.commitTaskProgress(runId,'bhcs00001',{type:'start'}),/material-changed/,'重開已開始的任務也要核對');
+      await rejects(st.commitTaskProgress(runId,'bhcs00001',{type:'complete',firstTryRate:50,wrongIds:[wid]}),/material-changed/,'作答中另一老師改字，不能提交');
+      assert.deepEqual(await peek('vm_task_progress',pid),initial);
+      await t.updateHomeWords(course.id,{[wid]:{zh:original.zh}});
+      assert.ok((await st.commitTaskProgress(runId,'bhcs00001',{type:'complete',firstTryRate:50,wrongIds:[wid]})).applied);
+      const attempted=await peek('vm_task_progress',pid);
+      await t.updateHomeWords(course.id,{[wid]:{zh:'新中文'}});
+      await rejects(st.commitTaskProgress(runId,'bhcs00001',{type:'correct',ids:[wid]}),/material-changed/,'原錯題不改成新意思');
+      assert.deepEqual(await peek('vm_task_progress',pid),attempted);
+      await t.updateHomeWords(course.id,{[wid]:{zh:original.zh}});
+      assert.ok((await st.commitTaskProgress(runId,'bhcs00001',{type:'correct',ids:[wid]})).applied);
+      assert.equal((await peek('vm_task_progress',pid)).firstTryRate,50);
+      assert.equal((await peek('vm_task_runs',runId)).spec.materialStamp,run.spec.materialStamp);
+      await rollout({});
     });
 
     await step('舊版教材交易：普通課本與索引同版，借字來源／新版教材拒寫，刪除備份同交易', async()=>{

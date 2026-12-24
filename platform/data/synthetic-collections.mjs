@@ -21,9 +21,10 @@ export function syntheticStore({ storage, now = () => Date.now() }) {
     async query(col, filters) { return Object.entries(read(col)).filter(([, d]) => d && filters.every(w => match(d, w))).map(([id, d]) => ({ id, ...clone(d) })); },
     async tx(fn) {
       for (let attempt = 0; ; attempt++) {
-        const seen = new Map(), writes = [];
+        const seen = new Map(), writes = [], watched=[];
         const t = {
           // 和 Firestore 一樣：transaction 要先讀完才能寫（寫了以後再讀就丟錯，合成資料層才抓得到正式版會壞的順序）
+          watch(read){if(writes.length)throw Error('transaction already writing');const value=read();watched.push([read,JSON.stringify(value)]);return clone(value);},
           async get(col, id) { if (writes.length) throw Object.assign(new Error('transactions require all reads to be executed before all writes'), { code: 'invalid-argument' }); const v = one(col, id); seen.set(col + '/' + id, JSON.stringify(v ?? null)); return clone(v); },
           set(col, id, data) { writes.push(['set', col, id, data]); },
           update(col, id, data) { writes.push(['update', col, id, data]); },
@@ -31,7 +32,7 @@ export function syntheticStore({ storage, now = () => Date.now() }) {
           merge(col, id, data) { writes.push(['merge', col, id, data]); },
         };
         const r = await fn(t);
-        const stale = [...seen].some(([k, v]) => { const i = k.indexOf('/'); return JSON.stringify(one(k.slice(0, i), k.slice(i + 1)) ?? null) !== v; });
+        const stale = watched.some(([read,was])=>JSON.stringify(read())!==was)||[...seen].some(([k, v]) => { const i = k.indexOf('/'); return JSON.stringify(one(k.slice(0, i), k.slice(i + 1)) ?? null) !== v; });
         if (stale) { if (attempt >= 4) throw Object.assign(new Error('synthetic transaction: too much contention'), { code: 'aborted' }); continue; }
         const cols = {}, at = now();
         for (const [op, col, id, data] of writes) {
