@@ -4,6 +4,7 @@
 //   課程指派：transaction 裡讀最新的 courses，照 courseClassChange（老師只動自己的班、至少留一個班）改這一門的 classIds，
 //     老師寫要附 touched（規則一次查最多 10 門）。
 // 正式資料層還沒做的老師端功能（帳號建立／重設、課程編輯、文法題庫編輯、完整成績匯出、老師朗讀）丟 code＝unimplemented，請在 VocabMaster 做。
+import { courseAdminMethods, courseVersion } from './course-admin.mjs';
 import { clone, rethrow, toMillis, unsupported } from './base.mjs';
 import { AccessError, isStaff, isAdmin, requireClass, courseClassChange, staffClassIds } from '../../features/access.mjs';
 import { normalizeProgress } from '../../features/phonics-skills.mjs';
@@ -76,10 +77,10 @@ export function staffMethods(c, content) {
     async setCourseClasses(courseId, classIds) {
       const a = staff(), known = await content.allClassIds();
       const next = await io.tx(async tx => {
-        const cs = await tx.get(io.ref('vm_bundles', 'courses')), items = cs.exists() ? cs.data().items || {} : {};
+        const cs = await tx.get(io.ref('vm_bundles', 'courses')), ix = await tx.get(io.ref('vm_bundles','_index')), items = cs.exists() ? cs.data().items || {} : {};
         const course = items[courseId] ? { ...items[courseId], id: courseId } : null;
         const want = courseClassChange(a, course, classIds, known);
-        const ver = Date.now();
+        const ver = courseVersion(c.now,cs.exists()?cs.data():{},ix.exists()?ix.data():{});
         tx.set(io.ref('vm_bundles', 'courses'), { ver, items: { [courseId]: { classIds: want } }, ...(isAdmin(a) ? {} : { touched: [courseId] }) }, { merge: true });
         tx.set(io.ref('vm_bundles', '_index'), { c: ver }, { merge: true });
         return want;
@@ -121,7 +122,7 @@ export function staffMethods(c, content) {
     listClassReport: unsupported('完整成績匯出'),
     listManagedAccounts: unsupported('帳號管理'), createStudents: unsupported('新增學生帳號'), updateStudent: unsupported('修改學生帳號'),
     createStaff: unsupported('新增老師帳號'), updateStaff: unsupported('修改老師帳號'),
-    createCourse: unsupported('新增課程'), updateCourse: unsupported('修改課程'), saveWord: unsupported('編輯單字'), deleteWord: unsupported('刪除單字'), importWords: unsupported('匯入單字'),
+    ...courseAdminMethods(c), saveWord: unsupported('編輯單字'), deleteWord: unsupported('刪除單字'), importWords: unsupported('匯入單字'),
     createGrammarSet: unsupported('新增文法題組'), importGrammarQuestions: unsupported('匯入文法題目'), deleteGrammarQuestion: unsupported('刪除文法題目'), deleteGrammarSet: unsupported('刪除文法題組'),
     // 老師朗讀：正式版還沒有安全的跨裝置做法（P0：考試絕不送朗讀字）。練習的老師朗讀在正式資料層一律不送、不讀。
     postReadAloudCue: unsupported('老師朗讀'), readAloudCue: unsupported('老師朗讀'), clearReadAloudCue() {},
