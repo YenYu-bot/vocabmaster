@@ -253,19 +253,21 @@ function storedStrings(s) {
     await study(t1); const wrongIdx = [0, 3]; await quiz(t1, wrongIdx); await fix(t1);
     const afterTask = userDoc(S, 'demo-s1').notebook.slice();
     ok(afterTask.length >= 2, '（準備）今日任務答錯的字已經進複習本');
-    // 第二個分頁還是舊的畫面，搜尋一個字加入複習本
+    // 第二個分頁還是舊的畫面，搜尋一個字加入複習本。挑一個今日任務沒有放進複習本的 A 班課本字（今日任務答錯哪幾個字每次不同）
+    const pickId = ['w-cA1-basket', 'w-cA1-rabbit', 'w-cA2-robot', 'w-cA2-panda', 'w-cA2-pencil'].find(id => !afterTask.includes(id)), pickEn = pickId.split('-').pop();
     const inp = $(t2, '#book-q');
-    if (inp) { inp.value = 'basket'; inp.dispatchEvent(new t2.w.Event('input', { bubbles: true })); await sleep(220); }
-    const add = $(t2, '[data-nb="add"][data-wid="w-cA1-basket"]');
-    ok(!!add, '（準備）第二個分頁找到 basket 的「加入複習本」');
+    // 第二個分頁收到第一個分頁的寫入會重畫：等畫面穩定、搜尋結果出來（重畫蓋掉就再打一次）
+    for (let k = 0; k < 10 && inp && !$(t2, `[data-nb="add"][data-wid="${pickId}"]`); k++) { const q = $(t2, '#book-q'); if (q) { q.value = pickEn; q.dispatchEvent(new t2.w.Event('input', { bubbles: true })); } await sleep(220); }
+    const add = $(t2, `[data-nb="add"][data-wid="${pickId}"]`);
+    ok(!!add, `（準備）第二個分頁找到 ${pickEn} 的「加入複習本」`);
     if (add) await click(add, 40);
     const nb = userDoc(S, 'demo-s1').notebook;
-    ok(afterTask.every(id => nb.includes(id)) && nb.includes('w-cA1-basket'), `複習本同時有今日任務的錯字和新加的 basket（實際 ${nb.join(',')}）`);
-    // 再從第二個分頁移出 basket：只移出那一個字
-    const del = $(t2, '[data-nb="del"][data-wid="w-cA1-basket"]');
+    ok(afterTask.every(id => nb.includes(id)) && nb.includes(pickId), `複習本同時有今日任務的錯字和新加的 ${pickEn}（實際 ${nb.join(',')}）`);
+    // 再從第二個分頁移出那個字：只移出那一個字
+    const del = $(t2, `[data-nb="del"][data-wid="${pickId}"]`);
     if (del) await click(del, 40);
     const nb2 = userDoc(S, 'demo-s1').notebook;
-    ok(!nb2.includes('w-cA1-basket') && afterTask.every(id => nb2.includes(id)), '移出 basket：只移出那一個字，其他字都在');
+    ok(!nb2.includes(pickId) && afterTask.every(id => nb2.includes(id)), `移出 ${pickEn}：只移出那一個字，其他字都在`);
     { const U = userDoc(S, 'demo-s1'), dp = U.daily_progress[keyA];
       ok(dp?.quizDone && dp.quizCorrect === 6 && U.score === 120 + 60, `複習本的寫入沒有蓋掉積分和今日任務紀錄（180，實際 ${U.score}）`); }
     close(t1); close(t2);
