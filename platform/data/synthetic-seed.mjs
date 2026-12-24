@@ -30,7 +30,8 @@ export const COURSES = Object.freeze([
   { id: 'cA1', name: '合成 A 課本 1', classIds: ['demo-A'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }] },
   { id: 'cA2', name: '合成 A 課本 2', classIds: ['demo-A'], sortOrder: 2, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3' }] },
   { id: 'cB1', name: '合成 B 課本 1', classIds: ['demo-B'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3' }] },
-  { id: 'cX', name: '合成 C 班專用', classIds: ['demo-C'], sortOrder: 1 },
+  // platform-12 資料契約：國中課程的版本、冊次、學部（合成；C 班沒有合成學生，學生畫面不受影響）
+  { id: 'cX', name: '合成 C 班專用', classIds: ['demo-C'], sortOrder: 1, edition: '合成版', volume: '第 1 冊', gradeLevel: '國中' },
   { id: 'cU', name: '合成未分派課本', classIds: [], sortOrder: 9 },
   ...phonicsCourses([AB, AB, AB, AB, ['demo-A']]),
 ]);
@@ -46,7 +47,9 @@ export const WORDS = Object.freeze([
   W('cB1', 'dog', '狗', 'n.', 'u1', '-og'), W('cB1', 'frog', '青蛙', 'n.', 'u1', '-og'), W('cB1', 'bed', '床', 'n.', 'u1', '-ed'),
   W('cB1', 'box', '盒子', 'n.', 'u1', '-ox'), W('cB1', 'melon', '甜瓜', 'n.', 'u2', '兩拍'), W('cB1', 'pizza', '披薩', 'n.', 'u2', '兩拍'),
   W('cB1', 'pillow', '枕頭', 'n.', 'u2', '兩拍'), W('cB1', 'water', '水', 'n.', 'u2', '兩拍'),
-  W('cX', 'zebra', '斑馬', 'n.'), W('cX', 'lion', '獅子', 'n.'),
+  // cX 用資料契約判分：accept（老師設定的可接受答案，可以是空的）、confusables（易混淆字）
+  { ...W('cX', 'zebra', '斑馬', 'n.', null, null, 'The zebra has black and white stripes.'), accept: [], confusables: ['w-cX-lion'] },
+  { ...W('cX', 'lion', '獅子', 'n.', null, null, 'The lion is the king of the jungle.'), accept: [], confusables: ['w-cX-zebra'] },
   W('cU', 'owl', '貓頭鷹', 'n.'), W('cU', 'fox', '狐狸', 'n.'),
   // 合成課本 Unit 3：有自繪圖卡的字（加在每本最後面，不影響原本「新字從最後學到的字往後接」的順序）。
   W('cS', 'peg', '掛勾；曬衣夾', 'n.', 'u3', '短 e'), W('cS', 'nest', '鳥巢', 'n.', 'u3', '短 e'), W('cS', 'desk', '書桌', 'n.', 'u3', '短 e'), W('cS', 'belt', '腰帶', 'n.', 'u3', '短 e'),

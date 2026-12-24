@@ -6,6 +6,7 @@
 // 每個方法先用 features/access.mjs 檢查現在登入的人，不行就丟 AccessError。寫不進去一律丟錯（code＝unavailable），畫面要說。
 // 正式版：帳號走 Firebase Auth（建立帳號、密碼都在 Auth，這裡沒有密碼欄位）＋ vm_accounts；課程 vm_courses、vm_words；文法 vm_grammar_sets／vm_grammar_questions。
 //   真正的權限要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
+import { courseMetaProblems, wordMetaProblems } from '../features/contract/answers.mjs';
 import { ACCOUNTS, CLASSES, COURSES, WORDS, STAFF } from './synthetic-seed.mjs';
 import { GRAMMAR_SETS, GRAMMAR_QUESTIONS } from './synthetic-grammar.mjs';
 import { readJSON, writeJSON, PREFIX } from './store.mjs';
@@ -127,12 +128,14 @@ export function createContent({ storage, now, getActor }) {
           // 新課程的分派也要讓 courses() 看得到（分派蓋在 courseClasses 上，新課程本身就帶 classIds）
           return clone(course);
         },
-        async updateCourse(id, { name, addUnit } = {}) {
+        // meta（platform-12 資料契約）：{edition, volume, gradeLevel}（features/contract/answers.mjs courseMetaProblems）
+        async updateCourse(id, { name, addUnit, meta } = {}) {
           const a = actor(), course = courses().find(x => x.id === id);
           requireEditCourse(a, course);
           const c = content(), cur = c.courses[id] || {}, next = { ...cur };
           if (name !== undefined) next.name = cleanName(name, '課程名稱');
           if (addUnit !== undefined) { const units = (cur.units || course.units || []).slice(); units.push({ id: 'u-' + rand(), name: cleanName(addUnit, '單元名稱') }); next.units = units; }
+          if (meta !== undefined) { const p = courseMetaProblems(meta || {}); if (p.length) throw bad(p[0], 'bad-meta'); for (const k of ['edition', 'volume', 'gradeLevel']) if (meta[k] !== undefined) next[k] = meta[k]; }
           c.courses[id] = next; put(contentKey(), c);
           return clone({ ...course, ...next });
         },
@@ -150,6 +153,9 @@ export function createContent({ storage, now, getActor }) {
           const id = old ? old.id : 'w-' + courseId + '-' + rand();
           const word = { ...(old || {}), id, cid: courseId, en, zh, pos: String(w.pos || '').trim(), ...(w.ex ? { ex: String(w.ex).trim() } : {}), ...(w.phonetic ? { phonetic: String(w.phonetic).trim() } : {}), ...(w.unit ? { unit: w.unit } : {}) };
           if (!w.ex) delete word.ex; if (!w.phonetic) delete word.phonetic; if (!w.unit) delete word.unit;
+          // platform-12 資料契約：老師設定的可接受答案、易混淆字（給了才改）
+          for (const k of ['accept', 'confusables']) if (w[k] !== undefined) word[k] = clone(w[k]);
+          { const p = wordMetaProblems(word, { known: new Set(all.map(x => x.id)) }); if (p.length) throw bad(p[0], 'bad-word'); }
           c.words[id] = word; put(contentKey(), c);
           return clone(word);
         },

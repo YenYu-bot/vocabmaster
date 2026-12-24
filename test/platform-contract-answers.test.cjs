@@ -61,3 +61,17 @@ test('合成國中課程（C 班）用契約：版本、冊次、學部；字有
   assert.deepEqual(ws.flatMap(w => wordMetaProblems(w, { known })), []);
   assert.ok(ws.some(w => w.confusables?.length), '有易混淆字');
 });
+
+test('合成資料層：主管設定可接受答案、易混淆字、課程版本冊次；不對的資料拒絕', async () => {
+  const { createAdapter } = await import('../platform/data/adapter.mjs');
+  const m = new Map(), s = { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+  const ad = createAdapter('synthetic', { storage: s, today: () => '2026-12-24', strict: true });
+  ad.signIn('demo-admin');
+  const w = await ad.saveWord('cX', { id: 'w-cX-zebra', en: 'zebra', zh: '斑馬', pos: 'n.', accept: ['zebras'] });
+  assert.deepEqual(w.accept, ['zebras']);
+  await assert.rejects(ad.saveWord('cX', { id: 'w-cX-zebra', en: 'zebra', zh: '斑馬', accept: ['zebra'] }), e => e.reason === 'bad-word');
+  await assert.rejects(ad.saveWord('cX', { id: 'w-cX-zebra', en: 'zebra', zh: '斑馬', confusables: ['w-nope'] }), e => e.reason === 'bad-word');
+  const c = await ad.updateCourse('cX', { meta: { edition: '康軒', volume: '第 2 冊' } });
+  assert.equal(c.edition, '康軒'); assert.equal(c.volume, '第 2 冊'); assert.equal(c.gradeLevel, '國中');
+  await assert.rejects(ad.updateCourse('cX', { meta: { gradeLevel: '大學' } }), e => e.reason === 'bad-meta');
+});
