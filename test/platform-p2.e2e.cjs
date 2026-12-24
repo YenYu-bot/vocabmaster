@@ -150,6 +150,23 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await noScroll();
     });
 
+    await step('班級學習設定：輸入範圍、隔日生效與重新整理保留', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-settings');
+      await p.locator('#cs-save').waitFor();
+      assert.match(await p.locator('#class-settings-active').textContent(),/新字上限 4 字/);
+      assert.equal(await p.locator('[data-staff-class]').count(),1);
+      await p.fill('#cs-new','31'); await p.locator('#cs-save').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('#cs-save');
+      assert.match(await p.locator('#cs-msg').textContent(),/1～30/);
+      await p.fill('#cs-new','20');await p.selectOption('#cs-total','40');await p.selectOption('#cs-grad','strict');
+      await p.selectOption('#cs-spots','3');await p.selectOption('#cs-quiz','20');
+      await p.locator('#cs-save').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('#cs-save');
+      await p.locator('#class-settings-pending').filter({hasText:'已有'}).waitFor();
+      await reload();await p.locator('#cs-save').waitFor();
+      assert.equal(await p.locator('#cs-new').inputValue(),'20');assert.equal(await p.locator('#cs-total').inputValue(),'40');
+      assert.match(await p.locator('#class-settings-active').textContent(),/新字上限 4 字/);await noScroll();
+    });
+
     await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
       await p.evaluate(() => localStorage.clear()); await reload();
       await login('demo-s4');
