@@ -203,6 +203,8 @@ const typeSearch = async (t, q) => { const i = $(t, '#book-q'); i.value = q; i.d
   await denied(ad.getExamRecord(myExams[0]), 'not-self', '資料層：乙用考試 ID 讀甲的那一場也被拒絕');
   await denied(ad.getUser('demo-s1'), 'not-self', '資料層：乙讀甲的學習紀錄被拒絕');
   await denied(ad.updateUser('demo-s1', { notebook: [] }), 'not-self', '資料層：乙改甲的複習本被拒絕');
+  await denied(ad.commitNotebook('demo-s1', { remove: ['w-cA1-map'] }), 'not-self', '資料層：乙用原子提交改甲的複習本也被拒絕');
+  await denied(ad.commitDailyTask('demo-s1', { key: 'demo-A_' + TODAY, classId: 'demo-A', today: TODAY, st: { quiz: [], ans: [] }, wordIds: [] }), 'not-self', '資料層：乙替甲提交今日任務被拒絕');
   await denied(ad.getPracticeLog('demo-s1', 'demo-A'), 'not-self', '資料層：乙讀甲的錯題紀錄被拒絕');
   await denied(ad.listRank('class', 'demo-A'), 'other-class', '資料層：乙讀 A 班的班級排名被拒絕');
   await denied(ad.listClassProgress('demo-B', [TODAY]), 'not-staff', '資料層：學生讀班級進度被拒絕');

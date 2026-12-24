@@ -8,6 +8,18 @@ export const speakBtnHtml = (label = '🔊 聽發音') =>
   `<button class="speak" data-speak type="button">${label}</button><div class="audio-state" aria-live="polite"></div><div class="teacher-slot"></div>`;
 
 export const NO_AUDIO_NOTE = '聲音沒有播完，這題先不能作答，也不算錯。可以再聽一次，或請老師切到「老師朗讀」。';
+// 考試：沒有老師朗讀（P0：老師朗讀會把要唸的字＝答案送到別的畫面）。語音失敗就明確說，作答繼續鎖住，絕不無聲解鎖。
+export const EXAM_NO_AUDIO_NOTE = '聲音沒有播完，這題先不能作答，也不算錯。考試中不能用老師朗讀：請再按一次「聽發音」；一直沒有聲音，請告訴老師換一台有英文語音的裝置。';
+// 考試用的聲音：老師朗讀永遠是關的（設了也沒用），單字一定用裝置語音唸
+export function examAudio(audio) {
+  return {
+    get teacher() { return false; }, set teacher(v) {},
+    get rate() { return audio.rate; }, set rate(v) { audio.rate = v; },
+    speechAvailable: () => audio.speechAvailable(), cancel: () => audio.cancel(),
+    speakWord: text => audio.speakReal(text), speakSentence: text => audio.speakReal(text),
+    playSound: id => audio.playSound(id), canScore: id => audio.canScore(id), isPlaceholder: id => audio.isPlaceholder(id),
+  };
+}
 
 export function audioGate({ root, q, word, audio, token, onReady, postCue, onLockChange, speak, cue = word, note: noAudio = NO_AUDIO_NOTE }) {
   const btn = root.querySelector('[data-speak]');

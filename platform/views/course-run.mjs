@@ -2,6 +2,9 @@
 // 接續狀態存本機（帳號＋班級，練習、考試、闖關各一格），重新整理後從中斷處接著做，答過的題不能重答。
 // 這裡完全不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、複習本。
 // 錯題紀錄、待訂正透過資料層存（features/practice-log.mjs）；訂正只把字移出待訂正，不改複習排程。
+// P0：考試沒有老師朗讀。考試題目用 examAudio（老師朗讀永遠關、一定用裝置語音）、不送朗讀字（postCue＝null），
+//   開考、接著考時清掉之前練習留下的朗讀字並關掉老師朗讀；還沒交卷時工具裡的開關按不了（views/tools.mjs）。
+//   老師朗讀會把要唸的字（＝打字題、聽音題的答案）送到老師畫面，而且合成版是放在學生讀得到的共用儲存，考試絕不能走這條路。
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { courseRunKey, readJSON, writeJSON, removeKey } from '../data/store.mjs';
 import * as S from '../features/course-session.mjs';
@@ -10,11 +13,14 @@ import { addMistakes, markFixed, pendingIds } from '../features/practice-log.mjs
 import { fixAnswer } from '../features/today-task.mjs';
 import { renderCourseQuestion } from '../ui/questions-course.mjs';
 import { renderQuestion } from '../ui/questions.mjs';
-import { postCue } from './tools.mjs';
+import { postCue, clearCue } from './tools.mjs';
+import { examAudio, EXAM_NO_AUDIO_NOTE } from '../ui/audio-gate.mjs';
 import { createCourseGames } from './course-games.mjs';
 import { createQuest } from './course-quest.mjs';
 
 export const SLOTS = Object.freeze(['practice', 'exam', 'quest']);
+// 考試還在進行（作答中、交卷存檔中）；交卷後的錯題訂正是練習
+const examLive = st => !!st && st.kind === 'exam' && (st.phase === 'q' || st.phase === 'saving');
 const FROM = { exam: '課程考試', g: '課程遊戲', p: '課程練習', fix: '錯題訂正' };
 
 export function createCourseRunner(ctx) {
@@ -39,9 +45,13 @@ export function createCourseRunner(ctx) {
     back: st => ctx.go(/^#(phonics-\d{1,2}|me-[a-z]+)$/.test(st?.backHash || '') ? st.backHash : '#course-' + (st?.courseId || ''), true),
     env(parts, w, st, more = {}) {
       const pool = (st.pool || []).map(R.word).filter(Boolean);
+      const exam = examLive(st);
       return { ...parts, doc, word: w, pool: pool.length >= 4 ? pool : ctx.state.words, batch: (st.qs || st.quiz || []).map(q => R.word(q[0])).filter(Boolean),
-        audio: ctx.audio, token: ctx.token, postCue: x => postCue(ctx, x), zhMode: st.zh, onCleanup: fn => ctx.frame.onCleanup(fn), ...more };
+        audio: exam ? examAudio(ctx.audio) : ctx.audio, token: ctx.token, postCue: exam ? null : x => postCue(ctx, x), ...(exam ? { audioNote: EXAM_NO_AUDIO_NOTE } : {}),
+        zhMode: st.zh, onCleanup: fn => ctx.frame.onCleanup(fn), ...more };
     },
+    // 這個帳號、這個班有沒有還沒交卷的考試（工具裡的老師朗讀開關看這個）
+    examOpen() { return !!ctx.state.account && examLive(R.load('exam')); },
     // 記錯題：一場只記一次（logged），存檔失敗下次顯示結果時再記
     async logMistakes(st, ids, from, pend = true) {
       if (st.logged || !ids.length) return true;
@@ -83,7 +93,14 @@ export function createCourseRunner(ctx) {
     return true;
   }
 
+  // 開考、接著考：關掉老師朗讀，清掉之前練習留下的朗讀字
+  function examGuard() {
+    clearCue(ctx);
+    if (ctx.audio.teacher) { ctx.audio.teacher = false; toast(doc, '考試中不能用老師朗讀，已切回裝置語音'); }
+  }
+
   function run(st) {
+    if (examLive(st)) examGuard();
     if (st.phase === 'saving') return saveExam(st);
     if (st.phase === 'result') return result(st);
     if (st.phase === 'fix') return fixRound(st);
@@ -182,5 +199,5 @@ export function createCourseRunner(ctx) {
     R.save(s2); saveExam(s2);
   }
 
-  return { start, resume, load: R.load, clear: R.clear, fixPending, submitEarly, learn: games.learn, reset() { savingExam = false; } };
+  return { start, resume, load: R.load, clear: R.clear, examOpen: R.examOpen, fixPending, submitEarly, learn: games.learn, reset() { savingExam = false; } };
 }

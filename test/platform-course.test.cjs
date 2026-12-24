@@ -80,7 +80,7 @@ test('考試和練習不碰學生資料：課程練習的程式不呼叫 updateU
   const files = ['views/course.mjs', 'views/course-run.mjs', 'views/course-games.mjs', 'views/course-quest.mjs', 'features/course-select.mjs', 'features/course-session.mjs', 'features/exam-record.mjs', 'features/practice-log.mjs', 'ui/questions-course.mjs'];
   for (const f of files) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-    assert.ok(!/updateUser|applyPatch/.test(t), f + ' 不能寫學生資料');
+    assert.ok(!/updateUser|applyPatch|setUser|commit(DailyTask|StudyDone|Notebook)/.test(t), f + ' 不能寫學生資料');
     assert.ok(!/\.(score|sr|daily_progress|quiz_stats|notebook|known|completed_courses)\s*=[^=]/.test(t), f + ' 不能改積分或排程');
   }
 });

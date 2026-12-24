@@ -1,10 +1,12 @@
 // 今日任務的作答流程：背誦 → 測驗 → 訂正 → 完成。規則在 features/today-task.mjs。
 // 進度每一步都存本機（帳號＋班級＋日期），重新整理從中斷處接著做；雲端（資料層）只在「背完」和「完成」各寫一次。
+// P0：兩次寫入都走資料層的原子提交（commitStudyDone、commitDailyTask），在提交那一刻讀最新的學習紀錄再合併，
+//   不用這個分頁記憶體裡的舊快照算整份 score、sr、daily_progress（兩個分頁、兩個班不會互相蓋掉）；
+//   「這一天這一班已經完成」也由資料層判斷，重送、重新整理、同班另一個分頁先存好，都不會再加分。
 import { esc, toast } from '../core/dom.mjs';
 import { taskKey, readJSON, writeJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
-import { earnAchievements } from '../features/achievements.mjs';
 import { renderQuestion, syllableLine } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
@@ -28,12 +30,13 @@ export function createTodayRunner(ctx) {
       return s;
     },
     reset() { st = null; saving = false; studyWrite = Promise.resolve(); },
+    busy: () => saving,
     resume() {
       const p = plan();
       if (p.dp?.quizDone) return ctx.go('#today', true);
       st = api.loadState();
       if (!st) {
-        st = p.dp?.studyDone ? R.startQuiz(p.words, ctx.state.user, ctx.state.classInfo.id, p.dp.forgotIds || [], quizOpts())
+        st = p.dp?.studyDone ? { ...R.startQuiz(p.words, ctx.state.user, ctx.state.classInfo.id, p.dp.forgotIds || [], quizOpts()), batch: p.words.map(w => w.id) }
           : R.startStudy(p.words);
         save();
       }
@@ -77,12 +80,13 @@ export function createTodayRunner(ctx) {
   function studyDone() {
     const p = plan(), { user, classInfo, account } = ctx.state;
     const forgot = st.forgot.slice();
-    st = R.startQuiz(p.words, user, classInfo.id, forgot, quizOpts());
+    // batch：今天這批字（完成時照這批排複習；不受之後別的分頁改了紀錄、重算出另一批字影響）
+    st = { ...R.startQuiz(p.words, user, classInfo.id, forgot, quizOpts()), batch: p.words.map(w => w.id) };
     save();
-    // 背完寫一次：老師看得到「背完、還沒測驗」
-    const patch = R.studyDonePatch({ user, key: p.key, words: p.words, forgot });
+    // 背完寫一次：老師看得到「背完、還沒測驗」（只動這一天這一班的 daily_progress；已經完成就不動）
     const epoch = ctx.state.epoch;
-    studyWrite = ctx.adapter.updateUser(account.id, patch).then(() => { if (ctx.state.epoch === epoch) ctx.applyPatch(patch); }).catch(() => {});
+    studyWrite = ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: p.key, wordIds: p.words.map(w => w.id), forgot })
+      .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); }).catch(() => {});
     quiz();
   }
 
@@ -130,19 +134,20 @@ export function createTodayRunner(ctx) {
     try {
       await studyWrite;
       if (ctx.state.epoch !== epoch) return;
-      const p = plan(), { user, classInfo, courses, words } = ctx.state;
-      // 已經完成過（例如重新整理、另一個分頁先存好了）：不再寫、不再加分
-      if (!user.daily_progress?.[p.key]?.quizDone) {
-        const r = R.finishPatch({ st, user, classId: classInfo.id, key: p.key, words: p.words, courses, allWords: words, today: ctx.today(), intervals: p.plan.intervals });
-        // 新達成的成就併在同一次寫入（VocabMaster taskFinish 之後的 checkAchievements 是另一次寫入，這裡少寫一次）
-        const badges = earnAchievements({ ...user, ...r.patch }, { today: ctx.today(), courseCount: courses.length });
-        if (badges) r.patch.achievements = badges.achievements;
-        await ctx.adapter.updateUser(uid, r.patch);
-        if (badges) toast(doc, `解鎖 ${badges.fresh.length} 個成就：${badges.fresh.join('、')}`, 4500);
-        if (ctx.state.epoch !== epoch) return;
-        ctx.applyPatch(r.patch);
-      }
-      st = { stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [] }; save();
+      const p = plan(), { classInfo, courses, words } = ctx.state;
+      // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
+      const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
+        st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
+        courseWords: courses.map(c => ({ id: c.id, wordIds: words.filter(w => w.cid === c.id).map(w => w.id) })), courseCount: courses.length };
+      const r = await ctx.adapter.commitDailyTask(uid, delta);
+      if (ctx.state.epoch !== epoch) return;
+      ctx.setUser(r.user);
+      if (r.applied && r.fresh?.length) toast(doc, `解鎖 ${r.fresh.length} 個成就：${r.fresh.join('、')}`, 4500);
+      // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
+      const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
+        && (dp.wrongWords || []).join() === R.wrongList(st).map(x => x.id).join());
+      if (!mine) toast(doc, '這一班今天的任務已經完成過了（可能在另一個分頁），這次不重複加分', 4500);
+      st = mine ? { stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [] } : { stage: 'done', quiz: [], ans: [], fixed: [] }; save();
       saving = false;
       ctx.go('#today', true);
     } catch {

@@ -100,7 +100,7 @@ export function renderBlocks(env) {
     if (rs) rs.disabled = locked();
   };
   render();
-  audioGate({ root, q: box, word: word.en, audio, token, postCue, onReady: () => { open = true; render(); } });
+  audioGate({ root, q: box, word: word.en, audio, token, postCue, note: env.audioNote, onReady: () => { open = true; render(); } });
   actions.querySelector('#sb-reset').onclick = () => { if (locked()) return; picked.length = 0; render(); };
   actions.querySelector('#sb-ok').onclick = () => {
     if (locked() || picked.length !== pool.length) return;

@@ -114,6 +114,8 @@ export function createAudio(win, { registry = createRecordingRegistry(), speech 
     cancel: () => speech.cancel(),
     speakWord(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },
     speakSentence(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },
+    // 不管老師朗讀模式，一定用裝置語音唸（考試用：考試沒有老師朗讀）
+    speakReal(text) { return speech.speak(text, { rate: st.rate }); },
     // 字母音：不在清單或不能用就是 false，絕不改用瀏覽器語音
     playSound(soundId) {
       if (!registry.usable(soundId)) return Promise.resolve(false);

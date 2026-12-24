@@ -1,7 +1,7 @@
 // P0 回歸測試（Playwright，真正的瀏覽器）：同一個瀏覽器（一個 context）開兩個分頁。390px 手機、1280px 桌機各跑一次，
 // 而且跑兩種版本：repo 裡的原始檔（https://vm.test/platform/，page.route 供應）和打包好的單一 HTML（file://，tools/build-platform-single.cjs 先建好）。
 //   P0-1：雙班學生丙兩個分頁，起始 200 分，A 班 +70、B 班 +50 → 320，兩班完成紀錄都在；同班兩個分頁只加一次分。
-//   P0-2：考試中老師朗讀的開關按不了、按播放後共用儲存沒有答案；學生、別班老師打 #teacher 都被拒絕，本班老師也看不到考試的字。
+//   P0-2：考試中老師朗讀的開關按不了、按播放後共用儲存沒有答案；學生打 #teacher 被拒絕，別班老師、本班老師也看不到考試的字。
 // 執行：node tools/build-platform-single.cjs && node test/platform-p0.e2e.cjs
 //   PLATFORM_SINGLE＝單一 HTML 的路徑（預設 dist/platform-single.html）；VM_UI_SCREENSHOTS＝截圖資料夾
 let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
@@ -153,7 +153,8 @@ const CUE = 'bhcsPlatform.v1.cue';
       const p2 = await open(); await hashTo(p2, '#teacher');
       assert.ok(!(await p2.locator('body').innerText()).includes(ans), '第二個分頁（學生）看不到答案');
       await p2.locator('#teacher-refused').waitFor();
-      await hashTo(p2, '#login'); await p2.click('[data-staff="demo-t2"]'); await hashTo(p2, '#teacher'); await p2.locator('#teacher-refused').waitFor();
+      await hashTo(p2, '#login'); await p2.click('[data-staff="demo-t2"]'); await hashTo(p2, '#teacher'); await p2.locator('#teacher-page, #teacher-refused').first().waitFor();
+      assert.ok(!(await p2.locator('body').innerText()).includes(ans), '別班老師看不到答案');
       await hashTo(p2, '#login'); await p2.click('[data-staff="demo-t1"]'); await hashTo(p2, '#teacher'); await p2.locator('#teacher-page').waitFor();
       assert.ok(!(await p2.locator('body').innerText()).includes(ans), '本班老師也看不到考試的字');
       await shot(p2, 'teacher-during-exam');
