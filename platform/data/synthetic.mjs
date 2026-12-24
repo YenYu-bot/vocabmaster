@@ -3,6 +3,7 @@
 // 第 4 批：signIn(帳號) 記下「現在登入的人」（actor），讀寫學生資料時檢查是不是本人（老師、主管走 synthetic-staff.mjs 的班級方法）。
 //   strict＝true（平台畫面用）：沒登入就拒絕；strict＝false（單元測試直接測資料層）：沒登入時不檢查。
 //   這只是資料層自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。
+import { fastPhonicsPilotCourse } from './fast-phonics-pilot.mjs';
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
@@ -21,7 +22,7 @@ import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null }) {
+export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null, pilotFastPhonics = false }) {
   if (!storage) throw new Error('synthetic adapter needs storage');
   let actor = null;
   const getActor = () => actor;
@@ -31,7 +32,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses(COURSES.map(clone)).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...COURSES.map(clone), ...(pilotFastPhonics ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
