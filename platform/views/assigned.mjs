@@ -8,6 +8,11 @@ import { PILOT_REWARD_CONDITION } from '../features/pilot-rewards.mjs';
 import { idsFor, unitTitle, pilotActivities, practiceLink, letterTiles, validPilotUnit, practiceCount } from '../features/full-pilot-ui.mjs';
 import { pilotContext } from '../features/pilot-context.mjs';
 import { vowelPairs } from '../features/pilot-vowel-repair.mjs';
+import { courseUnits, unitIds } from '../features/course-select.mjs';
+import { matchesTaskLesson, isUnitLessonId } from '../features/contract/lesson-identity.mjs';
+import { unitTaskQuestions, unitActivity } from '../features/unit-task-activities.mjs';
+import { renderCourseQuestion } from '../ui/questions-course.mjs';
+import { examAudio } from '../ui/audio-gate.mjs';
 import { assignedQuestions, assignedResult, activityName, progressLabel } from '../features/assigned-activities.mjs';
 
 const oldTitle = 'Fast Phonics Unit 1・短母音 a';
@@ -31,13 +36,16 @@ const normalized=s=>String(s||'').trim().toLowerCase();
 export async function viewAssigned(ctx,rid='') {
   const {account,classInfo,words,epoch}=ctx.state, hash=ctx.win.location.hash;
   const alive=()=>ctx.state.epoch===epoch && ctx.win.location.hash===hash && ctx.state.account?.id===account.id;
+  const secondary=ctx.pilotSecondary;
+  const courseFor=run=>ctx.state.courses.find(c=>c.id===run.spec.scope?.courseId);
+  const unitFor=run=>{const c=courseFor(run);return c?courseUnits(c,words).find(u=>u.id===run.spec.scope?.unitIds?.[0]):null;};
   const pilotCourse=ctx.state.courses.find(c=>c.id===FAST_PHONICS_PILOT_ID);
   const unitMatch=ctx.pilotFull?rid.match(/^practice-(FP(?:[1-9]|1[0-2]))(?:-(.+))?$/):null;
   const practiceUnit=pilotCourse?.units?.find(u=>u.id===(ctx.pilotFull?unitMatch?.[1]:FAST_PHONICS_UNIT1_ID));
   const activities=ctx.pilotFull&&!validPilotUnit(practiceUnit,words)?[]:pilotActivities(practiceUnit,ctx.pilotFull);
   const practiceActivity=activities.find(a=>a.id===(ctx.pilotFull?unitMatch?.[2]:(rid.startsWith('practice-')?rid.slice(9):'')));
   const practice=!!practiceActivity&&!!practiceUnit;
-  const titleFor=run=>ctx.pilotFull?unitTitle(pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])):oldTitle;
+  const titleFor=run=>secondary?(courseFor(run)?.name||'課本')+'・'+(unitFor(run)?.name||'單元'):ctx.pilotFull?unitTitle(pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])):oldTitle;
   if(ctx.pilotFull&&rid==='practice'&&pilotCourse){
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span class="pilot-unit-meta">16 字・${pilotActivities(u,true).length} 個活動</span><span class="pilot-unit-goal">${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
@@ -65,29 +73,31 @@ export async function viewAssigned(ctx,rid='') {
       }catch{rewardPanel='<p class="notice warn">本課獎勵暫時無法讀取。</p>';}
       if(!alive())return;
     }
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 ${ctx.pilotFull?'12 課':'Unit 1'} 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 ${secondary?'國高中課本':ctx.pilotFull?'12 課':'Unit 1'} 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
       <div class="card"><h2>目前與待補任務</h2>${[...data.overdue,...data.runs].length?list([...data.overdue,...data.runs]):'<p class="dim">目前沒有老師指派的任務。</p>'}</div>
       <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}${ctx.pilotFull&&pilotCourse?'<a class="btn" href="#assigned-practice">選課自主闖關</a>':''}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
     return;
   }
   function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor(r.run))}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}
 
-  const {run,progress}=row, unit=pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])||(!ctx.pilotFull?practiceUnit:null), pool=run.spec.wordIds.map(id=>words.find(w=>w.id===id)), key=keyFor(account.id,run);
-  if(pool.some(w=>!w)||(ctx.pilotFull&&(!unit||!validPilotUnit(unit,words)||run.spec.activities.some(a=>!pilotActivities(unit,true).some(x=>x.id===a.id))))){
+  const {run,progress}=row, unit=secondary?unitFor(run):pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])||(!ctx.pilotFull?practiceUnit:null), pool=run.spec.wordIds.map(id=>words.find(w=>w.id===id)), key=keyFor(account.id,run);
+  const unitOk=secondary?!!unit&&run.spec.wordIds.every(id=>unitIds(unit).includes(id))&&isUnitLessonId(run.spec.lessonId)&&await matchesTaskLesson(run.spec):true;
+  if(!alive())return;
+  if(!unitOk||pool.some(w=>!w)||(ctx.pilotFull&&(!unit||!validPilotUnit(unit,words)||run.spec.activities.some(a=>!pilotActivities(unit,true).some(x=>x.id===a.id))))){
     ctx.shell.show('<div class="card notice warn"><h1>教材暫不可用</h1><p>老師指派的部分單字已無法讀取。不會偷偷換題、也不會把任務標成完成，請老師確認教材。</p><a class="btn" href="#assigned">回任務列表</a></div>','home');return;
   }
   const reload=()=>{if(alive())ctx.go(linkFor(run),true);};
   const studyContext=ctx.pilotFull&&run.spec.activities.some(a=>['context-cloze','spelling-repair'].includes(a.id));
-  const byId=new Map(pool.map(w=>[w.id,w])), chip=ctx.pilotFull?[unit?.id||'教材',unitTitle(unit)]:['Unit 1','CVC 短 a'];
-  const name=id=>pilotActivities(unit,ctx.pilotFull).find(a=>a.id===id)?.name||activityName(id);
+  const byId=new Map(pool.map(w=>[w.id,w])), chip=secondary?[courseFor(run)?.name||'課本',unit.name]:ctx.pilotFull?[unit?.id||'教材',unitTitle(unit)]:['Unit 1','CVC 短 a'];
+  const name=id=>secondary?unitActivity(id)?.name||id:pilotActivities(unit,ctx.pilotFull).find(a=>a.id===id)?.name||activityName(id);
   if(progress?.status==='done'){clearDraft(ctx,key);return renderResult();}
-  const questions=assignedQuestions(run.spec);
+  const questions=secondary?unitTaskQuestions(run.spec,words):assignedQuestions(run.spec);
   if(!questions.length){ctx.shell.show('<div class="card notice warn">任務沒有題目，請老師確認。<a href="#assigned">回列表</a></div>','home');return;}
   let draft=taskDraft(ctx,key,questions), submitting=false;
   if(practice && draft.submitted===true&&draft.answers.length===questions.length&&draft.attemptId)return await renderPracticeResult();
   const save=(next)=>{if(!saveDraft(ctx,key,next))return false;draft=next;return true;};
-  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯及自編例句待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
-    <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(studyContext?pilotContext(unit.id,w.id)?.zh||w.zh:w.zh)}</span>${studyContext?`<p class="dim" lang="en">${esc(pilotContext(unit.id,w.id)?.sentence.replace("____",w.en)||"")}</p>`: ''}<p class="dim" lang="en">${esc(ctx.pilotFull?(unit.pilotWordRules?.[w.id]?.label||'拼法').toString():w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
+  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${secondary?'先學本課單字、詞性及例句，再完成老師指定的活動。試跑不增加正式積分。':ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯及自編例句待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
+    <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(studyContext?pilotContext(unit.id,w.id)?.zh||w.zh:w.zh)}</span>${secondary?`<p class="dim">${esc(w.pos||'')}</p><p lang="en">${esc(w.ex||'')}</p>`:studyContext?`<p class="dim" lang="en">${esc(pilotContext(unit.id,w.id)?.sentence.replace("____",w.en)||"")}</p>`: ''}<p class="dim" lang="en">${secondary?'':esc(ctx.pilotFull?(unit.pilotWordRules?.[w.id]?.label||'拼法').toString():w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
     ${run.spec.activities.some(a=>a.id==='vowel-repair')?`<div class="card stack"><h2>短字與長字對照（複習）</h2><p class="dim">短字只是對照用，不加入原書長母音字表。字尾 e 不另算一拍；先聽完整兩字再練習。</p><div class="pilot-compare-grid">${vowelPairs(unit.id,run.spec.wordIds).map(p=>`<div class="pilot-compare-row"><div><b lang="en">${esc(p.short)}</b><span>${esc(p.shortZh)}</span><button class="btn ghost small" data-say="${esc(p.short)}">聽短字</button></div><div><b lang="en">${esc(p.long)}</b><span>${esc(p.longZh)}</span><button class="btn ghost small" data-say="${esc(p.long)}">聽長字</button></div></div>`).join('')}</div></div>`:''}
     <div class="card"><h2>2 ${practice?'完成自主練習':'完成老師指定活動'}</h2><ul class="list">${run.spec.activities.map(a=>`<li><b>${esc(name(a.id))}</b><span class="spacer"></span>${a.count} 題</li>`).join('')}</ul>
     <p id="assigned-resume">${draft.answers.length?'這次已作答 '+draft.answers.length+' / '+questions.length+' 題，可接續。':'還沒開始作答。'}</p><button class="btn" id="assigned-start" type="button">${draft.answers.length===questions.length?'重新送出結果':draft.studied?'接續闖關':'我已認識單字，開始闖關'}</button><p id="assigned-error" role="status">${ctx.taskDraftStorage.volatile?'此裝置無法保存分頁進度，重新整理可能重頭開始。':''}</p></div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');
@@ -114,6 +124,13 @@ export async function viewAssigned(ctx,rid='') {
     const part=ctx.frame.show({title:name(q.activityId),i,n:questions.length,chip,info:'第一次作答計入老師的成果',back:reload});
     part.root.querySelector('#g-tools').hidden=true;
     const call=ctx.token.capture(), active=()=>alive()&&call.alive();
+    if(secondary){
+      const audio=examAudio(ctx.audio); // 實際播放完才開放，不能用老師模式假報。
+      renderCourseQuestion({...part,word:w,pool,batch:pool,doc:ctx.doc,audio,token:ctx.token,spellingOnly:true,zhMode:'一直顯示',postCue:null,onCleanup:fn=>ctx.frame.onCleanup(fn),
+        onRecord:(ok)=>{if(active()&&draft.answers.length===i)save({...draft,answers:[...draft.answers,{wordId:w.id,activityId:q.activityId,ok}]});},
+        onNext:()=>{if(active())drawQuestion();}},q.type);
+      return;
+    }
     let locked=false, ready=!['listen','dictation','change','vowel-repair'].includes(q.activityId), playing=false;
     const action=msg=>{part.actions.innerHTML=msg;};
     const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(q.repair?.answer||w.en)}</p><p>${esc(q.repair?.meaning||q.context?.zh||w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p>${q.pattern?`<p class="notice">${esc(q.pattern.explain)}</p>`:''}${q.context?`<div class="notice"><p lang="en">${esc(q.context.sentence.replace("____",q.context.en))}</p><p>${esc(q.context.zh)}${q.context.capital?"。月份名稱首字母大寫。":""}</p></div>`: ''}${q.repair?`<p class="notice">本題目標：<b lang="en">${esc(q.repair.answer)}</b>・${esc(q.repair.meaning)}。比較 ${esc(q.repair.short)}（${esc(q.repair.shortZh)}）和 ${esc(q.repair.long)}（${esc(q.repair.longZh)}），字尾 e 改變母音的讀法。</p>`:''}</div>`;
