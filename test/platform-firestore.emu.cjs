@@ -61,6 +61,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       b.commit=async()=>{const fault=batchFaults.shift();if(fault==='denied')throw Object.assign(Error('synthetic denial before write'),{code:'permission-denied'});if(fault==='unknown')throw Object.assign(Error('synthetic unconfirmed request'),{code:'unavailable'});const r=await original();if(fault==='lost')throw Object.assign(Error('synthetic lost reply'),{code:'unavailable'});return r;};return b;
     }, async runTransaction(d, fn) {
       const f = faults.shift();
+      if (f === 'definitive') throw Object.assign(Error('synthetic rejected reset'),{code:'failed-precondition'});
       if (f === 'before') throw Object.assign(new Error('simulated network failure before commit'), { code: 'unavailable' });
       const r = await firestore.runTransaction(d, fn);
       if (f === 'lost') throw Object.assign(new Error('simulated lost response after commit'), { code: 'unavailable' });
@@ -1338,6 +1339,50 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(a.changeOwnPassword(last,next),/password-change-unavailable/,'not first change');
       const teacher=client('password-teacher');await login(teacher,'bhcst0002','bhcst0002@bhcs.local');
       await rejects(teacher.changeOwnPassword(old,next),/password-change-unavailable/,'shared teacher excluded');
+    });
+    await step('主管重設學生密碼：四文件同交易、保留學籍學習、舊登入失權、衝突與中斷',async()=>{
+      const id='bhcs00003',email=id+'@stu.bhcs.local',old=secrets.get(email);
+      const fresh=()=>crypto.randomBytes(18).toString('base64url');
+      const faults=[],a=client('reset-supervisor',{provision:true,faults}),b=client('reset-supervisor2',{provision:true});
+      const t=client('reset-teacher',{provision:true}),s=client('reset-student',{provision:true});
+      await login(a,'admin@bhcs.local','admin@bhcs.local');await login(b,'admin@bhcs.local','admin@bhcs.local');
+      await login(t,'bhcst0002','bhcst0002@bhcs.local');await s.signInWithPassword(id,old);
+      const snapshot=async()=>({acct:await peek('vm_accounts',id),user:await peek('vm_users',id),rank:await peek('vm_rank',id),login:await peek('logins',id)});
+      const start=await snapshot(),target=await a.prepareStudentPasswordReset(id);
+      assert.equal(target.expectedUid,start.acct.uid);
+      await rejects(t.prepareStudentPasswordReset(id),/admin|主管/,'teacher cannot prepare');
+      await rejects(s.resetStudentPassword({id,expectedUid:target.expectedUid,password:fresh()}),/admin|主管/,'student cannot reset');
+      await rejects(a.resetStudentPassword({id,expectedUid:target.expectedUid,password:'short'}),/invalid-argument/,'short password');
+      await rejects(a.resetStudentPassword({id,expectedUid:'stale-uid',password:fresh()}),/stale-reset/,'stale UID');
+      // Bad mapping fails before creating an Auth user.
+      await seed(db=>updateDoc(doc(db,'vm_uids',start.acct.uid),{accountId:'bhcs00001'}));
+      await rejects(a.prepareStudentPasswordReset(id),/invalid-mapping/,'corrupt old UID mapping');
+      await seed(db=>updateDoc(doc(db,'vm_uids',start.acct.uid),{accountId:id}));
+      const reset=async(ad,pw,expectedUid=target.expectedUid,force=true)=>ad.resetStudentPassword({id,expectedUid,password:pw,force});
+      faults.push('definitive');assert.equal((await reset(a,fresh())).status,'failed');assert.deepEqual(await snapshot(),start);
+      faults.push('before');assert.equal((await reset(a,fresh())).status,'needs-review');assert.deepEqual(await snapshot(),start);
+      const next=fresh();faults.push('lost');assert.equal((await reset(a,next)).status,'reset');
+      const after=await snapshot();
+      assert.notEqual(after.acct.uid,start.acct.uid);assert.equal(after.acct.authEmail,after.login.authEmail);
+      assert.equal(after.login.uid,after.acct.uid);assert.equal(after.acct.mustChangePassword,true);
+      assert.deepEqual(after.acct.classes,start.acct.classes);assert.deepEqual(after.user,start.user);assert.deepEqual(after.rank,start.rank);
+      assert.equal(await peek('vm_uids',start.acct.uid),null);
+      assert.deepEqual(await peek('vm_uids',after.acct.uid),{accountId:id,role:'student'});
+      await rejects(getDoc(doc(s._db,'vm_users',id)),/permission-denied/,'old signed-in UID denied');
+      await rejects(updateDoc(doc(s._db,'vm_users',id),{score:999}),/permission-denied/,'old signed-in UID cannot write');
+      const oldProbe=client('reset-old-auth-probe');
+      await rejects(oldProbe.signInWithPassword(email,old),/permission-denied/,'old Auth exists but cannot enter');
+      await rejects(oldProbe.signInWithPassword(id,old),/auth\//,'old login password rejected');
+      const newStudent=client('reset-new-student');await newStudent.signInWithPassword(id,next);
+      assert.equal(newStudent.whoami().mustChangePassword,true);
+      const chosen=fresh();await newStudent.changeOwnPassword(next,chosen);
+      assert.equal(newStudent.whoami().mustChangePassword,false);
+      const pair=await Promise.allSettled([reset(a,fresh(),after.acct.uid,false),reset(b,fresh(),after.acct.uid,false)]);
+      assert.equal(pair.filter(x=>x.status==='fulfilled'&&x.value.status==='reset').length,1);
+      const final=await snapshot();assert.equal(final.acct.mustChangePassword,false);assert.notEqual(final.acct.uid,after.acct.uid);
+      assert.equal(await peek('vm_uids',after.acct.uid),null);
+      assert.deepEqual(final.user,start.user);assert.deepEqual(final.rank,start.rank);
+      assert.equal(a.whoami().role,'admin');assert.equal(b.whoami().role,'admin');
     });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +

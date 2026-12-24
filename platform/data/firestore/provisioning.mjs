@@ -1,6 +1,6 @@
 // Account provisioning explicitly opts into a separate, in-memory Auth client.
 // At this stage it is available only against the local demo emulators.
-import {requireClass,isAdmin,AccessError} from '../../features/access.mjs';
+import {requireClass,requireAdmin,isAdmin,AccessError} from '../../features/access.mjs';
 import {rosterProblems,rosterVersion} from '../../features/roster-review.mjs';
 const fail=(message,reason,code='failed-precondition')=>{throw new AccessError(message,{reason,code});};
 const local=x=>['127.0.0.1','localhost'].includes(x?.host)&&x?.port===9099;
@@ -19,8 +19,81 @@ export function studentProvisioning(c,db,secondary,emulator){
     }else requireClass(a,classId);
   }
   const server=ref=>io.getServer(ref);
+  function resetActor(){
+    if(!enabled)fail('正式帳號重設尚未開放。','provisioning-disabled');
+    const a=c.actor;requireAdmin(a,'重設學生密碼');current(a);return a;
+  }
+  function studentId(id){
+    if(typeof id!=='string'||!/^bhcs[0-9]{4,5}$/.test(id))fail('不是有效學生帳號。','invalid-student','invalid-argument');
+  }
+  async function resetTarget(a,id,get){
+    const ar=io.ref('vm_accounts',id),lr=io.ref('logins',id);
+    const [acct,login]=await Promise.all([get(ar),get(lr)]);current(a);
+    const d=acct.data(),l=login.data();
+    if(!acct.exists()||d.role!=='student'||!login.exists()||typeof d.uid!=='string'||!d.uid||d.uid.includes('/')||
+      typeof d.authEmail!=='string'||!d.authEmail.endsWith('@stu.bhcs.local')||d.uid!==l.uid||d.authEmail!==l.authEmail)
+      fail('帳號與登入對應不一致，請主管先核對。','invalid-mapping');
+    const ur=io.ref('vm_uids',d.uid),u=await get(ur);current(a);
+    if(!u.exists()||u.data().accountId!==id||u.data().role!=='student')fail('登入識別碼不一致，請主管先核對。','invalid-mapping');
+    return {ar,lr,ur,uid:d.uid,email:d.authEmail,name:d.name||id};
+  }
   return {
     canCreateStudents:()=>enabled,
+    canResetStudentPassword:()=>enabled&&isAdmin(c.actor),
+    async prepareStudentPasswordReset(id){
+      const a=resetActor();studentId(id);
+      const t=await resetTarget(a,id,server);
+      return {id,name:t.name,expectedUid:t.uid};
+    },
+    async resetStudentPassword({id,expectedUid,password,force=true}={}){
+      const a=resetActor();studentId(id);
+      if(busy)fail('上一個帳號操作尚未完成。','busy');
+      if(typeof expectedUid!=='string'||!expectedUid||typeof password!=='string'||password.length<8||password.length>128||typeof force!=='boolean')
+        fail('請重新核對帳號，密碼須為 8～128 字元。','invalid-argument','invalid-argument');
+      busy=true;let created=null,loginRef=io.ref('logins',id),newRef;
+      try{
+        const old=await resetTarget(a,id,server);
+        if(old.uid!==expectedUid)fail('帳號已重設，請重新核對。','stale-reset','failed-precondition');
+        await f.setPersistence(secondary,f.inMemoryPersistence);
+        if(secondary.currentUser)await f.signOut(secondary);
+        const random=Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+        const email=id+'.r'+random+'@stu.bhcs.local';
+        current(a);
+        created=(await f.createUserWithEmailAndPassword(secondary,email,password)).user;
+        newRef=io.ref('vm_uids',created.uid);
+        await io.tx(async t=>{
+          const latest=await resetTarget(a,id,r=>t.get(r));
+          if(latest.uid!==expectedUid||latest.email!==old.email)fail('帳號已重設，請重新核對。','stale-reset','failed-precondition');
+          const newLink=await t.get(newRef);
+          if(newLink.exists())fail('新登入識別碼已被使用，請主管核對。','collision','already-exists');
+          current(a);
+          t.update(latest.ar,{uid:created.uid,authEmail:email,mustChangePassword:force});
+          t.set(latest.lr,{uid:created.uid,authEmail:email});
+          t.set(newRef,{accountId:id,role:'student'});
+          t.delete(latest.ur);
+        });
+        return {id,status:'reset'};
+      }catch(e){
+        if(!created)throw e;
+        let verified=null;
+        try{verified=await server(loginRef);}catch{}
+        if(verified?.exists()&&verified.data().uid===created.uid)return {id,status:'reset'};
+        if(verified&&definitive(e)){
+          // On a known rejected commit, only remove our own never-linked Auth.
+          // Unknown outcome or a linked UID always requires reconciliation.
+          try{
+            const link=await server(newRef);
+            if(link.exists()||secondary.currentUser?.uid!==created.uid)throw Error('cannot confirm cleanup');
+            await f.deleteUser(created);
+            return {id,status:'failed'};
+          }catch{}
+        }
+        return {id,status:'needs-review'};
+      }finally{
+        if(secondary.currentUser)await f.signOut(secondary).catch(()=>{});
+        busy=false;
+      }
+    },
     async createStudents({names,classId,password,force=true,expectedRoster}={}){
       if(!enabled)fail('正式帳號建立尚未開放。','provisioning-disabled');
       if(busy)fail('上一批正在建立，請等候完成。','busy');
