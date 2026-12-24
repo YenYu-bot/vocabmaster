@@ -37,6 +37,9 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
           VM_UI_SCREENSHOTS: ui-screenshots
+      # 截圖轉成文字印在紀錄裡（只在這個截圖分支，給驗收報告用；不開 PR、不合併）
+      - if: always()
+        run: for f in ui-screenshots/p0-*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()
