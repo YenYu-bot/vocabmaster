@@ -1,8 +1,12 @@
 // 工具鈕（老師朗讀、寫入紀錄、重設合成資料）、操作說明、老師端畫面。
 import { esc, modal, toast } from '../core/dom.mjs';
-import { CUE_KEY, readJSON, writeJSON } from '../data/store.mjs';
 
-export const postCue = (ctx, word) => writeJSON(ctx.storage, CUE_KEY, { word, at: Date.now() });
+// 老師朗讀的字一律透過資料層送、讀：送的人要是這班的學生，讀的人要是這班的老師或主管（features/access.mjs）。
+// 考試不送（views/course-run.mjs 的考試題目 postCue＝null），開考時還會清掉之前練習留下的字。
+// 合成版存在這台瀏覽器的共用儲存，學生讀得到——所以只能放練習的字；正式版還沒有安全的跨裝置做法。
+export const postCue = (ctx, word) => { const c = ctx.state.account && ctx.state.classInfo?.id; if (!c || !ctx.adapter.postReadAloudCue) return; try { Promise.resolve(ctx.adapter.postReadAloudCue(c, word)).catch(() => {}); } catch {} };
+export const clearCue = ctx => { try { ctx.adapter.clearReadAloudCue && ctx.adapter.clearReadAloudCue(); } catch {} };
+const examOpen = ctx => !!(ctx.state.account && ctx.courseRun?.examOpen?.());
 
 export function createTools(ctx) {
   const { doc } = ctx;
@@ -12,13 +16,20 @@ export function createTools(ctx) {
   const render = () => {
     const uid = ctx.state.account?.id;
     const log = uid && ctx.adapter.writeLog ? ctx.adapter.writeLog(uid) : [];
+    const exam = examOpen(ctx);
+    if (exam && ctx.audio.teacher) ctx.audio.teacher = false;
     panel().innerHTML = `<h3>工具</h3>
-      <div class="field"><label><input type="checkbox" id="teacher-mode" ${ctx.audio.teacher ? 'checked' : ''}> 老師朗讀模式</label><span class="dim">裝置沒有英文語音時，由老師唸，學生再作答。學生畫面不顯示要唸的字。</span></div>
-      ${ctx.audio.teacher ? '<p><a class="btn ghost small" href="#teacher" target="_blank" rel="noopener" id="open-teacher">開老師端畫面（另開分頁）</a></p><p class="dim">老師端畫面請開在老師自己的手機或另一個分頁，不要投影。</p>' : ''}
+      <div class="field"><label><input type="checkbox" id="teacher-mode" ${ctx.audio.teacher ? 'checked' : ''} ${exam ? 'disabled aria-describedby="teacher-exam-note"' : ''}> 老師朗讀模式</label><span class="dim">裝置沒有英文語音時，由老師唸，學生再作答。學生畫面不顯示要唸的字。</span>
+        ${exam ? '<span class="notice warn" id="teacher-exam-note">考試中不能用老師朗讀：要唸的字就是答案。請用裝置語音；沒有聲音請告訴老師換一台裝置。交卷以後才能再打開。</span>' : ''}</div>
+      ${ctx.audio.teacher ? '<p class="dim" id="teacher-where">要唸的字只在老師端的「老師朗讀」畫面：老師用自己的老師帳號登入，在學生進度頁打開。學生帳號打不開。</p>' : ''}
       <h3 style="margin-top:8px">這個帳號寫入資料層的紀錄（合成資料）</h3>
       <div class="log" id="writes">${esc(log.map(x => new Date(x.at).toLocaleTimeString('zh-TW', { hour12: false }) + '  ' + x.fields.join(', ')).join('\n') || '（還沒有）')}</div>
       <div class="row" style="margin-top:10px"><a class="btn ghost small" href="#login" id="tools-login">切換帳號</a><button class="btn ghost small" id="tools-help" type="button">操作說明</button><button class="btn ghost small" id="reset" type="button">重設合成資料</button><button class="btn small" id="tools-close" type="button">關閉</button></div>`;
-    panel().querySelector('#teacher-mode').onchange = e => { ctx.audio.teacher = e.target.checked; toast(doc, ctx.audio.teacher ? '已切到老師朗讀' : '已切回裝置語音'); render(); };
+    panel().querySelector('#teacher-mode').onchange = e => {
+      // 考試中：就算開關被硬打開也不理（畫面上本來就按不了）
+      if (examOpen(ctx)) { ctx.audio.teacher = false; toast(doc, '考試中不能用老師朗讀'); return render(); }
+      ctx.audio.teacher = e.target.checked; toast(doc, ctx.audio.teacher ? '已切到老師朗讀' : '已切回裝置語音'); render();
+    };
     panel().querySelector('#reset').onclick = () => { ctx.adapter.resetAll && ctx.adapter.resetAll(); ctx.audio.teacher = false; close(); toast(doc, '合成資料已重設'); ctx.restart(); };
     panel().querySelector('#tools-close').onclick = close;
     panel().querySelector('#tools-login').onclick = close;
@@ -39,9 +50,19 @@ export function createTools(ctx) {
   return { open, close, help };
 }
 
-export function viewTeacher(ctx) {
-  const c = readJSON(ctx.storage, CUE_KEY);
-  ctx.shell.show(`<div class="stack"><div class="card"><p class="notice warn">老師端畫面：請開在老師自己的手機或另一個分頁，不要投影給學生看。</p>
+// 老師朗讀畫面（#teacher）：要用老師或主管帳號登入，而且只看得到自己負責的班的字（資料層 readAloudCue 檢查，不是只藏入口）。
+// 學生帳號、沒登入、別班老師一律拒絕。考試不提供老師朗讀，這裡永遠不會出現考試的字。
+const refuse = (ctx, why) => ctx.shell.show(`<div class="card notice warn" id="teacher-refused"><h1>看不到老師朗讀畫面</h1><p>${esc(why)}</p>
+  <p class="dim">老師朗讀畫面要用老師或主管帳號登入，只看得到自己負責的班。考試不提供老師朗讀。</p><a class="btn" href="#home">回首頁</a></div>`, '');
+export async function viewTeacher(ctx) {
+  const epoch = ctx.state.epoch, staff = ctx.state.staff;
+  if (!staff) return refuse(ctx, ctx.state.account ? '你現在是學生帳號。' : '還沒登入老師帳號。');
+  let c = null;
+  try { c = await ctx.adapter.readAloudCue(); }
+  catch (e) { if (ctx.state.epoch === epoch) refuse(ctx, e && e.reason === 'other-class' ? '這一題是別班的，不是你負責的班。' : '這個帳號不能看老師朗讀畫面。'); return; }
+  if (ctx.state.epoch !== epoch) return;
+  ctx.shell.show(`<div class="stack" id="teacher-page"><div class="card"><p class="notice warn">老師朗讀畫面：請開在老師自己的手機或另一個分頁，不要投影給學生看。</p>
     <h1>現在要唸的字</h1><div class="cue-word" id="cue-word" lang="en">${c ? esc(c.word) : '（學生畫面還沒出題）'}</div>
-    <p class="dim">學生畫面只會看到「請聽老師唸」。老師唸完，學生按「老師唸完了，開始作答」。跨裝置同步之後接正式資料層再做。</p></div></div>`, '');
+    <p class="dim">學生畫面只會看到「請聽老師唸」。老師唸完，學生按「老師唸完了，開始作答」。</p>
+    <p class="notice" id="teacher-no-exam">考試不提供老師朗讀：學生考試時用裝置語音，考試的字不會出現在這裡。跨裝置的老師朗讀之後接正式資料層、確認安全後再做。</p></div></div>`, '');
 }

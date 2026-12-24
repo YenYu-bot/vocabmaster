@@ -206,12 +206,13 @@ async function answer(t, right, { next = true } = {}) {
   console.log('完成時存檔失敗');
   { await go(t, '#login'); await click($(t, '[data-login="demo-s2"]'), 30); await go(t, '#today'); await click($(t, '#go'));
     while ($(t, '#know')) await click($(t, '#know'));
-    const n = t.app.ctx.state.todayPlan.words.length, real = t.app.ctx.adapter.updateUser;
+    // P0 之後完成那一次寫入走 commitDailyTask（原子提交），模擬失敗改在這裡
+    const n = t.app.ctx.state.todayPlan.words.length, real = t.app.ctx.adapter.commitDailyTask;
     let k = 0; while (/測驗/.test(title(t)) && k < n - 1) { await answer(t, true); k++; }
-    t.app.ctx.adapter.updateUser = () => Promise.reject(new Error('offline'));
+    t.app.ctx.adapter.commitDailyTask = () => Promise.reject(new Error('offline'));
     await answer(t, true); await sleep(20);
     ok($(t, '#save-failed') && userDoc(t, 'demo-s2').score === 80, '存檔失敗：顯示「成績還沒存起來」，積分沒變');
-    t.app.ctx.adapter.updateUser = real;
+    t.app.ctx.adapter.commitDailyTask = real;
     await click($(t, '#retry'), 30);
     ok($(t, '#today-result') && userDoc(t, 'demo-s2').score === 80 + n * 10, `再存一次：完成，+${n * 10}（每題 10 分）`);
     ok(writes(t, 'demo-s2').length === 2, '乙也只寫 2 次（背完、完成）'); }
@@ -237,18 +238,22 @@ async function answer(t, right, { next = true } = {}) {
 
   console.log('沒有英文語音');
   { const u = await make({ speech: false });
+    await click($(u, '[data-login="demo-s1"]'), 30);   // P0：朗讀字要有登入的學生和班級才送得出去
     ask(u, appleW); await click($(u, '#game [data-speak]'), 30);
     ok([...u.d.querySelectorAll('#q .sb-chip')].every(b => b.disabled) && /不算錯/.test(txt(u, '#q')), '播放失敗：仍鎖住，提示不算錯、請老師朗讀');
     u.app.ctx.frame.close(); await go(u, '#home');
     await click($(u, '#tools-btn')); const tm = $(u, '#teacher-mode'); tm.checked = true; tm.dispatchEvent(new u.w.Event('change')); await sleep(10);
-    ok($(u, '#open-teacher')?.getAttribute('href') === '#teacher', '老師朗讀模式：工具裡可以開老師端畫面');
+    // P0：學生的工具裡不再有「開老師端畫面」（學生帳號打不開），改說明老師要用自己的帳號開
+    ok(!$(u, '#open-teacher') && /老師用自己的老師帳號登入/.test(txt(u, '#teacher-where')), '老師朗讀模式：工具說明要唸的字只在老師帳號的老師朗讀畫面');
     ask(u, appleW);
     ok(!/apple/.test(txt(u, '#game')) && /請聽老師唸/.test(txt(u, '#game')), '學生畫面看不到要唸的字');
     ok(JSON.parse(u.w.localStorage.getItem(mods.store.CUE_KEY)).word === 'apple', '要唸的字只送到老師端');
     await click($(u, '#game [data-speak]'), 20);
     ok([...u.d.querySelectorAll('#sb-pool .sb-chip')].every(b => !b.disabled), '老師唸完、學生按下後解鎖');
     u.app.ctx.frame.close(); await go(u, '#teacher');
-    ok(txt(u, '#cue-word') === 'apple' && /不要投影/.test(txt(u, '#view')), '老師端畫面顯示要唸的字，提醒不要投影');
+    ok($(u, '#teacher-refused') && !/apple/.test(txt(u, '#view')), '學生自己打開 #teacher：拒絕，看不到要唸的字（P0）');
+    await go(u, '#login'); await click($(u, '[data-staff="demo-t1"]'), 40); await go(u, '#teacher');
+    ok(txt(u, '#cue-word') === 'apple' && /不要投影/.test(txt(u, '#view')), 'A 班老師 T1 的老師朗讀畫面顯示要唸的字，提醒不要投影');
     await click($(u, '#help-btn')); ok(/操作說明/.test(txt(u, '.modal')), '操作說明打得開'); await click($(u, '#hp-ok'));
     ok(!$(u, '.modal'), '操作說明關得掉');
     u.app.stop(); u.w.close(); }

@@ -29,7 +29,7 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   const doc = win.document, storage = win.localStorage;
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
-  const adapter = createAdapter(adapterKind, { storage, today, now, strict: true });
+  const adapter = createAdapter(adapterKind, { storage, today, now, strict: true, win });
   const synthetic = adapter.kind === 'synthetic';
   // 真人授權錄音優先：同一個音已經有錄音，就不放替代音
   const real = [...LICENSED_RECORDINGS, ...recordings], realIds = new Set(real.map(r => r.id));
@@ -59,6 +59,12 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user, phonics };
     ctx.state.todayPlan = plan();
     writeJSON(storage, SESSION_KEY, { uid, classId: classInfo.id });
+    // 別的分頁（例如同一個學生的另一個班）存了學習紀錄：換成最新的那一份；沒在作答就重畫（分數、今日任務馬上對）
+    unwatch(); unwatch = adapter.watchUser ? adapter.watchUser(uid, u => {
+      if (ctx.state.epoch !== epoch) return;
+      ctx.setUser(u);
+      if (!ctx.frame.isOpen() && !ctx.runner.busy() && /^#(home|today)?$/.test(win.location.hash || '#home')) route();
+    }) : () => {};
     return true;
   }
   // 老師、主管：只載入自己負責的班（主管全部的班），和那些班的課程、單字；不載入任何學生的學習紀錄
@@ -77,9 +83,13 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   ctx.reloadStaff = async () => { const s = ctx.state.staff, c = ctx.state.classInfo?.id; if (s) { ready = loadStaff(s.id, c); await ready; } };
   const plan = () => planToday({ user: ctx.state.user, classInfo: ctx.state.classInfo, settings: ctx.state.settings, courses: ctx.state.courses, words: ctx.state.words, today: today() });
   ctx.applyPatch = patch => { Object.assign(ctx.state.user, clone(patch)); ctx.state.todayPlan = plan(); };
+  // 資料層原子提交回傳的最新整份學習紀錄（含別的分頁、別的班剛寫進去的），整份換掉記憶體裡的舊快照
+  ctx.setUser = user => { if (user) { ctx.state.user = clone(user); ctx.state.todayPlan = plan(); } };
 
   // 換人或換班：關掉遊戲、作廢舊題目、清掉記憶體裡的狀態，再重新載入
+  let unwatch = () => {};
   function resetMemory() {
+    unwatch(); unwatch = () => {};
     ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
     ctx.courseUI = null; ctx.phonicsUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };

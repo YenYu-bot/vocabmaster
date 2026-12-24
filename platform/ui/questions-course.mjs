@@ -47,7 +47,7 @@ export function renderListen(env) {
     <div class="feedback" aria-live="polite"></div></div>`;
   actions.innerHTML = '';
   choose(env, opts, b => b.querySelector('b').textContent);
-  audioGate({ root, q: box, word: word.en, audio, token, postCue });
+  audioGate({ root, q: box, word: word.en, audio, token, postCue, note: env.audioNote });
 }
 
 // 字母重組：把打散的字母排回去（點字母或直接用鍵盤打）
@@ -114,7 +114,7 @@ export function renderType(env) {
   const peek = actions.querySelector('#ty-ans');
   if (peek) peek.onclick = () => { if (!peek.disabled) fin(false, '（看答案）'); };
   inp.onkeydown = e => { if (e.key === 'Enter') actions.querySelector('#ty-ok').click(); };
-  audioGate({ root, q: box, word: word.en, audio, token, postCue, onReady: () => { if (doc.activeElement !== inp) try { inp.focus(); } catch {} } });
+  audioGate({ root, q: box, word: word.en, audio, token, postCue, note: env.audioNote, onReady: () => { if (doc.activeElement !== inp) try { inp.focus(); } catch {} } });
 }
 
 // 猜字母：氣球飛走（猜錯 6 次）前猜出單字。字母以外的字元（空格、連字號）直接顯示。

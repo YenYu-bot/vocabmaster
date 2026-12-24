@@ -78,7 +78,18 @@
  * @property {() => Promise<Course[]>} getCourses                    畫面只顯示 classIds 有目前班級的課程；真正的隔離要靠 Firestore 規則
  * @property {(courseIds:string[]) => Promise<Word[]>} getWords
  * @property {(uid:string) => Promise<UserDoc>} getUser
- * @property {(uid:string, patch:Object) => Promise<void>} updateUser  照 Firestore updateDoc：頂層欄位整個換掉
+ * @property {(uid:string, patch:Object) => Promise<void>} updateUser  照 Firestore updateDoc：頂層欄位整個換掉。畫面不再用它寫學習紀錄（見下面的原子提交）。
+ *
+ * P0（2026-12-24）原子提交：在提交那一刻讀最新的學習紀錄再合併（features/user-commit.mjs），不用畫面記憶體裡的舊快照算整份再覆寫。
+ *   回傳 {applied, user＝寫完後最新的整份, ...}；applied＝false 表示不用寫（例如這一天這一班已經完成）。寫不進去就丟錯，不能假裝存好。
+ *   合成資料層在同一個同步步驟裡讀 localStorage → 算 → 寫；正式資料層必須用 Firestore runTransaction（data/vocabmaster.mjs）。
+ * @property {(uid:string, x:{classId:string,key:string,wordIds:string[],forgot:string[]}) => Promise<Object>} commitStudyDone  背完：只動這一天這一班的 daily_progress；已完成就不動
+ * @property {(uid:string, delta:Object) => Promise<Object>} commitDailyTask  完成：以「學生＋班級＋台灣日期」判斷，只加一次分；sr 只改這班這批字；quiz_stats 累加；notebook、known、completed_courses、achievements 取聯集
+ * @property {(uid:string, op:{add?:string[],remove?:string[]}) => Promise<Object>} commitNotebook  複習本：在最新的那一份上加入、移出
+ * @property {(uid:string, cb:(user:Object)=>void) => (()=>void)} watchUser  別的分頁、裝置寫了這個學生的學習紀錄就通知（合成：storage 事件；正式：onSnapshot）
+ * @property {(classId:string, word:string) => Promise<void>} postReadAloudCue  老師朗讀（練習用）：這班的學生送要唸的字。考試絕不送。
+ * @property {() => Promise<{word:string,classId:string,at:number}|null>} readAloudCue  只有這班的老師、主管讀得到（學生、別班老師丟 AccessError）
+ * @property {() => void} clearReadAloudCue  開考時清掉之前練習留下的字
  * @property {(examId:string, rec:Object) => Promise<ExamRecord>} saveExamRecord  rec 不含 completedAt；ID 已存在時丟 code='already-exists'
  * @property {(examId:string) => Promise<ExamRecord|null>} getExamRecord
  * @property {(uid:string, classId?:string) => Promise<ExamRecord[]>} listExamRecords
@@ -104,7 +115,7 @@
  *   這些檢查只是新平台資料層自己的；正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR），畫面上的隱藏更不算。
  *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
- * 呼叫 updateUser 的只有：今日任務（背完一次、完成一次；成就併在完成那一次）和我的學習的複習本（加入、移出，一次改一次寫）。
+ * 寫學習紀錄的只有：今日任務（commitStudyDone 背完一次、commitDailyTask 完成一次；成就併在完成那一次）和我的學習的複習本（commitNotebook，加入、移出，一次改一次寫）。
  */
 import { createSyntheticAdapter } from './synthetic.mjs';
 import { createVocabmasterAdapter } from './vocabmaster.mjs';

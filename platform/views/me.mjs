@@ -1,6 +1,7 @@
 // 我的學習：單字本、複習本、錯字本（待訂正、複習排程、錯題紀錄）、積分與考試、排名、成就、拼讀技能。外觀和用字照第 5 版原型 viewMe。
 // 每個帳號、目前這一班：只列這個班看得到的字、這個班的排程和錯題；兩個班的學生切班就看到另一班的。
-// 寫入只有複習本的加入、移出（VocabMaster 原本就有的寫入，一次改一次 updateUser）；搜尋打字不寫任何東西。
+// 寫入只有複習本的加入、移出（VocabMaster 原本就有的寫入，一次改一次）；搜尋打字不寫任何東西。
+// P0：複習本用資料層的 commitNotebook（在最新的那一份上加入、移出那幾個字），不寫整份舊陣列——別的分頁剛加進去的錯字才不會被蓋掉。
 import { esc, modal, toast } from '../core/dom.mjs';
 import { searchWords, wordStatus, notebookPatch, notebookClearPatch, notebookView, accuracy, reviewBuckets, mistakeRows, pendingRows } from '../features/me-data.mjs';
 import { getSR } from '../data/adapter.mjs';
@@ -26,15 +27,16 @@ export async function viewMe(ctx, rest = []) {
 const rerender = ctx => viewMe(ctx, ctx.win.location.hash.replace(/^#me-?/, '').split('-').filter(Boolean));
 
 // ── 複習本的加入、移出：一次改一次寫；寫的時候按鈕鎖住，連按不會寫兩次 ──
-async function writeNotebook(ctx, patch, done) {
+// op＝{add:[單字ID]} 或 {remove:[單字ID…]}；寫完用資料層回傳的最新整份更新畫面
+async function writeNotebook(ctx, op, done) {
   const ui = meUI(ctx), epoch = ctx.state.epoch;
-  if (!patch || ui.busy) return;
+  if (!op || ui.busy) return;
   ui.busy = true;
   ctx.doc.querySelectorAll('[data-nb], #nb-clear').forEach(b => { b.disabled = true; });
   try {
-    await ctx.adapter.updateUser(ctx.state.account.id, patch);
+    const r = await ctx.adapter.commitNotebook(ctx.state.account.id, op);
     if (ctx.state.epoch !== epoch) return;
-    ctx.applyPatch(patch); done && toast(ctx.doc, done);
+    ctx.setUser(r.user); done && toast(ctx.doc, done);
   } catch { if (ctx.state.epoch === epoch) toast(ctx.doc, '複習本沒有存起來，請再按一次'); }
   finally { ui.busy = false; }
   if (ctx.state.epoch === epoch) rerender(ctx);
@@ -42,7 +44,8 @@ async function writeNotebook(ctx, patch, done) {
 function bindNotebook(ctx) {
   ctx.doc.querySelectorAll('[data-nb]').forEach(b => b.onclick = () => {
     const add = b.dataset.nb === 'add';
-    writeNotebook(ctx, notebookPatch(ctx.state.user, b.dataset.wid, add), add ? '已加入複習本' : '已移出複習本');
+    const wid = b.dataset.wid;
+    writeNotebook(ctx, notebookPatch(ctx.state.user, wid, add) ? (add ? { add: [wid] } : { remove: [wid] }) : null, add ? '已加入複習本' : '已移出複習本');
   });
 }
 const nbBtn = (user, w) => (user.notebook || []).includes(w.id)
@@ -98,7 +101,8 @@ const notebook = {
     if (clr) clr.onclick = () => {
       const m = modal(doc, `<h2>全部移出複習本？</h2><p>這個班看得到的 ${v.here.length} 個字會移出複習本（別班的字不動）。複習排程和成績不會改。</p>
         <div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="nb-clear-ok">全部移出</button></div>`);
-      m.el.querySelector('#nb-clear-ok').onclick = () => { m.close(); writeNotebook(ctx, notebookClearPatch(ctx.state.user, ctx.state.words), '已全部移出'); };
+      m.el.querySelector('#nb-clear-ok').onclick = () => { m.close(); const here = new Set(ctx.state.words.map(w => w.id)), ids = (ctx.state.user.notebook || []).filter(id => here.has(id));
+        writeNotebook(ctx, notebookClearPatch(ctx.state.user, ctx.state.words) ? { remove: ids } : null, '已全部移出'); };
     };
     const pr = doc.getElementById('nb-practice');
     if (pr) pr.onclick = () => ctx.courseRun.start({ key: 'p:mc', course: { id: v.here[0].cid }, ids: v.here.map(w => w.id), pool: ctx.state.words.map(w => w.id),

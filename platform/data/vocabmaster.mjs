@@ -1,6 +1,22 @@
 // 正式資料層（VocabMaster 的 Firebase）。下一批才接；這一批不初始化 Firebase、不讀寫正式資料。
 // 第 4 批加的方法（登入的人、老師端、排名）也先列在這裡：呼叫就丟錯，不會偷偷連網路。
+//
+// P0（2026-12-24）：學習紀錄的寫入一律走原子提交，接正式資料層時必須這樣做：
+//   commitStudyDone / commitDailyTask / commitNotebook(uid, …)
+//     → runTransaction(db, async tx => {
+//          const snap = await tx.get(doc(db, 'vm_users', uid));
+//          const r = mergeStudyDone / mergeDailyTask / mergeNotebook(snap.data(), …);   // features/user-commit.mjs，同一套純函式
+//          if (r.applied) tx.update(snap.ref, r.patch);
+//          return { ...r, user: { ...snap.data(), ...(r.patch || {}) } };
+//        })
+//   不可以用畫面記憶體裡的舊快照算好整份 score、sr、daily_progress、notebook 再 updateDoc（兩個分頁、兩個班會互相蓋掉）。
+//   「這一天這一班已經完成」的判斷（daily_progress[班級ID_日期].quizDone）也要在 transaction 裡做，重送、重試才不會重複加分。
+//   錯題紀錄（savePracticeLog）、拼讀技能（saveSkillProgress）畫面是「剛讀完就寫」，沒有長時間的舊快照，但正式版一樣要用 transaction 讀最新再合併。
+//   Firestore 規則另外要擋：score 只能增加這次第一次答對的分數、daily_progress 只能新增或完成自己班今天的 key（bhcs-system 規則 PR）。
+// watchUser：onSnapshot(doc(db,'vm_users',uid))，別的分頁、裝置寫了就更新畫面上的分數。
+// 老師朗讀（postReadAloudCue / readAloudCue / clearReadAloudCue）：正式版還沒有安全的跨裝置做法；考試一律不送朗讀字（views/course-run.mjs）。
 const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getCourses', 'getWords', 'getUser', 'updateUser',
+  'commitStudyDone', 'commitDailyTask', 'commitNotebook', 'watchUser', 'clearReadAloudCue', 'postReadAloudCue', 'readAloudCue',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
   'setCourseClasses', 'listRank'];

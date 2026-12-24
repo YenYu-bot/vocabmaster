@@ -49,4 +49,10 @@
 - 老師朗讀（`#teacher`）從老師端的學生進度頁打得開（另開分頁）。**自然拼讀的老師投影和老師過關紀錄留在原本的百宏自然拼讀課程頁（bhcs-phonics），不搬進、不連進、不嵌進學生平台**；只有老師端放了連結。
 - 合成資料多了：丁（A 班）、戊（B 班）兩個學生（有前幾天的每日任務、一場考試，讓每班有 3 人，易錯字才會排名）、老師和主管帳號、一門沒分派給任何班的課程。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform.e2e.cjs`（Playwright，CI 會跑）。
+## P0 修正（platform-5-p0，ChatGPT 獨立驗收找到的兩個阻擋上線問題）
+
+- **跨分頁、跨班學習紀錄覆寫**：以前今日任務完成、背完、複習本加入移出，都是用這個分頁開頁時讀的舊快照算好整份 score、sr、daily_progress、notebook 再整欄覆寫，雙班學生開兩個分頁時後存的蓋掉先存的（200 → A 班 +70、B 班 +50，結果 250 分、A 班完成紀錄消失）。現在資料層提供原子提交 `commitStudyDone`、`commitDailyTask`、`commitNotebook`（純函式在 `features/user-commit.mjs`）：提交那一刻讀最新的那一份再合併增量，以「學生＋班級＋台灣日期」判斷是否已完成，重送、重新整理、同班兩個分頁、存檔失敗重試都只加一次分；寫不進去會丟錯，不會假裝存好。合成資料層在同一個同步步驟裡讀寫；**正式資料層必須用 Firestore transaction**（`data/vocabmaster.mjs` 有寫法說明）。別的分頁存了紀錄，這個分頁用 `watchUser` 換成最新的（分數馬上對）。
+- **考試答案從老師朗讀外洩**：考試題目不走老師朗讀（`ui/audio-gate.mjs` 的 `examAudio`：老師朗讀永遠關、一定用裝置語音），不送朗讀字，開考時清掉之前練習留下的字；還沒交卷時工具裡的開關按不了。`#teacher` 要老師或主管帳號，而且朗讀字只給這班的老師、主管（資料層 `readAloudCue` 檢查），學生、沒登入、別班老師一律拒絕。考試中語音失敗：提示「考試中不能用老師朗讀」，作答繼續鎖住。練習的老師朗讀照舊（合成版的朗讀字放在這台瀏覽器的共用儲存，學生讀得到，所以只能放練習的字）。
+- 單一 HTML：`node tools/build-platform-single.cjs [輸出]`（先 `npm install --no-save esbuild`）把 `platform/` 打包成一個檔案，下載後直接開（file://）也能用。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。

@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --no-audit --no-fund playwright@1
+      # esbuild 只用來打包給驗收用的單一 HTML（tools/build-platform-single.cjs），兩個一起裝（分開裝第二次會清掉第一個）
+      - run: npm install --no-save --no-audit --no-fund playwright@1 esbuild@0
       - run: npx playwright install --with-deps chromium
       - run: node --check app.js
       - run: node --test test/*.test.cjs
@@ -30,11 +31,24 @@ jobs:
       - run: node test/platform.e2e.cjs
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
+      # P0 回歸：同一個瀏覽器兩個分頁（跨班覆寫、考試答案外洩），原始檔和打包好的單一 HTML（file://）各跑 390、1280
+      - run: node tools/build-platform-single.cjs dist/platform-single.html
+      - run: node test/platform-p0.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ui-screenshots
           path: ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-single-html
+          path: dist/platform-single.html
           if-no-files-found: ignore
           retention-days: 14
