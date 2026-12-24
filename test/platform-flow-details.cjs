@@ -1,5 +1,6 @@
 // platform-11 複驗細節的回歸流程（jsdom）：
 //   A：第 37 堂 banana——拆音節（口語音節）只考聽到幾拍，答完只顯示 ba・na・na；拼讀規則的 ba｜nan｜a 另外一站「拼字切塊」。
+//   B：第 40 堂跳到課程練習——只選第 40 堂（已選 1 課，不是 2 課）；練習答錯的字在錯題紀錄、待訂正記來源單元 L40（不是字的家那一堂）。
 //   NODE_PATH=/path/to/node_modules node test/platform-flow-details.cjs        （需要 jsdom）
 const { createHarness } = require('./platform-harness.cjs');
 const H = createHarness();
@@ -61,6 +62,36 @@ const unlocked = t => $$(t, '#q [data-answer]').length > 0 && $$(t, '#q [data-an
   }
   ok($(t, '#ph-result'), '拼字切塊做完：結果畫面');
   await click($(t, '#menu'), 40);
+
+  console.log('B：第 40 堂跳到課程練習：已選 1 課；錯題紀錄記來源單元');
+  await go(t, '#phonics-40', 60);
+  { const L = t.app.ctx.phonicsRun.lesson(40); ok(L.words.length === 19, `第 40 堂 ${L.words.length} 個字`); }
+  await click($(t, '#ph-to-course'), 80);
+  ok(/已選 1 課、19 個單字/.test(txt(t, '#sel-title')), `跳到課程練習：${txt(t, '#sel-title')}`);
+  ok($$(t, '#sel-panel [data-unchip]').map(c => c.dataset.unchip).join() === 'L40', '已選的課只有第 40 堂');
+  // 開一場選意思，第一題答錯，其他答對
+  await click($(t, '#sel-panel [data-game="p:mc"]'), 60);
+  ok(gameOn(t) && /第 40 堂/.test(txt(t, '#game')), '遊戲畫面標籤是第 40 堂');
+  {
+    const pool = t.app.ctx.state.words;
+    let first = true, wrongWord = null;
+    for (let k = 0; k < 25 && gameOn(t) && $(t, '#q .opt'); k++) { const c = await H.answer(t, !first, { pool }); if (first) wrongWord = c.w; first = false; }
+    await sleep(60);
+    const log = H.J(t.storage, M.store.practiceLogKey('demo-s1', 'demo-A'));
+    const m = log && log.mistakes.find(x => x.id === wrongWord.id);
+    ok(m && m.unitId === 'L40' && m.courseId === 'ph5', `錯題紀錄：${wrongWord.en} 記來源單元 L40（${JSON.stringify(m)}）`);
+    ok(log && log.pending[wrongWord.id] && log.pending[wrongWord.id].unitId === 'L40', '待訂正也記 L40');
+    console.log(`    （這個字的家是 ${M.seed.WORDS.find(w => w.id === wrongWord.id).unit}；錯題紀錄 ${JSON.stringify(m)}）`);
+  }
+  await click($(t, '#menu'), 60);
+
+  console.log('B：課程練習自己點第 40 堂（包住第 38 堂的字）：已選 1 課');
+  await go(t, '#course-ph5', 80);
+  await click($(t, '#clear'), 30);
+  await click($(t, '.unit[data-unit="L40"] .body'), 30);
+  ok(/已選 1 課、19 個單字/.test(txt(t, '#sel-title')), `只點第 40 堂：${txt(t, '#sel-title')}`);
+  await click($(t, '#all-on'), 30);
+  ok(/已選 8 課/.test(txt(t, '#sel-title')), `全選這冊：${txt(t, '#sel-title')}`);
 
   H.summary();
 })().catch(e => { console.error(e); process.exitCode = 1; });
