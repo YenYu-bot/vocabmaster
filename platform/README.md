@@ -97,11 +97,22 @@
   - 聽了再拼、聽了再選的題目（聽寫、拼讀列車、換音列車、字母音辨識、課程練習的打字拼字）：這個字有同音字，作答前就顯示中文語境（「中文意思 一（有同音字，照這個意思拼）」；打字拼字不管「中文意思何時出現」一定顯示），只收原本的拼法，照常計分。
   - 沒有語境可以分：陌生字救援答完才給中文，所以有同音字的陌生字先不出（沒有同音字的先出），不夠才出，出了就不計分、同音而且一樣長的拼法也算對；字沒有中文的聽寫也一樣。結果頁另外寫「有 n 題是有同音字…不計成績」。
   - 聽音選意思、聽音選圖、看英文選中文、看中文選字：選項裡不會有兩個同音字（`meaningChoices`）。同一個字的美式、英式拼法（ax／axe、gray／grey、cozy／cosy）兩種都算對，不算同音字。
-- **陌生字沒有中文**：百宏自然拼讀課程本身沒給中文的 150 個陌生字（171 題）用 `data/phonics/zh-supplement.mjs` 補上——**這些中文是 Claude 補的，等 YenYu 審**（檔頭寫明，`ZH_SUPPLEMENT_UNSURE` 列出不確定或要挑意思的 20 個字）；課程本身的資料不動，答完顯示的中文帶 `zhBy: 'supplement'`。這些字只在陌生字救援出現（不在字庫、單元、換音、拼法分類）。
+- **陌生字沒有中文**：百宏自然拼讀課程本身沒給中文的 150 個陌生字（171 題）用 `data/phonics/zh-supplement.mjs` 補上——Claude 初稿，**YenYu 12/24 審定**（platform-11 換成審定版，見下面）；課程本身的資料不動，答完顯示的中文帶 `zhBy: 'supplement'`。這些字只在陌生字救援出現（不在字庫、單元、換音、拼法分類）。
 - **拼字切塊和口語音節分開**：
-  - 口語音節（唸音節）＝照唸的拍子切（VocabMaster 的唸音切法 ap・ple、fa・mi・ly；第 23、32 堂兩種切法都算對）：資料 `skills.syll＝[{en, spokenSyllables}]`、出題 `spokenSyllableAnswers`、題目 `item.spokenSplits`、畫面 `spokenSyllableLine`／`spokenSyllableHtml`；字卡、答案那一行一律標「唸音節」，拆音節那一站寫「口語音節」。拼字積木的積木就是照唸音節切的，畫面寫明。
+  - 口語音節（唸音節）＝照唸的拍子切（VocabMaster 的唸音切法 ap・ple、fa・mi・ly）：資料 `skills.syll＝[{en, spokenSyllables}]`（platform-11 起拆音節只考幾拍，拼讀規則切法另外一站，見下面）、畫面 `spokenSyllableLine`／`spokenSyllableHtml`；字卡、答案那一行一律標「唸音節」，拆音節那一站寫「口語音節」。拼字積木的積木就是照唸音節切的，畫面寫明。
   - 拼字切塊＝一塊一塊的拼法和它的音（c｜a_e｜k、sh｜i｜p、r｜ai｜n，字尾 e 不發音不算一塊）：資料 `L.spellingChunks`（以前叫 `sounds`）、`spellingChunksOf`（以前 `soundsOf`）、`features/phonics-sounds.mjs spellingChunks`（以前 `segments`）；拼讀列車、陌生字救援寫「拼字切塊」、不提音節。拼讀列車播一塊亮那一塊的車廂（`chunkCars`：a_e 亮 a 和字尾 e、sh 亮兩節；以前只亮第 k 個字母）。
   - 測試 `test/platform-chunks-syllables.test.cjs` 檢查欄位名稱、站名說明，掃畫面字串：沒有一個字串同時把同一個東西叫成拼字切塊和音節；jsdom 流程 `test/platform-flow-p1fix.cjs` 檢查拼讀列車、拆音節、字卡的畫面用字。
+
+## 複驗細節（platform-11-details，YenYu 12/24 複驗）
+
+- **第 37 堂 banana 把 ba｜nan｜a 和 ba｜na｜na 都標成口語音節**：原因是匯入工具把原課程的「拼讀規則切法」（`SYL3`／`SPLIT`：ba|nan|a、fam|i|ly、cam|el，原課程用來判斷母音唸長還是短）當成口語音節，拆音節那一站又把 VocabMaster 的唸音切法當第二個答案。現在：
+  - 拆音節（`syll`，口語音節）只考聽到幾拍：作答前畫面上沒有這個字，聽完才能選「n 拍」，答完才顯示字和一種唸法（ba・na・na，3 拍）。口語音節照原課程的聽音拍節（bhcs-phonics `src/shared/beats.json`，照字典，和字卡的唸音節一樣）；題目 `{beats, spoken, options}`（`spokenBeatItem`），key 改 `b-`。
+  - 拼讀規則切法另外一站「拼字切塊」（`cut`，照拼讀規則切）：資料 `skills.cut＝[{en, ruleChunks}]`，點字母中間的縫切開，只收拼讀規則的切法，答完另外寫「唸的時候，口語音節是 ba・na・na」；key `k-`。有拆音節的 12 堂（23、29～37、39、40）都有這一站，站數 163 → 175。
+  - 以前兩種都叫口語音節、站裡真的出到的字：第 32 堂 camel、lemon、seven、salad，第 34 堂 landed，第 37 堂 banana，第 39 堂 camel（資料裡另外還有第 32 堂 planet、wagon、comet、medal，第 34 堂 dishes、glasses、wishes，第 37 堂 animal、family，第 39 堂 lemon，沒排進前 4 題）。字卡、答案那一行、拼字積木本來就只用一種唸音切法，沒有混。字卡（VocabMaster 唸音切法）和原課程拍節不一樣的只有 buses（VocabMaster 當一拍）、weekend（wee-kend）——是 VocabMaster 已知切錯、YenYu 決定不改的字；拆音節照原課程拍節（buses 2 拍）。
+- **第 40 堂跳到課程練習顯示「已選 2 課」**：單元引用單字（多對多）以後，「已選幾課」用「整課的字都選到了」來猜，第 38 堂的 13 個字都在第 40 堂裡，所以第 38 堂也被算成選了，範圍文字（考試紀錄的 range）也多一課。現在課程練習記住來源單元（`courseUI.src`：點整課、勾一組字、挑單字打勾都記那一課），`chosenUnits`／`rangeLabel`／`rangeChip` 帶 src 時只算點過的課；取消一課（`dropUnit`）時還在別的選了的課裡的字留著。自然拼讀跳轉只選那一堂；一場練習記 `units＝{單字: 來源單元}`（`sourceUnits`），錯題紀錄、待訂正多記 `unitId`（不是字的家那一課）。40 堂逐堂跳都只選 1 課（單元測試）。考試紀錄的欄位不變（規則只准那幾個欄位），只有 range 文字變對。
+- **陌生字中文換成 YenYu 審定版**：`data/phonics/zh-supplement.mjs` 照 YenYu 回傳 CSV 的最後一欄：150 個字裡 108 個照 Claude 初稿、42 個改寫或補充（原本列為不確定的 20 個字：18 個改寫，vice、grub 照初稿），全形標點、彎引號照寫。檔頭標「Claude 初稿，YenYu 12/24 審定」，`ZH_SUPPLEMENT_UNSURE` 拿掉，改列 `ZH_SUPPLEMENT_CHANGED`（改過的 42 個字）。仍然另外放一個檔，課程本身的資料不動。
+- **管理功能暫留舊版**（YenYu 12/24 決定）：刪帳號、清空學生紀錄、學期升班、批次轉班涉及歷史資料，先留在舊版 VocabMaster，等正式資料層穩定後再安全搬到新平台，最後統一到新平台（`docs/platform-feature-inventory.md`）。
+- 測試：`test/platform-spoken-beats.test.cjs`、`test/platform-source-unit.test.cjs`、`test/platform-zh-supplement.test.cjs`（單元），`test/platform-flow-details.cjs`（jsdom）。
 
 ## 正式資料層（platform-10-firestore，只在 Firestore Emulator 上測過，還沒接到正式專案）
 
@@ -115,4 +126,4 @@
 - 規則在 bhcs-system 分支 `vocab-class-isolation-rules`（另一個 PR）；這裡的 `test/fixtures/bhcs-firestore.rules` 是測試用的複本（正式規則以 bhcs-system 為準，`node tools/sync-rules-fixture.cjs <bhcs-system 資料夾>` 同步、加 `--check` 比對）。
 - 測試：`npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs"`（需要 firebase-tools、firebase@10.12.0、@firebase/rules-unit-testing@3；CI 的 firestore-emulator job）。測試帳號由測試在 Auth Emulator 建立，密碼每次隨機、只放在記憶體。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-flow-p1fix.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-flow-p1fix.cjs`、`node test/platform-flow-details.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。
