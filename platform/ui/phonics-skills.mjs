@@ -5,14 +5,18 @@
 import { esc } from '../core/dom.mjs';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
+import { CONTEXT_NOTE } from '../features/homophones.mjs';
 
 export const SOUND_FAIL = '字母音沒有播完，這題先不能作答，也不算錯。可以再聽一次，或請老師切到「老師朗讀」示範。';
+
+// 同音字的中文語境（P1 複驗）：作答前就顯示，只收原本的拼法（item.context，features/phonics-items.mjs）
+const contextHtml = env => (env.item && env.item.context && env.item.context.zh ? `<p class="ph-context" id="ph-context"><span class="ptag">中文意思</span> <b>${esc(env.item.context.zh)}</b> <span class="dim">（${esc(CONTEXT_NOTE)}）</span></p>` : '');
 
 export function frame(env, prompt, label, body) {
   const { box } = env;
   box.dataset.done = '';
   box.innerHTML = `<div id="ph" data-skill="${esc(env.skill)}">${env.note ? `<p class="notice warn unscored" id="ph-unscored">${esc(env.note)}</p>` : ''}
-    <p class="dim">${prompt}</p>${speakBtnHtml(label)}${body}<div class="feedback" aria-live="polite"></div></div>`;
+    <p class="dim">${prompt}</p>${contextHtml(env)}${speakBtnHtml(label)}${body}<div class="feedback" aria-live="polite"></div></div>`;
   env.actions.innerHTML = '';
   return box.querySelector('#ph');
 }
@@ -81,11 +85,12 @@ function spellBoard(env, ph, { len, cars, check, okHtml }) {
 const boardHtml = (len, cars, bank) => `<div class="train">${cars ? '<span class="eng" aria-hidden="true">🚂</span>' : ''}${Array.from({ length: len }, (_, j) => `<span class="${cars ? 'car empty' : 'slot'}" data-pos="${j}"></span>`).join('')}</div>
   ${tilesHtml(bank)}<div class="row" style="justify-content:center;margin-top:12px"><button class="btn ghost small" type="button" data-answer data-act="undo">⌫ 退一格</button><button class="btn small" type="button" data-answer data-act="check">確定</button></div>`;
 
-// ── 拼讀列車：一節一節播字母音（播的時候那節車廂會亮），再連起來唸整個字；把字母依序裝進車廂 ──
+// ── 拼讀列車：一塊一塊播拼字切塊的音（播的時候那一塊的車廂會亮，a_e 亮 a 和字尾 e），再連起來唸整個字；把字母依序裝進車廂 ──
 export function renderBlend(env) {
   const { item, word, bank } = env;
-  const ph = frame(env, '聽一節一節的音，連起來是什麼字？把字母依序裝進車廂。', '🔊 聽一節一節的音', boardHtml(item.len, true, bank));
-  const light = k => ph.querySelectorAll('[data-pos]').forEach((c, j) => c.classList.toggle('playing', j === k));
+  const ph = frame(env, '聽一塊一塊拼字切塊的音，連起來是什麼字？把字母依序裝進車廂。', '🔊 聽拼字切塊的音', boardHtml(item.len, true, bank));
+  const lit = k => (k < 0 ? [] : item.cars && item.cars[k] ? item.cars[k] : [k]);
+  const light = k => { const on = new Set(lit(k)); ph.querySelectorAll('[data-pos]').forEach((c, j) => c.classList.toggle('playing', on.has(j))); };
   spellBoard(env, ph, { len: item.len, cars: true, check: g => g === word.en.toLowerCase(), okHtml: () => wordLine(word) });
   env.afterAnswer = () => env.audio.speakWord(word.en).catch(() => {});
   gate(env, ph, { word: word.en, cue: env.cue, note: SOUND_FAIL,
@@ -118,7 +123,7 @@ export function renderSwap(env) {
 // ── 陌生字救援：沒教過的字。只播一個一個的字母音（不唸整個字），自己拼出來；答完才看到拼法、中文、圖並唸整個字 ──
 export function renderCheck(env) {
   const { item, bank } = env;
-  const ph = frame(env, '陌生字救援：這個字沒教過。聽一個一個的音，自己拼出來。', '🔊 聽一個一個的音', boardHtml(item.len, false, bank));
+  const ph = frame(env, '陌生字救援：這個字沒教過。聽一塊一塊拼字切塊的音，自己拼出來。', '🔊 聽拼字切塊的音', boardHtml(item.len, false, bank));
   spellBoard(env, ph, { len: item.len, cars: false, check: g => env.check(g), okHtml: () => wordLine(env.reveal()) });
   env.afterAnswer = () => env.audio.speakWord(env.reveal().en).catch(() => {});
   gate(env, ph, { word: '', cue: env.cue, note: SOUND_FAIL, speak: () => env.speakSounds(env.sounds()) });

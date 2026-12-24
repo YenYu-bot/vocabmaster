@@ -2,7 +2,7 @@
 // 規則（YenYu 2026-12-24）：字母音、子音組合只用授權真人錄音，有人逐一聽過標 verified 才計分；
 // 一題只要用到一個還沒確認的音，這一題就只能練習、不計成績，也不記進拼讀技能。整個字用瀏覽器語音，不影響計分。
 
-import { soundsOf } from '../data/phonics-lessons.mjs';
+import { spellingChunksOf } from '../data/phonics-lessons.mjs';
 
 export const VOWELS = 'aeiou';
 // 兩個字母一個音：sh、ch… 是子音組合（blend）；ck、ll 這類雙寫就是那個字母的音
@@ -15,11 +15,12 @@ export const letterSound = l => (VOWELS.includes(l) ? `letter-${l}-short` : `let
 const CLUSTER = Object.freeze({ tch: 'blend-ch', dge: 'letter-j' });
 export const graphemeSound = g => PAIRS[g] || CLUSTER[g] || (g.length > 1 ? `blend-${g}` : letterSound(g));
 
-// 把字切成一個一個的音：[{g:'c', id:'letter-c'}, {g:'a', id:'letter-a-short'}, {g:'t', id:'letter-t'}]。
-// 第 17～40 堂的字用課程的切音表（data/phonics-lessons.mjs soundsOf：長母音、母音組合、字尾 e、多音節都切好了，不發音的字母不算一格）；
-// 其他字用短母音規則（第 2 段的字）。都切不了回傳 null（那個字就不出要切音的題目，畫面寫原因）。
-export function segments(en) {
-  const table = soundsOf(en);
+// 拼字切塊（不是口語音節）：把字切成一塊一塊的拼法和它的音：[{g:'c', id:'letter-c'}, {g:'a', id:'letter-a-short'}, {g:'t', id:'letter-t'}]、
+//   sh｜i｜p、c｜a_e｜k（字尾 e 不發音，不算一塊）。拼讀列車、陌生字救援一塊一塊播音。
+// 第 17～40 堂的字用課程的拼字切塊表（data/phonics-lessons.mjs spellingChunksOf：長母音、母音組合、字尾 e、多音節都切好了）；
+// 其他字用短母音規則（第 2 段的字）。都切不了回傳 null（那個字就不出要一塊一塊播音的題目，畫面寫原因）。
+export function spellingChunks(en) {
+  const table = spellingChunksOf(en);
   if (table) return table;
   const w = String(en || '').toLowerCase();
   if (!/^[a-z]{2,8}$/.test(w)) return null;
@@ -32,7 +33,7 @@ export function segments(en) {
   }
   return out.some(s => /-short$/.test(s.id)) ? out : null;
 }
-export const firstSound = en => (segments(en) || [])[0] || null;
+export const firstSound = en => (spellingChunks(en) || [])[0] || null;
 
 // 一題能不能計分：用到的每個字母音都要能計分（真人授權錄音、verified）。老師朗讀模式下字母音由老師唸，也不計分。
 export function scorable(soundIds, { canScore, teacher = false }) {

@@ -69,7 +69,7 @@ export async function viewCourse(ctx, rest = []) {
     const dis = n ? '' : 'disabled';
     const selWords = [...sel].map(id => byId.get(id)).filter(Boolean);
     const goLabel = exam ? '開始考試' : `開始：${gameLabel(opt.game, selWords)}`;
-    const total = units.reduce((k, u) => k + unitIds(u).length, 0);
+    const total = new Set(units.flatMap(unitIds)).size;   // 一個字在好幾個單元只算一次
     const btn = (g, kind) => gameBtn(g, kind, selWords, dis);
     const gameLists = () => `<h3>練習</h3><div class="glist">${PRACTICE.map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
@@ -130,7 +130,7 @@ export async function viewCourse(ctx, rest = []) {
       if (!sel.size) return toast(doc, '先勾單元或單字組');
       if (key !== 'exam') opt.game = key;
       const ids = sessionIds(units, sel, { count: opt.count, shuffle: opt.shuffle, exam: key === 'exam' }, shuffle);
-      const all = selectedIds(units, sel), pool = all.length >= 4 ? all : units.flatMap(unitIds);
+      const all = selectedIds(units, sel), pool = all.length >= 4 ? all : [...new Set(units.flatMap(unitIds))];
       ctx.courseRun.start({ key, course: book, ids, pool, chip: rangeChip(book, units, sel), range: rangeLabel(book, units, sel), zh: opt.zh });
     };
     const bindGames = root => root.querySelectorAll('[data-game]').forEach(b => b.onclick = () => { b.closest('.modal-back')?.remove(); go(b.dataset.game); });

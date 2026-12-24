@@ -2,6 +2,7 @@
 // 這一堂教的字＝課程單元 unit.lesson 接過來的同一批單字（同一個 ID），所以先學、練習用的是課程練習同一套字卡、練習和遊戲。
 // 這個班看不到的課程不會接進來；沒有接到單元的堂次照樣列出路線，但說明單字還沒載入。
 import { esc } from '../core/dom.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
 import { SEGMENTS, segLessons, lessonOf, lessonSet, lessonSkills, lessonOff } from '../features/phonics-route.mjs';
 import { phonicsLesson, phonicsCourseId } from '../data/phonics-lessons.mjs';
 import { skillSummary, current } from '../features/phonics-skills.mjs';
@@ -88,7 +89,7 @@ function lessonPage(ctx, n, prog) {
     <div class="notice warn">整個字用瀏覽器語音唸；單獨的字母音只用授權真人錄音，還沒有人聽過確認的音只能練習，不計成績。</div>
     ${practice && practice.backHash === '#phonics-' + n ? `<div class="notice" id="ph-resume-practice"><b>上次的練習「${esc(practice.title)}」還沒做完</b> <button class="btn small" type="button" id="ph-resume-go">接著做</button></div>` : ''}
     <div class="grid g3">
-     <div class="stack"><h2>① 先學單字</h2><button class="station" type="button" data-learn><span class="n" aria-hidden="true">🃏</span><span><b>字卡 ${ids.length} 字</b><br><span class="dim">英文、音節、中文、例句，和課程練習的字卡一樣</span></span></button>
+     <div class="stack"><h2>① 先學單字</h2><button class="station" type="button" data-learn><span class="n" aria-hidden="true">🃏</span><span><b>字卡 ${ids.length} 字</b><br><span class="dim">英文、唸音節、中文、例句，和課程練習的字卡一樣</span></span></button>
       <p class="row" lang="en" id="ph-words">${L.words.map(w => `<span class="pill">${esc(w.en)}</span>`).join(' ')}</p></div>
      <div class="stack"><h2>② 練習</h2><p class="dim">課程練習的練習和遊戲，用這一堂的 ${ids.length} 個字。不加正式積分，也不改複習排程。</p>
       <div class="glist" id="ph-practice">${PRACTICE.map(g => btn(g, 'p')).join('')}${GAMES.map(g => btn(g, 'g')).join('')}</div>
@@ -101,7 +102,7 @@ function lessonPage(ctx, n, prog) {
   const back = () => ctx.go('#phonics-' + n, true);
   doc.querySelector('[data-learn]').onclick = () => ctx.courseRun.learn(ids, '看答案時才出現', back);
   doc.querySelectorAll('#ph-practice [data-game]').forEach(b => b.onclick = () => {
-    const pool = ids.length >= 4 ? ids : ctx.state.words.filter(w => w.cid === L.set.course.id).map(w => w.id);
+    const pool = ids.length >= 4 ? ids : courseWordIds(L.set.course, ctx.state.words);
     ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n });
   });
   doc.getElementById('ph-to-course').onclick = () => {

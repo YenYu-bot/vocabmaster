@@ -41,6 +41,16 @@ export function canEditCourse(a, course) {
   return courseClasses(course).some(c => mine.has(c));
 }
 
+// 讀課程的單字：學生只能讀分派給自己班的課程（被單元引用的字跟著那門課程走，不另外放寬）；老師只能讀指派給自己班的課程；主管全部。
+//   一個字看不看得到＝分派給這一班的課程裡有沒有一個單元（或課程本身）有它（features/course-words.mjs wordsInCourses）。
+export function requireReadCourses(actor, courses) {
+  if (!actor) deny('還沒登入', 'signed-out', 'unauthenticated');
+  if (isAdmin(actor)) return;
+  const mine = new Set(isStaff(actor) ? actor.assignedClasses || [] : actor.classes || []);
+  const bad = courses.find(c => !c || !courseClasses(c).some(id => mine.has(id)));
+  if (bad !== undefined) deny('這門課程沒有分派給你的班', 'not-assigned');
+}
+
 // 改一門課程分派到哪些班。回傳要存的 classIds，不行就丟 AccessError（reason 給畫面顯示）。
 //   老師：課程現在要有自己的班；只能勾、取消自己的班，別班的指派原樣保留；至少留一個班（照 saveCourseClasses）。
 //   主管：任何班都可以，也可以全部取消（變成未分派）。

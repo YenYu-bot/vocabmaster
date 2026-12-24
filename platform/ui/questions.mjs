@@ -8,7 +8,11 @@ import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
 import { promptCard, revealZh } from './prompt.mjs';
 
-export const syllableLine = en => teachingSpellingBlocks(en)?.join('・') || syllableText(en);
+// 口語音節（唸音節，照 VocabMaster 的唸音切法 ap・ple、fa・mi・ly）。不是拼字切塊（拼字切塊在 features/phonics-sounds.mjs spellingChunks）。
+export const spokenSyllableLine = en => teachingSpellingBlocks(en)?.join('・') || syllableText(en);
+export const SPOKEN_LABEL = '唸音節';
+// 畫面上一律標明是唸音節：「唸音節 ap・ple」
+export const spokenSyllableHtml = en => `<span class="syl-tag">${SPOKEN_LABEL}</span> <span lang="en">${esc(spokenSyllableLine(en))}</span>`;
 
 // 原型有圖的地方：這個字有自繪圖卡就是圖卡（中文照「中文意思何時出現」），沒有就是標明「中文意思」的中文卡（ui/prompt.mjs）。
 export const zhBox = (w, mode = '一直顯示', opts) => promptCard(w, mode, opts);
@@ -70,7 +74,7 @@ export function renderSpell(env) {
     const ok = keys.has(spellingKey(v));
     env.onRecord(ok, v);
     inp.disabled = true; markOk(env, inp, ok, ['ok', 'no']);
-    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${esc(syllableLine(word.en))}）${zhAns(env, word)}`);
+    finishCommon(env, ok, ok ? '答對了！' : `答案：<b lang="en">${esc(word.en)}</b>（${SPOKEN_LABEL} ${esc(spokenSyllableLine(word.en))}）${zhAns(env, word)}`);
   };
   actions.querySelector('#ty-ok').onclick = check;
   actions.querySelector('#ty-clr').onclick = () => { if (box.dataset.done !== '1') { inp.value = ''; inp.focus(); } };
@@ -78,14 +82,14 @@ export function renderSpell(env) {
   if (doc.activeElement !== inp) try { inp.focus(); } catch {}
 }
 
-// 拼字積木：先聽整個單字（播完才解鎖），把打散的音節積木排成完整單字。積木切法和字卡一樣（ap・ple）。
+// 拼字積木：先聽整個單字（播完才解鎖），把打散的積木排成完整單字。積木照唸音節切（ap・ple，和字卡的唸音節一樣）。
 export function renderBlocks(env) {
   const { box, actions, word, audio, token, postCue, root } = env;
   const parts = teachingSpellingBlocks(word.en), pool = parts && shuffleBlocks(parts);
   if (!pool) return renderSpell(env);
   box.dataset.done = '';
   const picked = []; let open = false;
-  box.innerHTML = `${picSpan(word.en, 'q-pic')}<div class="zh-line">${esc(word.zh)}</div><p class="dim">聽整個單字，把積木排成完整單字。</p>${speakBtnHtml()}
+  box.innerHTML = `${picSpan(word.en, 'q-pic')}<div class="zh-line">${esc(word.zh)}</div><p class="dim">聽整個單字，把積木（照唸音節切開）排成完整單字。</p>${speakBtnHtml()}
     <div class="sb-answer" id="sb-answer" aria-label="你排的順序"></div><div class="sb-pool" id="sb-pool" aria-label="拼字積木"></div><div class="feedback" aria-live="polite"></div>`;
   actions.innerHTML = '<button class="gpill" id="sb-reset" type="button" data-answer>重來</button><button class="gpill sun" id="sb-ok" type="button" data-answer>送出答案</button>';
   const locked = () => !open || box.dataset.done === '1';
@@ -111,7 +115,7 @@ export function renderBlocks(env) {
     env.onRecord(ok, given);
     render();
     markOk(env, box.querySelector('#sb-answer'), ok, ['correct', 'wrong']);
-    finishCommon(env, ok, ok ? `答對了！<b lang="en">${parts.map(esc).join('・')}</b>` : `正確順序：<b lang="en">${parts.map(esc).join('・')}</b>　${zhAns(env, word)}`);
+    finishCommon(env, ok, ok ? `答對了！${SPOKEN_LABEL} <b lang="en">${parts.map(esc).join('・')}</b>` : `正確順序（${SPOKEN_LABEL}）：<b lang="en">${parts.map(esc).join('・')}</b>　${zhAns(env, word)}`);
   };
 }
 

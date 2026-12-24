@@ -5,7 +5,8 @@
 //   這只是資料層自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
-import { requireSelf, canReadExam, canReadClass, isStaff, AccessError } from '../features/access.mjs';
+import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
+import { wordsInCourses } from '../features/course-words.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { createContent } from './synthetic-content.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
@@ -67,14 +68,19 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     signIn(id) { const st = content.staffList().find(s => s.id === id); const a = account(id) ? { ...clone(account(id)), role: 'student' } : st ? clone(st) : null; actor = a; return a ? clone(a) : null; },
     signOut() { actor = null; },
     whoami() { return actor ? clone(actor) : null; },
-    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return content.words().filter(w => k.has(w.cid)); } }),
+    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
     async getClassSettings(classId) { return clone(CLASS_SETTINGS[classId] || {}); },
     async getCourses() { return courses(); },
-    async getWords(courseIds) { const s = new Set(courseIds); return clone(content.words().filter(w => s.has(w.cid))); },
+    // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
+    async getWords(courseIds) {
+      const s = new Set(courseIds), list = courses().filter(c => s.has(c.id));
+      if (actor || strict) requireReadCourses(actor, [...s].map(id => list.find(c => c.id === id) || null));
+      return clone(wordsInCourses(list, content.words()));
+    },
     async getUser(uid) { self(uid); return clone(loadUser(uid)); },
     // 照 Firestore updateDoc：頂層欄位整個換掉。畫面不再用它寫學習紀錄（會用舊快照蓋掉別的分頁），改用下面的 commit*。
     async updateUser(uid, patch) {

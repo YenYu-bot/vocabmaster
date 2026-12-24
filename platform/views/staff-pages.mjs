@@ -4,12 +4,13 @@ import { tallyWrong, lastDays, examCsv, skillOverview, WRONG_SAMPLE_MIN, WRONG_T
 import { lessonOf } from '../features/phonics-route.mjs';
 import { examTime } from './me-records.mjs';
 import { staffUI, staffPage, classChips, bindChips } from './staff.mjs';
+import { memberIds } from '../features/course-words.mjs';
 
 const refused = e => `<div class="notice warn" id="staff-denied" role="alert">${esc(e && e.message || '讀不到這個班的資料')}</div>`;
 // 這個班的字（易錯字、考試錯字要對到英文）：只用這個班看得到的課程
 const classCatalog = ctx => {
-  const cid = ctx.state.classInfo.id, ids = new Set(ctx.state.allCourses.filter(c => (c.classIds || []).includes(cid)).map(c => c.id));
-  return new Map(ctx.state.words.filter(w => ids.has(w.cid)).map(w => [w.id, { en: w.en, zh: w.zh || '' }]));
+  const cid = ctx.state.classInfo.id, ids = memberIds(ctx.state.allCourses.filter(c => (c.classIds || []).includes(cid)), ctx.state.words);
+  return new Map(ctx.state.words.filter(w => ids.has(w.id)).map(w => [w.id, { en: w.en, zh: w.zh || '' }]));
 };
 
 // ── 全班易錯字：今天／近 7 天，只算完成的每日任務、第一次作答的錯字 ──

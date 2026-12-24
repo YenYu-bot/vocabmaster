@@ -9,7 +9,8 @@ import { esc, toast } from '../core/dom.mjs';
 import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
-import { renderQuestion, syllableLine } from '../ui/questions.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
+import { renderQuestion, spokenSyllableHtml } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
 import { stepsHtml } from './home.mjs';
@@ -42,7 +43,7 @@ export function todayMode(ctx) {
       // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
       const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
         st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
-        courseWords: courses.map(c => ({ id: c.id, wordIds: words.filter(w => w.cid === c.id).map(w => w.id) })), courseCount: courses.length };
+        courseWords: courses.map(c => ({ id: c.id, wordIds: courseWordIds(c, words) })), courseCount: courses.length };
       const r = await ctx.adapter.commitDailyTask(account.id, delta);
       // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
       const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
@@ -104,7 +105,7 @@ export function createTaskRunner(ctx, mode) {
     const tag = second ? '再看一次' : sr?.grad ? '抽查' : isNew ? '新字' : '複習';
     const open = isNew && !second;
     const { box, actions } = ctx.frame.show({ title: mode.name + '・背誦', i: st.si, n: st.queue.length, chip: [mode.chip || '今日', tag], info: `第 ${st.si + 1} 張・共 ${st.queue.length} 張`, back });
-    const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
+    const sub = [spokenSyllableHtml(w.en), ...[w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc)].join('　');
     box.innerHTML = `<div class="flash" id="flash"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
       <div id="back" ${open ? '' : 'hidden'}><div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}</div>
       ${open ? '' : '<button class="btn ghost small" type="button" id="reveal">先想一下意思，再點這裡看答案</button>'}

@@ -5,6 +5,7 @@
 import { esc, modal, toast } from '../core/dom.mjs';
 import { searchWords, wordStatus, notebookPatch, notebookClearPatch, notebookView, accuracy, reviewBuckets, mistakeRows, pendingRows } from '../features/me-data.mjs';
 import { getSR } from '../data/adapter.mjs';
+import { shownCourseId } from '../features/course-words.mjs';
 import { srLabel } from './today.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { RECORD_TABS } from './me-records.mjs';
@@ -52,7 +53,9 @@ const nbBtn = (user, w) => (user.notebook || []).includes(w.id)
   ? `<button class="btn ghost small" type="button" data-nb="del" data-wid="${esc(w.id)}" aria-label="把 ${esc(w.en)} 移出複習本">移出複習本</button>`
   : `<button class="btn ghost small" type="button" data-nb="add" data-wid="${esc(w.id)}" aria-label="把 ${esc(w.en)} 加入複習本">📌 加入複習本</button>`;
 const sayBtn = w => `<button class="btn ghost small" type="button" data-say="${esc(w.en)}" aria-label="聽 ${esc(w.en)}">🔊</button>`;
-const courseName = (ctx, cid) => ctx.state.courses.find(c => c.id === cid)?.name || '';
+// 一個字可以在好幾門課程（單元引用單字 ID）：顯示這個班看得到的那一門（家看得到就是家）
+const courseOf = (ctx, w) => shownCourseId(ctx.state.courses, ctx.state.words, w);
+const courseName = (ctx, w) => ctx.state.courses.find(c => c.id === courseOf(ctx, w))?.name || '';
 
 // ── 單字本：搜尋這個班看得到的字；沒輸入時列已學的字 ──
 function wordRow(ctx, w) {
@@ -88,7 +91,7 @@ const notebook = {
     const { user, words } = ctx.state, v = notebookView(user, words);
     return `<h2 id="nb-title">複習本 ${v.here.length} 個字</h2><p class="dim">今日任務測驗答錯的字會自動加入；也可以在單字本按 📌 加入。移出只是拿掉這個字，不改複習排程和成績。</p>
       ${v.elsewhere ? `<p class="notice" id="nb-elsewhere">另有 ${v.elsewhere} 個字在別班的課程，切到那個班才看得到。</p>` : ''}
-      ${v.here.length ? `<ul class="list" id="nb-list">${v.here.map(w => { const acc = accuracy(user, w.id), c = courseName(ctx, w.cid);
+      ${v.here.length ? `<ul class="list" id="nb-list">${v.here.map(w => { const acc = accuracy(user, w.id), c = courseName(ctx, w);
         return `<li data-word="${esc(w.en)}"><span class="w" lang="en">${esc(w.en)}</span>${w.phonetic ? `<span class="dim">[${esc(w.phonetic)}]</span>` : ''}<span>${esc(w.zh)}</span>
           <span class="dim">${c ? '📚 ' + esc(c) : ''}${acc !== null ? `・答題正確率 ${acc}%` : ''}</span><span class="spacer"></span>${sayBtn(w)}${nbBtn(user, w)}</li>`; }).join('')}</ul>
         <div class="row" style="margin-top:12px">${v.here.length >= 2 ? '<button class="btn small" type="button" id="nb-practice">練習這些字（不加分）</button>' : ''}<button class="btn ghost small" type="button" id="nb-clear">全部移出（${v.here.length} 個）</button></div>`
@@ -105,7 +108,7 @@ const notebook = {
         writeNotebook(ctx, notebookClearPatch(ctx.state.user, ctx.state.words) ? { remove: ids } : null, '已全部移出'); };
     };
     const pr = doc.getElementById('nb-practice');
-    if (pr) pr.onclick = () => ctx.courseRun.start({ key: 'p:mc', course: { id: v.here[0].cid }, ids: v.here.map(w => w.id), pool: ctx.state.words.map(w => w.id),
+    if (pr) pr.onclick = () => ctx.courseRun.start({ key: 'p:mc', course: { id: courseOf(ctx, v.here[0]) }, ids: v.here.map(w => w.id), pool: ctx.state.words.map(w => w.id),
       chip: ['複習本', `${v.here.length} 字`], range: '複習本', zh: '看答案時才出現', backHash: '#me-notebook' });
   },
 };
@@ -135,7 +138,7 @@ const wrong = {
   },
   bind(ctx) {
     const f = ctx.doc.getElementById('fix-all'), pend = meUI(ctx).pend || [];
-    if (f) f.onclick = () => ctx.courseRun.fixPending(pend.map(p => p.id), pend[0].w.cid, '#me-wrong');
+    if (f) f.onclick = () => ctx.courseRun.fixPending(pend.map(p => p.id), courseOf(ctx, pend[0].w), '#me-wrong');
   },
 };
 

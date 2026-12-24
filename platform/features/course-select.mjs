@@ -6,11 +6,22 @@ export const DEFAULT_UNIT = '_all';
 export const DEFAULT_RULE = '單字';
 
 // 一本課本的單元與規則組，照課程的 units 順序；單字照原本的順序。
+// 單元可以引用單字 ID（unit.groups＝[{rule, wordIds}]，多對多，見 features/course-words.mjs）：引用的字照它在這個單元的規則組放；
+// 家在這門課程、還沒被這門課程的單元引用的字，照舊用 word.unit、word.rule 放。同一個字在同一個單元只出現一次。
 export function courseUnits(course, words) {
-  const mine = words.filter(w => w.cid === course.id);
+  const have = new Set(words.map(w => w.id));
   const declared = Array.isArray(course.units) ? course.units : [];
   const out = declared.map(u => ({ id: u.id, name: u.name || u.id, lesson: u.lesson || null, groups: [] }));
   const byId = new Map(out.map(u => [u.id, u]));
+  const placed = new Set();
+  declared.forEach((d, k) => (Array.isArray(d.groups) ? d.groups : []).forEach(g => {
+    const ids = (g.wordIds || []).filter(id => have.has(id) && !out[k].groups.some(x => x.ids.includes(id)));
+    if (!ids.length) return;
+    let grp = out[k].groups.find(x => x.rule === (g.rule || DEFAULT_RULE));
+    if (!grp) { grp = { rule: g.rule || DEFAULT_RULE, ids: [] }; out[k].groups.push(grp); }
+    ids.forEach(id => { grp.ids.push(id); placed.add(id); });
+  }));
+  const mine = words.filter(w => w.cid === course.id && !placed.has(w.id));
   for (const w of mine) {
     const uid = w.unit && byId.has(w.unit) ? w.unit : DEFAULT_UNIT;
     if (!byId.has(uid)) { const u = { id: uid, name: declared.length ? '其他單字' : '全部單字', lesson: null, groups: [] }; out.push(u); byId.set(uid, u); }
@@ -38,8 +49,16 @@ export function cleanSelection(sel, units) {
   return new Set([...sel].filter(id => all.has(id)));
 }
 
-export function selectedIds(units, sel) { return units.flatMap(unitIds).filter(id => sel.has(id)); }
-export const chosenUnits = (units, sel) => units.filter(u => unitIds(u).some(id => sel.has(id)));
+// 選到的字（照單元順序）：同一個字在好幾個單元（單元引用單字 ID）也只算一次
+export function selectedIds(units, sel) { const seen = new Set(); return units.flatMap(unitIds).filter(id => sel.has(id) && !seen.has(id) && seen.add(id)); }
+// 選了哪幾課：先算整課都選的；剩下還沒被算到的字，照順序算進第一個有它的單元。
+//   一個字在好幾個單元時，選第 9 堂的字不會讓有同一個字的第 14 堂也算「選了」。
+export function chosenUnits(units, sel) {
+  const got = new Set(), pick = new Set();
+  units.forEach(u => { const ids = unitIds(u); if (ids.length && ids.every(id => sel.has(id))) { pick.add(u.id); ids.forEach(id => got.add(id)); } });
+  units.forEach(u => { if (pick.has(u.id)) return; const left = unitIds(u).filter(id => sel.has(id) && !got.has(id)); if (left.length) { pick.add(u.id); left.forEach(id => got.add(id)); } });
+  return units.filter(u => pick.has(u.id));
+}
 
 // 這次要練的字：可以打亂、限制題數；考試最多 50 題（考試紀錄的 total 是 1～50）。
 export const EXAM_MAX = 50;

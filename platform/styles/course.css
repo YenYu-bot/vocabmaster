@@ -87,3 +87,4 @@ body.has-startbar main{padding-bottom:210px}
 .gm-hp>div{height:10px;border-radius:999px;background:linear-gradient(90deg,#F43F5E,#FB923C);transition:width .4s ease}
 .gm-mute{border:0;border-radius:999px;min-width:44px;min-height:44px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;font-size:1.1rem}
 .prompt-card .ptag{font-size:.75rem;font-weight:700;color:var(--dim);letter-spacing:.05em}.zh-card{background:#fffdf3;border-style:dashed}
+.syl-tag{font-size:.72rem;font-weight:700;color:var(--dim);letter-spacing:.05em;margin-right:2px}
