@@ -15,6 +15,8 @@ import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '.
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
+import { fullPilotPracticeEvidence } from '../features/full-pilot-rewards.mjs';
+import { validPilotUnit } from '../features/full-pilot-ui.mjs';
 import { contractMethods } from './contract-methods.mjs';
 import { scopePool } from '../features/contract/tasks.mjs';
 import { courseUnits } from '../features/course-select.mjs';
@@ -83,6 +85,12 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       if (scope.type === 'words') { const allowed = new Set(units.flatMap(u=>u.groups.flatMap(g=>g.ids))); if (scope.wordIds.some(id=>!allowed.has(id))) return []; }
       return scopePool(scope, c, words, courseUnits);
     },
+    ...(fullPilot?{practiceValidator:attempt=>{
+      if(attempt.courseId!=='fp-pilot'&&!/^FP(?:[1-9]|1[0-2])$/.test(attempt.lessonId||''))return true;
+      const course=courses().find(c=>c.id==='fp-pilot'&&c.classIds.includes(attempt.classId));
+      const unit=course?.units?.find(u=>u.id===attempt.lessonId);
+      return !!course&&validPilotUnit(unit,content.words())&&fullPilotPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit});
+    }}:{}),
     legacyScore: async uid => loadUser(uid).score || 0 });
   return {
     kind: 'synthetic',
