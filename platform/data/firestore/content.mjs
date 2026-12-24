@@ -80,15 +80,31 @@ export function contentMethods(c) {
       const ver = Math.max(now(), Number(ws.exists() ? ws.data().ver || 0 : 0) + 1, Number((idx.w || {})[home] || 0) + 1);
       const fsx = c.fs;
       const wPatch = Object.fromEntries(ids.map(id => [id, remove ? fsx.deleteField() : { ...words[id], ...patches[id] }]));
+      // 來源版本代表整份來源。若舊投影早就過期，不能只更新本次修改的字便標為有效。
+      // 先在 transaction 的來源快照套入修改，再依目前單元引用重建這個來源的所有借字。
+      const nextHome = { ...words };
+      for (const id of ids) {
+        if (remove) delete nextHome[id];
+        else nextHome[id] = { ...words[id], ...patches[id] };
+      }
+      const sourceWords = Object.entries(nextHome).map(([id, w]) => ({ ...w, id, cid: home }));
       tx.set(io.ref('vm_bundles', 'w_' + home), { cid: home, ver, words: wPatch }, { merge: true });
-      const idxPatch = { w: { [home]: ver } }, rebuilt = [];
+      const idxPatch = { w: { [home]: ver } }, rebuilt = [], missing = [];
       for (const r of writable) {
         const snap = rdocs[r], d = snap.exists() ? snap.data() : null;
-        if (!d) continue;
-        const nw = { ...(d.words || {}) };
-        for (const id of ids) if (nw[id]) { if (remove) delete nw[id]; else nw[id] = { ...nw[id], ...patches[id], cid: home }; }
-        tx.set(io.ref('vm_bundles', 'r_' + r), { cid: r, ver, src: { ...(d.src || {}), [home]: ver }, words: nw });
-        (idxPatch.r ||= {})[r] = ver; rebuilt.push(r);
+        // 不完整的投影必須完整發布，不能只建立這個來源就假裝已包含其他來源。
+        if (!d) { missing.push(r); continue; }
+        const nw = Object.fromEntries(Object.entries(d.words || {}).filter(([, w]) => w.cid !== home));
+        for (const [id, w] of Object.entries(borrowedWords({ ...items[r], id: r }, sourceWords))) {
+          const { id: _id, ...rest } = w;
+          nw[id] = rest;
+        }
+        const src = { ...(d.src || {}) };
+        if (Object.values(nw).some(w => w.cid === home)) src[home] = ver;
+        else delete src[home];
+        const rver = Math.max(ver, Number(d.ver || 0) + 1, Number((idx.r || {})[r] || 0) + 1);
+        tx.set(io.ref('vm_bundles', 'r_' + r), { cid: r, ver: rver, src, words: nw });
+        (idxPatch.r ||= {})[r] = rver; rebuilt.push(r);
       }
       // 刪字：每一門課程（家和借的）的單元也拿掉（老師寫 courses 要附 touched，最多 10 個）
       if (remove) {
@@ -103,7 +119,7 @@ export function contentMethods(c) {
         }
       }
       tx.set(io.ref('vm_bundles', '_index'), idxPatch, { merge: true });
-      return { rebuilt, stale: remove ? [] : others };
+      return { rebuilt, stale: [...new Set([...others, ...missing])].sort() };
     }).catch(e => rethrow(e, remove ? 'delete home words' : 'update home words'));
     c.cache.idx = null; c.cache.courses = null;
     return out;

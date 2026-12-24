@@ -19,7 +19,7 @@ export function borrowedFresh(rdoc, idxW = {}) {
   if (!rdoc || !rdoc.src || typeof rdoc.src !== 'object') return false;
   const homes = new Set(Object.values(rdoc.words || {}).map(w => w.cid));
   for (const h of homes) if (!(h in rdoc.src)) return false;
-  return Object.entries(rdoc.src).every(([h, v]) => !(Number(idxW[h] || 0) > Number(v)));
+  return Object.entries(rdoc.src).every(([h, v]) => Number.isFinite(v) && v > 0 && Number(idxW[h]) === v);
 }
 
 // 全部教材打包成 vm_bundles 的文件（匯入、Emulator 種子資料用）：{文件ID: 內容}

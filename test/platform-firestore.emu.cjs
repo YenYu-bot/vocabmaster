@@ -778,6 +778,11 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal(cached ? cached.zh : null, '合成hat', '已知限制：60 秒內沒重新整理的畫面還是舊的（快取）');
       assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), null, '重新整理後：過期的借字整份不用，不拿舊的中文');
       assert.deepEqual(S2r.staleBorrowed(), ['cB2']);
+      // 甲老師無法改乙班投影；主管接著修改同一來源的另一個字，不得把舊 hat 標成有效。
+      const repaired = await ADM.updateHomeWords('cA', { w_cA_bat: { zh: '蝙蝠' } });
+      assert.deepEqual(repaired.rebuilt, ['cB2']);
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '帽子', '完整重建同來源的借字，不復活舊中文');
+      assert.deepEqual(S2r.staleBorrowed(), []);
       assert.deepEqual(await T2.publishBorrowedWords(['cB2']), { cB2: 3 }, '乙班老師重新發布');
       assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '帽子');
       // 主管改：引用的 r_ 同一個 transaction 重做
