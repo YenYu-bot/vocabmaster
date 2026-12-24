@@ -40,10 +40,10 @@ export function renderSort(env) {
   if (spell) gate(env, ph, { word: word.en });
 }
 
-// ── 拆音節：點字母中間的縫切開（再點一下取消），切成一拍一拍。照唸音切（VocabMaster、百宏課程的切法都算對）──
+// ── 拆音節（口語音節，不是拼字切塊）：點字母中間的縫切開（再點一下取消），照唸的拍子切成一拍一拍（VocabMaster、百宏課程的唸音切法都算對）──
 export function renderSyll(env) {
   const { item, word } = env, letters = [...word.en], cut = new Set();
-  const ph = frame(env, '看這個字，點字母中間的縫，切成一拍一拍（可以先聽整個字數拍子）。', '🔊 聽這個字',
+  const ph = frame(env, '看這個字，點字母中間的縫，照唸的拍子切成口語音節（一拍一拍，可以先聽整個字數拍子）。', '🔊 聽這個字',
     `<div class="syl-board" lang="en" id="syl-board">${letters.map((c, j) => `${j ? `<button class="syl-gap" type="button" data-answer data-gap="${j}" aria-label="在第 ${j} 個字母後面切開">｜</button>` : ''}<span class="syl-l">${esc(c)}</span>`).join('')}</div>
      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-answer data-act="check">確定</button></div>`);
   const paint = () => ph.querySelectorAll('.syl-gap').forEach(g => g.classList.toggle('on', cut.has(+g.dataset.gap)));
@@ -53,9 +53,9 @@ export function renderSyll(env) {
     if (env.box.dataset.done === '1') return;
     const fb = ph.querySelector('.feedback');
     if (!cut.size) { fb.className = 'feedback bad'; fb.textContent = '還沒有切，點字母中間的縫'; return; }
-    const given = parts().join('|').toLowerCase(), ok = item.answers.includes(given);
+    const given = parts().join('|').toLowerCase(), ok = item.spokenSplits.includes(given);
     if (!ok) { cut.clear(); env.token.later(env.doc.defaultView, paint, 600); }
-    settle(env, ph, ok, given, () => `${wordLine(word)}：<b lang="en">${item.answers.map(a => esc(a.split('|').join('・'))).join('　或　')}</b>`);
+    settle(env, ph, ok, given, () => `${wordLine(word)}：<b lang="en">${item.spokenSplits.map(a => esc(a.split('|').join('・'))).join('　或　')}</b>（口語音節）`);
   };
   // 聽整個字只是幫忙數拍子，不鎖作答
   ph.querySelector('[data-speak]').onclick = () => env.audio.speakWord(word.en).catch(() => {});

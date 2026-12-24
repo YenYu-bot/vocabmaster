@@ -6,12 +6,12 @@
 import { esc, shuffle } from '../core/dom.mjs';
 import { meaningChoices, spellingOptions, spellingKey } from '../core/words.mjs';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
-import { renderMC, renderSpell, renderBlocks, renderQuestion, finishCommon, zhBox, zhAns, markOk, syllableLine } from './questions.mjs';
+import { renderMC, renderSpell, renderBlocks, renderQuestion, finishCommon, zhBox, zhAns, markOk, spokenSyllableLine, SPOKEN_LABEL } from './questions.mjs';
 import { picSpan } from './picture.mjs';
 import { hasPic, listenPool, zhVisible } from './prompt.mjs';
 import { hasHomophone, homophonesOf, CONTEXT_NOTE } from '../features/homophones.mjs';
 
-const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${syllableLine(w.en).includes('・') ? `（${esc(syllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
+const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${spokenSyllableLine(w.en).includes('・') ? `（${SPOKEN_LABEL} ${esc(spokenSyllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
 
 function choose(env, opts, label) {
   const { box, word } = env;

@@ -10,7 +10,7 @@ import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
 import { courseWordIds } from '../features/course-words.mjs';
-import { renderQuestion, syllableLine } from '../ui/questions.mjs';
+import { renderQuestion, spokenSyllableHtml } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
 import { stepsHtml } from './home.mjs';
@@ -105,7 +105,7 @@ export function createTaskRunner(ctx, mode) {
     const tag = second ? '再看一次' : sr?.grad ? '抽查' : isNew ? '新字' : '複習';
     const open = isNew && !second;
     const { box, actions } = ctx.frame.show({ title: mode.name + '・背誦', i: st.si, n: st.queue.length, chip: [mode.chip || '今日', tag], info: `第 ${st.si + 1} 張・共 ${st.queue.length} 張`, back });
-    const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
+    const sub = [spokenSyllableHtml(w.en), ...[w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc)].join('　');
     box.innerHTML = `<div class="flash" id="flash"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
       <div id="back" ${open ? '' : 'hidden'}><div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}</div>
       ${open ? '' : '<button class="btn ghost small" type="button" id="reveal">先想一下意思，再點這裡看答案</button>'}

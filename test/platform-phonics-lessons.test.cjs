@@ -52,7 +52,7 @@ test('每一種站都有題目；只用整個字的站沒有字母音，用到�
   }
   assert.ok(buildItems('blend', L(17)).some(x => x.sounds.some(id => id === 'pattern-a_e' || id === 'pattern-i_e')), '第 17 堂拼讀列車用到 a_e、i_e（字尾 e 不發音）');
   assert.ok(buildItems('listen', L(26)).some(x => x.pos === 'e'), '第 26 堂有字尾組合（-nd…）');
-  const sy = buildItems('syll', L(29)); assert.ok(sy.every(x => x.answers.length >= 1 && x.answers.every(a => a.includes('|'))));
+  const sy = buildItems('syll', L(29)); assert.ok(sy.every(x => x.spokenSplits.length >= 1 && x.spokenSplits.every(a => a.includes('|'))));
 });
 
 test('聲音規則：字母音、子音組合、母音拼法只走授權錄音；清單是空的，替代音永遠不計分；資料檔沒有聲音', async () => {

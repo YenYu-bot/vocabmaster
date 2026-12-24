@@ -72,7 +72,7 @@
  *
  * @typedef {Object} PhonicsLessonExtra  自然拼讀每一堂另外的內容：{swap:[{en,zh}], rescue:[{en,zh}]}（換字梯、新字遷移，來自百宏自然拼讀課程）
  *   這一堂「教的字」不放這裡：字放在百宏自然拼讀那 5 本課程（Course.units[].lesson＝堂次）裡，字卡是 data/phonics-lessons.mjs 的必教字（同一批單字 ID）。
- *   正式版：5 本課程、1169 個字要先匯入 VocabMaster（vm_courses／vm_words，主管分派給班級）；字卡、每堂的站、切音表是靜態的課程資料，跟著程式走。
+ *   正式版：5 本課程、1169 個字要先匯入 VocabMaster（vm_courses／vm_words，主管分派給班級）；字卡、每堂的站、拼字切塊表（spellingChunks）、拆音節的口語音節（skills.syll）是靜態的課程資料，跟著程式走。
  *   SkillProgress.lessons[堂次] 的技能 id：name、listen、blend、swap、sort、syll、dict、check（features/phonics-route.mjs SKILLS）。
  *
  * @typedef {Object} DataAdapter

@@ -22,7 +22,8 @@ const ZH = { ...P12.ZH, ...P35.ZH };
 for (const ws of Object.values(P12.B1W)) for (const [en, , zh] of ws) ZH[en] = ZH[en] || zh;
 const PER = 4, CORE_N = 8, VOW = 'aeiou';
 
-// ── 切音：第 17～40 堂用課程的 SEG3（拼法、音標、種類、拼法代號），第 1～16 堂用短母音規則（和 platform/features/phonics-sounds.mjs 一樣）──
+// ── 拼字切塊（不是音節）：一個字切成一塊一塊的拼法和它的音（c｜a_e｜k、sh｜i｜p）。第 17～40 堂用課程的 SEG3（拼法、音標、種類、拼法代號），
+//    第 1～16 堂用短母音規則（和 platform/features/phonics-sounds.mjs spellingChunks 一樣）。口語音節（唸音節）另外在 spokenSyllablesOf。──
 const PAIRS = { sh: 'blend-sh', ch: 'blend-ch', th: 'blend-th', wh: 'blend-wh', ng: 'blend-ng', nk: 'blend-nk', qu: 'blend-qu', ck: 'letter-k', ll: 'letter-l', ss: 'letter-s', ff: 'letter-f', zz: 'letter-z' };
 const C_MAP = { ...PAIRS, tch: 'blend-ch', th2: 'blend-th-voiced', 'n.ng': 'blend-ng', gg: 'letter-g', cs: 'letter-s', gj: 'letter-j', dge: 'letter-j', x: 'blend-ks' };
 const clean = g => g.replace(/[^a-z0-9_]+/gi, '-').replace(/^-|-$/g, '');
@@ -32,15 +33,15 @@ function unitId([, , type, gid]) {
   if (type === 'v') return VOW.includes(gid) ? `letter-${gid}-short` : gid === 'ə' ? 'pattern-schwa' : `pattern-${clean(gid)}`;
   return gid === 'ə' ? 'pattern-schwa' : `pattern-${clean(gid)}`;
 }
-const segOf35 = en => { const s = P35.SEG3[en]; if (!s) return null; const u = s.map(x => [x[0], unitId(x)]).filter(x => x[1]); return u.length >= 2 ? u : null; };
-function segRule(en) {
+const chunksOf35 = en => { const s = P35.SEG3[en]; if (!s) return null; const u = s.map(x => [x[0], unitId(x)]).filter(x => x[1]); return u.length >= 2 ? u : null; };
+function chunksRule(en) {
   const w = String(en).toLowerCase();
   if (!/^[a-z]{2,8}$/.test(w) || /[aeiou]{2}|[^aeiou]e$|y/.test(w)) return null;
   const out = [];
   for (let i = 0; i < w.length;) { const two = w.slice(i, i + 2); if (PAIRS[two]) { out.push([two, PAIRS[two]]); i += 2; } else { out.push([w[i], VOW.includes(w[i]) ? `letter-${w[i]}-short` : `letter-${w[i]}`]); i++; } }
   return out.some(x => /-short$/.test(x[1])) ? out : null;
 }
-const segOf = (n, en) => (n >= 17 ? segOf35(en) : segRule(en));
+const chunksOf = (n, en) => (n >= 17 ? chunksOf35(en) : chunksRule(en));
 const encode = u => u.map(([g, id]) => `${g}:${id}`).join('|');
 
 // ── 必教字：照原課程 src/shared/quest.js coreOf（每組拼法輪流挑，有圖的先挑，最多 8 個，不到 6 個就沒有）──
@@ -111,7 +112,7 @@ function listenOf(L, deck) {
     return { items: rr(per.map(p => p.map(x => x.join('/'))), 12).map(s => s.split('/')), opts: letters, kind: 'letter' };
   }
   if (L.n <= 15) {
-    for (const en of deck) { const s = segRule(en); if (s && !VOW.includes(s[0][0]) && s[0][0].length === 1) items.push([en, s[0][0], 's']); }
+    for (const en of deck) { const s = chunksRule(en); if (s && !VOW.includes(s[0][0]) && s[0][0].length === 1) items.push([en, s[0][0], 's']); }
     return items.length >= 2 ? { items, opts: [...new Set(items.map(x => x[1]))], kind: 'first' } : null;
   }
   const on = ONSET[L.n] || [], co = CODA[L.n] || [];
@@ -141,9 +142,10 @@ function sortOf(L) {
   if (!s) return null;
   return { id: s.id, title: s.title, mode: SORT_SPELL.has(s.id) ? 'spell' : 'read', cats: s.cats.map(([lab, ws]) => [lab, ws.filter(w => ZH[w])]) };
 }
-function syllOf(deck) {
+// 口語音節（唸音節，不是拼字切塊）：照原課程的 SYL3、SPLIT（一拍一拍的唸法）。拆音節那一站用，VocabMaster 的唸音切法也算對（phonics-items.mjs）。
+function spokenSyllablesOf(deck) {
   const out = [];
-  for (const en of deck) { const y = P35.SYL3[en] || (P35.SPLIT[en] && { p: P35.SPLIT[en].split('|') }); if (y && y.p.length >= 2 && ZH[en]) out.push([en, y.p]); if (out.length >= 8) break; }
+  for (const en of deck) { const y = P35.SYL3[en] || (P35.SPLIT[en] && { p: P35.SPLIT[en].split('|') }); if (y && y.p.length >= 2 && ZH[en]) out.push({ en, spokenSyllables: y.p }); if (out.length >= 8) break; }
   return out.length >= 2 ? out : null;
 }
 function rescueOf(L) {
@@ -151,7 +153,7 @@ function rescueOf(L) {
   if (L.n === 24) tr = [17, 18, 19, 20, 21, 22, 23].map(n => byN[n].trans[PER]).filter(Boolean);
   if (L.n === 38) tr = L.review.map(n => byN[n].trans[PER + 1] || byN[n].trans[PER]).filter(Boolean);
   if (L.n === 40) tr = [33, 34, 35, 36, 37].flatMap(n => byN[n].trans.slice(PER)).filter(Boolean);
-  const ok = tr.filter(w => segOf(L.n >= 17 ? 17 : L.n, w));
+  const ok = tr.filter(w => chunksOf(L.n >= 17 ? 17 : L.n, w));
   const fresh = ok.filter(w => !taughtBy(w, L.n));   // 已經教過的字不算陌生字
   return fresh.length >= 2 ? fresh.slice(0, 8).map(w => [w, ZH[w] || '']) : null;
 }
@@ -165,7 +167,7 @@ const WHY = {
   blendLong: '這一堂是多音節長字，用「拆音節」和「長字聽寫」練，不一個音一個音拼',
   swap: '原課程這一堂沒有換字梯（換一個字母變新字的字串）',
   sort: '原課程這一堂沒有拼法分類',
-  syll: '這一堂的字都是一個音節',
+  syll: '這一堂的字都只唸一拍（一個口語音節）',
   dict1: '第 1 段還在認字母；默寫 a～z 寫在紙上，原課程頁老師改',
   check1: '第 1 段還沒開始拼字，陌生字救援從第 9 堂開始',
   check16: '這一堂的新字遷移是讀句子，留在原課程頁（老師帶讀）',
@@ -189,26 +191,27 @@ const MAP = { cards: '先學單字', flash: '先學單字／圖卡', letters: '�
 function build(L) {
   const words = ownWords(L);
   const deck = deckOf(L).filter((w, i, a) => a.indexOf(w) === i && ZH[w]);
-  const kind = L.n <= 8 ? 'letters' : L.n === 16 || L.n === 24 ? 'sight-review' : L.n <= 15 ? 'cvc' : L.n <= 23 ? 'vowel' : L.n <= 28 ? 'cluster' : L.n <= 31 ? 'chunk' : L.n === 32 ? 'review' : L.n <= 37 ? 'syllable' : 'review';
+  const kind = L.n <= 8 ? 'letters' : L.n === 16 || L.n === 24 ? 'sight-review' : L.n <= 15 ? 'cvc' : L.n <= 23 ? 'vowel' : L.n <= 28 ? 'cluster' : L.n <= 31 ? 'spelling-chunk' : L.n === 32 ? 'review' : L.n <= 37 ? 'syllable' : 'review';
   const sk = {}, off = {};
   if (L.n <= 8) sk.name = { letters: L.n === 8 ? 'abcdefghijklmnopqrstuvwxyz' : L.letters }; else off.name = WHY.name;
   const li = listenOf(L, deck); if (li) sk.listen = li; else off.listen = WHY.listen1;
   const longWords = L.n >= 33 && L.n !== 38;
-  const bl = L.n <= 8 || L.n === 16 || longWords ? [] : deck.filter(w => { const s = segOf(L.n, w); return s && w.length <= 7 && !(L.sight || []).includes(w); });
+  const bl = L.n <= 8 || L.n === 16 || longWords ? [] : deck.filter(w => { const s = chunksOf(L.n, w); return s && w.length <= 7 && !(L.sight || []).includes(w); });
   if (bl.length >= 2) sk.blend = bl; else off.blend = L.n <= 8 ? WHY.blend1 : L.n === 16 ? WHY.blendSight : longWords ? WHY.blendLong : WHY.blendSight;
   const ch = L.n >= 9 ? chainOf(L) : null; if (ch) sk.swap = ch.map(w => [w, ZH[w]]); else off.swap = L.n <= 8 ? WHY.swap1 : WHY.swap;
   const so = sortOf(L); if (so) sk.sort = so; else off.sort = WHY.sort;
-  const sy = L.n >= 23 ? syllOf([...deck, ...(L.fam || []).flatMap(f => f[1])].filter((w, i, a) => a.indexOf(w) === i)) : null; if (sy) sk.syll = sy; else off.syll = WHY.syll;
+  const sy = L.n >= 23 ? spokenSyllablesOf([...deck, ...(L.fam || []).flatMap(f => f[1])].filter((w, i, a) => a.indexOf(w) === i)) : null; if (sy) sk.syll = sy; else off.syll = WHY.syll;
   if (L.n >= 9) sk.dict = deck.slice(); else off.dict = WHY.dict1;
   const re = L.n >= 9 ? rescueOf(L) : null; if (re) sk.check = re; else off.check = L.n <= 8 ? WHY.check1 : WHY.check16;
-  const sounds = {};
-  if (L.n >= 17) for (const w of [...deck, ...(sk.blend || []), ...(sk.check || []).map(x => x[0]), ...(sk.swap || []).map(x => x[0])]) { const s = segOf35(w); if (s) sounds[w] = encode(s); }
+  // 拼字切塊表（第 17～40 堂）：英文 → 「拼法:聲音ID|…」
+  const spellingChunks = {};
+  if (L.n >= 17) for (const w of [...deck, ...(sk.blend || []), ...(sk.check || []).map(x => x[0]), ...(sk.swap || []).map(x => x[0])]) { const s = chunksOf35(w); if (s) spellingChunks[w] = encode(s); }
   const unitWords = unitWordsOf(L, deck, sk.check);
   for (const en of activityWords(sk)) { const k = en.toLowerCase(); if (!unitWords.some(x => x[0].toLowerCase() === k) && OWNER.has(k) && !(sk.check || []).some(x => x[0].toLowerCase() === k)) unitWords.push([RULE.get(k)[0], '本堂活動字']); }
   const notMigrated = (L.acts || []).filter(a => NOT_MIGRATED[a]).map(a => NOT_MIGRATED[a]);
   if (L.transS && L.transS.length && !notMigrated.some(x => x[0] === NOT_MIGRATED.transS[0])) notMigrated.push(NOT_MIGRATED.transS);
   const mapped = (L.acts || []).filter(a => MAP[a]).map(a => MAP[a]);
-  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, unitWords, deck, skills: sk, off, sounds, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
+  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, unitWords, deck, skills: sk, off, spellingChunks, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
 }
 
 const built = ALL.map(build);
@@ -220,7 +223,7 @@ for (let s = 0; s < 5; s++) {
   fs.writeFileSync(path.join(OUT, `seg${s + 1}.mjs`), `// 百宏自然拼讀第 ${s * 8 + 1}～${s * 8 + 8} 堂（由 tools/import-phonics.cjs 從 YenYu-bot/bhcs-phonics 產生，不要直接改）。\n// 字表、規則、教學目標是百宏自己的課程；沒有任何聲音檔。\nexport default [\n${body}\n];\n`);
 }
 // 盤點表
-const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭結尾', blend: '拼讀列車', swap: '換音列車', sort: '拼法分類', syll: '拆音節', dict: '聽寫', check: '陌生字救援' };
+const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭結尾', blend: '拼讀列車（拼字切塊）', swap: '換音列車', sort: '拼法分類', syll: '拆音節（口語音節）', dict: '聽寫', check: '陌生字救援（拼字切塊）' };
 const rows = built.map(x => {
   const on = Object.keys(x.skills).map(k => SK[k]).join('、');
   const offs = Object.entries(x.off).filter(([k]) => !(x.n >= 9 && k === 'name')).map(([k, v]) => `${SK[k]}：${v}`).join('；');

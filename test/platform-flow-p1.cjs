@@ -178,7 +178,7 @@ async function answerStation(t, n, sk) {
   if (sk === 'name') { await speak(); await click($(t, `#q .opt[data-k="${run.opts[key].indexOf('sound')}"]`)); }
   else if (sk === 'listen') { await speak(); const g = D.listen.items.find(x => M.ph.phonicsWordId(x[0]) === key)[1]; await click($$(t, '#q .opt').find(b => b.dataset.v === g)); }
   else if (sk === 'sort') { await speak(); const en = wordOf(t, key.slice(2)).en, c = D.sort.cats.findIndex(([, ws]) => ws.includes(en)); await click($(t, `#q .opt[data-k="${c}"]`)); }
-  else if (sk === 'syll') { const w = wordOf(t, key.slice(2)), parts = D.syll.find(x => x[0] === w.en)[1]; let at = 0; for (const p of parts.slice(0, -1)) { at += p.length; await click($(t, `#q [data-gap="${at}"]`), 2); } await click($(t, '#q [data-act=check]')); }
+  else if (sk === 'syll') { const w = wordOf(t, key.slice(2)), parts = D.syll.find(x => x.en === w.en).spokenSyllables; let at = 0; for (const p of parts.slice(0, -1)) { at += p.length; await click($(t, `#q [data-gap="${at}"]`), 2); } await click($(t, '#q [data-act=check]')); }
   else if (sk === 'dict') { await speak(); const w = wordOf(t, key.slice(2)); $(t, '#ph-dict').value = w.en; await click($(t, '#q [data-act=check]')); }
   else if (sk === 'swap') {
     await speak(); const ch = t.app.ctx.phonicsRun.lesson(n).extra.swap, j = +key.slice(1), from = ch[j - 1].en, to = ch[j].en, at = [...from].findIndex((c, x) => c !== to[x]);

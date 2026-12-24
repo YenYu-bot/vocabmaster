@@ -1,6 +1,6 @@
 // 自然拼讀 40 堂的路線（純資料和純函式）。堂次、名稱照百宏自然拼讀課程（YenYu-bot/bhcs-phonics shared/lessons.js）。
 // 每一堂教的字是百宏自然拼讀課程的字表（data/phonics-lessons.mjs），放在 VocabMaster 的 5 本課程裡（每堂一個單元 unit.lesson），
-// 所以同一個字在今日任務、課程練習、自然拼讀是同一筆資料（英文、中文、音節、圖卡都一樣）。
+// 所以同一個字在今日任務、課程練習、自然拼讀是同一筆資料（英文、中文、唸音節、圖卡都一樣）。
 import { phonicsLesson, deckIds } from '../data/phonics-lessons.mjs';
 import { courseUnits, unitIds } from './course-select.mjs';
 
@@ -21,12 +21,12 @@ export const segLessons = seg => LESSONS.filter(l => l.seg === seg);
 export const SKILLS = Object.freeze([
   Object.freeze({ id: 'name', name: '字母名還是字母音', desc: '聽兩個聲音，選出字母音', icon: '🔤' }),
   Object.freeze({ id: 'listen', name: '字母音辨識', desc: '聽字，選出開頭（或結尾）的音', icon: '👂' }),
-  Object.freeze({ id: 'blend', name: '拼讀列車', desc: '聽一節一節的音，把字母裝進車廂', icon: '🚂' }),
+  Object.freeze({ id: 'blend', name: '拼讀列車', desc: '聽一塊一塊拼字切塊的音（sh、a_e…），把字母裝進車廂', icon: '🚂' }),
   Object.freeze({ id: 'swap', name: '換音列車', desc: '換一個字母變成新字', icon: '🔁' }),
   Object.freeze({ id: 'sort', name: '拼法分類', desc: '這個字用哪一種拼法、唸哪一種音', icon: '🗂️' }),
-  Object.freeze({ id: 'syll', name: '拆音節', desc: '在字母中間切開，分成一拍一拍', icon: '✂️' }),
+  Object.freeze({ id: 'syll', name: '拆音節', desc: '照唸的拍子切成口語音節（一拍一拍）', icon: '✂️' }),
   Object.freeze({ id: 'dict', name: '聽寫', desc: '聽整個字，自己拼出來', icon: '✍️' }),
-  Object.freeze({ id: 'check', name: '陌生字救援', desc: '沒教過的字，聽一個一個的音自己拼', icon: '🛟' }),
+  Object.freeze({ id: 'check', name: '陌生字救援', desc: '沒教過的字，聽一塊一塊拼字切塊的音自己拼', icon: '🛟' }),
 ]);
 export const SKILL_IDS = Object.freeze(SKILLS.map(s => s.id));
 export const skillOf = id => SKILLS.find(s => s.id === id) || null;

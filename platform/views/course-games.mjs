@@ -3,7 +3,7 @@
 // 都不加分、不寫學習紀錄；單字雨答錯的字和其他練習一樣記進錯題紀錄（在結果頁）。
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { spellingKey } from '../core/words.mjs';
-import { zhBox, syllableLine } from '../ui/questions.mjs';
+import { zhBox, spokenSyllableHtml } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { hasPic, typeName, zhVisible } from '../ui/prompt.mjs';
 import * as S from '../features/course-session.mjs';
@@ -19,7 +19,7 @@ export function createCourseGames(R) {
     let open = false;
     const parts = ctx.frame.show({ title: typeName('card', hasPic(w)), i, n: st.qs.length, chip: st.chip, info: `第 ${i + 1} 字`, back: () => R.back(st) });
     const draw = () => {
-      parts.box.innerHTML = `<div class="flash" id="flash" data-card="${hasPic(w) ? 'pic' : 'zh'}"><div>${zhBox(w, st.zh, { answered: open })}${open ? `<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${esc(syllableLine(w.en))}</div>` : `<p class="dim">${hasPic(w) ? '看圖' : '看中文'}想一想，這是什麼單字？</p>`}</div></div>`;
+      parts.box.innerHTML = `<div class="flash" id="flash" data-card="${hasPic(w) ? 'pic' : 'zh'}"><div>${zhBox(w, st.zh, { answered: open })}${open ? `<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${spokenSyllableHtml(w.en)}</div>` : `<p class="dim">${hasPic(w) ? '看圖' : '看中文'}想一想，這是什麼單字？</p>`}</div></div>`;
       parts.actions.innerHTML = `<button class="gpill" type="button" data-say="${esc(w.en)}">🔊 聽發音</button><button class="gpill sun" id="g-next" type="button">${open ? (i === st.qs.length - 1 ? '看完了' : '下一張') : '看答案'}</button>`;
       parts.actions.querySelector('#g-next').onclick = () => {
         if (!open) { open = true; ctx.audio.speakWord(w.en).catch(() => {}); return draw(); }
@@ -110,7 +110,7 @@ export function createCourseGames(R) {
     };
   }
 
-  // 先學單字：選好單元以後，先一張一張看字卡（英文、音節、詞性、中文、例句），不計分、不存檔。
+  // 先學單字：選好單元以後，先一張一張看字卡（英文、唸音節、詞性、中文、例句），不計分、不存檔。
   function learn(ids, zhMode, back) {
     const ws = ids.map(R.word).filter(Boolean);
     let i = 0;
@@ -120,7 +120,7 @@ export function createCourseGames(R) {
       let open = zhVisible(w, zhMode);
       const parts = ctx.frame.show({ title: '先學單字', i, n: ws.length, chip: ['先學', '字卡'], info: `第 ${i + 1} 張・共 ${ws.length} 張`, back });
       const draw = () => {
-        const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
+        const sub = [spokenSyllableHtml(w.en), ...[w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc)].join('　');
         parts.box.innerHTML = `<div class="flash" id="learn-card"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
           ${!open && zhMode === '不顯示' ? '' : open ? `<div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}` : '<button class="btn ghost small" type="button" id="learn-zh">看中文意思</button>'}
           <p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">🔊 聽發音</button></p></div></div>`;

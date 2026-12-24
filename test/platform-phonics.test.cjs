@@ -53,13 +53,13 @@ test('同一個字庫：每一堂的字是百宏自然拼讀那一段課本的�
 });
 
 test('切音：短母音 CVC、雙寫和 sh 類用規則；第 17～40 堂用課程的切音表（長母音、字尾 e 不發音、多音節）', async () => {
-  const { segments, firstSound, graphemeSound, soundKind } = await sounds;
-  assert.deepEqual(segments('cat').map(s => s.id), ['letter-c', 'letter-a-short', 'letter-t']);
-  assert.deepEqual(segments('doll').map(s => s.g), ['d', 'o', 'll']);
-  assert.deepEqual(segments('ship').map(s => s.id), ['blend-sh', 'letter-i-short', 'letter-p']);
-  assert.deepEqual(segments('cake').map(s => [s.g, s.id]), [['c', 'letter-c'], ['a', 'pattern-a_e'], ['k', 'letter-k']], '字尾 e 不發音，不算一格');
-  assert.deepEqual(segments('night').map(s => s.id), ['letter-n', 'pattern-igh', 'letter-t']);
-  for (const w of ['a', 'ice cream', 'zzzzzz']) assert.equal(segments(w), null, w);
+  const { spellingChunks, firstSound, graphemeSound, soundKind } = await sounds;
+  assert.deepEqual(spellingChunks('cat').map(s => s.id), ['letter-c', 'letter-a-short', 'letter-t']);
+  assert.deepEqual(spellingChunks('doll').map(s => s.g), ['d', 'o', 'll']);
+  assert.deepEqual(spellingChunks('ship').map(s => s.id), ['blend-sh', 'letter-i-short', 'letter-p']);
+  assert.deepEqual(spellingChunks('cake').map(s => [s.g, s.id]), [['c', 'letter-c'], ['a', 'pattern-a_e'], ['k', 'letter-k']], '字尾 e 不發音，不算一格');
+  assert.deepEqual(spellingChunks('night').map(s => s.id), ['letter-n', 'pattern-igh', 'letter-t']);
+  for (const w of ['a', 'ice cream', 'zzzzzz']) assert.equal(spellingChunks(w), null, w);
   assert.equal(firstSound('map').g, 'm'); assert.equal(graphemeSound('sh'), 'blend-sh'); assert.equal(graphemeSound('bl'), 'blend-bl'); assert.equal(graphemeSound('tch'), 'blend-ch');
   assert.equal(soundKind('pattern-a_e'), 'pattern'); assert.equal(soundKind('blend-bl'), 'blend'); assert.equal(soundKind('letter-b'), 'letter');
 });

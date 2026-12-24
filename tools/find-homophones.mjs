@@ -40,7 +40,7 @@ for (const L of PHONICS_DATA) {
   L.deck.forEach(add); (L.unitWords || []).forEach(x => add(x[0])); L.words.forEach(x => add(x[0]));
   const sk = L.skills || {};
   (sk.swap || []).forEach(x => add(x[0])); (sk.check || []).forEach(x => add(x[0])); ((sk.sort || {}).cats || []).forEach(c => c[1].forEach(add));
-  ((sk.listen || {}).items || []).forEach(x => add(x[0])); (sk.blend || []).forEach(add); (sk.syll || []).forEach(x => add(x[0])); (sk.dict || []).forEach(add);
+  ((sk.listen || {}).items || []).forEach(x => add(x[0])); (sk.blend || []).forEach(add); (sk.syll || []).forEach(x => add(x.en)); (sk.dict || []).forEach(add);
 }
 const strip = p => p.replace(/[0-9]/g, '');
 const byPron = new Map(), prons = new Map();

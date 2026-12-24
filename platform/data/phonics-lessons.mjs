@@ -24,11 +24,12 @@ export const isPhonicsCourse = c => !!c && new RegExp(`^${PHONICS_COURSE_PREFIX}
 // 這一堂的字卡（必教字）的單字 ID
 export const deckIds = n => (phonicsLesson(n)?.deck || []).map(phonicsWordId);
 
-// 切音表：英文 → [{g, id}]（第 17～40 堂的字；第 1～16 堂的短母音字用規則切，見 features/phonics-sounds.mjs）
-const SOUNDS = new Map();
-for (const L of PHONICS_DATA) for (const [en, s] of Object.entries(L.sounds || {})) SOUNDS.set(en.toLowerCase(), s);
-export function soundsOf(en) {
-  const s = SOUNDS.get(String(en || '').toLowerCase());
+// 拼字切塊表（不是音節）：英文 → [{g＝這一塊的拼法, id＝它的聲音}]（第 17～40 堂的字，L.spellingChunks；第 1～16 堂的短母音字用規則切，見 features/phonics-sounds.mjs）。
+// 口語音節（唸音節）是另一回事：拆音節那一站的 skills.syll＝[{en, spokenSyllables}]，字卡上的唸音節用 modules/syllables.js（VocabMaster 的切法）。
+const CHUNKS = new Map();
+for (const L of PHONICS_DATA) for (const [en, s] of Object.entries(L.spellingChunks || {})) CHUNKS.set(en.toLowerCase(), s);
+export function spellingChunksOf(en) {
+  const s = CHUNKS.get(String(en || '').toLowerCase());
   return s ? s.split('|').map(x => { const k = x.lastIndexOf(':'); return { g: x.slice(0, k), id: x.slice(k + 1) }; }) : null;
 }
 

@@ -57,3 +57,14 @@ test('畫面用字：沒有一個字串同時把同一個東西叫成拼字切�
   }
   assert.deepEqual(bad, []);
 });
+
+test('拼讀列車：每一塊拼字切塊亮它自己的車廂（a_e 亮 a 和字尾 e；sh 亮兩節）', async () => {
+  const { chunkCars } = await I, { spellingChunks } = await SND, { buildItems } = await I, { phonicsLesson } = await D;
+  assert.deepEqual(chunkCars('cake', spellingChunks('cake')), [[0], [1, 3], [2]]);
+  assert.deepEqual(chunkCars('ship', spellingChunks('ship')), [[0, 1], [2], [3]]);
+  const L = n => ({ n, words: phonicsLesson(n).deck.map(en => ({ en })), extra: {}, data: phonicsLesson(n) });
+  for (const n of [9, 13, 17, 20, 22, 25, 27]) for (const it of buildItems('blend', L(n))) {
+    assert.ok(Array.isArray(it.cars) && it.cars.length === it.sounds.length, `第 ${n} 堂 ${it.key}：每一塊都對到車廂`);
+    assert.ok(it.cars.flat().every(j => j >= 0 && j < it.len));
+  }
+});

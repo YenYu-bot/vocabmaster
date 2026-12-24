@@ -4,7 +4,7 @@
 import { shuffle } from '../core/dom.mjs';
 import { phonicsLesson, phonicsWordId } from '../data/phonics-lessons.mjs';
 import { wordSyllables } from '../../modules/syllables.js';
-import { segments, graphemeSound, letterSound } from './phonics-sounds.mjs';
+import { spellingChunks, graphemeSound, letterSound } from './phonics-sounds.mjs';
 import { hasHomophone } from './homophones.mjs';
 
 export const PER_STATION = 4;
@@ -39,12 +39,12 @@ export function letterBank(lesson) {
 export function rescueSecret(lesson, key) {
   const m = /^r(\d+)$/.exec(String(key || ''));
   const x = m && (extra(lesson).rescue || [])[+m[1]];
-  const seg = x && segments(x.en);
-  return seg ? { en: x.en, zh: x.zh || '', sounds: seg.map(s => s.id) } : null;
+  const ch = x && spellingChunks(x.en);
+  return ch ? { en: x.en, zh: x.zh || '', sounds: ch.map(s => s.id) } : null;
 }
 
-// 拆音節可以接受的切法：百宏自然拼讀課程的唸音切法，和 VocabMaster 的切法（modules/syllables.js）不一樣時兩種都算對
-export function syllableAnswers(en, parts) {
+// 拆音節（口語音節，不是拼字切塊）可以接受的切法：百宏自然拼讀課程的唸音切法，和 VocabMaster 的唸音切法（modules/syllables.js）不一樣時兩種都算對
+export function spokenSyllableAnswers(en, parts) {
   const out = [parts.join('|').toLowerCase()];
   const vm = wordSyllables(en);
   if (vm.length >= 2 && vm.join('').toLowerCase() === en.toLowerCase()) out.push(vm.join('|').toLowerCase());
@@ -65,8 +65,9 @@ const BUILD = {
       return withContext(L, en, { key: phonicsWordId(en), wid: phonicsWordId(en), pos, answer: g, options, sounds: options.map(o => (li.kind === 'letter' && VOW.includes(o) ? letterSound(o) : graphemeSound(o))) });
     });
   },
-  blend: (L, sk) => (sk.blend || []).filter(en => segments(en) && en.length <= 7).slice(0, PER_STATION)
-    .map(en => withContext(L, en, { key: phonicsWordId(en), wid: phonicsWordId(en), len: en.length, sounds: segments(en).map(s => s.id) })),
+  // 拼讀列車：一塊一塊（拼字切塊）播音；cars＝每一塊亮哪幾節車廂（字母位置），字尾 e 這種不發音的字母跟著它那一塊亮
+  blend: (L, sk) => (sk.blend || []).filter(en => spellingChunks(en) && en.length <= 7).slice(0, PER_STATION)
+    .map(en => { const ch = spellingChunks(en); return withContext(L, en, { key: phonicsWordId(en), wid: phonicsWordId(en), len: en.length, sounds: ch.map(s => s.id), cars: chunkCars(en, ch) }); }),
   swap: L => {
     const chain = (extra(L).swap || []).map(x => x.en.toLowerCase()), out = [];
     for (let i = 1; i < chain.length && out.length < PER_STATION; i++) {
@@ -86,15 +87,37 @@ const BUILD = {
     }
     return out;
   },
-  syll: (L, sk) => (sk.syll || []).slice(0, PER_STATION).map(([en, parts]) => ({ key: 'y-' + phonicsWordId(en), wid: phonicsWordId(en), len: en.length, answers: syllableAnswers(en, parts), sounds: [] })),
+  syll: (L, sk) => (sk.syll || []).slice(0, PER_STATION).map(({ en, spokenSyllables }) => ({ key: 'y-' + phonicsWordId(en), wid: phonicsWordId(en), len: en.length, spokenSplits: spokenSyllableAnswers(en, spokenSyllables), sounds: [] })),
   dict: (L, sk) => (sk.dict || []).slice(0, PER_STATION).map(en => withContext(L, en, { key: 'd-' + phonicsWordId(en), wid: phonicsWordId(en), sounds: [] })),
   // 陌生字救援答完才給中文，有同音字的陌生字沒有語境可以分：沒有同音字的先出，不夠才出有同音字的（不計分，同音的拼法也算對）
   check: L => {
-    const all = (extra(L).rescue || []).map((x, i) => ({ i, seg: segments(x.en), len: x.en.length, homo: hasHomophone(x.en) })).filter(x => x.seg);
+    const all = (extra(L).rescue || []).map((x, i) => ({ i, ch: spellingChunks(x.en), len: x.en.length, homo: hasHomophone(x.en) })).filter(x => x.ch);
     const pick = new Set([...all.filter(x => !x.homo), ...all.filter(x => x.homo)].slice(0, PER_STATION).map(x => x.i));
     return all.filter(x => pick.has(x.i)).map(x => (x.homo ? { key: 'r' + x.i, len: x.len, unscored: 'homophone' } : { key: 'r' + x.i, len: x.len }));
   },
 };
+
+// 拼字切塊對到字母位置：[[0], [1, 3], [2]]（cake：c｜a_e｜k——a_e 這一塊寫成 a，亮 a 和後面不發音的字尾 e）。
+//   不發音、沒有自己一塊的字母跟著前一塊亮。對不上就回傳 null（畫面照順序一格一格亮）。
+export function chunkCars(en, chunks) {
+  if (!Array.isArray(chunks)) return null;
+  const w = String(en).toLowerCase(), used = new Set(), out = [];
+  let i = 0;
+  for (const { g, id } of chunks) {
+    while (used.has(i)) i++;
+    const s = String(g).toLowerCase();
+    let at = i;
+    while (at < w.length && w.slice(at, at + s.length) !== s && at - i < 2) at++;
+    if (w.slice(at, at + s.length) !== s) return null;
+    if (at > i && out.length) for (let k = i; k < at; k++) out[out.length - 1].push(k);   // 不發音的字母跟著前一塊
+    const pos = Array.from({ length: s.length }, (_, k) => at + k);
+    const split = /^pattern-[a-z]+_([a-z]+)(?:-|$)/.exec(id || '');
+    if (split) { const j = w.indexOf(split[1], at + s.length); if (j < 0) return null; for (let k = 0; k < split[1].length; k++) { pos.push(j + k); used.add(j + k); } }
+    out.push(pos); i = at + s.length;
+  }
+  for (let k = i; k < w.length; k++) if (!used.has(k) && out.length) out[out.length - 1].push(k);
+  return out;
+}
 
 export function buildItems(skill, lesson, rand = Math.random) {
   const f = BUILD[skill];

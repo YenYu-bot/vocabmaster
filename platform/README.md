@@ -63,7 +63,7 @@
   - 字庫：1169 個字，同一個英文只放在一堂（先放拼讀規則組的字，再放第 1～8 堂的字母圖卡字，最後是對比組、高頻字），ID＝`w-ph-英文`。合成資料把它們放成 5 本課本「百宏自然拼讀 第 N 段」（`ph1`～`ph5`，每堂一個單元 `unit.lesson`，單元裡照原課程的拼法組分組）：第 1～4 段分派給 A、B 班，第 5 段只分派給 A 班。課程練習、今日任務（分派了就會排進新字，排在學校課本後面）、自然拼讀都用同一筆。合成課本（cS、cA1…）不再接自然拼讀的堂次。
   - 每堂的字卡＝原課程 `quest.js` coreOf 挑的必教字（6～8 個），複習堂（24、38、39、40）從複習的那幾堂輪流挑；單元裡其他的字是額外練習，在課程練習選。
   - 挑戰的站照每一堂的目的開（`features/phonics-route.mjs` SKILLS、`features/phonics-items.mjs`）：字母名還是字母音（第 1～8 堂）、字母音辨識（第 1～15 堂選開頭字母；第 25～28 堂選開頭或結尾的子音組合）、拼讀列車（短母音、長母音、子音組合的短字）、換音列車（原課程有換字梯的堂）、拼法分類（原課程有分類的堂：聽字選拼法，或看字選唸法）、拆音節（第 23、29～37、39、40 堂；VocabMaster 和百宏課程的切法都算對）、聽寫（第 9～40 堂）、陌生字救援（新字遷移）。沒有的站在這一堂的頁面寫原因（例：第 1 段先認字母和字母音，拼讀列車從第 9 堂開始）。寫字板、讀句子、過關測驗、聲音卡等沒搬，原因寫在盤點表。
-  - 切音：第 17～40 堂的字用原課程的切音表（長母音、母音組合、字尾 e 不發音、多音節都切好了）；聲音 ID 分三種——`letter-`、`blend-`（sh、bl、nd…）、`pattern-`（a_e、ee、ar、-ed…），三種都只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績。換音列車、拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。字母名用瀏覽器語音唸大寫字母（照原課程）。
+  - 拼字切塊（platform-9 改名，以前叫「切音」）：第 17～40 堂的字用原課程的拼字切塊表（長母音、母音組合、字尾 e 不發音、多音節都切好了）；聲音 ID 分三種——`letter-`、`blend-`（sh、bl、nd…）、`pattern-`（a_e、ee、ar、-ed…），三種都只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績。換音列車、拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。字母名用瀏覽器語音唸大寫字母（照原課程）。
   - 我的學習的拼讀技能只列做過的堂；每堂的「n / N 項」只算那一堂有的站。老師投影、老師過關紀錄仍在原課程頁。
 
 ## 分頁與帳號（platform-7-tab，ChatGPT 複驗 P0 後找到的 P1 問題）
@@ -98,5 +98,9 @@
   - 沒有語境可以分：陌生字救援答完才給中文，所以有同音字的陌生字先不出（沒有同音字的先出），不夠才出，出了就不計分、同音而且一樣長的拼法也算對；字沒有中文的聽寫也一樣。結果頁另外寫「有 n 題是有同音字…不計成績」。
   - 聽音選意思、聽音選圖、看英文選中文、看中文選字：選項裡不會有兩個同音字（`meaningChoices`）。同一個字的美式、英式拼法（ax／axe、gray／grey、cozy／cosy）兩種都算對，不算同音字。
 - **陌生字沒有中文**：百宏自然拼讀課程本身沒給中文的 150 個陌生字（171 題）用 `data/phonics/zh-supplement.mjs` 補上——**這些中文是 Claude 補的，等 YenYu 審**（檔頭寫明，`ZH_SUPPLEMENT_UNSURE` 列出不確定或要挑意思的 20 個字）；課程本身的資料不動，答完顯示的中文帶 `zhBy: 'supplement'`。這些字只在陌生字救援出現（不在字庫、單元、換音、拼法分類）。
+- **拼字切塊和口語音節分開**：
+  - 口語音節（唸音節）＝照唸的拍子切（VocabMaster 的唸音切法 ap・ple、fa・mi・ly；第 23、32 堂兩種切法都算對）：資料 `skills.syll＝[{en, spokenSyllables}]`、出題 `spokenSyllableAnswers`、題目 `item.spokenSplits`、畫面 `spokenSyllableLine`／`spokenSyllableHtml`；字卡、答案那一行一律標「唸音節」，拆音節那一站寫「口語音節」。拼字積木的積木就是照唸音節切的，畫面寫明。
+  - 拼字切塊＝一塊一塊的拼法和它的音（c｜a_e｜k、sh｜i｜p、r｜ai｜n，字尾 e 不發音不算一塊）：資料 `L.spellingChunks`（以前叫 `sounds`）、`spellingChunksOf`（以前 `soundsOf`）、`features/phonics-sounds.mjs spellingChunks`（以前 `segments`）；拼讀列車、陌生字救援寫「拼字切塊」、不提音節。拼讀列車播一塊亮那一塊的車廂（`chunkCars`：a_e 亮 a 和字尾 e、sh 亮兩節；以前只亮第 k 個字母）。
+  - 測試 `test/platform-chunks-syllables.test.cjs` 檢查欄位名稱、站名說明，掃畫面字串：沒有一個字串同時把同一個東西叫成拼字切塊和音節；jsdom 流程 `test/platform-flow-p1fix.cjs` 檢查拼讀列車、拆音節、字卡的畫面用字。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-flow-p1fix.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。
