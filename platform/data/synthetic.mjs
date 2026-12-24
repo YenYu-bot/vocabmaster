@@ -7,6 +7,7 @@ import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STA
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError } from '../features/access.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
+import { createContent } from './synthetic-content.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
@@ -17,13 +18,15 @@ const clone = v => JSON.parse(JSON.stringify(v));
 
 export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null }) {
   if (!storage) throw new Error('synthetic adapter needs storage');
-  const account = uid => ACCOUNTS.find(a => a.id === uid) || null;
   let actor = null;
   const getActor = () => actor;
+  // P2：帳號、課程、單字、文法題庫可以被老師、主管改（synthetic-content.mjs），改過的蓋在種子資料上
+  const content = createContent({ storage, now, getActor });
+  const account = uid => content.account(uid);
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return COURSES.map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses(COURSES.map(clone)).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
@@ -56,21 +59,22 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     return r;
   };
   const notInClass = what => new AccessError(what + ' refused: student is not in this class', { reason: 'other-class' });
-  const exams = () => allExamRecords(storage, seedExams, now());
+  const exams = () => allExamRecords(storage, seedExams, now(), content.accounts());
   const visibleExam = r => !(actor || strict) || canReadExam(actor, r);
   return {
     kind: 'synthetic',
     // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
-    signIn(id) { const a = account(id) ? { ...clone(account(id)), role: 'student' } : STAFF.find(s => s.id === id) ? clone(STAFF.find(s => s.id === id)) : null; actor = a; return a ? clone(a) : null; },
+    signIn(id) { const st = content.staffList().find(s => s.id === id); const a = account(id) ? { ...clone(account(id)), role: 'student' } : st ? clone(st) : null; actor = a; return a ? clone(a) : null; },
     signOut() { actor = null; },
     whoami() { return actor ? clone(actor) : null; },
-    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams }),
-    async listAccounts() { return clone(ACCOUNTS); },
+    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content }),
+    ...content.methods(courses),
+    async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
     async getClassSettings(classId) { return clone(CLASS_SETTINGS[classId] || {}); },
     async getCourses() { return courses(); },
-    async getWords(courseIds) { const s = new Set(courseIds); return clone(WORDS.filter(w => s.has(w.cid))); },
+    async getWords(courseIds) { const s = new Set(courseIds); return clone(content.words().filter(w => s.has(w.cid))); },
     async getUser(uid) { self(uid); return clone(loadUser(uid)); },
     // 照 Firestore updateDoc：頂層欄位整個換掉。畫面不再用它寫學習紀錄（會用舊快照蓋掉別的分頁），改用下面的 commit*。
     async updateUser(uid, patch) {
@@ -124,6 +128,8 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const problem = grammarOpProblem(op);
       if (problem) throw new Error('grammar refused: ' + problem);
       if (!inClass(uid, op.classId)) throw notInClass('grammar');
+      const n = content.grammarQuestions().filter(q => q.setId === op.setId).length;
+      if (!n || op.total > n) throw new Error('grammar refused: no such set or too many questions');
       return commitUser(uid, u => mergeGrammarSet(u, op, now()));
     },
     // ── 考試紀錄：只能新增，不能改；同一個 ID 第二次寫入就拒絕（照草稿規則 PR）──

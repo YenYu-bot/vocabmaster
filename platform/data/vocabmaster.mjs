@@ -26,7 +26,7 @@ const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
   'setCourseClasses', 'listRank',
-  'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet'];
+  'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet'];
 export function createVocabmasterAdapter() {
   const no = () => { throw new Error('VocabMaster 資料層還沒接上（not connected yet）'); };
   return { kind: 'vocabmaster', ...Object.fromEntries(METHODS.map(m => [m, no])) };

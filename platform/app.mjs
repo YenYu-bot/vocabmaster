@@ -14,6 +14,8 @@ import { viewHome } from './views/home.mjs';
 import { viewToday } from './views/today.mjs';
 import { createTodayRunner } from './views/today-run.mjs';
 import { createOverdueRunner } from './views/overdue.mjs';
+import { createFreeQuiz } from './views/free-quiz.mjs';
+import { createGrammarRun } from './views/grammar.mjs';
 import { viewMe } from './views/me.mjs';
 import { viewStaff } from './views/staff.mjs';
 import { viewCourse } from './views/course.mjs';
@@ -55,6 +57,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);
   ctx.overdueRun = createOverdueRunner(ctx);
+  ctx.freeQuiz = createFreeQuiz(ctx);
+  ctx.grammarRun = createGrammarRun(ctx);
   ctx.courseRun = createCourseRunner(ctx);
   ctx.phonicsRun = createPhonicsRunner(ctx);
 
@@ -156,8 +160,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   let unwatch = () => {};
   function resetMemory() {
     unwatch(); unwatch = () => {};
-    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.overdueRun.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
-    ctx.courseUI = null; ctx.phonicsUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
+    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.overdueRun.reset(); ctx.freeQuiz.reset(); ctx.grammarRun.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
+    ctx.courseUI = null; ctx.phonicsUI = null; ctx.quizUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
     ctx.staffUI = null;
     adapter.signOut && adapter.signOut();
