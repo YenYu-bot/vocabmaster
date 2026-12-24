@@ -14,7 +14,9 @@ import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/p
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
 import { contractMethods } from './contract-methods.mjs';
-import { syntheticStore } from './synthetic-collections.mjs';
+import { scopePool } from '../features/contract/tasks.mjs';
+import { courseUnits } from '../features/course-select.mjs';
+import { syntheticStore, collectionKey } from './synthetic-collections.mjs';
 import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem, mergeGrammarSet, grammarOpProblem } from '../features/points.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -65,15 +67,19 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   const exams = () => allExamRecords(storage, seedExams, now(), content.accounts());
   const visibleExam = r => !(actor || strict) || canReadExam(actor, r);
   // 資料契約：老師任務、每課獎勵（vm_tasks…、vm_reward_…）；確認的獎勵只寫 vm_reward_totals，學習紀錄（score、point_ops）不動
-  const contract = contractMethods({ store: syntheticStore({ storage, now }),
-    getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })) });
+  // platform-14：wordPool＝範圍的題庫（實例建立時凍結這一天的字）；legacyScore＝舊積分（總點數＝舊積分＋已確認獎勵）
+  const cstore = syntheticStore({ storage, now });
+  const contract = contractMethods({ store: cstore,
+    getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })),
+    wordPool: async scope => { const c = courses().find(x => x.id === scope.courseId); return scopePool(scope, c, c ? wordsInCourses([c], content.words()) : [], courseUnits); },
+    legacyScore: async uid => loadUser(uid).score || 0 });
   return {
     kind: 'synthetic',
     // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
     signIn(id) { const st = content.staffList().find(s => s.id === id); const a = account(id) ? { ...clone(account(id)), role: 'student' } : st ? clone(st) : null; actor = a; return a ? clone(a) : null; },
     signOut() { actor = null; },
     whoami() { return actor ? clone(actor) : null; },
-    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
+    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), rewardTotalOf: uid => (readJSON(storage, collectionKey('vm_reward_totals'), {}) || {})[uid]?.total || 0, courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
     ...contract,
     async listAccounts() { return clone(content.accounts()); },
@@ -84,6 +90,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
     // platform-13：和正式資料層一樣，只拿這些課程的「家」的字（w_）加上它們的單元借來的字（r_，features/course-words.mjs borrowedWords），
     //   不會因為單元借了別門課程的一個字，就拿到那門課程全部的字。
+    staleBorrowed() { return []; },   // 合成資料層每次現算借字，不會過期
     async getWords(courseIds) {
       const s = new Set(courseIds), list = courses().filter(c => s.has(c.id));
       if (actor || strict) requireReadCourses(actor, [...s].map(id => list.find(c => c.id === id) || null));

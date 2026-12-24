@@ -21,7 +21,12 @@ const TODAY = day(0), YESTERDAY = day(-1), D2 = day(-2), TOMORROW = day(1);
 const A = '合成-甲班', B = '合成-乙班', C = '合成-丙班';
 let passed = 0;
 const results = [];
-async function step(name, fn) { await fn(); passed++; results.push(name); console.log('  ok  ' + name); }
+// EMU_REPORT_ALL=1：失敗的情境記下來、接著跑下一個（看舊程式、舊規則上哪幾個失敗用）；平常第一個失敗就停
+const failures = [];
+async function step(name, fn) {
+  try { await fn(); } catch (e) { if (!process.env.EMU_REPORT_ALL) throw e; failures.push(name); console.log('  FAIL ' + name + '\n       ' + String(e && e.message).split('\n').slice(0, process.env.EMU_VERBOSE ? 14 : 1).join('\n       ') + (process.env.EMU_VERBOSE ? '\n       at ' + String(e && e.stack).split('\n').filter(l => l.includes('emu.cjs')).slice(0, 2).join(' / ') : '')); return; }
+  passed++; results.push(name); console.log('  ok  ' + name);
+}
 const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re && !re.test(`${e.code} ${e.name} ${e.reason} ${e.message}`)) throw Error(label + ': wrong error ' + e.code + ' ' + e.message); return e; } throw Error(label + ': expected an error'); };
 
 (async () => {
@@ -91,9 +96,10 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       //   cB2（乙班）的單元借 cRef 的 shop：先當成舊工具匯入的（沒有 r_cB2），後面由乙班老師發布借字（publishBorrowedWords）。
       const all = Object.entries({ ...words('cA', wA), ...words('cB', wB), ...words('cRef', wRef), ...words('cX', ['zz']) }).map(([id, w]) => ({ id, ...w }));
       const courses = [
-        { id: 'cA', name: '甲班課本', classIds: [A], units: [{ id: 'u1', name: '第 1 課', groups: [{ rule: 'sh', wordIds: ['w_cRef_ship'] }] }] },
+        { id: 'cA', name: '甲班課本', classIds: [A], units: [{ id: 'u1', name: '第 1 課', groups: [{ rule: 'sh', wordIds: ['w_cRef_ship'] }] },
+          { id: 'uA', name: 'A 單元', groups: [{ rule: '-at', wordIds: ['w_cA_cat', 'w_cA_hat', 'w_cA_bat'] }] }, { id: 'uB', name: 'B 單元', groups: [{ rule: '-at', wordIds: ['w_cA_rat', 'w_cA_sat'] }] }] },
         { id: 'cB', name: '乙班課本', classIds: [B] }, { id: 'cRef', name: '丁班課本', classIds: [C] }, { id: 'cX', name: '未分派', classIds: [] },
-        { id: 'cB2', name: '乙班借字課本', classIds: [B], units: [{ id: 'u1', name: '第 1 課', groups: [{ rule: 'sh', wordIds: ['w_cRef_shop', 'w_cB_pen'] }] }] }];
+        { id: 'cB2', name: '乙班借字課本', classIds: [B], units: [{ id: 'u1', name: '第 1 課', groups: [{ rule: 'sh', wordIds: ['w_cRef_shop', 'w_cB_pen', 'w_cA_hat'] }] }] }];   // platform-14：也借甲班的 hat（家在別班）
       const bundles = buildBundles({ courses, words: all, ver: 1 });
       delete bundles.r_cB2; delete bundles._index.r.cB2;
       for (const [id, d] of Object.entries(bundles)) await setDoc(doc(db, 'vm_bundles', id), d);
@@ -107,7 +113,8 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       wordIds, courseWords, courseCount: courseWords.length });
 
     // 嚴格模式打開跑（最嚴的規則）；P0 再用嚴格模式關著跑一次（現行規則）
-    await rollout({ strictStudentWrites: true, teacherSummariesOnly: true, writeClassWrongIds: true });
+    const STRICT = { strictStudentWrites: true, teacherSummariesOnly: true, writeClassWrongIds: true, rewardConfirm: true };   // platform-14：rewardConfirm＝確認獎勵的開關（預設關，測試裡才開）
+    await rollout(STRICT);
     const tabA = client('tab-a'), tabB = client('tab-b');
     console.log('platform Firestore adapter on the emulator (rules fixture, strict student writes on):');
 
@@ -196,7 +203,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       s2.resetStats();
       const r1 = await s2.commitDailyTask('bhcs00002', d);
       reads.dailyCommitSolo = s2.readStats().reads;   // 學習紀錄、開關、排名、帳號
-      assert.equal(reads.dailyCommitSolo, 4, s2.readStats().log.join('\n'));
+      assert.equal(reads.dailyCommitSolo, 5, s2.readStats().log.join('\n'));   // platform-14：乙還沒有排名摘要 → 多讀一次獎勵總覽（rewardTotal 要等於總覽）
       assert.equal(r1.applied, true);
       assert.equal((await peek('vm_users', 'bhcs00002')).score, 30);
       // 自由測驗：寫進去了但回應掉了，畫面用同一個 opId 再送一次
@@ -358,7 +365,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
     const S1 = await student('c-s1', 'bhcs00001'), S2 = await student('c-s2', 'bhcs00002'), S3 = await student('c-s3', 'bhcs00003'), S3b = await student('c-s3b', 'bhcs00003');
     const ADM = client('c-admin'); await ADM.signInWithPassword('admin@bhcs.local', secrets.get('admin@bhcs.local'));
     const TASK = 'tdaily0000000001', ONLY1 = 'tonly00000000001';
-    const task = (o = {}) => ({ id: TASK, classId: A, audience: ['*'], scope: { type: 'unit', courseId: 'cA', unitIds: ['u1'] }, lessonId: 'L1', dailyCount: 5,
+    const task = (o = {}) => ({ id: TASK, classId: A, audience: ['*'], scope: { type: 'unit', courseId: 'cA', unitIds: ['uA'] }, lessonId: 'L1', dailyCount: 5,
       activities: [{ id: 'listen', count: 10 }, { id: 'spell', count: 5 }], pass: { minAccuracy: 80 }, startDate: D2, dueDate: TOMORROW, requireCorrection: true, reward: true, repeat: 'daily', ...o });
     const rid = (t, d) => t + '_' + d;
     const denied = /permission|rules|other-class|not-self|not-staff|not-assigned/;
@@ -370,7 +377,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual([run.audience, run.createdBy, run.dueDate], [['*'], 'bhcst0001', TODAY]);
       assert.ok(run.createdAt && typeof run.createdAt.toMillis === 'function', '實例建立時間是伺服器時間');
       const saved = await peek('vm_tasks', TASK);
-      assert.ok(!('id' in saved) && saved.createdBy === 'bhcst0001' && saved.scope.unitIds[0] === 'u1');
+      assert.ok(!('id' in saved) && saved.createdBy === 'bhcst0001' && saved.scope.unitIds[0] === 'uA');
       await rejects(T2.saveTask(task({ id: 'tother0000000001' })), /other-class/, '乙班老師替甲班派任務（資料層）');
       await rejects(setDoc(doc(T2._db, 'vm_tasks', 'tother0000000002'), { ...(({ id, ...x }) => x)(task()), createdBy: 'bhcst0002', createdAt: serverTimestamp(), updatedAt: serverTimestamp() }), /permission/i, '乙班老師直接寫（規則）');
       await rejects(TE.saveTask(task({ id: 'tother0000000003' })), /other-class/, '未分班的老師');
@@ -378,7 +385,8 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(setDoc(doc(S1._db, 'vm_task_runs', rid(TASK, day(2))), { taskId: TASK, classId: A, date: day(2), dueDate: day(2), audience: ['*'], createdBy: 'bhcs00001', createdAt: serverTimestamp() }), /permission/i, '學生自己建實例（規則）');
       // 改任務（延長截止日）：只 update 會改的欄位，建立者、建立時間不動；新的日期補建實例，已經有的不動
       const r2 = await T1.saveTask(task({ dueDate: day(3) }));
-      assert.deepEqual(r2.runs, [day(2), day(3)].map(d => rid(TASK, d)));
+      assert.deepEqual(r2.created, [day(2), day(3)].map(d => rid(TASK, d)));
+      assert.deepEqual([r2.version, r2.revised, r2.frozen.sort()], [2, [rid(TASK, TOMORROW)], [D2, YESTERDAY, TODAY].map(d => rid(TASK, d))], 'platform-14：明天的實例修訂成 v2，今天以前的不動');
       assert.deepEqual(await T1.ensureTaskRuns(TASK, D2, day(3)), [], '已經有的不再建');
       await rejects(T2.ensureTaskRuns(TASK, D2, day(3)), denied, '別班老師補實例');
       await rejects(T1.saveTask(task({ classId: B, scope: { type: 'course', courseId: 'cB' } })), /other-class/, '任務換班');
@@ -462,26 +470,28 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await T1.saveRewardSetting(A, 'L3', { enabled: true, cap: 30, conditions: { a: { points: 20, rule: 'a', minAccuracy: 0 }, b: { points: 20, rule: 'b', minAccuracy: 0 } } });
     });
 
+    // platform-14：自主練習要有作答證據（vm_practice_attempts，學生建一次、不能改）
+    const evid = async (S, sid, lesson, rate, cls = A, course = 'cA') => (await S.recordPracticeAttempt({ studentId: sid, classId: cls, courseId: course, unitIds: ['uA'], lessonId: lesson, activityId: 'listen', questionCount: 10, firstTryRate: rate, wrongIds: [] })).id;
     await step('獎勵：自主練習領待確認一次；兩個分頁同時領只有一筆；任務領過的條件自主練習不能再領（反過來也一樣）', async () => {
-      const a = await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', accuracy: 90 });
+      const a = await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', attemptId: await evid(S1, 'bhcs00001', 'L1', 90) });
       assert.ok(a.ok && a.entry.amount === 20 && a.entry.settingsVersion === 1 && a.entry.status === 'pending');
-      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', accuracy: 95 })).reason, 'duplicate');
+      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', attemptId: await evid(S1, 'bhcs00001', 'L1', 95) })).reason, 'duplicate');
       await rejects(setDoc(doc(S1._db, 'vm_reward_ledger', lid('bhcs00001', 'L1', 'first80')), { studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', sourceRef: 'practice', settingsVersion: 1, amount: 20, status: 'pending', createdAt: serverTimestamp() }), /permission/i, '直接再寫一次同一筆（規則：已經有就是 update）');
-      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', accuracy: 90 })).reason, 'not-met');
+      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', attemptId: await evid(S1, 'bhcs00001', 'L1', 90) })).reason, 'not-met');
       // 丙：兩個分頁同時用任務成果（今天的實例，首次答對率 90）領 first80 → 一筆
       const c = { studentId: 'bhcs00003', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'task', runId: rid(TASK, TODAY) };
       const [x, y] = await Promise.all([S3.claimReward(c), S3b.claimReward(c)]);
       assert.equal([x, y].filter(v => v.ok).length, 1); assert.equal([x, y].find(v => !v.ok).reason, 'duplicate');
       assert.equal((await peek('vm_reward_ledger', lid('bhcs00003', 'L1', 'first80'))).sourceRef, rid(TASK, TODAY) + '_bhcs00003');
-      assert.equal((await S3.claimReward({ ...c, source: 'practice', runId: undefined, accuracy: 100 })).reason, 'duplicate', '任務領過 → 自主練習不能再領同一個條件');
-      assert.equal((await S3.claimReward({ ...c, source: 'practice', accuracy: 100 })).reason, 'task-result', '自主練習帶任務實例');
+      assert.equal((await S3.claimReward({ ...c, source: 'practice', runId: undefined, attemptId: await evid(S3, 'bhcs00003', 'L1', 100) })).reason, 'duplicate', '任務領過 → 自主練習不能再領同一個條件');
+      assert.equal((await S3.claimReward({ ...c, source: 'practice', attemptId: await evid(S3, 'bhcs00003', 'L1', 100) })).reason, 'task-result', '自主練習帶任務實例');
       await rejects(setDoc(doc(S1._db, 'vm_reward_ledger', lid('bhcs00001', 'L1', 'perfect')), { studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', sourceRef: rid(TASK, TODAY) + '_bhcs00001', settingsVersion: 1, amount: 10, status: 'pending', createdAt: serverTimestamp() }), /permission/i, '自主練習的來源寫成任務進度（規則）');
-      await rejects(S2.claimReward({ studentId: 'bhcs00002', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', accuracy: 100 }), /other-class/, '乙班學生領甲班');
-      await rejects(S1.claimReward({ studentId: 'bhcs00003', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', accuracy: 100 }), /not-self/, '替別人領');
+      await rejects(S2.claimReward({ studentId: 'bhcs00002', classId: A, lessonId: 'L1', conditionId: 'first80', source: 'practice', attemptId: 'bhcs00002_a0000000000000000' }), /other-class/, '乙班學生領甲班');
+      await rejects(S1.claimReward({ studentId: 'bhcs00003', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', attemptId: 'bhcs00003_a0000000000000000' }), /not-self/, '替別人領');
       await rejects(setDoc(doc(S1._db, 'vm_reward_ledger', lid('bhcs00001', 'L1', 'perfect')), { studentId: 'bhcs00001', classId: A, lessonId: 'L1', conditionId: 'perfect', source: 'practice', sourceRef: 'practice', settingsVersion: 1, amount: 10, status: 'confirmed', createdAt: serverTimestamp() }), /permission/i, '學生自己寫已確認（規則）');
       // 上限：L3 上限 30、兩個條件各 20 → 第二個資料層就不領
-      assert.ok((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'a', source: 'practice', accuracy: 50 })).ok);
-      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'b', source: 'practice', accuracy: 50 })).reason, 'cap');
+      assert.ok((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'a', source: 'practice', attemptId: await evid(S1, 'bhcs00001', 'L3', 50) })).ok);
+      assert.equal((await S1.claimReward({ studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'b', source: 'practice', attemptId: await evid(S1, 'bhcs00001', 'L3', 50) })).reason, 'cap');
       assert.deepEqual(await S1.lessonRewards('bhcs00001', A, 'L1'), { enabled: true, cap: 30, earned: 0, pending: 20, remaining: 10 });
     });
 
@@ -491,26 +501,30 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(TE.confirmReward(lid('bhcs00001', 'L1', 'first80')), denied, '未分班老師確認');
       await rejects(S1.confirmReward(lid('bhcs00001', 'L1', 'first80')), /not-staff/, '學生確認');
       const c = await T1.confirmReward(lid('bhcs00001', 'L1', 'first80'));
-      assert.ok(c.ok && c.total === 20);
+      assert.ok(c.ok && c.classTotal === 20);
       assert.equal((await T1.confirmReward(lid('bhcs00001', 'L1', 'first80'))).reason, 'already-confirmed');
-      const tot = await peek('vm_reward_totals', 'bhcs00001');
-      assert.deepEqual([tot.total, tot.byLesson[A + '_L1'], tot.lastLedgerId], [20, 20, lid('bhcs00001', 'L1', 'first80')]);
+      const tot = await peek('vm_reward_totals', 'bhcs00001_' + A);   // platform-14：一班一份明細＋只有本人、主管讀得到的總覽
+      assert.deepEqual([tot.total, tot.byLesson.L1, tot.lastLedgerId, tot.classId], [20, 20, lid('bhcs00001', 'L1', 'first80'), A]);
+      assert.deepEqual([(await peek('vm_reward_totals', 'bhcs00001')).total, (await peek('vm_reward_totals', 'bhcs00001')).byLesson], [20, undefined]);
       await rejects(updateDoc(doc(T1._db, 'vm_reward_ledger', lid('bhcs00001', 'L1', 'first80')), { status: 'pending' }), /permission/i, '改回待確認（規則）');
-      await rejects(setDoc(doc(T1._db, 'vm_reward_totals', 'bhcs00001'), { studentId: 'bhcs00001', total: 999, byLesson: {}, lastLedgerId: 'x', updatedAt: serverTimestamp() }), /permission/i, '直接改累計（規則）');
+      await rejects(setDoc(doc(T1._db, 'vm_reward_totals', 'bhcs00001_' + A), { studentId: 'bhcs00001', classId: A, total: 999, byLesson: {}, lastLedgerId: 'x', updatedAt: serverTimestamp() }), /permission/i, '直接改累計（規則）');
       // 偽造：學生直接建 L3 b（規則不在建立時算上限），老師確認會超過 L3 上限 → 資料層回 cap，硬寫被規則擋
-      await setDoc(doc(S1._db, 'vm_reward_ledger', lid('bhcs00001', 'L3', 'b')), { studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'b', source: 'practice', sourceRef: 'practice', settingsVersion: 1, amount: 20, status: 'pending', createdAt: serverTimestamp() });
+      const evB = await evid(S1, 'bhcs00001', 'L3', 50);
+      await setDoc(doc(S1._db, 'vm_reward_ledger', lid('bhcs00001', 'L3', 'b')), { studentId: 'bhcs00001', classId: A, lessonId: 'L3', conditionId: 'b', source: 'practice', sourceRef: evB, usedRefs: [evB], settingsVersion: 1, amount: 20, status: 'pending', createdAt: serverTimestamp() });
       assert.ok((await T1.confirmReward(lid('bhcs00001', 'L3', 'a'))).ok);
       assert.equal((await T1.confirmReward(lid('bhcs00001', 'L3', 'b'))).reason, 'cap');
       await rejects(runTx(T1._db, async tx => {
         tx.update(doc(T1._db, 'vm_reward_ledger', lid('bhcs00001', 'L3', 'b')), { status: 'confirmed', confirmedBy: 'bhcst0001', confirmedAt: serverTimestamp() });
-        tx.set(doc(T1._db, 'vm_reward_totals', 'bhcs00001'), { studentId: 'bhcs00001', total: 60, byLesson: { [A + '_L1']: 20, [A + '_L3']: 40 }, lastLedgerId: lid('bhcs00001', 'L3', 'b'), updatedAt: serverTimestamp() });
+        tx.set(doc(T1._db, 'vm_reward_totals', 'bhcs00001_' + A), { studentId: 'bhcs00001', classId: A, total: 60, byLesson: { L1: 20, L3: 40 }, lastLedgerId: lid('bhcs00001', 'L3', 'b'), updatedAt: serverTimestamp() });
+        tx.set(doc(T1._db, 'vm_reward_totals', 'bhcs00001'), { studentId: 'bhcs00001', total: firestore.increment(20), lastLedgerId: lid('bhcs00001', 'L3', 'b'), updatedAt: serverTimestamp() }, { merge: true });
       }), /permission/i, '硬寫超過上限的確認（規則）');
       // 主管確認丙的任務成果
       assert.ok((await ADM.confirmReward(lid('bhcs00003', 'L1', 'first80'))).ok);
       // 老師把 L1 調低（第 2 版）：已確認的不回扣
       assert.equal((await T1.saveRewardSetting(A, 'L1', { enabled: true, cap: 5, conditions: { first80: { points: 5, rule: 'x', minAccuracy: 80 } } })).version, 2);
       assert.deepEqual(await S1.lessonRewards('bhcs00001', A, 'L1'), { enabled: true, cap: 5, earned: 20, pending: 0, remaining: 0 });
-      assert.deepEqual(await S1.getRewardTotals('bhcs00001'), { total: 40, byLesson: { [A + '_L1']: 20, [A + '_L3']: 20 } });
+      assert.deepEqual(await S1.getRewardTotals('bhcs00001', A), { classId: A, total: 40, byLesson: { L1: 20, L3: 20 } });
+      assert.equal((await S1.pointsOverview('bhcs00001')).rewards, 40);
       assert.deepEqual(await peek('vm_users', 'bhcs00001'), before, '學習紀錄（score、point_ops）完全不動');
       await rejects(getDoc(doc(T2._db, 'vm_reward_totals', 'bhcs00001')), /permission/i, '乙班老師讀甲班學生的累計');
       await rejects(getDocs(collection(T1._db, 'vm_reward_ledger')), /permission/i, '老師列出全部帳本');
@@ -523,23 +537,281 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(await S2.getWords(['cB2']), [], '還沒發布：沒有借來的字（也不會去讀別門課程整份的 w_）');
       await rejects(getDoc(doc(S2._db, 'vm_bundles', 'w_cRef')), /permission/i, '乙班學生讀丁班整份單字包（以前 _index.s 放行）');
       await rejects(T1.publishBorrowedWords(['cB2']), /permission|rules/, '甲班老師發布乙班課程（規則：r_ 的課程要在自己班）');
-      assert.deepEqual(await T2.publishBorrowedWords(['cB2']), { cB2: 2 }, 'cB2 借丁班的 shop、乙班 cB 的 pen');
+      assert.deepEqual(await T2.publishBorrowedWords(['cB2']), { cB2: 3 }, 'cB2 借丁班的 shop、乙班 cB 的 pen、甲班的 hat');
       const r = await peek('vm_bundles', 'r_cB2'), idx = await peek('vm_bundles', '_index');
-      assert.deepEqual(Object.keys(r.words).sort(), ['w_cB_pen', 'w_cRef_shop']); assert.equal(r.words.w_cRef_shop.cid, 'cRef', '家的 cid 不變');
+      assert.deepEqual(Object.keys(r.words).sort(), ['w_cA_hat', 'w_cB_pen', 'w_cRef_shop']);
+      assert.deepEqual(Object.keys(r.src).sort(), ['cA', 'cB', 'cRef'], 'platform-14：記每個家的版本'); assert.equal(r.words.w_cRef_shop.cid, 'cRef', '家的 cid 不變');
       assert.equal(idx.r.cB2, r.ver, '_index.r 同一個 transaction 加版本'); assert.deepEqual(idx.s.cRef, ['cA', 'cB2'], '老師不能改 _index.s（匯入時登記的）');
       const S2n = await student('c-s2n', 'bhcs00002');
       const ws = await S2n.getWords(['cB2']);
-      assert.deepEqual(ws.map(w => [w.id, w.cid]).sort(), [['w_cB_pen', 'cB'], ['w_cRef_shop', 'cRef']], '只有借來的那兩個字，ID、家都不變；沒有丁班的 ship');
+      assert.deepEqual(ws.map(w => [w.id, w.cid]).sort(), [['w_cA_hat', 'cA'], ['w_cB_pen', 'cB'], ['w_cRef_shop', 'cRef']], '只有借來的那三個字，ID、家都不變；沒有丁班的 ship');
       await rejects(getDoc(doc(S1._db, 'vm_bundles', 'r_cB2')), /permission/i, '甲班學生讀乙班的借字');
       assert.ok((await getDoc(doc(S1._db, 'vm_bundles', 'r_cA'))).exists(), '甲班學生讀自己課程的借字');
       assert.deepEqual(Object.keys((await peek('vm_bundles', 'r_cA')).words), ['w_cRef_ship']);
-      assert.deepEqual(await ADM.publishBorrowedWords(['cA', 'cB2']), { cA: 1, cB2: 2 }, '主管發布（找全部單字包）結果一樣');
+      assert.deepEqual(await ADM.publishBorrowedWords(['cA', 'cB2']), { cA: 1, cB2: 3 }, '主管發布（找全部單字包）結果一樣');
+    });
+
+    // ══ platform-14：YenYu 12/24 18:16 審查的四個 P0（docs/platform-data-contract.md §10）══
+    const { dailyWords } = await import(path.join(__dirname, '..', 'platform', 'features', 'contract', 'tasks.mjs'));
+    const { rankRows } = await import(path.join(__dirname, '..', 'platform', 'features', 'rank.mjs'));
+    const poolA = ['w_cA_cat', 'w_cA_hat', 'w_cA_bat'], poolB = ['w_cA_rat', 'w_cA_sat'];
+    const TAB = 'tabunit000000001', TNB = 'tnewb00000000001', TC = 'tcorr00000000001';
+    const tAB = (o = {}) => ({ id: TAB, classId: A, audience: ['*'], scope: { type: 'unit', courseId: 'cA', unitIds: ['uA'] }, dailyCount: 2,
+      activities: [{ id: 'listen', count: 4 }], pass: { minAccuracy: 80 }, startDate: YESTERDAY, dueDate: day(3), requireCorrection: true, reward: false, repeat: 'daily', ...o });
+    const toB = o => tAB({ scope: { type: 'unit', courseId: 'cA', unitIds: ['uB'] }, dailyCount: 1, pass: { minAccuracy: 50 }, ...o });
+
+    await step('P0-1 任務實例凍結：A 單元做到一半 → 老師改成 B 單元、新題數、新門檻 → 今天續做、隔天補做照 A；明天以後的實例、新任務才是 B（規則擋直接改）', async () => {
+      const r1 = await T1.saveTask(tAB());
+      assert.equal(r1.version, 1);
+      const before = await peek('vm_task_runs', rid(TAB, TODAY));
+      assert.deepEqual([before.spec.taskVersion, before.spec.scope.unitIds, before.spec.dailyCount, before.spec.pass.minAccuracy, before.spec.wordIds],
+        [1, ['uA'], 2, 80, dailyWords(poolA, 2, 1)], '今天＝第 1 天：A 單元的第 3、1 個字');
+      assert.ok((await S1.commitTaskProgress(rid(TAB, TODAY), 'bhcs00001', { type: 'start' })).applied, '學生今天做到一半');
+      const r2 = await T1.saveTask(toB());
+      assert.equal(r2.version, 2);
+      assert.deepEqual(r2.revised.sort(), [TOMORROW, day(2), day(3)].map(d => rid(TAB, d)), '只修訂明天以後');
+      assert.deepEqual((await peek('vm_task_runs', rid(TAB, TODAY))).spec, before.spec, '今天的實例一個字都沒變');
+      assert.equal((await peek('vm_task_runs', rid(TAB, YESTERDAY))).spec.taskVersion, 1, '昨天（逾期待補）的也沒變');
+      const tm = await peek('vm_task_runs', rid(TAB, TOMORROW));
+      assert.deepEqual([tm.spec.taskVersion, tm.spec.scope.unitIds, tm.spec.dailyCount, tm.spec.pass.minAccuracy, tm.spec.wordIds, tm.revisions.v1.by, tm.revisions.v1.wasCancelled],
+        [2, ['uB'], 1, 50, dailyWords(poolB, 1, 2), 'bhcst0001', false]);
+      // 續做：照 A 的字、A 的門檻
+      assert.equal((await S1.commitTaskProgress(rid(TAB, TODAY), 'bhcs00001', { type: 'complete', firstTryRate: 60, wrongIds: ['w_cA_rat'] })).reason, 'not-in-run', 'B 的字不是今天的題目');
+      await rejects(updateDoc(doc(S1._db, 'vm_task_progress', rid(TAB, TODAY) + '_bhcs00001'), { status: 'done', completedAt: serverTimestamp(), firstTryRate: 60, wrongIds: ['w_cA_rat'], late: false, passed: true, fullyDone: false, updatedAt: serverTimestamp() }), /permission/i, '直接寫：錯題不在實例的字裡、照 B 的門檻算達標（規則）');
+      const done = await S1.commitTaskProgress(rid(TAB, TODAY), 'bhcs00001', { type: 'complete', firstTryRate: 60, wrongIds: [before.spec.wordIds[0]] });
+      assert.deepEqual([done.progress.taskVersion, done.progress.passed, done.progress.fullyDone], [1, false, false], '60 < A 的 80：沒達標');
+      // 隔天補做：昨天的實例今天才做，照 A、late
+      const late = await S1.commitTaskProgress(rid(TAB, YESTERDAY), 'bhcs00001', { type: 'complete', firstTryRate: 85, wrongIds: [] });
+      assert.deepEqual([late.progress.late, late.progress.taskVersion, late.progress.passed, late.progress.fullyDone], [true, 1, true, true]);
+      // 規則：今天以前的實例不能改、不能取消；明天以後的取消要明寫
+      await rejects(updateDoc(doc(T1._db, 'vm_task_runs', rid(TAB, TODAY)), { spec: tm.spec }), /permission/i, '直接把今天的實例改成 B（規則）');
+      await rejects(updateDoc(doc(T1._db, 'vm_task_runs', rid(TAB, TODAY)), { cancelled: { by: 'bhcst0001', at: serverTimestamp(), reason: 'teacher' } }), /permission/i, '取消今天的實例（規則）');
+      await rejects(T1.cancelRuns(TAB, [TODAY]), /frozen/, '取消今天的實例（資料層）');
+      await rejects(T2.cancelRuns(TAB, [day(3)]), denied, '乙班老師取消');
+      assert.deepEqual(await T1.cancelRuns(TAB, [day(3)]), [rid(TAB, day(3))]);
+      assert.equal((await peek('vm_task_runs', rid(TAB, day(3)))).cancelled.reason, 'teacher');
+      await rejects(setDoc(doc(T1._db, 'vm_task_runs', rid(TAB, day(4))), { taskId: TAB, classId: A, date: day(4), dueDate: day(4), audience: ['*'], createdBy: 'bhcst0001', createdAt: serverTimestamp(), spec: before.spec }), /permission/i, '建一個 spec 是舊版本的實例（規則）');
+      // 改任務 v3（延長一天）：取消過的大後天用修訂恢復；新的日期用新版本
+      const r3 = await T1.saveTask(toB({ dueDate: day(4) }));
+      assert.equal(r3.version, 3);
+      const back = await peek('vm_task_runs', rid(TAB, day(3)));
+      assert.deepEqual([back.cancelled, back.spec.taskVersion, back.revisions.v2.wasCancelled], [undefined, 3, true]);
+      assert.equal((await peek('vm_task_runs', rid(TAB, day(4)))).spec.taskVersion, 3);
+      // 學生的今日任務：讀實例本身
+      const mine = await S1.myTaskRuns('bhcs00001', A);
+      assert.deepEqual(mine.runs.find(x => x.run.taskId === TAB).run.spec.scope.unitIds, ['uA']);
+      // 新的任務用 B
+      await T1.saveTask(toB({ id: TNB, startDate: TODAY, dueDate: TODAY }));
+      assert.deepEqual((await peek('vm_task_runs', rid(TNB, TODAY))).spec.scope.unitIds, ['uB']);
+      const rows = await T1.listRunProgress(rid(TAB, TODAY));
+      assert.deepEqual(rows.find(x => x.studentId === 'bhcs00001').taskVersion, 1, '老師端看到批改用的版本');
+    });
+
+    await step('P0-2 訂正：錯 cat、bat → 訂正 cat → 再加 bat（任務全部完成）；換字、拿掉 cat、改原錯題都被規則擋；測驗完成 ≠ 任務全部完成', async () => {
+      await T1.saveTask({ id: TC, classId: A, audience: ['*'], scope: { type: 'words', courseId: 'cA', wordIds: poolA }, dailyCount: 3, activities: [{ id: 'spell', count: 3 }],
+        pass: { minAccuracy: 50 }, startDate: TODAY, dueDate: TODAY, requireCorrection: true, reward: false, repeat: 'once' });
+      const R = rid(TC, TODAY), P = doc(S3._db, 'vm_task_progress', R + '_bhcs00003');
+      const d = await S3.commitTaskProgress(R, 'bhcs00003', { type: 'complete', firstTryRate: 33, wrongIds: ['w_cA_cat', 'w_cA_bat'] });
+      await rejects(updateDoc(P, { corrected: ['w_cA_hat'], updatedAt: serverTimestamp() }), /permission/i, '訂正一個不是錯題的字（規則）');
+      await rejects(updateDoc(P, { corrected: ['w_cA_cat', 'w_cA_bat', 'w_cA_rat'], updatedAt: serverTimestamp() }), /permission/i, '訂正裡混了別的字（規則）');
+      assert.deepEqual([d.progress.status, d.progress.fullyDone], ['done', false]);
+      let row = (await T1.listRunProgress(R)).find(x => x.studentId === 'bhcs00003');
+      assert.deepEqual([row.status, row.quizDone, row.fullyDone], ['needsCorrection', true, false], '測驗完成、還沒訂正：不算完成老師的要求');
+      assert.equal((await S3.commitTaskProgress(R, 'bhcs00003', { type: 'correct', ids: ['w_cA_hat'] })).reason, 'not-wrong');
+      assert.ok((await S3.commitTaskProgress(R, 'bhcs00003', { type: 'correct', ids: ['w_cA_cat'] })).applied, '訂正 cat');
+      await rejects(updateDoc(P, { corrected: ['w_cA_bat'], updatedAt: serverTimestamp() }), /permission/i, '把 cat 換成 bat（規則）');
+      await rejects(updateDoc(P, { corrected: ['w_cA_rat'], updatedAt: serverTimestamp() }), /permission/i, '改成別的字（規則）');
+      await rejects(updateDoc(P, { corrected: firestore.deleteField(), updatedAt: serverTimestamp() }), /permission/i, '拿掉 cat（規則）');
+      await rejects(updateDoc(P, { corrected: [], updatedAt: serverTimestamp() }), /permission/i, '清空訂正（規則）');
+      await rejects(updateDoc(P, { wrongIds: ['w_cA_cat'], updatedAt: serverTimestamp() }), /permission/i, '改原錯題（規則）');
+      await rejects(updateDoc(P, { wrongIds: ['w_cA_cat'], fullyDone: true, fullyDoneAt: serverTimestamp(), updatedAt: serverTimestamp() }), /permission/i, '改原錯題讓訂正變完整（規則）');
+      await rejects(updateDoc(P, { corrected: ['w_cA_cat', 'w_cA_bat'], updatedAt: serverTimestamp() }), /permission/i, '都訂正了卻不標全部完成（規則）');
+      const all = await S3.commitTaskProgress(R, 'bhcs00003', { type: 'correct', ids: ['w_cA_bat'] });
+      assert.deepEqual([all.applied, all.progress.corrected, all.progress.fullyDone], [true, ['w_cA_cat', 'w_cA_bat'], true], '再加 bat → 任務全部完成');
+      row = (await T1.listRunProgress(R)).find(x => x.studentId === 'bhcs00003');
+      assert.deepEqual([row.status, row.fullyDone, typeof row.fullyDoneAt], ['done', true, 'number']);
+      await rejects(updateDoc(P, { fullyDone: false, updatedAt: serverTimestamp() }), /permission/i, '全部完成改回沒完成（規則）');
+      await rejects(updateDoc(P, { firstTryRate: 100, updatedAt: serverTimestamp() }), /permission/i, '改首次答對率（規則）');
+      await rejects(updateDoc(P, { classId: B, updatedAt: serverTimestamp() }), /permission/i, '改班級（規則）');
+      const p = await peek('vm_task_progress', R + '_bhcs00003');
+      assert.deepEqual([p.wrongIds, p.corrected, p.firstTryRate, p.fullyDone], [['w_cA_cat', 'w_cA_bat'], ['w_cA_cat', 'w_cA_bat'], 33, true]);
+    });
+
+    // 固定回歸案例的學生：bhcs00005（甲班），原本 200 分
+    const u5 = await authUser('bhcs00005@stu.bhcs.local');
+    await seed(async db => {
+      await setDoc(doc(db, 'vm_uids', u5), { accountId: 'bhcs00005', role: 'student' });
+      await setDoc(doc(db, 'vm_accounts', 'bhcs00005'), { role: 'student', name: '合成生戊', classes: [A], uid: u5, authEmail: 'bhcs00005@stu.bhcs.local' });
+      await setDoc(doc(db, 'logins', 'bhcs00005'), { authEmail: 'bhcs00005@stu.bhcs.local', uid: u5 });
+      await setDoc(doc(db, 'vm_users', 'bhcs00005'), { score: 200, known: {}, sr: {}, completed_courses: [], daily_progress: {}, quiz_stats: {}, achievements: [], joinDate: YESTERDAY });
+      await setDoc(doc(db, 'vm_rank', 'bhcs00005'), { name: '合○戊', score: 200, classes: [A], learned: 0, done: 0, updatedAt: 1 });
+    });
+    const S5 = await student('c-s5', 'bhcs00005'), S5b = await student('c-s5b', 'bhcs00005');
+    const c30 = { enabled: true, cap: 30, conditions: { c30: { points: 30, rule: '首次答對 8 成', minAccuracy: 80 } } };
+    const L5 = 'bhcs00005_' + A + '_L5_c30';
+    const claim5 = (attemptId, o = {}) => ({ studentId: 'bhcs00005', classId: A, lessonId: 'L5', conditionId: 'c30', source: 'practice', attemptId, ...o });
+
+    await step('P0-3 固定回歸案例：200 → 申請 30 仍 200 → 確認一次 230（排名同一個數）；重送、兩個分頁、指派任務、改設定版本、301 筆其他活動都不再發 30', async () => {
+      await T1.saveRewardSetting(A, 'L5', c30);
+      assert.deepEqual(await S5.pointsOverview('bhcs00005'), { legacy: 200, rewards: 0, total: 200 });
+      const a1 = await evid(S5, 'bhcs00005', 'L5', 90);
+      const ev = await peek('vm_practice_attempts', a1);
+      assert.deepEqual([ev.courseId, ev.unitIds, ev.lessonId, ev.activityId, ev.questionCount, ev.firstTryRate, ev.wrongIds, typeof ev.submittedAt.toMillis], ['cA', ['uA'], 'L5', 'listen', 10, 90, [], 'function']);
+      await rejects(updateDoc(doc(S5._db, 'vm_practice_attempts', a1), { firstTryRate: 100 }), /permission/i, '改作答證據（規則）');
+      const c = await S5.claimReward(claim5(a1));
+      assert.ok(c.ok && c.entry.status === 'pending' && c.entry.sourceRef === a1);
+      assert.deepEqual(await S5.pointsOverview('bhcs00005'), { legacy: 200, rewards: 0, total: 200 }, '申請 30 仍是 200');
+      await rollout({ ...STRICT, rewardConfirm: false });
+      assert.equal((await T1.confirmReward(L5)).reason, 'confirm-off', '開關關著（試跑）：不寫正式新積分');
+      await rollout(STRICT);
+      await rejects(T2.confirmReward(L5), denied, '別班老師確認');
+      await rejects(TE.confirmReward(L5), denied, '未分班老師確認');
+      assert.ok((await T1.confirmReward(L5)).ok);
+      assert.deepEqual(await S5.pointsOverview('bhcs00005'), { legacy: 200, rewards: 30, total: 230 }, '確認一次 → 230');
+      assert.equal((await peek('vm_rank', 'bhcs00005')).rewardTotal, 30, '排名摘要同一個 transaction 跟著改');
+      const rows = rankRows(await S5.listRank('class', A), 'class', { classId: A, week: 0, me: { id: 'bhcs00005' } });
+      assert.equal(rows.find(r => r.isMe).pts, 230, '排名用同一個總點數');
+      // 不再發第二次
+      assert.equal((await S5.claimReward(claim5(a1))).reason, 'duplicate', '重送');
+      const a2 = await evid(S5, 'bhcs00005', 'L5', 100);
+      assert.equal((await S5.claimReward(claim5(a2))).reason, 'duplicate', '新的證據');
+      const two = await Promise.all([S5.claimReward(claim5(a2)), S5b.claimReward(claim5(a2))]);
+      assert.deepEqual(two.map(x => x.reason), ['duplicate', 'duplicate'], '兩個分頁');
+      await T1.saveTask({ id: 'trew500000000001', classId: A, audience: ['bhcs00005'], scope: { type: 'unit', courseId: 'cA', unitIds: ['uA'] }, lessonId: 'L5', dailyCount: 3,
+        activities: [{ id: 'listen', count: 3 }], pass: { minAccuracy: 80 }, startDate: TODAY, dueDate: TODAY, requireCorrection: false, reward: true, repeat: 'once' });
+      await S5.commitTaskProgress(rid('trew500000000001', TODAY), 'bhcs00005', { type: 'complete', firstTryRate: 100, wrongIds: [] });
+      assert.equal((await S5.claimReward({ ...claim5(undefined), source: 'task', runId: rid('trew500000000001', TODAY) })).reason, 'duplicate', '由指派任務重複申領');
+      assert.equal((await T1.saveRewardSetting(A, 'L5', { ...c30, conditions: { c30: { ...c30.conditions.c30, rule: '第 2 版說明' } } })).version, 2);
+      assert.equal((await S5.claimReward(claim5(a2))).reason, 'duplicate', '修改設定版本');
+      await rejects(setDoc(doc(S5._db, 'vm_reward_ledger', L5), { studentId: 'bhcs00005', classId: A, lessonId: 'L5', conditionId: 'c30', source: 'practice', sourceRef: a2, usedRefs: [a2], settingsVersion: 2, amount: 30, status: 'pending', createdAt: serverTimestamp() }), /permission/i, '直接再建同一個鍵（規則）');
+      for (let i = 0; i < 301; i++) await S5.commitQuizAnswer('bhcs00005', { opId: 'p0-op-' + i, wid: 'w_cA_cat', ok: false, today: TODAY, classId: A, courseId: 'cA' });
+      assert.equal((await peek('vm_users', 'bhcs00005')).point_ops.length, 300, '舊的 point_ops 只留最近 300 筆');
+      assert.equal((await S5.claimReward(claim5(a2))).reason, 'duplicate', '301 筆其他活動以後');
+      assert.deepEqual(await S5.pointsOverview('bhcs00005'), { legacy: 200, rewards: 30, total: 230 }, '同一筆 30 只發一次（答錯不加舊積分）');
+      assert.equal((await T1.confirmReward(L5)).reason, 'already-confirmed');
+      await rejects(updateDoc(doc(T1._db, 'vm_reward_ledger', L5), { status: 'rejected', rejectedBy: 'bhcst0001', rejectedAt: serverTimestamp(), rejectReason: 'x' }), /permission/i, '駁回已確認的（規則）');
+    });
+
+    await step('P0-3 老師核對證據、駁回（理由、操作者、時間）→ 學生用新證據重送（留歷史）→ 確認；舊證據、已確認的不能重送；上限、未達門檻、別班老師', async () => {
+      await T1.saveRewardSetting(A, 'L6', c30);
+      await T1.saveRewardSetting(A, 'L7', { enabled: true, cap: 30, conditions: { a: { points: 20, rule: 'a', minAccuracy: 0 }, b: { points: 20, rule: 'b', minAccuracy: 0 } } });
+      await T1.saveRewardSetting(A, 'L8', c30);
+      const b1 = await evid(S5, 'bhcs00005', 'L6', 85);
+      const L6 = 'bhcs00005_' + A + '_L6_c30';
+      assert.ok((await S5.claimReward(claim5(b1, { lessonId: 'L6' }))).ok);
+      const ev = await T1.listPracticeAttempts(A, { studentId: 'bhcs00005' });
+      assert.ok(ev.some(a => a.id === b1 && a.firstTryRate === 85 && a.questionCount === 10 && typeof a.submittedAt === 'number'), '老師看得到證據');
+      await rejects(T2.listPracticeAttempts(A), /other-class/, '乙班老師看甲班證據');
+      await rejects(getDocs(query(collection(T2._db, 'vm_practice_attempts'), where('classId', '==', A))), /permission/i, '乙班老師直接查（規則）');
+      await rejects(getDoc(doc(S1._db, 'vm_practice_attempts', b1)), /permission/i, '同班別人讀證據（規則）');
+      await rejects(T2.rejectReward(L6, '理由'), denied, '乙班老師駁回');
+      await rejects(S5.rejectReward(L6, '理由'), /not-staff/, '學生駁回');
+      await rejects(T1.rejectReward(L6, ''), /bad-reason/, '沒有理由');
+      const rj = await T1.rejectReward(L6, '錯題太多，請重新練習');
+      const e6 = await peek('vm_reward_ledger', L6);
+      assert.deepEqual([rj.entry.status, e6.rejectedBy, e6.rejectReason, typeof e6.rejectedAt.toMillis], ['rejected', 'bhcst0001', '錯題太多，請重新練習', 'function']);
+      assert.equal((await T1.confirmReward(L6)).reason, 'bad-status', '駁回的不能確認');
+      assert.equal((await S5.claimReward(claim5(b1, { lessonId: 'L6' }))).reason, 'evidence-used', '同一份證據重送');
+      await rejects(setDoc(doc(S5._db, 'vm_reward_ledger', L6), { studentId: 'bhcs00005', classId: A, lessonId: 'L6', conditionId: 'c30', source: 'practice', sourceRef: b1, usedRefs: [b1, b1], settingsVersion: 1, amount: 30, status: 'pending', createdAt: e6.createdAt,
+        history: [{ source: 'practice', sourceRef: b1, settingsVersion: 1, amount: 30, rejectedBy: 'bhcst0001', rejectedAt: e6.rejectedAt, rejectReason: e6.rejectReason }], resubmittedAt: serverTimestamp() }), /permission/i, '直接用舊證據重送（規則）');
+      const b2 = await evid(S5, 'bhcs00005', 'L6', 95);
+      const re = await S5.claimReward(claim5(b2, { lessonId: 'L6' }));
+      assert.ok(re.ok && re.resubmitted);
+      const e6b = await peek('vm_reward_ledger', L6);
+      assert.deepEqual([e6b.status, e6b.sourceRef, e6b.usedRefs, e6b.history.length, e6b.history[0].sourceRef, e6b.history[0].rejectReason, 'rejectedBy' in e6b], ['pending', b2, [b1, b2], 1, b1, '錯題太多，請重新練習', false]);
+      assert.ok((await T1.confirmReward(L6)).ok, '確認重送的');
+      assert.equal((await S5.claimReward(claim5(await evid(S5, 'bhcs00005', 'L6', 100), { lessonId: 'L6' }))).reason, 'duplicate', '已確認的不能藉重送重領');
+      assert.equal((await S5.pointsOverview('bhcs00005')).rewards, 60);
+      // 上限
+      const c7 = await evid(S5, 'bhcs00005', 'L7', 50);
+      assert.ok((await S5.claimReward(claim5(c7, { lessonId: 'L7', conditionId: 'a' }))).ok);
+      assert.equal((await S5.claimReward(claim5(c7, { lessonId: 'L7', conditionId: 'b' }))).reason, 'cap', '超過每課上限');
+      // 未達門檻：資料層、規則都擋
+      const low = await evid(S5, 'bhcs00005', 'L8', 70);
+      assert.equal((await S5.claimReward(claim5(low, { lessonId: 'L8' }))).reason, 'not-met');
+      await rejects(setDoc(doc(S5._db, 'vm_reward_ledger', 'bhcs00005_' + A + '_L8_c30'), { studentId: 'bhcs00005', classId: A, lessonId: 'L8', conditionId: 'c30', source: 'practice', sourceRef: low, usedRefs: [low], settingsVersion: 1, amount: 30, status: 'pending', createdAt: serverTimestamp() }), /permission/i, '直接用未達門檻的證據領（規則）');
+      await rejects(setDoc(doc(S5._db, 'vm_reward_ledger', 'bhcs00005_' + A + '_L8_c30'), { studentId: 'bhcs00005', classId: A, lessonId: 'L8', conditionId: 'c30', source: 'practice', sourceRef: 'practice', usedRefs: ['practice'], settingsVersion: 1, amount: 30, status: 'pending', createdAt: serverTimestamp() }), /permission/i, '沒有證據（sourceRef＝practice）（規則）');
+    });
+
+    await step('P0-4 累計分班：跨班學生的乙班老師讀不到甲班明細、讀不到總覽；本人、主管看總覽；移班、改班、未分班老師', async () => {
+      await T2.saveRewardSetting(B, 'L1', c30);
+      const eB = await S3.claimReward({ studentId: 'bhcs00003', classId: B, lessonId: 'L1', conditionId: 'c30', source: 'practice', attemptId: await evid(S3, 'bhcs00003', 'L1', 90, B, 'cB') });
+      await rejects(T1.confirmReward(eB.id), denied, '甲班老師確認跨班生乙班的');
+      assert.ok((await T2.confirmReward(eB.id)).ok);
+      assert.deepEqual(await T2.getRewardTotals('bhcs00003', B), { classId: B, total: 30, byLesson: { L1: 30 } });
+      await rejects(T2.getRewardTotals('bhcs00003', A), /other-class/, '乙班老師讀甲班明細（資料層）');
+      await rejects(getDoc(doc(T2._db, 'vm_reward_totals', 'bhcs00003_' + A)), /permission/i, '乙班老師讀甲班明細（規則）');
+      await rejects(getDoc(doc(T2._db, 'vm_reward_totals', 'bhcs00003')), /permission/i, '乙班老師讀跨班生的總覽（規則；platform-13 讀得到所有班的 byLesson）');
+      await rejects(getDoc(doc(T1._db, 'vm_reward_totals', 'bhcs00003')), /permission/i, '甲班老師讀總覽（規則）');
+      await rejects(T1.pointsOverview('bhcs00003'), /not-self/, '老師讀總覽（資料層）');
+      assert.deepEqual(await T1.getRewardTotals('bhcs00003', A), { classId: A, total: 20, byLesson: { L1: 20 } });
+      const me = await S3.pointsOverview('bhcs00003');
+      assert.equal(me.rewards, 50, '本人：甲班 20＋乙班 30');
+      assert.equal((await ADM.pointsOverview('bhcs00003')).rewards, 50, '主管');
+      await rejects(S1.pointsOverview('bhcs00003'), /not-self/, '同班別人');
+      await rejects(TE.getRewardTotals('bhcs00003', A), /other-class/, '未分班老師');
+      await rejects(TE.listPracticeAttempts(A), /other-class/, '未分班老師看證據');
+      await rejects(getDocs(query(collection(TE._db, 'vm_reward_totals'), where('classId', '==', A))), /permission/i, '未分班老師查明細（規則）');
+      // 移班：戊移到乙班 → 甲班的證據、領獎勵、訂正都被規則擋；老師改班 → 甲班的確認、駁回、明細都被擋
+      await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcs00005'), { classes: [B] }, { merge: true }));
+      await rejects(evid(S5, 'bhcs00005', 'L8', 90), /rules/, '移到乙班後建甲班證據');
+      await rejects(S5.claimReward(claim5('bhcs00005_a0000000000000000', { lessonId: 'L8' })), /rules/, '移到乙班後領甲班獎勵');
+      await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcs00005'), { classes: [A] }, { merge: true }));
+      const p7 = 'bhcs00005_' + A + '_L7_a';
+      await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcst0001'), { assignedClasses: [B] }, { merge: true }));
+      await rejects(T1.confirmReward(p7), /rules/, '老師改到乙班後確認甲班');
+      await rejects(T1.rejectReward(p7, '理由'), /rules/, '老師改到乙班後駁回甲班');
+      await rejects(T1.getRewardTotals('bhcs00003', A), /rules/, '老師改到乙班後讀甲班明細');
+      await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcst0001'), { assignedClasses: [A] }, { merge: true }));
+      assert.ok((await T1.confirmReward(p7)).ok, '改回來就可以');
+    });
+
+    await step('P0-4 共用單字：家的字改了 → 自己能寫的 r_ 同一個 transaction 重做、別班的 r_ 判過期不用；舊版 app.js 式的寫法也判過期；刪字從 w_、單元、r_ 一起拿掉；重新整理後不拿舊的中文', async () => {
+      const zhOf = async (S, cid, wid) => { S.clearCache(); const w = (await S.getWords([cid])).find(x => x.id === wid); return w ? w.zh : null; };
+      const S2r = await student('c-s2r', 'bhcs00002');
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '合成hat');
+      // 甲班老師改甲班課本的 hat：乙班的 r_cB2 甲班老師不能寫 → 過期
+      const u1 = await T1.updateHomeWords('cA', { w_cA_hat: { zh: '帽子' } });
+      assert.deepEqual([u1.rebuilt, u1.stale], [[], ['cB2']]);
+      assert.equal((await peek('vm_bundles', 'w_cA')).words.w_cA_hat.zh, '帽子');
+      const cached = (await S2r.getWords(['cB2'])).find(x => x.id === 'w_cA_hat');
+      assert.equal(cached ? cached.zh : null, '合成hat', '已知限制：60 秒內沒重新整理的畫面還是舊的（快取）');
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), null, '重新整理後：過期的借字整份不用，不拿舊的中文');
+      assert.deepEqual(S2r.staleBorrowed(), ['cB2']);
+      assert.deepEqual(await T2.publishBorrowedWords(['cB2']), { cB2: 3 }, '乙班老師重新發布');
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '帽子');
+      // 主管改：引用的 r_ 同一個 transaction 重做
+      const u2 = await ADM.updateHomeWords('cA', { w_cA_hat: { zh: '帽子２', en: 'hat' } });
+      assert.deepEqual([u2.rebuilt, u2.stale], [['cB2'], []]);
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '帽子２', '同一個 transaction：馬上是新的');
+      assert.deepEqual(S2r.staleBorrowed(), []);
+      // 乙班老師改乙班課本的 pen：自己班的 cB2 同一個 transaction 重做
+      assert.deepEqual((await T2.updateHomeWords('cB', { w_cB_pen: { zh: '鋼筆' } })).rebuilt, ['cB2']);
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cB_pen'), '鋼筆');
+      // 舊版 app.js（flushBundles）只寫 w_ 和 _index.w，不知道 r_ → 判過期
+      const ver = Date.now() + 1000;
+      await setDoc(doc(T1._db, 'vm_bundles', 'w_cA'), { cid: 'cA', ver, words: { w_cA_hat: { zh: '舊版改的' } } }, { merge: true });
+      await setDoc(doc(T1._db, 'vm_bundles', '_index'), { w: { cA: ver } }, { merge: true });
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), null, '舊版改了家：不拿舊的「帽子２」');
+      await T2.publishBorrowedWords(['cB2']);
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), '舊版改的');
+      // 刪字：老師只有在借它的課程全在自己班時才能刪；主管一次從 w_、單元、r_ 拿掉
+      await rejects(T1.deleteHomeWords('cA', ['w_cA_hat']), /shared-in-use/, '乙班的課程借著：甲班老師不能刪');
+      const dl = await ADM.deleteHomeWords('cA', ['w_cA_hat']);
+      assert.deepEqual(dl.rebuilt, ['cB2']);
+      assert.ok(!('w_cA_hat' in (await peek('vm_bundles', 'w_cA')).words));
+      assert.ok(!('w_cA_hat' in (await peek('vm_bundles', 'r_cB2')).words));
+      const items = (await peek('vm_bundles', 'courses')).items;
+      assert.ok(!JSON.stringify(items.cB2.units).includes('w_cA_hat') && !JSON.stringify(items.cA.units).includes('w_cA_hat'), '單元裡也拿掉');
+      assert.equal(await zhOf(S2r, 'cB2', 'w_cA_hat'), null);
+      assert.ok((await zhOf(S2r, 'cB2', 'w_cB_pen')) === '鋼筆', '其他借字照常');
+      await rejects(getDoc(doc(S2r._db, 'vm_bundles', 'w_cA')), /permission/i, '乙班學生讀不到甲班整份單字包');
     });
 
     await step('列出／查詢：整個集合都不能列；沒帶班的查詢、讀不存在的別人的文件都被擋', async () => {
-      for (const col of ['vm_bundles', 'vm_tasks', 'vm_task_runs', 'vm_task_progress', 'vm_reward_settings', 'vm_reward_ledger', 'vm_reward_totals', 'vm_courses', 'vm_words'])
+      for (const col of ['vm_bundles', 'vm_tasks', 'vm_task_runs', 'vm_task_progress', 'vm_reward_settings', 'vm_reward_ledger', 'vm_reward_totals', 'vm_practice_attempts', 'vm_courses', 'vm_words'])
         await rejects(getDocs(collection(T1._db, col)), /permission/i, 'teacher lists ' + col);
-      for (const col of ['vm_bundles', 'vm_tasks', 'vm_task_progress', 'vm_reward_ledger'])
+      for (const col of ['vm_bundles', 'vm_tasks', 'vm_task_progress', 'vm_reward_ledger', 'vm_practice_attempts', 'vm_reward_totals'])
         await rejects(getDocs(collection(S1._db, col)), /permission/i, 'student lists ' + col);
       await rejects(getDocs(query(collection(S1._db, 'vm_reward_ledger'), where('classId', '==', A))), /permission/i, '學生查全班帳本');
       await rejects(getDoc(doc(S2._db, 'vm_task_progress', rid(TASK, TODAY) + '_bhcs00009')), /permission/i, '學生讀別人（不存在）的進度');
@@ -577,6 +849,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal((await peek('vm_rank', 'bhcs00003')).score, 320);
     });
 
+    if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
   } finally {

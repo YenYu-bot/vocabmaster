@@ -1,6 +1,6 @@
 # 百宏英文學習平台：共同資料契約（第 ① 步）
 
-2026-12-24，分支 `platform-12-contract`（從 `platform-11-details` 接著做）；**platform-13（`platform-13-align`）把這份契約和 bhcs-system 的規則對齊**（§8 是對齊時每一個不一樣的地方選了哪一種），並在 Firestore Emulator 上用真的規則跑真的資料層（`test/platform-firestore.emu.cjs`，§7）。依據：YenYu 12/24 的七項核心規格、同日核定的規劃修正（順序 ①～⑧、五類單字、每天一個任務實例、獨立獎勵帳本、老師設定的可接受答案）。
+2026-12-24，分支 `platform-12-contract`（從 `platform-11-details` 接著做）；**platform-14（`platform-14-p0`）照 YenYu 12/24 18:16 的審查修四個 P0（§10，優先於前面各節的舊寫法）**；**platform-13（`platform-13-align`）把這份契約和 bhcs-system 的規則對齊**（§8 是對齊時每一個不一樣的地方選了哪一種），並在 Firestore Emulator 上用真的規則跑真的資料層（`test/platform-firestore.emu.cjs`，§7）。依據：YenYu 12/24 的七項核心規格、同日核定的規劃修正（順序 ①～⑧、五類單字、每天一個任務實例、獨立獎勵帳本、老師設定的可接受答案）。
 
 這一步只定**資料的形狀、驗證和純邏輯**，並在兩個資料層（合成資料層、正式資料層）實作同一份方法；**沒有新的畫面、沒有新的遊戲**。正式資料層（`platform/data/firestore/`）仍然只在 Firestore Emulator 上用、預設不開；沒有碰正式 Firebase、沒有發布規則、沒有部署。
 
@@ -92,6 +92,8 @@
 
 ### 2.1 共用單字：借字投影 `vm_bundles/r_{課程}`（platform-13）
 
+> platform-14：借字要記從哪一版的家建的（`src`），家的字改了、刪了的同步流程，舊版 app.js 的相容性——**以 §10.4 為準**。
+
 一個字只有一筆、一個 ID，家在一門課程（`cid`）；別門課程的單元可以引用它（多對多）。以前乙班的單元引用丙班課程的 1 個字，乙班就能讀整份 `w_丙`（`_index.s` 放行，**整包外洩**）。現在：
 
 | 文件 | 內容 | 誰讀得到 |
@@ -128,12 +130,16 @@ taskId＝8～64 個英數或 `-`（**不能有底線**，實例 ID 用底線接�
 
 ### 3.2 `vm_task_runs/{taskId}_{YYYY-MM-DD}` 任務實例
 
+> platform-14：實例建立時凍結當時的任務內容（`spec`），改任務只改明天以後的實例、要留修訂紀錄，取消要明寫——**以 §10.1 為準**，下面是 platform-13 的寫法。
+
 - 每日重複：每天一個實例（`dueDate`＝同一天）；單次：一個實例（日期＝開始日，`dueDate`＝截止日）。
 - 欄位：`taskId、classId、date、dueDate、audience（抄任務的）、createdBy、createdAt（伺服器時間）`。
 - **老師端和任務同一個 transaction 建**（規則用 `getAfter` 讀同一批的任務比對日期範圍、audience）：存任務時先建開始日起 31 天（`INITIAL_RUN_DAYS`），之後 `ensureTaskRuns` 一次最多補 62 天；transaction 先讀「可能還不存在」的實例，有的不動（規則：實例建了不能改、不能刪）。學生不能建。
 - 注意：任務改了 audience，已經建好的實例保留建立當時的 audience（實例不能改）；之後補建的才用新的。
 
 ### 3.3 `vm_task_progress/{runId}_{studentId}` 學生進度
+
+> platform-14：訂正只能是原錯題、只增不減；「測驗完成」和「任務全部完成」分開——**以 §10.2 為準**。
 
 | 欄位 | 說明 |
 |---|---|
@@ -159,6 +165,8 @@ taskId＝8～64 個英數或 `-`（**不能有底線**，實例 ID 用底線接�
 
 ### 4.2 `vm_reward_ledger/{studentId}_{classId}_{lessonId}_{conditionId}` 帳本（只能新增）
 
+> platform-14：自主練習要有作答證據（`vm_practice_attempts`），老師可以駁回、學生可以用新證據重送，確認要開關——**以 §10.3 為準**。
+
 | 欄位 | 說明 |
 |---|---|
 | `studentId、classId、lessonId、conditionId` | 一個學生一班一課一個條件**最多一筆**（文件 ID 本身擋重複領；已經有就是 update，學生不准） |
@@ -172,6 +180,8 @@ taskId＝8～64 個英數或 `-`（**不能有底線**，實例 ID 用底線接�
 - 規則在建立時**不算上限**（要讀這一課其他條件的帳本）；確認時算（`byLesson[班_課]` 加上這一筆不能超過那一版的 cap）。
 
 ### 4.3 `vm_reward_totals/{studentId}` 已確認的累計
+
+> platform-14：改成一班一份 `{studentId}_{classId}`（老師只讀自己班）＋只有學生本人、主管讀得到的總覽 `{studentId}`；總點數的定義見 §10.3.5——**以 §10.3、§10.4 為準**。
 
 `studentId、total、byLesson{班_課: 點數}、lastLedgerId、updatedAt`。只能跟著帳本的確認一起寫（同一個 transaction：帳本 pending→confirmed、累計加上這一筆的 amount），只增不減。學生讀自己的、老師單筆讀自己班學生的。**學生的學習紀錄 `vm_users` 完全不動**（不寫 `point_ops`、`score`、`reward_total`）。沒有扣點、刪帳本的動作（不回扣）；上限改小以後，已得的照算，剩餘是 0。
 
@@ -255,3 +265,180 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 - 裝置時鐘和伺服器差很多時，剛過台灣午夜完成的 `late` 可能算錯 → 規則擋下來（不會存錯），等時鐘對上再存就過；沒有在畫面上處理。
 - 40 堂的 `pass.minRate` 都是 null；國高中課程還沒有真的字表（只有合成的 cX）；Fast Phonics Unit 1～12 的對照還沒做。
 - 全校前 30 名的排名查詢（`vm_rank` limit 30）還是讀得到別班學生的遮名摘要（bhcs-system 測試列為「NOT FIXED」）。
+
+## 10. platform-14：四個 P0 修正（YenYu 12/24 18:16 審查；優先於前面各節）
+
+分支 `platform-14-p0`（從 `platform-13-align`）；規則在 bhcs-system `vocab-class-isolation-rules`（PR #5）同一段落。照審查的工作限制：**先改這份契約 → 每一項先寫重現缺陷的失敗測試（另一個 commit）→ 再修到通過**；VocabMaster 程式和 bhcs-system 規則分開 PR，`test/fixtures/bhcs-firestore.rules` 從 bhcs-system 修好的那一個 commit 同步。沒有新畫面、新教材、新遊戲；不進第 ② 步。和靈獸無關。
+
+### 10.1 P0-1：任務實例凍結當時的任務內容
+
+**缺陷**：`vm_task_runs` 只存日期、對象，學生作答、批改、領獎勵都回頭讀「現在的」任務設定；老師一改任務（A 單元 → B 單元、題數、門檻），已經開始、完成、逾期待補的實例跟著變。
+
+**任務設定 `vm_tasks`** 多一個 `version`（整數）：新建＝1，每一次修改＝原本的＋1（規則比對）。修改時 `repeat` 不能改；`startDate` 只有在原本、新的開始日都還沒到（台灣日期 > 今天）時才能改。
+
+**實例 `vm_task_runs/{taskId}_{YYYY-MM-DD}`** 多 `spec`（建立那一刻抄任務、之後不跟著任務變）：
+
+| `spec` 欄位 | 說明 |
+|---|---|
+| `taskVersion` | 抄的是任務的第幾版（規則：＝任務的 version） |
+| `scope`、`lessonId`（選填）、`dailyCount`、`activities`、`pass`、`requireCorrection`、`reward` | 和那一版任務一模一樣（規則逐欄比對同一批的任務 getAfter） |
+| `wordIds` | **這一天要練的字（1～dailyCount 個、不重複）**，建立實例時就算好存起來（`features/contract/tasks.mjs dailyWords`）；範圍是部分單字時規則另外檢查都在 `scope.wordIds` 裡 |
+
+- 每日的字：題庫＝範圍的字照課程順序（整門課＝每個單元的字表接起來；單元＝`unitIds` 的順序；部分單字＝`scope.wordIds`；不含未見挑戰字，`features/course-select.mjs courseUnits`），第 n 天（開始日＝第 0 天）從第 `n × dailyCount` 個字開始取 `dailyCount` 個，取到尾端接回開頭（題庫比每日字數少就是全部）。單次任務＝第 0 天。**算好就存進實例**：之後教材改了（加字、刪字、改單元），已經建好的實例的字不變，作答、成績照實例。
+- **作答、批改都用實例的 spec**：完成時規則檢查錯題都在 `spec.wordIds` 裡；是否達標 `passed`＝首次答對率 ≥ `spec.pass.minAccuracy`；要不要訂正看 `spec.requireCorrection`；用任務成果領獎勵看 `spec.reward`、`spec.lessonId`（不看現在的任務）。
+- **改任務只影響明天以後（台灣日期 > 今天）的實例**：今天、以前的實例（不管有沒有人開始、完成、逾期待補）一律不動——規則：實例日期 ≤ 台灣今天就不能改。明天以後的實例（還不可能有人作答：規則要台灣今天 ≥ 實例日期才能寫進度）用**明寫的修訂**換成新的一版：`spec` 換成新版本、`revisions['v'+舊版本]` 加一筆 `{by, at: 伺服器時間, wasCancelled}`（map，只增不減，規則比對；用 map 是因為 Firestore 陣列裡不能放伺服器時間），不會默默改歷史。
+- **取消**：明天以後的實例可以取消——`cancelled: {by, at, reason: 'outOfRange'（改任務以後不在新的日期範圍）| 'teacher'（老師取消這幾天）}`，其他欄位不動。取消過的實例不能寫進度；之後延長日期又用到那一天時，用修訂把它恢復（`wasCancelled: true` 記在修訂紀錄裡）。
+- 資料層：`saveTask` 改任務時同一個 transaction 寫任務（version＋1）、修訂明天以後已經建好的實例、取消不在新範圍的、補建新範圍裡還沒有的（新的實例一律用新版本）；`cancelRuns(taskId, dates)` 取消指定的明天以後的實例。學生的今日任務、逾期待補（`myTaskRuns`）改成**讀實例本身**（查 `vm_task_runs` where classId、audience），不再從任務設定推算；取消的不列。
+- 台灣時間跨午夜、逾期補做：補做寫在原日期的實例（late），用的是那個實例的 spec。
+- 驗收（審查的案例，三層都測）：老師派 A 單元（每日 3 字、門檻 80）→ 學生今天做到一半 → 老師改成 B 單元、每日 2 字、門檻 50 → 學生今天接著做完：字、門檻照 A（首次答對率 60 → 沒達標）；隔天補做昨天的：照 A；明天的實例：B（修訂紀錄有 v1）；新的任務：B。規則直接改今天實例的 spec、取消今天的實例、建一個 spec 和任務對不上的實例都拒絕。
+
+### 10.2 P0-2：訂正紀錄
+
+**缺陷**：規則只檢查 `corrected` 的形狀和「完成後只能改 corrected」，所以可以訂正一個不是錯題的字、把訂正過的字拿掉、整份覆寫；也沒有「要求訂正的任務還沒訂正完」的區分。
+
+| 欄位 | platform-14 的規定（規則擋） |
+|---|---|
+| `corrected` | 只在完成以後的更新出現；**每個字都在原本的 `wrongIds` 裡**、不重複、至少 1 個；**只能在後面加**（新的 corrected 前面那一段＝原本的 corrected，不能拿掉、換掉、重排） |
+| `wrongIds`、`firstTryRate`、`completedAt`、`startedAt`、`late`、`classId`、`taskId`、`runId`、`studentId`、`taskVersion`、`passed` | 完成以後都不能改 |
+| `taskVersion` | ＝實例 `spec.taskVersion`（這一份進度照哪一版批改） |
+| `passed` | 完成時寫：首次答對率 ≥ 實例的門檻 |
+| `fullyDone` | 完成時寫，之後只能 false → true：**＝不要求訂正，或錯題全部訂正過**（規則比對 `spec.requireCorrection`、wrongIds ⊆ corrected） |
+| `fullyDoneAt` | `fullyDone` 變成 true 的那一次寫伺服器時間，之後不能改 |
+
+- 「測驗已完成」＝`status: 'done'`；「任務全部完成」＝`fullyDone: true`。要求訂正而錯題還沒訂正完：畫面、老師端的狀態是 `needsCorrection`（`runStatus`），**不算完成老師的要求**；訂正過了截止日照樣記在原實例（`fullyDoneAt` 比截止日晚就是晚訂正）。
+- 資料層的 `correct` 事件：不是錯題的字回 `not-wrong`、已經訂正過的回 `nothing`；寫入一律是「原本的 corrected ＋ 新的」。
+- 驗收（Emulator，規則本身擋，不只是前端）：錯 cat、bat → 訂正 cat ✓ → 再加 bat ✓（fullyDone 變 true）；換成別的字、拿掉 cat、改原錯題都被拒。
+
+### 10.3 P0-3：獎勵帳本、作答證據、老師確認
+
+**缺陷**：自主練習的 `sourceRef` 是固定的 `'practice'`，老師沒有東西可以核對；沒有駁回；確認沒有開關（試跑會寫正式新積分）；總點數的定義沒寫。
+
+#### 10.3.1 作答證據 `vm_practice_attempts/{studentId}_{attemptId}`
+
+一次符合條件的自主練習存一份，**學生只能建一次、之後誰都不能改、不能刪**（主管也不刪）。
+
+| 欄位 | 說明 |
+|---|---|
+| `attemptId`（文件 ID 的後半） | `a`＋15～31 個小寫英數，資料層產生，唯一 |
+| `studentId`、`classId` | 自己、自己現在在的班 |
+| `courseId`、`unitIds`（0～20）、`lessonId` | 練的課程（要分派給這一班，規則查 courses）、單元、算在哪一課 |
+| `activityId` | 哪一個活動（1～32 個英數或 -） |
+| `questionCount` | 題數 1～200 |
+| `firstTryRate` | 首次答對率 0～100 |
+| `wrongIds` | 錯題（0～50 個、不重複，不超過題數） |
+| `durationSec`（選填） | 作答秒數 0～86400 |
+| `submittedAt` | 伺服器時間 |
+
+讀：學生本人（查詢帶 studentId）、該班老師（查詢帶 classId）、主管。**答對率、錯題仍是學生端算的**（伺服器批改之前）：規則只擋形狀、本人、班級、課程分派，所以要老師人工核對。
+
+#### 10.3.2 帳本 `vm_reward_ledger/{studentId}_{classId}_{lessonId}_{conditionId}`
+
+- **穩定的唯一鍵＝學生＋班級＋課＋條件**（文件 ID）。設定版本 `settingsVersion`、實發金額 `amount` 是欄位，不是鍵：改設定版本、換成任務成果、重送、兩個分頁、做了幾百次別的活動，都還是同一筆，**不能再領第二次**（不靠 point_ops：那只留最近 300 筆）。
+- `source`＋`sourceRef`：`practice`＋**作答證據 ID**（規則：證據是自己的、同一班、同一課、首次答對率 ≥ 條件的 minAccuracy）；`task`＋自己已完成的任務進度 ID（規則：進度的首次答對率 ≥ 條件、**實例的 spec**：reward＝true、lessonId＝這一課）。
+- `usedRefs`：用過的證據（建立時＝[sourceRef]，只增不減）。
+- 狀態：`pending`（學生建）→ `confirmed`（該班老師或主管，一次，之後永遠不能再變）或 `rejected`（該班老師或主管：`rejectReason` 1～200 字、`rejectedBy`、`rejectedAt` 伺服器時間）。
+- **駁回後重送**：學生用**新的證據**（sourceRef 不在 usedRefs 裡）把 `rejected` 改回 `pending`（update，`createdAt` 不變、駁回欄位拿掉）；被駁回的那一次整筆搬進 `history`（`{source, sourceRef, settingsVersion, amount, rejectedBy, rejectedAt（毫秒）, rejectReason}`，最多 20 筆，只增不減，規則逐欄比對；陣列裡不能放伺服器時間，所以駁回時間存毫秒），金額、版本照現行設定重算，`resubmittedAt`＝伺服器時間。**已確認的不能重送**（鍵一樣，狀態不是 rejected）。
+- 上限：建立時資料層擋（待確認＋已確認＋這一筆 > 上限就不給，駁回的不算）；確認時規則擋（這一班這一課已確認的 ≤ 那一版的 cap）。
+
+#### 10.3.3 確認＝同一個 transaction
+
+確認一筆（pending → confirmed）**同一個 transaction**一定要一起寫，規則逐一比對金額：
+1. 帳本：`status`、`confirmedBy`、`confirmedAt`；
+2. 這一班的累計 `vm_reward_totals/{studentId}_{classId}`：`total`、`byLesson[課]` 各加這一筆的 amount（不能超過那一版的 cap）、`lastLedgerId`＝這一筆；
+3. 學生的總覽 `vm_reward_totals/{studentId}`：`total` 加 amount、`lastLedgerId`；
+4. 排名摘要 `vm_rank/{studentId}`（有的話）：`rewardTotal`＝總覽的新 total。
+
+**確認要開關**：`vm_settings/class_progress_rollout.rewardConfirm`＝true 才能確認（預設關；這一步不開）。伺服器批改上線前、試跑時開關關著：所有自主獎勵都只有待確認，不寫正式新積分；Emulator 測試裡才打開。
+
+#### 10.3.4 不重算
+
+舊積分（`vm_users.score`、`point_ops`）、歷史資料一律不重算、不搬、不改；獎勵不寫 vm_users。上限改小不回扣。
+
+#### 10.3.5 總點數：一個定義
+
+**英文平台總點數＝舊積分 `vm_users.score`（原樣）＋已確認獎勵 `vm_reward_totals/{學號}.total`。** 顯示、排名都用這一個數：
+
+- 資料層 `pointsOverview(studentId)`（學生本人、主管）回 `{legacy, rewards, total}`。審查的固定案例：原本 200 → 申請 30（待確認）仍是 200 → 確認一次 230。
+- 排名摘要 `vm_rank` 多 `rewardTotal`，**永遠等於總覽的 total**（規則：學生寫排名時 rewardTotal 要等於總覽的 total；確認時同一個 transaction 改）；班級排名、全校前 30 的分數＝`score + rewardTotal`（`features/rank.mjs rankRows`）。本週排名照舊只算舊積分本週多的（weekBase 只跟 score）。
+- 已知限制：全校前 30 的查詢照舊用 `score` 排序取 30 筆再照總點數排，舊積分剛好在 30 名外、加上獎勵會進前 30 的人不會出現（獎勵有每課上限，差距小；伺服器端排名時再修）。
+- 畫面：這一步沒有獎勵的畫面，畫面也確認不了獎勵，所以「我的學習」顯示的正式積分＝舊積分＝總點數；第 ③ 步做獎勵畫面時改用 `pointsOverview`。
+- **舊版 app.js** 只顯示 `score`、`syncRank` 整份覆寫 vm_rank（沒有 rewardTotal）：有已確認獎勵的學生，舊版的排名寫入會被規則擋、舊版畫面少算獎勵 → 列為發布前的相容性依賴（§10.5）；在那之前不能有正式的確認（開關關著）。
+
+### 10.4 P0-4：班級權限、共用單字投影
+
+#### 10.4.1 已確認累計分班
+
+`vm_reward_totals/{studentId}`（platform-13）裡有所有班的 `byLesson`，跨班學生的任一班老師單筆讀就看得到別班的明細。改成：
+
+| 文件 | 內容 | get | list／查詢 |
+|---|---|---|---|
+| `{studentId}_{classId}` | `studentId、classId、total、byLesson{課: 點數}、lastLedgerId、updatedAt` | 學生本人、**這一班**的老師、主管 | 學生 where studentId＝自己；老師 where classId＝自己的班；主管 |
+| `{studentId}`（總覽） | `studentId、total、lastLedgerId、updatedAt`（沒有分班明細） | **只有學生本人、主管** | 只有主管 |
+
+老師看得到的總數只有排名摘要上的 `score + rewardTotal`（和舊積分一樣是整個帳號的合計，沒有分班明細）。
+
+#### 10.4.2 權限總表（規則；每一格都有 Emulator 測試，`test/vocab-p0-contract-rules.cjs`）
+
+| 集合 | 該班老師 | 別班老師、未分班老師 | 學生本人（在這一班） | 別班學生、同班別人 | 主管 |
+|---|---|---|---|---|---|
+| vm_tasks | 讀、查（where classId）、建、改（version＋1） | 全拒 | 讀、查派給自己的（classId＋audience） | 拒 | 全部（含刪） |
+| vm_task_runs | 讀、查、建、修訂／取消明天以後的 | 全拒 | 讀、查派給自己的；不能寫 | 拒 | 全部 |
+| vm_task_progress | 讀、查（classId）；不能寫 | 全拒 | 讀、查自己的；照 §10.2 寫自己的 | 拒 | 讀、查；不能替學生寫 |
+| vm_practice_attempts | 讀、查（classId）；不能寫 | 全拒 | 讀、查自己的；建一次 | 拒 | 讀、查 |
+| vm_reward_settings | 讀、查、改（版本） | 全拒 | 讀、查自己班的 | 拒 | 全部（不刪） |
+| vm_reward_ledger | 讀、查（classId）、確認、駁回 | 全拒 | 讀、查自己的；建、駁回後重送 | 拒 | 讀、查、確認、駁回（不刪） |
+| vm_reward_totals 分班 | 讀、查自己班的 | 全拒 | 讀、查自己的 | 拒 | 全部讀 |
+| vm_reward_totals 總覽 | 拒 | 拒 | 讀自己的 | 拒 | 讀 |
+
+整個集合不帶條件的列出：只有主管。讀不存在的文件只回答「沒有」（vmNoDoc，照文件 ID 的學號）。移班、改班以後規則每次重讀 vm_accounts：畫面上的身分是舊的也照樣擋。
+
+#### 10.4.3 共用單字投影 `r_` 的完整流程
+
+一個字一筆、家在一門課程（`w_{家}`）；別門課程的單元借它時，借的課程有一份唯讀投影 `r_{課程}`，只有用到的字。
+
+| 文件欄位 | 說明 |
+|---|---|
+| `r_{課程}.src` | **建這份投影時每個家的單字版本** `{家: _index.w[家]}` |
+| `r_{課程}.ver`、`_index.r[課程]` | 投影的版本 |
+
+- **建立**：匯入（`features/bundles.mjs buildBundles`）或 `publishBorrowedWords(課程)`：一個 transaction 讀 courses、_index、這門課程借的每個家的 `w_`，寫 `r_`（含 `src`）、`_index.r` 加版本（主管順便更新 `_index.s` 登記）。
+- **家的字改了**：`updateHomeWords(家, {單字ID: 欄位})`（正式資料層）——**同一個 transaction** 寫 `w_{家}`（版本＋1、`_index.w[家]`），並重做 `_index.s[家]` 登記的每一門借的課程裡**這個人有權寫的** `r_`（換成新的中文、拼法，`src[家]`＝新版本、`_index.r` 加版本）。別班的課程（老師沒權寫）不重做 → 那份 `r_` 變成**過期**，回報 `stale: [課程]`，要那一班的老師或主管 `publishBorrowedWords`。
+- **家的字刪了**：`deleteHomeWords(家, [單字ID])`——同一個 transaction 從 `w_{家}` 拿掉、從每一門課程的單元（groups.wordIds、roles）拿掉、從每一份借它的 `r_` 拿掉。**老師**只有在借它的課程全都在自己班時才能刪（否則 `shared-in-use` 拒絕，請主管刪）；主管一次全部處理。
+- **讀（不會拿到舊的中文、拼法）**：`getWords` 讀 `r_` 時比對 `src[家]` 和 `_index.w[家]`：家的版本比投影新（或投影沒有 src）＝**過期，整份不用**（那幾個借來的字先不出現，`staleBorrowed()` 回報哪幾門課程），不會拿舊的字給學生。`_index` 60 秒內不重讀（重新整理、`clearCache` 就重讀）：家剛改的 60 秒內，已經開著的畫面可能還是舊的——這是快取的已知限制。
+- **不會整包外洩**：`w_`、`r_` 都只照「這門課程分派給哪一班」放行；`_index.s` 只是登記，不放行讀取。
+- 限制：老師發布借字要讀家的 `w_`；`teacherContentByClass` 開關打開以後，老師讀不到別班課程的 `w_`，借別班的字只能由主管發布（開關現在關著，這一步沒改）。
+- **版本同步**：`w_` 的版本只增不減（`_index.w` 不能拿掉鍵）；`r_` 的 `src` 只記建的時候，所以只要家改過、投影沒重做就一定判成過期。
+
+#### 10.4.4 舊版 VocabMaster（app.js，origin/main）的相容性
+
+看過 `app.js` 的教材寫入：`bundleWrite`／`flushBundles`（改字、刪字、刪課程）和 `saveVocabularyImport`（匯入）**只寫 `w_{課程}`、`courses`、`_index.w`、`_index.c`，完全不知道 `r_`**；學生端只讀自己班課程的 `w_`，讀不到借來的字。所以：
+
+1. 舊版改了家裡的字 → 新平台把借它的 `r_` 判成過期、不顯示（安全，但別班會少了那幾個字，要重新發布）；
+2. 舊版刪了字、刪了課程 → 單元裡還引用著、`r_` 還留著舊的字（新平台判過期不用，但沒有清掉）；
+3. 舊版 `syncRank` 整份覆寫 `vm_rank`、沒有 `rewardTotal` → 有已確認獎勵的學生寫排名會被拒；舊版只顯示 `score`。
+
+**發布前的必要依賴**（另開 VocabMaster 相容性 PR，這一步沒有改 app.js）：舊版存單字包（改、刪、匯入、刪課程）時照 `_index.s[家]` 同一批重做或清掉借它的 `r_`、刪字時從單元拿掉；`syncRank` 保留 `rewardTotal`（merge 或帶上總覽的值）；舊版顯示的積分改成 §10.3.5 的總點數（或在舊版下線前不開確認）。**在這個相容性 PR 驗收以前，bhcs-system PR #5 的規則不能照現在的樣子發布。**
+
+### 10.5 規則能擋的、擋不住的（platform-14 更新）
+
+| 不變的條件 | 規則？ |
+|---|---|
+| 實例的 spec 和建立那一版任務一致、今天以前的實例不能改、修訂只增不減、取消只能明天以後 | 擋得住 |
+| 每日的字是不是真的照範圍、照順序取（整門課、單元） | **擋不住**（規則讀不到單元的字表；部分單字的範圍有檢查子集）。只有該班老師、主管能建實例 |
+| 錯題 ⊆ 實例的字、訂正 ⊆ 錯題、訂正只增不減、完成後欄位不變、fullyDone 的算法 | 擋得住 |
+| 自主練習領獎勵要有自己的、同班同課、答對率夠的證據；任務來源照實例 spec；駁回重送要新證據、留歷史；確認一次、要開關、四份文件同一次 | 擋得住 |
+| 證據裡的答對率、錯題是真的 | **擋不住**（學生端算）→ 老師人工核對、確認開關關著，等伺服器批改 |
+| 跨班老師讀不到別班明細、總覽只有本人和主管 | 擋得住 |
+| `r_` 的內容和家一致 | **擋不住**（規則不能逐字比對）→ 資料層用 `src` 版本判過期、不用；舊版 app.js 要相容性 PR |
+| 全校前 30 讀得到別班學生的遮名摘要 | 已知限制（照舊，不改產品需求） |
+| 正式專案一次 transaction 最多 20 份規則讀取（Emulator 不擋） | **沒驗證**：存任務一次修訂／建 31 個實例（同一份任務、同一個帳號，應只算一次）、確認一次讀 7～9 份不同的文件 |
+| 一份文件的規則最多算 1000 個運算式 | Emulator 有擋：確認獎勵的規則一開始超過（重送過的帳本確認被拒），已經把金額比對拆給兩份累計自己的規則；Emulator 對**被拒的**任務寫入仍記錄「超過 1000」（產生說明時），允許的路徑都在限度內。正式專案的計法沒驗證 |
+
+### 10.6 驗證（platform-14）
+
+- 先失敗的測試（另外的 commit，在 platform-13 的程式和規則上跑）：
+  - bhcs-system `6592ef0` `test/vocab-p0-contract-rules.cjs`：在 `889dbc9` 的規則上第一個失敗＝`[P0-1 任務實例] expected DENY: 舊形狀：任務沒有 version、實例沒有 spec — Expected request to fail, but it succeeded.`；`REPORT_ALL=1` 列出 79 個和契約不一樣的地方（P0-1 13、P0-2 8、P0-3 34、P0-4 24），例如 `[P0-4 權限] expected DENY: 乙班老師讀跨班生的總覽（含甲班） — … succeeded`。
+  - VocabMaster `635da7b`：`test/platform-contract-p0.test.cjs` 8 項全部失敗（`dailyWords is not a function`、`ad.recordPracticeAttempt is not a function`、排名、借字 src 的比對）；`test/platform-firestore.emu.cjs`（`EMU_REPORT_ALL=1`）10 個情境失敗，其中 P0-2 直接是規則的缺陷：`訂正一個不是錯題的字（規則）: expected an error`。
+- 修好以後：`node --test test/*.test.cjs` 215 項；jsdom 流程 14 個檔＋單一 HTML 10 項；Emulator（真的資料層對真的規則，複本＝bhcs-system `90ecbea`）31 個情境；bhcs-system `test/*-rules.cjs` 22 個檔全部通過（`vocab-p0-contract-rules.cjs` 76 允許／179 拒絕：P0-1 13／49、P0-2 7／26、P0-3 26／65、P0-4 30／39；`vocab-tasks-rewards-rules.cjs` 改成新欄位，63／146）。
+- 沒驗證：正式 Firebase（規則沒發布、沒部署）；正式專案的讀取、運算式上限；畫面（沒有任務、獎勵的畫面）；舊版 app.js 的相容性（要另開 PR，§10.4.4）。
+

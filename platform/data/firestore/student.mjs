@@ -34,11 +34,12 @@ export function studentMethods(c) {
     return s;
   }
   // 排名摘要：名字遮過、班級和帳號一樣（規則逐字比對）、本週起點分數照 app.js addRankWeek
-  function rankDoc(acct, user, prev, score) {
+  // platform-14：rewardTotal（已確認獎勵）規則要求等於總覽 vm_reward_totals/{學號}.total：原本的排名有就照抄（確認時同一個 transaction 改），沒有就讀總覽
+  function rankDoc(acct, user, prev, score, rewardTotal) {
     const week = rankWeek(now());
     const weekBase = !prev ? score : prev.week === week && typeof prev.weekBase === 'number' ? prev.weekBase : Number(prev.score) || 0;
     return { name: acct.name ? rankName(acct.name) : acct.id, score, classes: (acct.classes || []).slice(), learned: Object.keys(user.known || {}).length,
-      done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase };
+      done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase, ...(rewardTotal ? { rewardTotal } : {}) };
   }
   // 共用的提交：tx 裡讀最新的學習紀錄（＋排名、帳號、開關），merge 算出 patch，applied 才寫
   async function commit(uid, what, merge, { day = null } = {}) {
@@ -54,11 +55,14 @@ export function studentMethods(c) {
       const roll = day ? await tx.get(rolloutRef()).then(s => (s.exists() ? s.data() : null)) : null;
       const rk = scoreChanged ? await tx.get(rankRef(uid)) : null;
       const acct = scoreChanged ? await tx.get(io.ref('vm_accounts', uid)) : null;
+      const prevRank = rk && rk.exists() ? rk.data() : null;
+      const rewardTotal = !scoreChanged ? 0 : prevRank && typeof prevRank.rewardTotal === 'number' ? prevRank.rewardTotal
+        : await tx.get(io.ref('vm_reward_totals', uid)).then(s => (s.exists() ? Number(s.data().total) || 0 : 0));
       if (day) patch.classProgressReceipt = { classId: day.classId, day: day.day };
       tx.update(userRef(uid), patch);
       if (day) tx.set(io.ref('vm_class_progress', day.classId, 'days', day.day, 'students', uid), summaryOf(patch.daily_progress[day.classId + '_' + day.day], roll));
       const next = { ...latest, ...patch };
-      if (scoreChanged) tx.set(rankRef(uid), rankDoc({ id: uid, ...(acct.exists() ? acct.data() : c.actor) }, next, rk.exists() ? rk.data() : null, patch.score));
+      if (scoreChanged) tx.set(rankRef(uid), rankDoc({ id: uid, ...(acct.exists() ? acct.data() : c.actor) }, next, prevRank, patch.score, rewardTotal));
       delete next.classProgressReceipt; delete next.point_op_ids;
       return { ...r, user: clone(next) };
     }).catch(e => rethrow(e, what));
