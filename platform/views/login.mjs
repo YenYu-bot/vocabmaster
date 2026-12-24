@@ -9,7 +9,7 @@ export async function viewLogin(ctx) {
   const cur = ctx.state.account?.id || ctx.state.staff?.id;
   const btn = (attr, a, sub) => `<button class="station ${a.id === cur ? 'done' : ''}" type="button" ${attr}="${esc(a.id)}">
       <span class="n" aria-hidden="true">${a.id === cur ? '✓' : attr === 'data-login' ? '👤' : '🧑‍🏫'}</span><span><b>${esc(a.name)}</b><br><span class="dim">${esc(sub)}</span></span></button>`;
-  ctx.shell.show(`<div class="stack"><div class="card" id="login">
+  ctx.shell.show(`<div class="stack">${ctx.synthetic ? (ctx.pilotFastPhonics ? '<div class="card pilot-callout"><h2>Fast Phonics Unit 1 試跑</h2><p>選 T1 老師派發，再選學生完成任務。只有合成帳號與紀錄。</p><a class="btn ghost small" id="pilot-exit" href="?#login">返回一般整合測試</a></div>' : '<div class="card pilot-callout"><h2>Fast Phonics Unit 1 新任務試跑</h2><p>用老師及學生的合成帳號試完整派發與闖關流程。</p><a class="btn" id="pilot-enter" href="?pilot=fp1#login">進入 Unit 1 試跑</a></div>') : ''}<div class="card" id="login">
     <h1>選擇合成學生</h1>
     <p class="dim">試玩用的合成帳號，沒有密碼。每個帳號的紀錄分開存，換帳號不會看到別人的進度。</p>
     <div class="grid g3" style="margin-top:12px">${accounts.map(a => btn('data-login', a, a.classes.map(cname).join('、'))).join('')}</div>

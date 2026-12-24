@@ -11,6 +11,7 @@ import { createGameFrame } from './ui/frame.mjs';
 import { planToday } from './features/today-plan.mjs';
 import { createShell } from './views/shell.mjs';
 import { viewHome } from './views/home.mjs';
+import { viewAssigned } from './views/assigned.mjs';
 import { viewToday } from './views/today.mjs';
 import { createTodayRunner } from './views/today-run.mjs';
 import { createOverdueRunner } from './views/overdue.mjs';
@@ -30,7 +31,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
 // 這個分頁自己的儲存（sessionStorage）：重新整理同一個分頁還在，別的分頁看不到。瀏覽器不給用（隱私模式、file:// 的限制）就只放記憶體。
 function tabStorage(win) {
   try { const s = win.sessionStorage, k = 'bhcsPlatform.v1.probe'; s.setItem(k, '1'); s.removeItem(k); return s; }
-  catch { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); } }; }
+  catch { const m = new Map(); return { volatile: true, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); } }; }
 }
 
 // recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
@@ -46,7 +47,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   const registry = createRecordingRegistry([...real, ...(synthetic ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic });
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
-  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, state: { epoch: 0 } };
+  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotFastPhonics: synthetic && adapterOptions.pilotFastPhonics === true, state: { epoch: 0 } };
   // 本機的作答進度（接續狀態、待送清單）：存不進去（儲存空間滿了、瀏覽器不給存）要說一次，不能默默丟掉
   let localWarned = false;
   ctx.saveLocal = (key, value) => {
@@ -190,6 +191,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (ctx.state.staff) return page === 'staff' ? await viewStaff(ctx, rest) : ctx.go('#staff', true);
       if (!ctx.state.account) return await viewLogin(ctx);
       if (page === 'staff') return ctx.shell.show('<div class="card notice warn" id="staff-refused"><h1>這是老師端</h1><p>老師端要用老師或主管帳號登入。學生帳號看不到別人的進度和考試紀錄。</p><a class="btn" href="#home">回首頁</a></div>', '');
+      if (page === 'assigned' && ctx.pilotFastPhonics) return await viewAssigned(ctx, rest.join('-'));
       if (page === 'today') return viewToday(ctx, rest);
       if (page === 'course') return await viewCourse(ctx, rest);
       if (page === 'phonics') return await viewPhonics(ctx, rest);

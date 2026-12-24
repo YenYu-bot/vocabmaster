@@ -16,8 +16,18 @@ export function stepsHtml(k) {
   return `<ol class="steps">${['1 背誦', '2 測驗', '3 訂正'].map((t, j) => `<li class="${j < k ? 'done' : j === k ? 'now' : ''}">${t}</li>`).join('')}</ol>`;
 }
 
-export function viewHome(ctx) {
+export async function viewHome(ctx) {
   const { user, account, classInfo, todayPlan: p } = ctx.state;
+  let assigned = '';
+  if (ctx.pilotFastPhonics) {
+    const epoch = ctx.state.epoch, hash = ctx.win.location.hash;
+    try {
+      const taskRows = await ctx.adapter.myTaskRuns(account.id,classInfo.id);
+      const n = taskRows.runs.filter(x=>x.status!=='done').length + taskRows.overdue.length;
+      assigned = `<div class="card pilot-callout" id="home-assigned"><h2>老師指派任務</h2><p>${n ? '待完成 '+n+' 件（含待補做／訂正）' : '查看指定任務與學習成果'}</p><a class="btn" href="#assigned" id="assigned-go">${n?'開始指派任務':'查看指派任務'}</a><p class="dim">Fast Phonics Unit 1 試跑・不增加正式積分</p></div>`;
+    } catch { assigned = '<div class="card notice warn">指派任務暫時讀不到，<a href="#assigned">重新查詢</a></div>'; }
+    if (ctx.state.epoch!==epoch || ctx.win.location.hash!==hash) return;
+  }
   const state = dailyTaskState(p.dp, p.words.length);
   const nNew = p.words.filter(w => p.newIds.has(w.id)).length, nRev = p.words.length - nNew;
   const done = state === 'done';
@@ -26,6 +36,7 @@ export function viewHome(ctx) {
   ctx.shell.show(`<div class="layout"><div class="stack">
     <div class="head-row"><h1>你好，${esc(account.name)}</h1><span class="dim">${esc(classInfo.name)}・學號 ${esc(account.id)}</span></div>
     ${multi ? `<div class="row" id="class-switch" role="group" aria-label="切換班級">${account.classes.map(c => `<button class="btn small ${c === classInfo.id ? '' : 'ghost'}" type="button" data-class="${esc(c)}" ${c === classInfo.id ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(ctx.state.classes.find(x => x.id === c)?.name || c)}</button>`).join('')}</div>` : ''}
+    ${assigned}
     <div class="hero"><h2>${done ? '今日任務完成 ✓' : state === 'none' ? '今天沒有任務' : '今天的任務'}</h2>
      <p>${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 <a href="#today-overdue" id="home-overdue">${p.overdue.length} 個待補複習</a>` : ''}。</p>
      ${stepsHtml(k)}

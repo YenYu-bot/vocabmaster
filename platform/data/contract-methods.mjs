@@ -138,6 +138,11 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const ts = who === 'staff' ? await store.query('vm_tasks', [['classId', '==', classId]]) : await tasksFor(classId, a.id);
       return who === 'staff' ? ts : ts.filter(t => taskApplies(t, a.id, classId));
     },
+    // 老師看到實際已生成的實例（含撤銷、歷史），不能重新從可能已改的任務設定推算。
+    async listClassTaskRuns(classId) {
+      const a = actor(); requireClass(a, classId);
+      return (await store.query('vm_task_runs', [['classId','==',classId]])).sort((x,y)=>y.date.localeCompare(x.date)||x.id.localeCompare(y.id));
+    },
     // 學生自己：今天的任務實例（台灣日期）和逾期沒完成的，帶狀態
     // platform-14：讀實例本身（每個實例帶著建立那一版的 spec），不從任務設定推算；取消的不列
     async myTaskRuns(studentId, classId) {
@@ -148,7 +153,8 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const row = r => ({ run: r, progress: prog[progressId(r.id, studentId)] || null, status: runStatus(r, prog[progressId(r.id, studentId)], at) });
       const byDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1);
       return { today, runs: runs.filter(r => r.date <= today && today <= r.dueDate).sort(byDate).map(row),
-        overdue: runs.filter(r => at >= twDayEndMs(r.dueDate)).sort(byDate).map(row).filter(x => x.status === 'overdue') };
+        overdue: runs.filter(r => at >= twDayEndMs(r.dueDate)).sort(byDate).map(row).filter(x => ['overdue','needsCorrection'].includes(x.status)),
+        history: runs.filter(r => at >= twDayEndMs(r.dueDate)).sort(byDate).reverse().map(row).filter(x => x.status === 'done').slice(0,14) };
     },
     // 學生提交進度：{type:'start'}、{type:'complete', firstTryRate 0～100, wrongIds}、{type:'correct', ids}；逾期補做記在原日期的實例（late＝true）。已完成就不動。
     async commitTaskProgress(rid, studentId, event) {
@@ -320,6 +326,6 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
     },
   };
 }
-export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
+export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'listClassTaskRuns', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
   'saveRewardSetting', 'getRewardSetting', 'recordPracticeAttempt', 'listPracticeAttempts', 'claimReward', 'confirmReward', 'rejectReward', 'listRewardLedger', 'lessonRewards',
   'getRewardTotals', 'pointsOverview']);
