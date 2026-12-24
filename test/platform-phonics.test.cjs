@@ -169,10 +169,10 @@ test('共用圖卡：自繪 SVG 用英文查；沒有圖的字回 null（畫面�
   assert.ok(S.WORDS.filter(w => hasPicture(w.en)).length >= 12, '合成字裡有好幾個字有圖');
 });
 
-test('中文＋詞性卡：有圖放圖（中文還在），沒圖就是原本的中文卡', async () => {
+test('提示卡：有圖放圖（中文照設定，一直顯示時還在），沒圖是標明「中文意思」的中文卡（不是圖）', async () => {
   const { zhBox } = await import('../platform/ui/questions.mjs');
   const withPic = zhBox({ en: 'peg', zh: '衣夾', pos: 'n.' }), noPic = zhBox({ en: 'cat', zh: '貓', pos: 'n.' });
-  assert.match(withPic, /class="pic-zh has-pic"/); assert.match(withPic, /<svg/); assert.match(withPic, /<b>衣夾<\/b>/); assert.match(withPic, /aria-hidden="true"/);
+  assert.match(withPic, /class="prompt-card has-pic" data-prompt="pic" role="img"/); assert.match(withPic, /<svg/); assert.match(withPic, /<b>衣夾<\/b>/); assert.match(withPic, /aria-hidden="true"/);
   assert.ok(!/peg/.test(withPic.replace(/<svg[\s\S]*<\/svg>/, '')), '卡上沒有英文');
-  assert.equal(noPic, '<div class="pic-zh" role="img" aria-label="中文意思：貓"><b>貓</b><small>n.</small></div>');
+  assert.equal(noPic, '<div class="prompt-card zh-card" data-prompt="zh"><span class="ptag">中文意思</span><b>貓</b><small>n.</small></div>');
 });

@@ -35,8 +35,8 @@ button.chip{cursor:pointer;background:#fff;padding:0}
 .startbar .btn{white-space:nowrap}
 body.has-startbar main{padding-bottom:210px}
 /* 原型的圖 → 中文＋詞性卡 */
-.pic-zh{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:160px;max-width:100%;min-height:96px;padding:10px 22px;margin:6px auto;border-radius:20px;background:#fff7da;border:3px solid var(--sun)}
-.pic-zh b{font-size:clamp(1.6rem,6vw,2.2rem);line-height:1.2;overflow-wrap:anywhere}.pic-zh small{color:var(--dim);font-weight:700}
+.prompt-card{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:160px;max-width:100%;min-height:96px;padding:10px 22px;margin:6px auto;border-radius:20px;background:#fff7da;border:3px solid var(--sun)}
+.prompt-card b{font-size:clamp(1.6rem,6vw,2.2rem);line-height:1.2;overflow-wrap:anywhere}.prompt-card small{color:var(--dim);font-weight:700}
 .opt-zh{display:flex;flex-direction:column;align-items:center;justify-content:center}.opt-zh small{font-size:.8rem;color:var(--dim)}
 .slots{display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap}
 .slot{width:54px;height:62px;border-radius:14px;border:2px dashed #b9c3d4;display:grid;place-items:center;font-size:1.8rem;font-weight:800;background:#fff}
@@ -86,3 +86,4 @@ body.has-startbar main{padding-bottom:210px}
 .gm-hp{margin-top:6px;height:10px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden}
 .gm-hp>div{height:10px;border-radius:999px;background:linear-gradient(90deg,#F43F5E,#FB923C);transition:width .4s ease}
 .gm-mute{border:0;border-radius:999px;min-width:44px;min-height:44px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;font-size:1.1rem}
+.prompt-card .ptag{font-size:.75rem;font-weight:700;color:var(--dim);letter-spacing:.05em}.zh-card{background:#fffdf3;border-style:dashed}

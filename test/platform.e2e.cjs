@@ -156,12 +156,12 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     const examsOf = () => kv('bhcsPlatform.v1.synthetic.exams.demo-s1').then(v => v || {});
     async function cq() {
       return page.evaluate(() => {
-        const q = document.querySelector('#q'), zh = () => q.querySelector('.pic-zh b').textContent.trim();
+        const q = document.querySelector('#q'), zh = () => q.querySelector('[data-prompt] b').textContent.trim();
         if (q.querySelector('#sb-pool')) return { type: 'blocks', key: q.querySelector('.zh-line').textContent.trim(), by: 'zh' };
-        if (q.querySelector('#ty') && q.querySelector('.pic-zh')) return { type: 'type', key: zh(), by: 'zh' };
+        if (q.querySelector('#ty') && q.querySelector('[data-prompt]')) return { type: 'type', key: zh(), by: 'zh' };
         if (q.querySelector('#ty')) return { type: 'spell', key: q.querySelector('.prompt.zh').textContent.trim(), by: 'zh' };
         if (q.querySelector('.tile.key')) return { type: 'hang', key: zh(), by: 'zh' };
-        if (q.querySelector('.opt') && q.querySelector('.pic-zh')) return { type: 'pic', key: zh(), by: 'zh' };
+        if (q.querySelector('.opt') && q.querySelector('[data-prompt]')) return { type: 'pic', key: zh(), by: 'zh' };
         return { type: 'mc', key: q.querySelector('.prompt').textContent.trim(), by: 'en' };
       });
     }
@@ -205,13 +205,28 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       assert.match(await text('#sel-title'), /已選 1 課、5 個單字/);
       await noSideScroll(); await shot('course');
     });
-    await step('課程練習：看圖選字（中文＋詞性卡）5 題錯 1 題，結果列出每一題', async () => {
+    await step('課程練習：看中文選字（這組字沒有圖卡）5 題錯 1 題，結果列出每一題', async () => {
       await chooseGame('p:pic');
-      await page.locator('#q .pic-zh').waitFor(); await noSideScroll(); await shot('practice');
+      await page.locator('#q [data-prompt="zh"]').waitFor(); await noSideScroll(); await shot('practice');
+      assert.equal((await text('.g-title')).trim(), '看中文選字');
       for (let k = 0; k < 5; k++) await courseAnswer(k !== 2);
       await page.locator('#course-result').waitFor();
       assert.match(await text('#cr-score'), /4 \/ 5/); assert.equal(await page.locator('#course-items li').count(), 5);
       await shot('practice-result'); await page.click('#menu'); await page.locator('#sel-title').waitFor();
+    });
+    await step('P1-5：有圖卡的字是看圖選字，中文看答案時才出現；沒有圖的單元不列中文設定', async () => {
+      await page.evaluate(() => { location.hash = '#course-cS'; }); await page.locator('#sel-title').waitFor();
+      assert.equal(await page.locator('#o-zh').count(), 0); assert.match(await text('#o-zh-note'), /沒有圖卡/);
+      await page.click('#clear'); await page.click('.unit[data-unit="u3"]');
+      await page.locator('#o-zh').waitFor();
+      await chooseGame('p:pic');
+      await page.locator('#q [data-prompt="pic"] .pic-svg').waitFor();
+      assert.equal((await text('.g-title')).trim(), '看圖選字');
+      assert.equal(await page.locator('#q [data-prompt] b').count(), 0, '作答前沒有中文');
+      await noSideScroll(); await shot('picture-question');
+      await page.click('#g-back'); await page.locator('#sel-title').waitFor();
+      await page.click('[data-drop="practice"]'); await page.locator('#sel-title').waitFor();
+      await openCourse();
     });
     await step('課程練習：遊戲（猜字母）5 題全對', async () => {
       await chooseGame('g:hang');

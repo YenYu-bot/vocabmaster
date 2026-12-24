@@ -16,6 +16,7 @@ import { renderQuestion } from '../ui/questions.mjs';
 import { postCue, clearCue } from './tools.mjs';
 import { examAudio, EXAM_NO_AUDIO_NOTE } from '../ui/audio-gate.mjs';
 import { createCourseGames } from './course-games.mjs';
+import { PICTURE_TYPES, hasPic, listName, listenPool, typeName } from '../ui/prompt.mjs';
 import { createQuest } from './course-quest.mjs';
 
 export const SLOTS = Object.freeze(['practice', 'exam', 'quest']);
@@ -50,6 +51,12 @@ export function createCourseRunner(ctx) {
         audio: exam ? examAudio(ctx.audio) : ctx.audio, token: ctx.token, postCue: exam ? null : x => postCue(ctx, x), ...(exam ? { audioNote: EXAM_NO_AUDIO_NOTE } : {}),
         zhMode: st.zh, onCleanup: fn => ctx.frame.onCleanup(fn), ...more };
     },
+    // 一題的名稱：看圖選字、聽音選圖這類題，這一題的字沒有圖就叫看中文選字、聽音選意思（一題一題決定）
+    title(st, type, w) {
+      if (st.kind !== 'p' || !PICTURE_TYPES.includes(type) || !w) return st.title;
+      const picture = type === 'listen' ? listenPool(w, R.env({}, w, st).pool).picture : hasPic(w);
+      return typeName(type, picture);
+    },
     // 這個帳號、這個班有沒有還沒交卷的考試（工具裡的老師朗讀開關看這個）
     examOpen() { return !!ctx.state.account && examLive(R.load('exam')); },
     // 記錯題：一場只記一次（logged），存檔失敗下次顯示結果時再記
@@ -69,10 +76,18 @@ export function createCourseRunner(ctx) {
   const quest = createQuest(R);
   R.result = st => result(st);
 
+  // 這一場的名稱：看圖選字這類練習照這一組字有沒有圖（全有圖、全沒圖、混在一起）
+  const setTitle = (key, ids) => {
+    const [k, id] = String(key).split(':');
+    if (k !== 'p' || !PICTURE_TYPES.includes(id)) return S.gameName(key);
+    const ws = (ids || []).map(R.word).filter(Boolean);
+    return listName(id, ws.filter(hasPic).length, ws.length).name;
+  };
+
   // ── 開始一場：info＝{key:'p:mc'|'g:hang'|'exam'|'q:quest', course, ids, pool, chip, range, zh} ──
   function start(info) {
     const [k, id] = info.key === 'exam' ? ['exam', 'exam'] : info.key.split(':');
-    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: S.gameName(info.key), ...(info.backHash ? { backHash: info.backHash } : {}) };
+    const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: setTitle(info.key, info.ids), ...(info.backHash ? { backHash: info.backHash } : {}) };
     if (k === 'q') return quest.start({ ...base, slot: 'quest' }, info.ids);
     if (id === 'match') return games.match({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
     if (id === 'rain') return games.rain({ ...base, slot: 'practice', kind: 'g', id }, info.ids);
@@ -111,7 +126,7 @@ export function createCourseRunner(ctx) {
   function ask(st) {
     if (S.finished(st)) return complete(st);
     const i = st.ans.length, [wid, type] = st.qs[i], w = R.word(wid);
-    const parts = ctx.frame.show({ title: st.title, i, n: st.qs.length, chip: st.chip, info: st.kind === 'exam' ? '考試：不顯示答案' : `第 ${i + 1} 字`, back: () => R.back(st) });
+    const parts = ctx.frame.show({ title: R.title(st, type, w), i, n: st.qs.length, chip: st.chip, info: st.kind === 'exam' ? '考試：不顯示答案' : `第 ${i + 1} 字`, back: () => R.back(st) });
     renderCourseQuestion({ ...R.env(parts, w, st), exam: st.kind === 'exam',
       onRecord: (ok, given) => { st = S.answer(st, ok, given); R.save(st); }, onNext: () => ask(st) }, type);
   }

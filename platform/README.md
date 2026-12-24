@@ -58,5 +58,6 @@
 ## P1 修正（platform-6-p1，ChatGPT 獨立驗收的教學完整性項目）
 
 - **拼讀技能做完、重新整理回到第 1 題**：以前這一堂的頁面在畫站名的時候（`phonicsRun.load`）會把「做完、已記好」的那一輪刪掉，回這一堂（`#menu`）也會刪；重新整理 `#phonics-9-swap` 時路由先畫這一堂的頁面，就把結果刪了，接著開站就變成新的一輪。現在做完的那一輪一直留在本機（帳號＋班級＋堂次＋技能），重新整理、回這一堂再點進來都是同一個結果畫面；只有學生按「再做一次」才清掉、開新的一輪。四個技能共用同一段流程。結果畫面分開寫「這一輪第一次就答對」和「拼讀技能紀錄（第一次做這一站）」——後者是 `applyRun` 只記一次的 `first`，之後再做、就算全對也不會改。
+- **圖卡與「中文意思何時出現」**（`ui/prompt.mjs`）：設定保留，但只管有自繪圖卡的字——看答案時才出現（預設：作答、翻面以後才補上中文）／一直顯示／不顯示。沒有圖卡的字中文就是題目，一定顯示：提示卡是標明「中文意思」的中文卡（不是 `role="img"`、沒有「圖」字眼），題名改成看中文選字、聽音選意思、中文卡；聽音題要聽的字有圖、而且湊得到另外 3 個有圖的字，才是四個選項都是圖的聽音選圖。一組字全沒圖時練習設定不列「中文何時出現」（寫明為什麼），有圖、沒圖混在一起時練習列表寫兩個名稱（看圖／看中文選字），一題一題照那個字決定題名。先學字卡也一樣：沒有圖的字中文直接顯示。考試作答後不補中文。40 張自繪圖卡不變（`data/pictures.mjs`）。
 
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。

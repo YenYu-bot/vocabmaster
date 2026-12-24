@@ -62,7 +62,7 @@ const CUE = 'bhcsPlatform.v1.cue';
       return p.evaluate(() => {
         const q = document.querySelector('#q');
         if (q.querySelector('#sb-pool')) return { type: 'blocks', key: q.querySelector('.zh-line').textContent.trim() };
-        if (q.querySelector('#ty') && q.querySelector('.pic-zh')) return { type: 'type', key: q.querySelector('.pic-zh b').textContent.trim() };
+        if (q.querySelector('#ty') && q.querySelector('[data-prompt]')) return { type: 'type', key: q.querySelector('[data-prompt] b').textContent.trim() };
         if (q.querySelector('#ty')) return { type: 'spell', key: q.querySelector('.prompt.zh').textContent.trim() };
         return { type: 'mc', key: q.querySelector('.prompt').textContent.trim() };
       });

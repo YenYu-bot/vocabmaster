@@ -255,8 +255,11 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   await click($(t, '#clear')); await click($(t, '.unit[data-unit="u3"]'));
   await click($(t, '#sel-panel [data-game="p:card"]'));
   { let card = null;
-    for (let k = 0; k < 4 && gameOn(t); k++) { if (/衣夾/.test(txt(t, '#flash'))) { card = $(t, '#flash'); break; } await click($(t, '#g-next')); await click($(t, '#g-next')); }
-    ok(card && card.querySelector('.pic-svg').innerHTML === PEG, '課程練習圖卡：同一張圖、同一個中文'); }
+    // 預設「看答案時才出現」：有圖的字先只看圖，翻面才出現中文
+    for (let k = 0; k < 4 && gameOn(t); k++) { if ($(t, '#flash .pic-svg')?.innerHTML === PEG) { card = $(t, '#flash'); break; } await click($(t, '#g-next')); await click($(t, '#g-next')); }
+    ok(card && !/衣夾/.test(txt(t, '#flash')) && txt(t, '.g-title') === '圖卡', '課程練習圖卡：同一張圖，中文還沒出現（看答案時才出現）');
+    await click($(t, '#g-next'));
+    ok($(t, '#flash .pic-svg').innerHTML === PEG && /衣夾/.test(txt(t, '#flash')) && /peg/.test(txt(t, '#flash .en')), '翻面：同一個中文 衣夾、英文 peg'); }
   t.app.ctx.courseRun.clear('practice'); await click($(t, '#g-back'));
   await go(t, '#phonics-10'); await click($(t, '[data-learn]'));
   ok($(t, '#learn-card .pic-svg').innerHTML === PEG && /peg/.test(txt(t, '#learn-card .en')) && t.app.ctx.phonicsRun.lesson(10).words[0] === t.app.ctx.state.words.find(w => w.id === peg.id), '自然拼讀第 10 堂字卡：同一個單字 ID、同一張圖');

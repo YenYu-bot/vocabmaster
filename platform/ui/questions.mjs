@@ -6,11 +6,12 @@ import { meaningChoices, spellingOptions, spellingKey, spellHint } from '../core
 import { teachingSpellingBlocks, shuffleBlocks, syllableText } from '../../modules/syllables.js';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
+import { promptCard, revealZh } from './prompt.mjs';
 
 export const syllableLine = en => teachingSpellingBlocks(en)?.join('・') || syllableText(en);
 
-// 原型有圖的地方：這個字有自繪圖卡（data/pictures.mjs）就放圖，沒有就是「中文＋詞性」的卡。中文一直都在卡上。
-export const zhBox = w => { const p = picSpan(w.en); return `<div class="pic-zh${p ? ' has-pic' : ''}" role="img" aria-label="中文意思：${esc(w.zh)}">${p}<b>${esc(w.zh)}</b>${w.pos ? `<small>${esc(w.pos)}</small>` : ''}</div>`; };
+// 原型有圖的地方：這個字有自繪圖卡就是圖卡（中文照「中文意思何時出現」），沒有就是標明「中文意思」的中文卡（ui/prompt.mjs）。
+export const zhBox = (w, mode = '一直顯示', opts) => promptCard(w, mode, opts);
 // 答案裡的中文：課程練習的「中文意思：不顯示」時不出現
 export const zhAns = (env, w) => (env.zhMode === '不顯示' ? '' : esc(w.zh));
 // 考試：作答後不顯示對錯和答案（不能偷看），只記第一次作答
@@ -20,7 +21,7 @@ export function finishCommon(env, ok, html) {
   const { box, actions, word, audio, token } = env;
   const fb = box.querySelector('.feedback');
   if (env.exam) { fb.className = 'feedback'; fb.textContent = '已作答，按「下一題」繼續。'; }
-  else { fb.className = 'feedback ' + (ok ? 'ok' : 'bad'); fb.innerHTML = html; audio.speakWord(word.en).catch(() => {}); }
+  else { fb.className = 'feedback ' + (ok ? 'ok' : 'bad'); fb.innerHTML = html; revealZh(box, word); audio.speakWord(word.en).catch(() => {}); }
   const my = token.capture();
   actions.innerHTML = '<button class="gpill sun" id="g-next" type="button">下一題</button>';
   const next = actions.querySelector('#g-next');

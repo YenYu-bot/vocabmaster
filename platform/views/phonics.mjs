@@ -6,7 +6,7 @@ import { SEGMENTS, SKILLS, segLessons, lessonOf, lessonSet } from '../features/p
 import { skillSummary, current } from '../features/phonics-skills.mjs';
 import { PRACTICE, GAMES } from '../features/course-session.mjs';
 import { picSpan } from '../ui/picture.mjs';
-import { courseUI } from './course.mjs';
+import { courseUI, gameBtn } from './course.mjs';
 
 const COLORS = ['c-blue', 'c-green', 'c-orange', 'c-purple', 'c-ocean'], IMGS = ['🔤', '🐱', '🦁', '🚂', '🦉'];
 const phUI = ctx => (ctx.phonicsUI ||= { seg: 1 });
@@ -73,7 +73,7 @@ function lessonPage(ctx, n, prog) {
       : can ? s.desc : `${s.desc}（字母音還沒確認，只能練習、不計成績）`;
     return `<a class="station ${sum?.done ? 'done' : ''} ${can === null ? 'off' : ''}" href="#phonics-${n}-${s.id}" data-st="${s.id}" ${can === null ? 'aria-disabled="true"' : ''}><span class="n" aria-hidden="true">${sum?.done ? '✓' : s.icon}</span><span><b>${esc(s.name)}</b><br><span class="dim" data-status="${s.id}">${esc(status)}</span></span></a>`;
   };
-  const btn = ([id, t, d, ic], kind) => `<button class="gbtn" type="button" data-game="${kind}:${id}"><span class="gic" aria-hidden="true">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`;
+  const btn = (g, kind) => gameBtn(g, kind, L.words);
   const done = SKILLS.filter(s => skillSummary(prog, n, s.id)?.done).length, rescue = skillSummary(prog, n, 'check');
   const practice = ctx.courseRun.load('practice');
   ctx.shell.show(`<div class="stack" id="ph-lesson">${head}

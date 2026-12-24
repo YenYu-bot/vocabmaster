@@ -5,19 +5,21 @@ import { esc, shuffle, toast } from '../core/dom.mjs';
 import { spellingKey } from '../core/words.mjs';
 import { zhBox, syllableLine } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
+import { hasPic, typeName, zhVisible } from '../ui/prompt.mjs';
 import * as S from '../features/course-session.mjs';
 
 export function createCourseGames(R) {
   const { ctx } = R, { doc } = ctx;
 
-  // 圖卡：看中文想單字，下一步才出現答案（不計分）。看到第幾張存本機，重新整理接著看。
+  // 圖卡（有圖的字：看圖想單字）／中文卡（沒有圖的字：看中文想單字），下一步才出現答案（不計分）。看到第幾張存本機，重新整理接著看。
+  //   有圖的字照「中文意思何時出現」：看答案時才出現＝翻面時才出現中文。
   function card(st) {
-    if (S.finished(st)) { R.clear(st.slot); ctx.frame.close(); toast(doc, `圖卡看完 ${st.qs.length} 張`); return R.back(st); }
+    if (S.finished(st)) { R.clear(st.slot); ctx.frame.close(); toast(doc, `${st.title} 看完 ${st.qs.length} 張`); return R.back(st); }
     const i = st.ans.length, w = R.word(st.qs[i][0]);
     let open = false;
-    const parts = ctx.frame.show({ title: '圖卡', i, n: st.qs.length, chip: st.chip, info: `第 ${i + 1} 字`, back: () => R.back(st) });
+    const parts = ctx.frame.show({ title: typeName('card', hasPic(w)), i, n: st.qs.length, chip: st.chip, info: `第 ${i + 1} 字`, back: () => R.back(st) });
     const draw = () => {
-      parts.box.innerHTML = `<div class="flash" id="flash"><div>${zhBox(w)}${open ? `<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${esc(syllableLine(w.en))}</div>` : '<p class="dim">想一想，這是什麼單字？</p>'}</div></div>`;
+      parts.box.innerHTML = `<div class="flash" id="flash" data-card="${hasPic(w) ? 'pic' : 'zh'}"><div>${zhBox(w, st.zh, { answered: open })}${open ? `<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${esc(syllableLine(w.en))}</div>` : `<p class="dim">${hasPic(w) ? '看圖' : '看中文'}想一想，這是什麼單字？</p>`}</div></div>`;
       parts.actions.innerHTML = `<button class="gpill" type="button" data-say="${esc(w.en)}">🔊 聽發音</button><button class="gpill sun" id="g-next" type="button">${open ? (i === st.qs.length - 1 ? '看完了' : '下一張') : '看答案'}</button>`;
       parts.actions.querySelector('#g-next').onclick = () => {
         if (!open) { open = true; ctx.audio.speakWord(w.en).catch(() => {}); return draw(); }
@@ -114,12 +116,13 @@ export function createCourseGames(R) {
     let i = 0;
     const one = () => {
       const w = ws[i];
-      let open = zhMode === '一直顯示';
+      // 沒有圖的字中文一定顯示；有圖的字照設定（看答案時才出現＝按「看中文意思」才出現）
+      let open = zhVisible(w, zhMode);
       const parts = ctx.frame.show({ title: '先學單字', i, n: ws.length, chip: ['先學', '字卡'], info: `第 ${i + 1} 張・共 ${ws.length} 張`, back });
       const draw = () => {
         const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
         parts.box.innerHTML = `<div class="flash" id="learn-card"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
-          ${zhMode === '不顯示' ? '' : open ? `<div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}` : '<button class="btn ghost small" type="button" id="learn-zh">看中文意思</button>'}
+          ${!open && zhMode === '不顯示' ? '' : open ? `<div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}` : '<button class="btn ghost small" type="button" id="learn-zh">看中文意思</button>'}
           <p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">🔊 聽發音</button></p></div></div>`;
         const z = parts.box.querySelector('#learn-zh');
         if (z) z.onclick = () => { open = true; draw(); };

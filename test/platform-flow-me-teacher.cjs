@@ -48,10 +48,13 @@ const login = async (t, uid) => { await go(t, '#login'); await click($(t, `[data
 const staffIn = async (t, id) => { await go(t, '#login'); await click($(t, `[data-staff="${id}"]`), 60); };
 const denied = async (p, reason, label) => { await assert.rejects(p, e => e.code === 'permission-denied' && (!reason || e.reason === reason)); pass++; console.log('  ✓ ' + label); };
 
+// 有圖卡、中文還沒出現（看答案時才出現）的題目：畫面上沒有中文，從這一場的接續狀態查這一題的字（只有測試查）
+const promptWord = (t, q) => { const b = q.querySelector('[data-prompt] b'); if (b) return byZh(b.textContent.trim());
+  const { account, classInfo } = t.app.ctx.state; for (const s of ['exam', 'practice']) { const st = JSON.parse(t.w.localStorage.getItem(M.store.courseRunKey(account.id, classInfo.id, s)) || 'null'); if (st && st.qs && st.phase === 'q') return M.seed.WORDS.find(w => w.id === st.qs[st.ans.length][0]); } return null; };
 function current(t) {
   const q = $(t, '#q');
   if (q.querySelector('#sb-pool')) return { type: 'blocks', w: byZh(q.querySelector('.zh-line').textContent.trim()) };
-  if (q.querySelector('#ty') && q.querySelector('.pic-zh')) return { type: 'type', w: byZh(q.querySelector('.pic-zh b').textContent.trim()) };
+  if (q.querySelector('#ty') && q.querySelector('[data-prompt]')) return { type: 'type', w: promptWord(t, q) };
   if (q.querySelector('#ty')) return { type: 'spell', w: byZh(q.querySelector('.prompt.zh').textContent.trim()) };
   if (q.querySelector('.opt-zh')) return { type: 'listen', w: null };
   if (q.querySelector('.opt')) return { type: 'mc', w: byEn(q.querySelector('.prompt').textContent.trim()) };
