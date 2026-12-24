@@ -108,7 +108,7 @@
 | 單元裡每個字的角色（規格 1） | `features/contract/lesson.mjs`、`tools/import-phonics.cjs` | 資料有：40 堂每個字五選一；只有必學字算通關。畫面還沒顯示角色（字表照舊列出必學、對比、複習、例外的字；未見挑戰字不列） |
 | 課的定義（目標、聲音、規則、分組、活動、通關） | 同上 | 資料有：40 堂都有；通關門檻 minRate 等老師設定。Fast Phonics 字表已收到，對照在第 ②、④ 步 |
 | 國高中課程（規格 2） | `features/contract/answers.mjs`、`core/words.mjs` | 資料、判分有：版本、冊次、學部、易混淆字、老師設定的可接受答案；照例句判是純邏輯。沒有國高中的字表、沒有老師設定 accept 的畫面（合成資料層 saveWord 可以存） |
-| 老師自訂任務（規格 7） | `features/contract/tasks.mjs`、`data/contract-methods.mjs` | 資料層有：任務設定、每天一個實例、學生進度、逾期補做歸原日期、老師看全班。沒有派任務、首頁今日任務、老師追蹤的畫面（第 ② 步） |
-| 每課自主練習獎勵（規格 6） | `features/contract/rewards.mjs`、`data/contract-methods.mjs` | 資料層有：設定版本、帳本、待確認 → 確認、上限、不回扣、只加 reward_total。沒有畫面（第 ③ 步）；答對率要等伺服器批改才可信，所以一律待確認 |
+| 老師自訂任務（規格 7） | `features/contract/tasks.mjs`、`data/contract-methods.mjs` | 資料層有：任務設定（audience、多個單元）、每天一個實例（和任務同一個 transaction 建）、學生進度（伺服器時間、訂正）、逾期補做歸原日期、老師看全班；Emulator 上用真的規則測過。沒有派任務、首頁今日任務、老師追蹤的畫面（第 ② 步） |
+| 每課自主練習獎勵（規格 6） | `features/contract/rewards.mjs`、`data/contract-methods.mjs` | 資料層有：設定版本（凍結副本 _v{n}）、帳本、待確認 → 確認、上限、不回扣、已確認累計在 vm_reward_totals（學習紀錄不動）；Emulator 上用真的規則測過。沒有畫面（第 ③ 步）；答對率要等伺服器批改才可信，所以一律待確認 |
 | 正式資料層 | `data/firestore/contract.mjs` | 寫了、預設不開；規則複本沒有這些集合，所以 Emulator 上會被擋，邏輯用假的 Firestore SDK 測。規則在 bhcs-system 另一個 PR |
 
