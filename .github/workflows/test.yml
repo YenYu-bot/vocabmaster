@@ -42,6 +42,11 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
           VM_UI_SCREENSHOTS: ui-screenshots
+      # P2：逾期複習、自由測驗、文法、帳號管理（390、1280，原始檔和單一 HTML），含重新整理接著做、不重複加分
+      - run: node test/platform-p2.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()

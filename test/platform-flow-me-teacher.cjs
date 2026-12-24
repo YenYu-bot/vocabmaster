@@ -238,7 +238,7 @@ const typeSearch = async (t, q) => { const i = $(t, '#book-q'); i.value = q; i.d
   console.log('老師 T1（A 班）');
   await staffIn(t, 'demo-t1');
   ok($(t, '#staff[data-page="staff"]') && $$(t, '#staff-classes [data-staff-class]').map(b => b.dataset.staffClass).join() === 'demo-A', '老師端：導覽換成老師的，班級只有 A 班');
-  ok($$(t, '#topnav a').map(a => a.getAttribute('href')).join() === '#staff,#staff-wrong,#staff-exams,#staff-courses,#staff-skills', '老師的導覽：學生進度、易錯字、考試紀錄、課程指派、拼讀技能（沒有學生入口）');
+  ok($$(t, '#topnav a').map(a => a.getAttribute('href')).join() === '#staff,#staff-wrong,#staff-exams,#staff-courses,#staff-skills,#staff-reports,#staff-edit,#staff-accounts', '老師的導覽：學生進度、易錯字、考試紀錄、課程指派、拼讀技能，P2 加報表、課程編輯、帳號（沒有學生入口）');
   const roster = $$(t, '#staff-roster li[data-student]').map(li => li.dataset.student);
   await click($$(t, '[data-filter]').find(b => b.dataset.filter === 'all'), 40);
   const all = $$(t, '#staff-roster li[data-student]').map(li => [li.dataset.student, li.dataset.status]);

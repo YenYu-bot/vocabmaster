@@ -6,6 +6,7 @@ import { RANK_MODES, rankRows, rankWeek } from '../features/rank.mjs';
 import { achievementList, MONSTERS, monsterDex, dexKinds } from '../features/achievements.mjs';
 import { LESSONS, lessonSkills } from '../features/phonics-route.mjs';
 import { skillSummary } from '../features/phonics-skills.mjs';
+import { pointsHistory } from '../features/points.mjs';
 
 export const examTime = ms => { try { return new Date(ms).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return new Date(ms).toISOString(); } };
 
@@ -17,7 +18,8 @@ const points = {
     return `<h2 id="me-score">正式積分 ${user.score || 0}</h2>
       <p>正式積分是整個帳號一起算的，照 VocabMaster 原本的規則。新平台的課程練習、遊戲、單元闖關、考試、自然拼讀都不加分；VocabMaster 原有的加分來源照舊。</p>
       <ul class="list" id="score-sources">${SCORE_SOURCES.map(s => `<li><b>${esc(s.name)}</b><span class="dim">${esc(s.rule)}</span><span class="spacer"></span><span class="pill ${s.counts ? 'ok' : ''}">${s.counts ? '計入' : '不計入'}</span>${s.counts && !s.here ? '<span class="pill warn">在 VocabMaster 做</span>' : ''}</li>`).join('')}</ul>
-      <p class="dim">新平台目前只有今日任務會加分；逾期複習、自由測驗、文法練習還在 VocabMaster 原本的網站做，分數一樣算進這裡。</p>
+      <p class="dim">今日任務、逾期複習（今日任務頁）、自由測驗和文法（課程練習頁）照 VocabMaster 原本的規則加分；在 VocabMaster 原本的網站做的也一樣算進這裡。已經拿到的分數不會重算。</p>
+      ${historyHtml(user, classInfo.id)}
       <h2 style="margin-top:18px" id="me-exams-title">考試紀錄 ${exams ? exams.length : ''}</h2>
       <p class="dim">一場考試一筆，考完寫一次，不能改；不加分、不改複習排程。只有你自己、負責這班的老師和主管看得到。（合成資料存在這台瀏覽器）</p>
       ${!exams ? '<p class="notice warn" id="me-exams-error">考試紀錄暫時讀不到，請重新整理再試。</p>'
@@ -26,6 +28,13 @@ const points = {
         : '<p class="dim" id="me-exams-empty">還沒有考試紀錄。課程練習選「考試」後會記在這裡。</p>'}`;
   },
 };
+
+// 積分紀錄：今日任務（每一天的完成紀錄）＋新平台記下來的逾期複習、自由測驗、文法（point_ops）。以前的自由測驗、文法沒有逐筆紀錄，只在總分裡。
+export function historyHtml(user, classId, title = '積分紀錄（這一班）') {
+  const rows = pointsHistory(user, { classId, limit: 30 });
+  return `<h3 style="margin-top:12px" id="points-history-title">${title}</h3>${rows.length ? `<ul class="list" id="points-history">${rows.map(r => `<li data-src="${r.src}"><span class="dim">${esc(r.day)}</span><b>${esc(r.name)}</b><span class="dim">${esc(r.note || '')}</span><span class="spacer"></span><b>+${r.pts}</b></li>`).join('')}</ul>`
+    : '<p class="dim" id="points-history-empty">這一班還沒有加分紀錄。</p>'}<p class="dim">只列新平台有逐筆紀錄的加分（今日任務另外照每天的完成紀錄算）；以前在 VocabMaster 拿的自由測驗、文法分數只在總分裡，不會重算。</p>`;
+}
 
 const rank = {
   async html(ctx, rest) {

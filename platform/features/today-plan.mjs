@@ -2,6 +2,7 @@
 // 抽查和到期複習先排，剩下的位置給新字；新字從學到的最後一個字往後接，不回頭補。
 import { planDailyWords, progressNewWords, studyPlan, progressKey } from '../../modules/daily-task.js';
 import { getSR } from '../data/adapter.mjs';
+import { overdueWords } from './points.mjs';
 
 export function planToday({ user, classInfo, settings, courses, words, today }) {
   const plan = studyPlan(settings || {}, classInfo?.level || '');
@@ -25,8 +26,9 @@ export function planToday({ user, classInfo, settings, courses, words, today }) 
     const saved = dp.doneIds.map(id => byId.get(id)).filter(Boolean);
     if (saved.length) list = saved;
   }
-  const inTask = new Set(list.map(w => w.id));
-  // 逾期但今天排不下的複習（補複習另外做，下一批開發）
-  const overdue = entries.filter(e => !e.grad && e.nextDate < today && !inTask.has(e.w.id)).map(e => e.w);
+  // 逾期但今天排不下的複習（照 VocabMaster getOverdueReviewWords）：今天的新字、今天任務裡的字不算；今天任務完成了，那批字已重新排好，
+  //   剩下的逾期字全部可以補（照 todayTaskWordIds）。最早逾期的先。P2：在 #today-overdue 補複習（views/overdue.mjs）。
+  const exclude = new Set([...newIds, ...(dp?.quizDone ? [] : list.map(w => w.id))]);
+  const overdue = overdueWords({ user, classId: cid, courses, words, today, exclude });
   return { plan, key, dp, words: list, newIds: new Set(newWords.map(w => w.id)), overdue };
 }

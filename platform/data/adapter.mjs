@@ -123,6 +123,18 @@
  *   不能讀寫時丟 AccessError（code＝permission-denied、failed-precondition…，reason 給畫面顯示）。
  *   這些檢查只是新平台資料層自己的；正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR），畫面上的隱藏更不算。
  *
+ * P2（逾期複習、自由測驗、文法；規則照 VocabMaster，見 features/points.mjs）：
+ * @property {(uid:string, delta:Object) => Promise<Object>} commitOverdueReview  {opId,classId,today,intervals,wordIds,st}：第一次答對每題 10 分、只改這批字的排程；
+ *   同一個 opId 第二次 applied＝false、reason＝done；這批字已經不是逾期（別的分頁先補過）reason＝stale，不加分不改排程
+ * @property {(uid:string, op:Object) => Promise<Object>} commitQuizAnswer  自由測驗一題 {opId,wid,ok,today,classId,courseId}：答對 +10（一天最多 100）、答錯加入複習本
+ * @property {(uid:string, op:Object) => Promise<Object>} commitGrammarSet  文法一組 {opId,setId,correct,total,today,classId}：答對每題 5 分，同一組一天只算第一次
+ *
+ * P2 老師端（每個方法先檢查現在登入的人；不行丟 AccessError）：
+ *   帳號 listManagedAccounts、createStudents、updateStudent、createStaff、updateStaff（主管全部；老師只動自己負責班的學生名單；沒有密碼欄位）；
+ *   課程 createCourse、updateCourse、saveWord、deleteWord、importWords（canEditCourse：老師只改指派給自己班的課程）；
+ *   文法題庫 getGrammarSets（登入就能讀）、createGrammarSet、importGrammarQuestions、deleteGrammarQuestion、deleteGrammarSet（老師、主管）；
+ *   報表 studentReport(學號, 班, 日期)（老師只看自己班的學生）、listClassReport(班, 日期)（只有主管：完整成績匯出）。
+ *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
  * 錯題紀錄、待訂正、拼讀技能（不是學習紀錄 vm_users）只走 commitPracticeLog、commitSkillRun。
  * 寫學習紀錄的只有：今日任務（commitStudyDone 背完一次、commitDailyTask 完成一次；成就併在完成那一次）和我的學習的複習本（commitNotebook，加入、移出，一次改一次寫）。

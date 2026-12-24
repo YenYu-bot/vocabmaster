@@ -13,6 +13,9 @@ import { createShell } from './views/shell.mjs';
 import { viewHome } from './views/home.mjs';
 import { viewToday } from './views/today.mjs';
 import { createTodayRunner } from './views/today-run.mjs';
+import { createOverdueRunner } from './views/overdue.mjs';
+import { createFreeQuiz } from './views/free-quiz.mjs';
+import { createGrammarRun } from './views/grammar.mjs';
 import { viewMe } from './views/me.mjs';
 import { viewStaff } from './views/staff.mjs';
 import { viewCourse } from './views/course.mjs';
@@ -53,6 +56,9 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   ctx.frame = createGameFrame({ doc, token, onTools: () => ctx.tools.open() });
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);
+  ctx.overdueRun = createOverdueRunner(ctx);
+  ctx.freeQuiz = createFreeQuiz(ctx);
+  ctx.grammarRun = createGrammarRun(ctx);
   ctx.courseRun = createCourseRunner(ctx);
   ctx.phonicsRun = createPhonicsRunner(ctx);
 
@@ -76,7 +82,7 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     unwatch(); unwatch = adapter.watchUser ? adapter.watchUser(uid, u => {
       if (ctx.state.epoch !== epoch) return;
       ctx.setUser(u);
-      if (!ctx.frame.isOpen() && !ctx.runner.busy() && /^#(home|today)?$/.test(win.location.hash || '#home')) route();
+      if (!ctx.frame.isOpen() && !ctx.runner.busy() && !ctx.overdueRun.busy() && /^#(home|today)?$/.test(win.location.hash || '#home')) route();
     }) : () => {};
     return true;
   }
@@ -154,8 +160,8 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   let unwatch = () => {};
   function resetMemory() {
     unwatch(); unwatch = () => {};
-    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
-    ctx.courseUI = null; ctx.phonicsUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
+    ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.overdueRun.reset(); ctx.freeQuiz.reset(); ctx.grammarRun.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
+    ctx.courseUI = null; ctx.phonicsUI = null; ctx.quizUI = null; ctx.accUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
     ctx.staffUI = null;
     adapter.signOut && adapter.signOut();
@@ -183,7 +189,7 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
       if (ctx.state.staff) return page === 'staff' ? await viewStaff(ctx, rest) : ctx.go('#staff', true);
       if (!ctx.state.account) return await viewLogin(ctx);
       if (page === 'staff') return ctx.shell.show('<div class="card notice warn" id="staff-refused"><h1>這是老師端</h1><p>老師端要用老師或主管帳號登入。學生帳號看不到別人的進度和考試紀錄。</p><a class="btn" href="#home">回首頁</a></div>', '');
-      if (page === 'today') return viewToday(ctx);
+      if (page === 'today') return viewToday(ctx, rest);
       if (page === 'course') return await viewCourse(ctx, rest);
       if (page === 'phonics') return await viewPhonics(ctx, rest);
       if (page === 'me') return await viewMe(ctx, rest);

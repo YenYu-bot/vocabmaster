@@ -78,4 +78,13 @@
   - 拼讀技能每一輪開站時就有 ID（舊的接續狀態補上）；正在存的時候按「再做一次」會等同一次存檔的結果，不會當作已經存好；回這一堂時存不進去會說，這一輪留在本機下次再存。
   - 其他吞掉的寫入：今日任務「背完」那一筆存不進去會說（完成時 `commitDailyTask` 會補上整筆 daily_progress）；老師朗讀的字送不出去會說；考試紀錄、老師朗讀字、課程指派在合成資料層寫不進去都會丟錯（畫面原本就有再存一次）；本機的接續狀態、待送清單、課程指派草稿存不進去（儲存空間滿了）會說一次（`ctx.saveLocal`）。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`（Playwright，CI 會跑；後兩個先建單一 HTML）。
+## P2（platform-8-p2）：補回舊功能、積分政策（盤點表 `docs/platform-feature-inventory.md`）
+
+- **積分**（`features/points.mjs`，照舊版 app.js，不改、不重算已經拿到的）：今日任務、逾期複習第一次答對每題 10 分（訂正不加分）；自由測驗答對每題 10 分、一天最多 100、答錯加入複習本；文法答對每題 5 分、同一組一天只算第一次。完成課程 +50 照 YenYu 的決定不給（舊版的移除在草稿 #73，還沒合併）。每次提交帶 opId（記在 `point_ops`，也是積分紀錄），資料層提交那一刻讀最新的再合併：重送、兩個分頁、存檔失敗重試都只加一次；每個結果畫面寫規則。
+- **逾期複習**（`#today-overdue`，`views/overdue.mjs`）：今日任務排不下的逾期字，一批最多每日上限個；用今日任務同一套背誦 → 測驗 → 訂正（`views/today-run.mjs` 換 mode）；不算今日任務進度；這批字已經被別的分頁補過就不再加分。
+- **自由測驗**（`#course-quiz`）、**文法**（`#course-grammar`）：在課程練習頁上方。每題（自由測驗）／每組（文法）存一次，沒存好要說、可以再存；重新整理接著做、做完還是結果。
+- **老師端**：報表（`#staff-reports`：班級 CSV 照舊版匯出成績、畫面上也有同一份表格；學生報表；主管完整匯出）、課程編輯（`#staff-edit`：新增課程、改名、單元、單字新增／編輯／刪除、貼上匯入）、文法題庫（`#staff-edit-grammar`）、帳號（`#staff-accounts`：主管管學生和老師帳號，老師只管自己班的名單）。合成版沒有密碼欄位；正式版帳號、密碼由 Firebase Auth 建立和重設。
+- `tools/port-old-parsers.cjs`：只當文字讀 app.js，把文法匯入（parseGrammarText）和貼上匯入單字的解析照原樣搬到 `features/old-parsers.mjs`（`--check` 比對，單元測試會跑）。
+- **班級隔離**：老師只看得到、改得到自己負責的班，學生只看自己，主管全部——資料層每一次讀寫都檢查（`features/access.mjs`：studentClassChange、newCourseClasses、requireEditCourse、requireAdmin），畫面也只列自己的班。**這仍然只是新平台自己的檢查；正式版真正的隔離由 Firestore 規則保證（bhcs-system 另開 PR），要用 Firestore Emulator 驗。**
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。

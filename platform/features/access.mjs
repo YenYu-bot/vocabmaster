@@ -58,3 +58,38 @@ export function courseClassChange(actor, course, wanted, knownIds) {
   if (!next.length) deny('至少要留一個班。這門課程不用了，請主管處理', 'keep-one', 'failed-precondition');
   return next;
 }
+
+// ── P2：帳號管理、課程編輯、文法題庫（照 VocabMaster app.js 的 renderAccountList、canDeleteStudent／canTransferStudent、
+//    saveStudentClasses、manageAdminClass、addCourse、canEditCourse、renderAdminGrammar）──
+export function requireAdmin(a, what = '這個動作') {
+  if (!isAdmin(a)) deny(`${what}只有主管能做`, isStaff(a) ? 'admin-only' : 'not-staff');
+}
+export function requireStaff(a) { if (!isStaff(a)) deny('只有老師和主管能用', 'not-staff'); }
+
+// 學生的班級：主管任何班；老師只能勾、取消自己負責的班（別班照舊保留，照 canTransferStudent：老師只動自己的班），
+//   而且這個學生現在要在老師的某一班（新增的學生除外）。回傳要存的 classes。
+export function studentClassChange(actor, before, wanted, knownIds, { isNew = false } = {}) {
+  if (!isStaff(actor)) deny('只有老師和主管能改學生的班級', 'not-staff');
+  const next = [...new Set(Array.isArray(wanted) ? wanted : [])];
+  if (next.some(id => !knownIds.includes(id))) deny('有不存在的班級', 'unknown-class', 'invalid-argument');
+  if (isAdmin(actor)) return next;
+  const mine = new Set(actor.assignedClasses || []), prev = before || [];
+  if (!isNew && !prev.some(c => mine.has(c))) deny('這個學生不在你負責的班', 'other-class');
+  if (isNew && !next.length) deny('新增的學生要放在你負責的班', 'keep-one', 'failed-precondition');
+  const othersBefore = prev.filter(c => !mine.has(c)).sort().join(), othersAfter = next.filter(c => !mine.has(c)).sort().join();
+  if (othersBefore !== othersAfter) deny('別班的名單只有主管能改', 'other-class');
+  return next;
+}
+
+// 新增課程：老師新增的課程放在自己負責的這一班；主管新增的是「未分派」（之後再指派），照 addCourse
+export function newCourseClasses(actor, classId) {
+  if (isAdmin(actor)) return [];
+  if (!isStaff(actor)) deny('只有老師和主管能新增課程', 'not-staff');
+  if (!(actor.assignedClasses || []).includes(classId)) deny('只能在自己負責的班新增課程', 'other-class');
+  return [classId];
+}
+export function requireEditCourse(actor, course) {
+  if (!course) deny('沒有這門課程', 'no-course', 'not-found');
+  if (!isStaff(actor)) deny('只有老師和主管能編輯課程', 'not-staff');
+  if (!canEditCourse(actor, course)) deny(courseClasses(course).length ? '這門課程只在別班使用，只有主管能改' : '未分派的課程只有主管能改', 'not-your-course');
+}

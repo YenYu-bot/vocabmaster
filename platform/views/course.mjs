@@ -9,6 +9,8 @@ import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { PICTURE_TYPES, ZH_MODES, hasPic, listName } from '../ui/prompt.mjs';
+import { viewFreeQuiz } from './free-quiz.mjs';
+import { viewGrammar } from './grammar.mjs';
 
 const COLORS = ['c-blue', 'c-red', 'c-green', 'c-orange', 'c-purple', 'c-teal', 'c-ocean'], IMGS = ['🐸', '🦁', '🦒', '🦉', '🐳', '🐼', '🦊'];
 export const RATES = Object.freeze({ '慢': 0.65, '中': 0.85, '快': 1 });
@@ -28,6 +30,10 @@ function zhField(opt, ws) {
     <p class="dim" id="o-zh-note">有圖卡的 ${pic} 個字照這個設定${no ? `；沒有圖的 ${no} 個字看中文作答，中文一定顯示` : ''}。</p>`;
 }
 
+// 會加正式積分的兩種練習（照 VocabMaster 原本的規則）
+const MORE = `<div class="row"><a class="btn small" href="#course-quiz" id="go-quiz">📝 自由測驗</a><a class="btn small" href="#course-grammar" id="go-grammar">✏️ 文法</a>
+  <span class="dim">這兩種照 VocabMaster 原本的規則加正式積分：自由測驗答對每題 10 分（一天最多 100），文法答對每題 5 分（同一組一天只算第一次）。下面的課本練習、遊戲、考試不加分。</span></div>`;
+
 export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, sel: {} });
 
 const spinesOf = (ctx, book, selCount) => [...ctx.state.courses, ...ctx.state.lockedCourses].map((c, k) => ({
@@ -36,13 +42,16 @@ const spinesOf = (ctx, book, selCount) => [...ctx.state.courses, ...ctx.state.lo
 
 export async function viewCourse(ctx, rest = []) {
   const { courses, lockedCourses, words, account, classInfo } = ctx.state, doc = ctx.doc, epoch = ctx.state.epoch;
+  // P2：自由測驗、文法（照 VocabMaster「練習」底下的兩頁；會加正式積分）
+  if (rest[0] === 'quiz') return viewFreeQuiz(ctx);
+  if (rest[0] === 'grammar') return viewGrammar(ctx);
   const ui = courseUI(ctx), opt = ui.opt;
   const want = rest[0];
   if (want && !courses.some(c => c.id === want)) {
     // 沒分派給這班（或不存在）的課本：不顯示內容，也不去讀單字
     return ctx.shell.show(`<div class="card notice warn" id="course-locked"><h1>這本主管還沒分派給這班</h1><p>${esc(classInfo.name)}看不到這本課本的單字。</p><a class="btn" href="#course">回課程練習</a></div>`, 'course', spinesOf(ctx, null, 0));
   }
-  if (!courses.length) return ctx.shell.show(`<div class="card" id="course-none"><h1>課程練習</h1><p>這個班還沒有分派課本。</p></div>`, 'course', spinesOf(ctx, null, 0));
+  if (!courses.length) return ctx.shell.show(`<div class="card" id="course-none"><h1>課程練習</h1><p>這個班還沒有分派課本。</p>${MORE}</div>`, 'course', spinesOf(ctx, null, 0));
   const book = courses.find(c => c.id === want) || courses[0];
   const units = courseUnits(book, words);
   await ctx.courseRun.flushPending();   // 之前沒存起來的錯字、訂正先補送（存不進去會說）
@@ -76,6 +85,7 @@ export async function viewCourse(ctx, rest = []) {
       ${slot === 'exam' ? (st.phase === 'q' ? '<button class="btn ghost small" type="button" id="exam-submit">提前交卷（沒答的題算錯）</button>' : '') : `<button class="btn ghost small" type="button" data-drop="${slot}">不做了</button>`}</div></div>`).join('');
     ctx.shell.show(`<div class="layout"><section>
       ${resumeHtml ? `<div class="stack" style="margin-bottom:14px">${resumeHtml}</div>` : ''}
+      <div class="card" id="more-practice" style="margin-bottom:14px">${MORE}</div>
       <div class="head-row"><h1>${esc(book.name)}</h1><span class="dim">共 ${units.length} 課、${total} 字（合成資料）</span><span class="spacer"></span>
        <button class="btn ghost small" id="all-on" type="button">全選這冊</button><button class="btn ghost small" id="all-off" type="button">取消這冊</button></div>
       <div class="ugrid" id="units">${units.map(card).join('')}</div>

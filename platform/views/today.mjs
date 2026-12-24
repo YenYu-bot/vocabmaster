@@ -4,6 +4,7 @@ import { dayShift } from '../../modules/daily-task.js';
 import { getSR } from '../data/adapter.mjs';
 import { whereText } from '../features/today-task.mjs';
 import { stepsHtml } from './home.mjs';
+import { viewOverdue, nextBatch } from './overdue.mjs';
 
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 
@@ -16,7 +17,8 @@ export function srLabel(entry, today) {
 
 const stageIndex = (st, dp) => (dp?.quizDone ? 3 : st?.stage === 'fix' || st?.stage === 'saving' ? 2 : st?.stage === 'quiz' || dp?.studyDone ? 1 : 0);
 
-export function viewToday(ctx) {
+export function viewToday(ctx, rest = []) {
+  if (rest[0] === 'overdue') return viewOverdue(ctx);
   const { todayPlan: p, classInfo } = ctx.state;
   if (p.dp?.quizDone) return viewResult(ctx);
   const st = ctx.runner.loadState();
@@ -31,7 +33,8 @@ export function viewToday(ctx) {
     ${where ? `<p class="notice" id="resume-note">上次做到${esc(where)}，會從這裡接著做。</p>` : ''}
     <button class="btn" id="go" type="button">${where ? '接著做' : '開始背誦'}</button>`}</div>
     ${p.overdue.length ? `<div class="card" id="overdue-card"><h2>⏳ 待補複習 ${p.overdue.length}</h2><p class="dim">今天排不下的逾期複習，之後幾天會依序排進今日任務。</p>
-      <p lang="en">${p.overdue.map(w => esc(w.en)).join('、')}</p><button class="btn ghost small" type="button" disabled>補複習（下一批開發）</button></div>` : ''}</div>`, 'today');
+      <p lang="en">${p.overdue.map(w => esc(w.en)).join('、')}</p><p class="dim">想先複習也可以：一次最多 ${p.plan.total} 個字，第一次答對每題 10 分（照 VocabMaster 補複習），不算今日任務的進度。</p>
+      <a class="btn ghost small" href="#today-overdue" id="overdue-go">補複習（${nextBatch(ctx).length} 個字）</a></div>` : ''}</div>`, 'today');
   const go = ctx.doc.getElementById('go');
   if (go) go.onclick = () => ctx.runner.resume();
 }
@@ -61,5 +64,5 @@ export function viewResult(ctx) {
     <p class="dim" style="margin-top:8px">本次積分只算測驗第一次作答，訂正不重複加分。</p>
     <ul class="list" style="text-align:left;margin-top:12px" id="today-items">${items.map(it => { const w = byId.get(it.id); return `<li data-word="${esc(w?.en || it.id)}"><span class="w" lang="en">${esc(w?.en || it.id)}</span><span>${esc(w?.zh || '')}</span><span class="spacer"></span><span class="pill ${it.ok ? 'ok' : 'bad'}">${it.ok ? '第一次就對' : '答錯・已訂正'}</span><span class="pill">${esc(srLabel(getSR(user, classInfo.id, it.id), today))}</span></li>`; }).join('')}</ul>
     <p class="dim" style="margin-top:8px">明天（${esc(tomorrow)}）會有新的字和到期複習。</p>
-    <div class="row" style="margin-top:14px"><a class="btn" href="#home">回首頁</a>${(ctx.state.account.classes || []).length > 1 ? '<span class="dim">在首頁可以切換到另一班做那一班的任務。</span>' : ''}</div></section>`, 'today');
+    <div class="row" style="margin-top:14px">${p.overdue.length ? `<a class="btn" href="#today-overdue" id="result-overdue">接著補複習（${nextBatch(ctx).length} 個字）</a>` : ''}<a class="btn ${p.overdue.length ? 'ghost' : ''}" href="#home">回首頁</a>${(ctx.state.account.classes || []).length > 1 ? '<span class="dim">在首頁可以切換到另一班做那一班的任務。</span>' : ''}</div></section>`, 'today');
 }

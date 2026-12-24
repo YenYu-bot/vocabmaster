@@ -27,7 +27,7 @@ export function viewHome(ctx) {
     <div class="head-row"><h1>你好，${esc(account.name)}</h1><span class="dim">${esc(classInfo.name)}・學號 ${esc(account.id)}</span></div>
     ${multi ? `<div class="row" id="class-switch" role="group" aria-label="切換班級">${account.classes.map(c => `<button class="btn small ${c === classInfo.id ? '' : 'ghost'}" type="button" data-class="${esc(c)}" ${c === classInfo.id ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(ctx.state.classes.find(x => x.id === c)?.name || c)}</button>`).join('')}</div>` : ''}
     <div class="hero"><h2>${done ? '今日任務完成 ✓' : state === 'none' ? '今天沒有任務' : '今天的任務'}</h2>
-     <p>${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 ${p.overdue.length} 個待補複習` : ''}。</p>
+     <p>${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 <a href="#today-overdue" id="home-overdue">${p.overdue.length} 個待補複習</a>` : ''}。</p>
      ${stepsHtml(k)}
      <a class="btn" href="#today" id="home-go">${done ? '看今日結果' : state === 'none' ? '看今日任務' : '開始今日任務'}</a></div>
     <div class="grid g4">
@@ -39,7 +39,7 @@ export function viewHome(ctx) {
    <aside class="panel"><h2>四個入口</h2>
     <ul class="list">
      <li><b>今日任務</b><span class="dim">每日新字、到期複習、測驗、錯題訂正。測驗第一次答對每題 10 分，訂正不加分。</span></li>
-     <li><b>課程練習</b><span class="dim">選課本和單元，先學單字再練習、遊戲、單元闖關或考試。不加正式積分，也不改複習排程。</span></li>
+     <li><b>課程練習</b><span class="dim">選課本和單元，先學單字再練習、遊戲、單元闖關或考試。不加正式積分，也不改複習排程。自由測驗、文法也在這裡，照 VocabMaster 原本的規則加分。</span></li>
      <li><b>自然拼讀</b><span class="dim">40 堂循序，先學再練再挑戰（字母音辨識、拼讀列車、換音列車、陌生字救援）。只記拼讀技能，不加正式積分。</span></li>
      <li><b>我的學習</b><span class="dim">單字本、複習本、錯字本、積分與考試紀錄、排名、成就、拼讀技能。只列這一班的。</span></li></ul></aside></div>`, 'home', homeSpines(ctx));
   ctx.doc.querySelectorAll('[data-class]').forEach(b => b.onclick = () => { if (b.dataset.class !== classInfo.id) ctx.switchClass(b.dataset.class); });

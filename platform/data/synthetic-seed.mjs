@@ -82,6 +82,8 @@ const id = (cid, en) => 'w-' + cid + '-' + en;
 const at = (today, lv, days) => ({ level: lv, nextDate: dayShift(today, days) });
 const knownOf = list => Object.fromEntries(list.map(k => [k, true]));
 
+export const OVERDUE_S4 = Object.freeze(['ant', 'alligator', 'ax', 'bear', 'door', 'egg', 'elbow', 'elephant', 'elf', 'envelope', 'fire', 'guitar', 'igloo', 'inch']);
+
 // 第一次打開這個帳號時才建立；日期相對於當天，所以每天都有到期的複習可以試。
 export function seedUser(uid, today) {
   const base = { score: 0, sr: {}, daily_progress: {}, quiz_stats: {}, notebook: [], known: {}, completed_courses: [] };
@@ -119,8 +121,10 @@ export function seedUser(uid, today) {
   }
   if (uid === 'demo-s4') {
     const ks = ['star', 'kite'].map(e => id('cS', e)).concat(['cat', 'hat', 'map', 'bag', 'sun'].map(e => id('cA1', e)));
-    return { ...base, score: 150, known: knownOf(ks), notebook: [id('cA1', 'sun')], achievements: ['first_day', 'dex:slime:' + dayShift(today, -20) + ':3', 'dex:bat:' + dayShift(today, -9) + ':1'],
-      sr: Object.fromEntries(ks.map((k, i) => ['demo-A_' + k, at(today, 1 + (i % 3), 1 + i)])),
+    // P2：百宏自然拼讀第 1 段有 14 個字逾期（前 1～4 天到期）：今日任務一天排 10 個，排不下的在「逾期複習」補
+    const od = OVERDUE_S4.map(e => 'w-ph-' + e);
+    return { ...base, score: 150, known: knownOf([...ks, ...od]), notebook: [id('cA1', 'sun')], achievements: ['first_day', 'dex:slime:' + dayShift(today, -20) + ':3', 'dex:bat:' + dayShift(today, -9) + ':1'],
+      sr: { ...Object.fromEntries(ks.map((k, i) => ['demo-A_' + k, at(today, 1 + (i % 3), 1 + i)])), ...Object.fromEntries(od.map((k, i) => ['demo-A_' + k, at(today, 1 + (i % 2), -1 - (i % 4))])) },
       daily_progress: history(today, 'demo-A', [[-1, 8, 6, ['map', 'sun'].map(e => id('cA1', e))], [-2, 8, 7, [id('cA1', 'map')]], [-3, 8, 8, []]]) };
   }
   if (uid === 'demo-s5') {
@@ -129,7 +133,7 @@ export function seedUser(uid, today) {
       sr: Object.fromEntries(ks.map((k, i) => ['demo-B_' + k, at(today, 1 + (i % 2), 2 + i)])),
       daily_progress: history(today, 'demo-B', [[-1, 8, 5, ['frog', 'box', 'dog'].map(e => id('cB1', e))], [-2, 8, 7, [id('cB1', 'frog')]]]) };
   }
-  return null;
+  return base;   // P2：主管、老師新增的帳號從空的學習紀錄開始
 }
 
 // 前幾天做完的每日任務（欄位照 today-task.mjs finishPatch）：[幾天前, 題數, 第一次答對, 第一次答錯的字]

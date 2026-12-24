@@ -1,0 +1,182 @@
+// P2（Playwright，真正的瀏覽器）：逾期複習、自由測驗、文法、帳號管理，390px 手機、1280px 桌機，原始檔和打包好的單一 HTML（file://）都跑。
+//   逾期複習：丁背誦 → 測驗到一半重新整理接著做 → 訂正 → 結果（+第一次答對 × 10），重新整理還是結果、積分不變。
+//   自由測驗：甲 5 題選擇題全對 → +50；重新整理結果還在、積分不變。文法：乙一組 4 題全對 → +20；同一組再做不加分。
+//   帳號管理：主管新增學生 → 帳號選擇畫面看得到、可以登入（0 分）；T1 只看得到 A 班的學生。
+// 執行：node tools/build-platform-single.cjs && node test/platform-p2.e2e.cjs
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const { pathToFileURL } = require('url');
+const REPO = path.join(__dirname, '..');
+const BASE = 'https://vm.test/platform/';
+const SINGLE = path.resolve(process.env.PLATFORM_SINGLE || path.join(REPO, 'dist', 'platform-single.html'));
+const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': 'application/javascript', '.css': 'text/css' };
+
+(async () => {
+  if (!fs.existsSync(SINGLE)) throw new Error('找不到單一 HTML，請先跑 node tools/build-platform-single.cjs：' + SINGLE);
+  const { todayStr } = await import(pathToFileURL(path.join(REPO, 'modules/daily-task.js')).href);
+  const { GRAMMAR_QUESTIONS } = await import(pathToFileURL(path.join(REPO, 'platform/data/synthetic-grammar.mjs')).href);
+  const { WORDS } = await import(pathToFileURL(path.join(REPO, 'platform/data/synthetic-seed.mjs')).href);
+  const EN = Object.fromEntries(WORDS.map(w => [w.id, w.en]));
+  const GA = Object.fromEntries(GRAMMAR_QUESTIONS.map(q => [q.q, q.ans]));
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
+  const shots = process.env.VM_UI_SCREENSHOTS;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  let count = 0;
+  const step = async (name, fn) => { try { await fn(); count++; console.log('  ✓ ' + name); } catch (e) { console.log('  ✗ ' + name); throw e; } };
+  const today = todayStr(Date.now());
+
+  for (const build of ['source', 'single']) for (const width of [390, 1280]) {
+    const url = build === 'source' ? BASE : pathToFileURL(SINGLE).href;
+    console.log(`P2 ${build === 'source' ? '原始檔' : '單一 HTML（file://）'} ${width}px`);
+    const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, reducedMotion: 'reduce' });
+    await context.addInitScript(() => {
+      window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      const fake = { getVoices: () => [{ lang: 'en-US' }], cancel() {}, speak(u) { setTimeout(() => u.onend && u.onend(), 30); } };
+      Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+    });
+    const external = [], problems = [];
+    await context.route('**/*', route => {
+      const u = new URL(route.request().url());
+      if (u.protocol === 'file:') return route.continue();
+      if (u.origin !== 'https://vm.test') { external.push(u.href); return route.fulfill({ status: 404, body: '' }); }
+      let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+      if (rel === 'platform/' || rel === 'platform') rel = 'platform/index.html';
+      const file = path.join(REPO, rel);
+      if (!file.startsWith(REPO + path.sep) || !/^(platform|modules)\//.test(rel) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+    });
+    const ready = p => p.locator('#view .card, #view .hero, #view .layout, #view .stack, #login').first().waitFor();
+    const p = await context.newPage();
+    p.on('pageerror', e => problems.push('pageerror: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push('console: ' + m.text()); });
+    await p.goto(url); await ready(p);
+    const reload = async () => { await p.reload(); await ready(p); };
+    const tag = build === 'source' ? 'src' : 'single';
+    const shot = async name => { if (shots) await p.screenshot({ path: path.join(shots, `p2-${tag}-${name}-${width}.png`), fullPage: false }); };
+    const hashTo = async h => { await p.evaluate(x => { location.hash = x; }, h); await p.waitForTimeout(120); };
+    const login = async uid => { await hashTo('#login'); await p.click(`[data-login="${uid}"]`); await p.locator('#home-points').waitFor(); };
+    const loginStaff = async id => { await hashTo('#login'); await p.click(`[data-staff="${id}"]`); await p.locator('#staff').waitFor(); };
+    const local = k => p.evaluate(x => JSON.parse(localStorage.getItem(x) || 'null'), k);
+    const score = uid => local(`bhcsPlatform.v1.synthetic.user.${uid}`).then(u => u.score);
+    const inGame = () => p.locator('#game:not([hidden])').count();
+    const title = () => p.locator('#game .g-title').innerText();
+    const noScroll = async () => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '畫面不能左右捲動');
+    // 照這一題要考的字作答（字從本機的作答狀態讀：選意思點那個字、打字打英文、拼字積木照拼法一塊一塊點）
+    const answerWord = async wid => {
+      const en = EN[wid];
+      if (await p.locator(`#q .opt[data-v="${wid}"]`).count()) await p.click(`#q .opt[data-v="${wid}"]`);
+      else if (await p.locator('#q #ty').count()) { await p.fill('#q #ty', en); await p.click('#ty-ok'); }
+      else {
+        await p.click('#q [data-speak]');
+        await p.locator('#q .sb-chip:not([disabled])').first().waitFor();
+        for (let left = en; left.length;) {
+          const k = await p.evaluate(rest => [...document.querySelectorAll('#sb-pool .sb-chip')].findIndex(b => rest.toLowerCase().startsWith(b.textContent.toLowerCase())), left);
+          assert.ok(k >= 0, '找不到積木 ' + left);
+          const t = await p.locator('#sb-pool .sb-chip').nth(k).innerText();
+          await p.locator('#sb-pool .sb-chip').nth(k).click(); left = left.slice(t.length);
+        }
+        await p.click('#sb-ok');
+      }
+      await p.locator('#g-next').waitFor();
+    };
+
+    await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await login('demo-s4');
+      await hashTo('#today'); await p.locator('#overdue-go').click();
+      await p.locator('#od-words').waitFor(); await shot('overdue-intro'); await noScroll();
+      await p.click('#od-go');
+      const key = `bhcsPlatform.v1.overdue.demo-s4.demo-A.${today}`;
+      while (/背誦/.test(await title())) await p.click('#know');
+      let st = await local(key);
+      // 第一題故意答錯（要訂正），第二題答對後重新整理
+      const first = st.quiz[0][0];
+      if (await p.locator('#q .opt').count()) await p.locator(`#q .opt:not([data-v="${first}"])`).first().click();
+      else if (await p.locator('#q #ty').count()) { await p.fill('#q #ty', 'zzz'); await p.click('#ty-ok'); }
+      else { await answerWord(first); }
+      await p.click('#g-next');
+      st = await local(key); await answerWord(st.quiz[1][0]); await p.click('#g-next');
+      await reload(); await hashTo('#today-overdue');
+      await p.locator('#od-resume').waitFor(); assert.match(await p.locator('#od-resume').innerText(), /測驗第 3/);
+      await p.click('#od-go');
+      for (;;) {
+        st = await local(key);
+        if (st.stage === 'quiz' && st.ans.length < st.quiz.length) { await answerWord(st.quiz[st.ans.length][0]); await p.click('#g-next'); continue; }
+        // 訂正：遊戲畫面蓋在「訂正 n 個字」那張卡上面，先看遊戲畫面
+        if (st.stage === 'fix' && (await inGame())) { await answerWord(st.fixQ[0][0]); await p.click('#g-next'); continue; }
+        if (await p.locator('#fix-card').count()) { await p.click('#go'); continue; }
+        break;
+      }
+      await p.locator('#overdue-result').waitFor();
+      st = await local(key);
+      const okN = st.ans.filter(a => a.ok).length;
+      assert.equal(await p.locator('#od-gain').innerText(), '+' + okN * 10);
+      assert.equal(await score('demo-s4'), 150 + okN * 10);
+      await shot('overdue-result'); await noScroll();
+      await reload(); await p.locator('#overdue-result').waitFor();
+      assert.equal(await score('demo-s4'), 150 + okN * 10, '重新整理不再加分');
+    });
+
+    await step('自由測驗：5 題選擇題全對 +50，結果寫規則；重新整理結果還在', async () => {
+      await login('demo-s1');
+      await hashTo('#course'); await p.click('#go-quiz'); await p.locator('#fq-card').waitFor();
+      await p.selectOption('#fq-count', '5'); await p.locator('#fq-start').waitFor();
+      await shot('quiz-setup'); await noScroll();
+      await p.click('#fq-start');
+      const key = 'bhcsPlatform.v1.quiz.demo-s1.demo-A';
+      for (let i = 0; i < 5; i++) { const st = await local(key); await answerWord(st.qs[i][0]); await p.locator('#fq-status b').waitFor(); if (i === 0) await shot('quiz-question'); await p.click('#g-next'); }
+      await p.locator('#fq-result').waitFor();
+      assert.equal(await p.locator('#fq-gain').innerText(), '+50');
+      assert.match(await p.locator('#fq-rule').innerText(), /自由測驗最多拿 100 分/);
+      assert.equal(await score('demo-s1'), 170);
+      await shot('quiz-result'); await noScroll();
+      await reload(); await p.locator('#fq-result').waitFor();
+      assert.equal(await score('demo-s1'), 170);
+    });
+
+    await step('文法：一組 4 題全對 +20；同一組再做當練習，不加分', async () => {
+      await login('demo-s2');
+      await hashTo('#course-grammar'); await p.locator('#gr-sets').waitFor();
+      await shot('grammar-sets'); await noScroll();
+      const play = async () => {
+        await p.click('[data-gstart="gs-demo1"]');
+        for (let i = 0; i < 4; i++) {
+          const s = (await p.locator('#gr-q .pr-sentence').innerText()).trim();
+          await p.click(`[data-gopt="${GA[s]}"]`); if (i === 0) await shot('grammar-question');
+          await p.click('#g-next');
+        }
+        await p.locator('#gr-result').waitFor();
+      };
+      await play();
+      assert.equal(await p.locator('#gr-gain').innerText(), '+20');
+      assert.equal(await score('demo-s2'), 100);
+      await shot('grammar-result'); await noScroll();
+      await reload(); await p.locator('#gr-result').waitFor();
+      await p.click('#gr-back'); await p.locator('#gr-sets [data-scored]').waitFor();
+      await play();
+      assert.match(await p.locator('#gr-subtitle').innerText(), /今天已經拿過積分/);
+      assert.equal(await score('demo-s2'), 100);
+    });
+
+    await step('帳號管理：主管新增學生 → 可以登入（0 分）；T1 只看得到 A 班的學生', async () => {
+      await loginStaff('demo-admin');
+      await hashTo('#staff-accounts'); await p.locator('#acc-list').waitFor();
+      assert.equal(await p.locator('input[type=password]').count(), 0, '沒有密碼欄位');
+      await p.fill('#acc-names', '合成新生一'); await p.selectOption('#acc-class', 'demo-A');
+      await p.click('#acc-create'); await p.locator('[data-acc="demo-s6"]').waitFor();
+      await shot('accounts-admin'); await noScroll();
+      await hashTo('#login'); await p.locator('[data-login="demo-s6"]').click(); await p.locator('#home-points').waitFor();
+      assert.equal(await p.locator('#home-points').innerText(), '0');
+      await loginStaff('demo-t1');
+      await hashTo('#staff-accounts'); await p.locator('#acc-list').waitFor();
+      const ids = await p.locator('#acc-list [data-acc]').evaluateAll(els => els.map(e => e.dataset.acc).sort());
+      assert.deepEqual(ids, ['demo-s1', 'demo-s3', 'demo-s4', 'demo-s6']);
+      assert.equal(await p.locator('#acc-staff').count(), 0, '老師看不到老師帳號');
+      await shot('accounts-teacher'); await noScroll();
+    });
+    await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });
+    await context.close();
+  }
+  await browser.close();
+  console.log(`\n全部通過：${count} 項`);
+})().catch(e => { console.error(e); process.exit(1); });

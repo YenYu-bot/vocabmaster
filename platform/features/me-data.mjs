@@ -86,9 +86,9 @@ export const pendingRows = (log, words) => {
 // 積分的來源（2026-12-24 起）。新平台只顯示分數和來源，不改任何積分規則。
 export const SCORE_SOURCES = Object.freeze([
   { name: '今日任務', rule: '測驗第一次答對每題 10 分（訂正不加分）', counts: true, here: true },
-  { name: '逾期複習（補複習）', rule: '第一次答對每題 10 分', counts: true, here: false },
-  { name: '自由測驗', rule: '答對每題 10 分，一天最多 100 分', counts: true, here: false },
-  { name: '文法練習', rule: '答對每題 5 分（同一組一天只算第一次）', counts: true, here: false },
+  { name: '逾期複習（補複習）', rule: '第一次答對每題 10 分（訂正不加分）', counts: true, here: true },
+  { name: '自由測驗', rule: '答對每題 10 分，一天最多 100 分', counts: true, here: true },
+  { name: '文法練習', rule: '答對每題 5 分（同一組一天只算第一次）', counts: true, here: true },
   { name: '課程練習、遊戲、單元闖關、考試', rule: '只算這一次，不計入正式積分', counts: false, here: true },
   { name: '自然拼讀', rule: '只記拼讀技能進度，不計入正式積分', counts: false, here: true },
   { name: '完成課程獎勵（+50）', rule: '2026-12-24 決定取消（VocabMaster #73）；已經拿到的分數和完成紀錄不變', counts: false, here: false },
