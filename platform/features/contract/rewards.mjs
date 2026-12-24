@@ -63,9 +63,9 @@ export function decideClaim({ setting, entries = [], claim, task = null, at }) {
   if (!setting) return { ok: false, reason: 'no-setting' };
   if (setting.classId !== claim.classId || setting.lessonId !== claim.lessonId) return { ok: false, reason: 'bad-claim', problem: '設定不是這一班這一課的' };
   if (!setting.enabled) return { ok: false, reason: 'disabled' };
+  if (claim.source.kind === 'self' && claim.source.runId) return { ok: false, reason: 'task-result' };
   const cond = setting.conditions.find(c => c.id === claim.conditionId);
   if (!cond) return { ok: false, reason: 'no-condition' };
-  if (claim.source.kind === 'self' && claim.source.runId) return { ok: false, reason: 'task-result' };
   if (claim.source.kind === 'task' && (!task || task.reward !== true || !String(claim.source.runId || '').startsWith(task.id + '_'))) return { ok: false, reason: 'task-no-reward' };
   const id = ledgerId(claim.studentId, claim.classId, claim.lessonId, claim.conditionId);
   if (entries.some(e => e.id === id)) return { ok: false, reason: 'duplicate' };

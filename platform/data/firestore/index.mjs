@@ -11,6 +11,7 @@ import { contentMethods } from './content.mjs';
 import { studentMethods } from './student.mjs';
 import { recordMethods } from './records.mjs';
 import { staffMethods } from './staff.mjs';
+import { firestoreContractMethods } from './contract.mjs';
 import { todayStr } from '../../../modules/daily-task.js';
 
 export function createFirestoreAdapter({ sdk, db, auth, emulator = false, production = false, now = () => Date.now(), today } = {}) {
@@ -23,7 +24,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
   c.resetCache();
   const content = contentMethods(c);
   const { _index, _courseItems, allClassIds, canSeeCourse, ...contentApi } = content;
-  return {
+  const adapter = {
     kind: 'vocabmaster',
     ...sessionMethods(c),
     ...contentApi,
@@ -35,4 +36,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     resetStats() { io.resetStats(); },
     clearCache() { c.resetCache(); },
   };
+  // platform-12 資料契約：老師任務、每課獎勵（data/contract-methods.mjs）；老師端看全班進度要用這一班的名單
+  Object.assign(adapter, firestoreContractMethods(c, classId => adapter.listClassStudents(classId)));
+  return adapter;
 }

@@ -13,6 +13,8 @@ import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '.
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
+import { contractMethods } from './contract-methods.mjs';
+import { syntheticStore } from './synthetic-collections.mjs';
 import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem, mergeGrammarSet, grammarOpProblem } from '../features/points.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -62,6 +64,9 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   const notInClass = what => new AccessError(what + ' refused: student is not in this class', { reason: 'other-class' });
   const exams = () => allExamRecords(storage, seedExams, now(), content.accounts());
   const visibleExam = r => !(actor || strict) || canReadExam(actor, r);
+  // platform-12 資料契約：老師任務、每課獎勵（vm_tasks…、vm_reward_…）；確認獎勵只加學習紀錄的 reward_total
+  const contract = contractMethods({ store: syntheticStore({ storage, loadUser, patchUser: (uid, patch) => { const u = loadUser(uid); writeUser(uid, { ...u, ...patch }, Object.keys(patch)); } }),
+    getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })) });
   return {
     kind: 'synthetic',
     // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
@@ -70,6 +75,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     whoami() { return actor ? clone(actor) : null; },
     ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
+    ...contract,
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
