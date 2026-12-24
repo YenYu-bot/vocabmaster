@@ -127,7 +127,7 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       for (let i = 0; i < 5; i++) { const st = await local(key); await answerWord(st.qs[i][0]); await p.locator('#fq-status b').waitFor(); if (i === 0) await shot('quiz-question'); await p.click('#g-next'); }
       await p.locator('#fq-result').waitFor();
       assert.equal(await p.locator('#fq-gain').innerText(), '+50');
-      assert.match(await p.locator('#fq-rule').innerText(), /一天最多拿 100 分/);
+      assert.match(await p.locator('#fq-rule').innerText(), /自由測驗最多拿 100 分/);
       assert.equal(await score('demo-s1'), 170);
       await shot('quiz-result'); await noScroll();
       await reload(); await p.locator('#fq-result').waitFor();
