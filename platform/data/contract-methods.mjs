@@ -67,7 +67,9 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (old && old.classId !== task.classId) throw new AccessError('任務不能換班', { reason: 'other-class' });
         const ep = taskEditProblems(old, task, today);
         if (ep.length) throw bad(ep[0], 'bad-task');
-        const w = taskWrite(task, { old, by: by(a) }), next = { ...task, version: w.version };
+        const rewardSetting = task.reward ? await t.get('vm_reward_settings', rewardSettingId(task.classId, task.lessonId)) : null;
+        const rewardVersion = rewardSetting?.enabled === true ? rewardSetting.version : null;
+        const w = taskWrite(task, { old, by: by(a), rewardVersion }), next = { ...task, version: w.version, rewardVersion };
         const end = d => (addDays(d, INITIAL_RUN_DAYS - 1) < task.dueDate ? addDays(d, INITIAL_RUN_DAYS - 1) : task.dueDate);
         if (!old) {
           const todo = await missingRuns(t, task, task.startDate, end(task.startDate), { fresh: true });
@@ -225,17 +227,20 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       // 這一課自己已經有哪些條件的帳本（含舊版本才有的條件）：先查，transaction 裡再逐筆讀最新的
       const known = (await store.query('vm_reward_ledger', [['studentId', '==', claim.studentId]])).filter(e => e.classId === claim.classId && e.lessonId === claim.lessonId).map(e => e.conditionId);
       return store.tx(async t => {
-        const setting = await t.get('vm_reward_settings', rewardSettingId(claim.classId, claim.lessonId));
-        const conds = [...new Set([...known, ...Object.keys(setting?.conditions || {}), claim.conditionId])].filter(c => /^[a-z0-9-]{1,32}$/.test(c));
-        const got = await Promise.all(conds.map(async c => withId(ledgerId(claim.studentId, claim.classId, claim.lessonId, c), await t.get('vm_reward_ledger', ledgerId(claim.studentId, claim.classId, claim.lessonId, c)))));
         let run = null, progress = null, attempt = null;
         const parsed = claim.source === 'task' ? parseRunId(claim.runId) : null;
         if (parsed) {
           progress = await t.get('vm_task_progress', progressId(claim.runId, claim.studentId));
-          run = progress ? withId(claim.runId, await t.get('vm_task_runs', claim.runId)) : null;
+          run = withId(claim.runId, await t.get('vm_task_runs', claim.runId));
         } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
           attempt = await t.get('vm_practice_attempts', claim.attemptId);
         }
+        const version = run?.spec?.rewardVersion;
+        const setting = claim.source === 'task'
+          ? (Number.isInteger(version) && version > 0 ? await t.get('vm_reward_settings', rewardVersionId(claim.classId, claim.lessonId, version)) : null)
+          : await t.get('vm_reward_settings', rewardSettingId(claim.classId, claim.lessonId));
+        const conds = [...new Set([...known, ...Object.keys(setting?.conditions || {}), claim.conditionId])].filter(c => /^[a-z0-9-]{1,32}$/.test(c));
+        const got = await Promise.all(conds.map(async c => withId(ledgerId(claim.studentId, claim.classId, claim.lessonId, c), await t.get('vm_reward_ledger', ledgerId(claim.studentId, claim.classId, claim.lessonId, c)))));
         const d = decideClaim({ setting, entries: got.filter(Boolean), claim, attempt, run, progress });
         if (d.ok && d.op === 'resubmit') t.update('vm_reward_ledger', d.id, d.patch);
         else if (d.ok) t.set('vm_reward_ledger', d.id, d.entry);

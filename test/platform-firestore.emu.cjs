@@ -370,6 +370,9 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
     const rid = (t, d) => t + '_' + d;
     const denied = /permission|rules|other-class|not-self|not-staff|not-assigned/;
 
+    const SET = { enabled: true, cap: 30, conditions: { first80: { points: 20, rule: '首次答對 8 成', minAccuracy: 80 }, perfect: { points: 10, rule: '全對', minAccuracy: 100 } } };
+    await T1.saveRewardSetting(A, 'L1', SET);
+
     await step('任務：老師建任務＋同一個 transaction 建每日實例（規則 getAfter）；別班老師、未分班老師、學生都被擋', async () => {
       const r = await T1.saveTask(task());
       assert.deepEqual(r.runs, [D2, YESTERDAY, TODAY, TOMORROW].map(d => rid(TASK, d)));
@@ -453,7 +456,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal((await ADM.listRunProgress(rid(TASK, TODAY))).length, 2, '主管看得到');
     });
 
-    const SET = { enabled: true, cap: 30, conditions: { first80: { points: 20, rule: '首次答對 8 成', minAccuracy: 80 }, perfect: { points: 10, rule: '全對', minAccuracy: 100 } } };
+
     const lid = (sid, lesson, cond) => `${sid}_${A}_${lesson}_${cond}`;
     await step('獎勵設定：現行＋凍結副本同一批寫（_v1、_v2）；一樣的設定不算新版本；只有該班老師、主管能改', async () => {
       assert.equal((await T1.saveRewardSetting(A, 'L1', SET)).version, 1);
@@ -836,6 +839,28 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(T1.saveRewardSetting(A, 'L1', SET), /rules/, '老師改到乙班後改甲班獎勵');
       await seed(db => setDoc(doc(db, 'vm_accounts', 'bhcst0001'), { assignedClasses: [A] }, { merge: true }));
       assert.ok((await S1.commitTaskProgress(rid(ONLY1, TODAY), 'bhcs00001', { type: 'start' })).applied, '移回來就可以');
+    });
+
+    await step('任務獎勵：凍結版號、必做活動、達標及訂正，後續停用設定不改原任務', async () => {
+      const lesson = 'Lqa', id = 'tqaFrozen00000001', runId = rid(id,TODAY);
+      const config = { enabled:true, cap:30, conditions:{ c30:{points:30,rule:'任務達標',minAccuracy:80} } };
+      await T1.saveRewardSetting(A,lesson,config);
+      await T1.saveTask(task({id,lessonId:lesson,startDate:TODAY,dueDate:TODAY,pass:{minAccuracy:90,needAllRequired:true}}));
+      const run = await peek('vm_task_runs',runId);
+      assert.equal(run.spec.rewardVersion,1);
+      await T1.saveRewardSetting(A,lesson,{enabled:false,cap:5,conditions:{c30:{points:5,rule:'停用',minAccuracy:100}}});
+      const c1={studentId:'bhcs00001',classId:A,lessonId:lesson,conditionId:'c30',source:'task',runId};
+      const word = run.spec.wordIds[0], result={type:'complete',firstTryRate:95,wrongIds:[word]};
+      assert.equal((await S1.commitTaskProgress(runId,'bhcs00001',result)).reason,'activities-incomplete');
+      assert.ok((await S1.commitTaskProgress(runId,'bhcs00001',{...result,completedActivities:run.spec.activities})).applied);
+      assert.equal((await S1.claimReward(c1)).reason,'task-not-qualified');
+      const entry={studentId:c1.studentId,classId:A,lessonId:lesson,conditionId:'c30',source:'task',sourceRef:runId+'_bhcs00001',settingsVersion:1,amount:30,status:'pending',createdAt:serverTimestamp(),usedRefs:[runId+'_bhcs00001']};
+      await rejects(setDoc(doc(S1._db,'vm_reward_ledger',lid(c1.studentId,lesson,'c30')),entry), /permission/i, '直接寫入未訂正仍拒絕');
+      await S1.commitTaskProgress(runId,'bhcs00001',{type:'correct',ids:[word]});
+      const won=await S1.claimReward(c1); assert.deepEqual([won.ok,won.entry.settingsVersion,won.entry.amount],[true,1,30]);
+      const c3={...c1,studentId:'bhcs00003'};
+      assert.ok((await S3.commitTaskProgress(runId,c3.studentId,{type:'complete',firstTryRate:80,wrongIds:[],completedActivities:run.spec.activities})).applied);
+      assert.equal((await S3.claimReward(c3)).reason,'task-not-qualified');
     });
 
     // 嚴格模式關著（現行規則）：一樣的 P0 案例

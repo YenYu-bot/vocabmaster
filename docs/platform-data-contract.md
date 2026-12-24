@@ -442,3 +442,9 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 - 修好以後：`node --test test/*.test.cjs` 215 項；jsdom 流程 14 個檔＋單一 HTML 10 項；Emulator（真的資料層對真的規則，複本＝bhcs-system `90ecbea`）31 個情境；bhcs-system `test/*-rules.cjs` 22 個檔全部通過（`vocab-p0-contract-rules.cjs` 76 允許／179 拒絕：P0-1 13／49、P0-2 7／26、P0-3 26／65、P0-4 30／39；`vocab-tasks-rewards-rules.cjs` 改成新欄位，63／146）。
 - 沒驗證：正式 Firebase（規則沒發布、沒部署）；正式專案的讀取、運算式上限；畫面（沒有任務、獎勵的畫面）；舊版 app.js 的相容性（要另開 PR，§10.4.4）。
 
+
+## 11. 第①步補強：任務獎勵資格與凍結
+- 任務儲存／修訂時，資料層及規則從該班該課的現行獎勵設定取得 `rewardVersion`；未啟用或尚未設定為 null。實例的 spec 必須與其任務版本一致。既有實例的獎勵版號（包含 null）不因後來調整或停用而改變，僅未開始的實例可隨明確的任務修訂更新。
+- 自主練習依現行設定申領；任務則只讀凍結的版本副本。原先未配置獎勵的任務不事後補發。已確認不可重發，不回扣舊積分。
+- 任務申領必須 `passed === true`、`fullyDone === true`，同時達獎勵條件首次答對率。當 `pass.needAllRequired` 為 true，提交測驗須攜帶與實例活動及題數完全一致的 `completedActivities`；完成後不能改。這些是結構防呆，學生端結果仍未經可信伺服器驗證，不得因此開正式獎勵。
+- 班級隔離、已確認的分班明細和永久帳本鍵保留。原有點數、正式 Firebase、三個開關均不修改。
