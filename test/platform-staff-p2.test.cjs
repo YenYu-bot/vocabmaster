@@ -153,6 +153,19 @@ test('報表：老師只看自己班的學生；完整匯出只有主管；CSV �
   assert.ok(csvText(['a']).startsWith('\uFEFF'));
 });
 
+test('報表 CSV：明確區別 0 分、未記錄和舊無班級記錄',async()=>{
+  const {teacherCsv,adminCsv}=await R,d='2026-12-22';
+  const rows=[{id:'a',name:'=SUM(1)',score:0,learned:0,days:{[d]:{quizDone:true,finalPct:0}},legacy:{},courses:{x:'0%'}},
+    {id:'b',name:'未記錄',score:null,learned:null,days:{[d]:{quizDone:true}},legacy:{},courses:{}},
+    {id:'c',name:'舊紀錄',score:15,learned:1,days:{[d]:null},legacy:{[d]:{quizDone:true,finalPct:100}},courses:{x:'50%'}}];
+  const t=teacherCsv(rows,[d],'合成班'),a=adminCsv(rows,[d],{classId:'A',classLabel:'合成班',courses:[{id:'x',name:'課本'}]});
+  assert.ok(t[1].includes('"0","已完成","0%"'));assert.ok(t[1].includes("'=SUM(1)"));
+  assert.ok(t[2].includes('"未記錄","已完成","未記錄"'));
+  assert.ok(a[1].includes('"0","0","已完成","0%","0%"'));
+  assert.ok(a[2].includes('"未記錄","未記錄","已完成","未記錄",""'));
+  assert.ok(a[3].includes('"舊紀錄未標班級","","50%"'));
+});
+
 test('新匯入批次完整驗證、保留單元與明確別名，不改舊版判分或半批儲存', async () => {
   const { ad } = await make(); ad.signIn('demo-t1');
   const { authoredWord } = await import('../platform/features/word-authoring.mjs');

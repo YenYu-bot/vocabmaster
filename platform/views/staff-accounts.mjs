@@ -36,7 +36,7 @@ export async function viewStaffAccounts(ctx) {
     <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">英文平台名稱</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
   const pickable = admin ? allClasses : classes, canCreate=ctx.synthetic||ctx.adapter.canCreateStudents?.();
   staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以把學生移到自己負責的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
-     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':canCreate?'學生帳號沿用 VocabMaster，新增初始密碼只在本次輸入，主管可重設學生密碼（本機模擬器）。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
+     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑；正式版使用 VocabMaster 的 Firebase Auth。':canCreate?'學生帳號沿用 VocabMaster，新增初始密碼只在本次輸入，主管可重設學生密碼（本機模擬器）。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
     <div class="grid g3"><div class="stat"><div class="k">學生帳號</div><div class="v" id="acc-n">${data.students.length}</div></div>${admin ? `<div class="stat"><div class="k">老師帳號</div><div class="v" id="acc-staff-n">${data.staff.length}</div></div>` : ''}</div>
     ${canCreate?'<div class="card" id="acc-add"><h2>新增學生</h2>'+`<p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
       <textarea id="acc-names" rows="3" aria-label="學生姓名，一行一個" placeholder="王小明&#10;李小華"></textarea>

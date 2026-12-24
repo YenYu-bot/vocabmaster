@@ -31,7 +31,7 @@ const setVal = async (t, sel, v) => { const el = $(t, sel); el.value = v; el.dis
   await click($(t, '#acc-staff-create'), 60);
   ok($(t, '[data-staff-acc="demo-t3"]') && /合成 C 班/.test(txt(t, '[data-staff-acc="demo-t3"]')), '新增老師 T3（負責 C 班）');
   await setVal(t, '#acc-q', '新生'); await sleep(260);
-  ok($$(t, '#acc-list [data-acc]').length === 2, '搜尋姓名：2 位');
+  ok($$(t, '#acc-list [data-acc]').filter(e=>e.style.display!=='none').length === 2, '搜尋姓名：2 位可見');
   await go(t, '#login', 40);
   ok($(t, '[data-login="demo-s6"]') && $(t, '[data-staff="demo-t3"]'), '帳號選擇畫面列出新的學生和老師');
   await click($(t, '[data-login="demo-s6"]'), 60);
@@ -108,6 +108,7 @@ const setVal = async (t, sel, v) => { const el = $(t, sel); el.value = v; el.dis
   t = await tab({ storage: S });
   await loginStaff(t, 'demo-admin');
   await go(t, '#staff-reports', 80);
+  await click($(t, '#report-admin-generate'), 80);
   ok($(t, '#report-admin-table') && /帳號已學單字/.test(txt(t, '#report-admin-table thead')), '主管：完整成績匯出（已學單字、課程進度%）');
   await login(t, 'demo-s1');
   await go(t, '#staff-accounts', 40);
