@@ -104,7 +104,7 @@ export async function viewAssigned(ctx,rid='') {
     const call=ctx.token.capture(), active=()=>alive()&&call.alive();
     let locked=false, ready=!['listen','dictation','change'].includes(q.activityId), playing=false;
     const action=msg=>{part.actions.innerHTML=msg;};
-    const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(w.en)}</p><p>${esc(w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p></div>`;
+    const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(w.en)}</p><p>${esc(w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p>${q.pattern?`<p class="notice">${esc(q.pattern.explain)}</p>`:''}</div>`;
     function finish(given,correct){
       if(!active()||locked||!ready)return;
       const ok=normalized(given)===normalized(correct),next={...draft,answers:[...draft.answers,{wordId:w.id,activityId:q.activityId,ok}]};
@@ -138,6 +138,11 @@ export async function viewAssigned(ctx,rid='') {
     else if(q.activityId==='listen'){options('聽英文，找出正確拼法','en');}
     else if(q.activityId==='dictation'){form('聽英文，輸入單字');}
     else if(q.activityId==='change'){form('從 '+byId.get(q.fromId).en+' 出發！聽目標字，只改一個字母。');}
+    else if(q.activityId==='pattern-sort'){
+      const p=q.pattern;
+      part.box.innerHTML=`<p class="dim">${esc(p.prompt)}</p><div class="pilot-sort-word"><b lang="en">${esc(w.en)}</b><span>${esc(w.zh)}</span></div><div class="pilot-sort-bins" role="group" aria-label="拼法分類區">${p.options.map((label,n)=>`<button type="button" class="pilot-sort-bin" data-sort="${esc(label)}" data-color="${n}"><span class="pilot-sort-icon" aria-hidden="true">▱</span><b>${esc(label)}</b><span>放入這區</span></button>`).join('')}</div>`;
+      part.box.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>finish(b.dataset.sort,p.answer));
+    }
     else if(q.activityId==='build'){
       const blocks=ctx.pilotFull?letterTiles(w.en):[...w.en],letters=shuffle([...blocks,...['s','t','n','m','p','r'].filter(x=>!w.en.includes(x)).slice(0,1)]),used=[];
       part.box.innerHTML=`<div class="pilot-prompt">${esc(w.zh)}</div><p class="dim">${ctx.pilotFull?'拼字組合（不是口語音節）：'+esc(unit.pilotWordRules?.[w.id]?.label||''):'排列子音・短母音 a・子音。'}</p><div class="pilot-slots" aria-label="拼字槽"></div>${ctx.pilotFull?'':'<div class="pilot-slot-labels" aria-hidden="true"><span>首音</span><span>短母音</span><span>尾音</span></div>'}<div class="pilot-tiles">${letters.map((c,k)=>`<button class="pilot-tile" data-tile="${k}" type="button">${esc(c)}</button>`).join('')}</div><div class="row"><button class="btn ghost" id="assigned-reset" type="button">重排</button><button class="btn" id="assigned-build-ok" type="button" disabled>確認</button></div>`;

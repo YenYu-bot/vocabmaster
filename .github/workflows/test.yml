@@ -35,6 +35,7 @@ jobs:
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
       - run: node test/platform-fast-phonics-full-ui.e2e.cjs
+      - run: node test/platform-pilot-pattern-sort.e2e.cjs
       - run: node test/platform-pilot-rewards.e2e.cjs
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
@@ -45,6 +46,9 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-fast-phonics-full-ui.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-pattern-sort.e2e.cjs
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-pilot-self-practice.e2e.cjs
