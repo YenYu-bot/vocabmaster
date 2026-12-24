@@ -97,5 +97,6 @@
   - 聽了再拼、聽了再選的題目（聽寫、拼讀列車、換音列車、字母音辨識、課程練習的打字拼字）：這個字有同音字，作答前就顯示中文語境（「中文意思 一（有同音字，照這個意思拼）」；打字拼字不管「中文意思何時出現」一定顯示），只收原本的拼法，照常計分。
   - 沒有語境可以分：陌生字救援答完才給中文，所以有同音字的陌生字先不出（沒有同音字的先出），不夠才出，出了就不計分、同音而且一樣長的拼法也算對；字沒有中文的聽寫也一樣。結果頁另外寫「有 n 題是有同音字…不計成績」。
   - 聽音選意思、聽音選圖、看英文選中文、看中文選字：選項裡不會有兩個同音字（`meaningChoices`）。同一個字的美式、英式拼法（ax／axe、gray／grey、cozy／cosy）兩種都算對，不算同音字。
+- **陌生字沒有中文**：百宏自然拼讀課程本身沒給中文的 150 個陌生字（171 題）用 `data/phonics/zh-supplement.mjs` 補上——**這些中文是 Claude 補的，等 YenYu 審**（檔頭寫明，`ZH_SUPPLEMENT_UNSURE` 列出不確定或要挑意思的 20 個字）；課程本身的資料不動，答完顯示的中文帶 `zhBy: 'supplement'`。這些字只在陌生字救援出現（不在字庫、單元、換音、拼法分類）。
 
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。

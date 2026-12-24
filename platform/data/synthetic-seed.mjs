@@ -7,6 +7,7 @@
 // 合成課本（cS、cA1…）是合成的學校課本，不再接自然拼讀的堂次。
 import { dayShift } from '../../modules/daily-task.js';
 import { phonicsCourses, phonicsWords, PHONICS_DATA } from './phonics-lessons.mjs';
+import { ZH_SUPPLEMENT } from './phonics/zh-supplement.mjs';
 
 export const CLASSES = Object.freeze({
   'demo-A': { id: 'demo-A', level: '國小', grade: '合成 A 班', name: '合成 A 班' },
@@ -60,7 +61,8 @@ export const WORDS = Object.freeze([
 const X = (en, zh) => ({ en, zh });
 export const PHONICS_LESSONS = Object.freeze(Object.fromEntries(PHONICS_DATA.map(L => [L.n, Object.freeze({
   swap: (L.skills.swap || []).map(([en, zh]) => X(en, zh)),
-  rescue: (L.skills.check || []).map(([en, zh]) => X(en, zh)),
+  // 課程本身沒給中文的陌生字：用 Claude 補的中文（data/phonics/zh-supplement.mjs，等 YenYu 審），zhBy 標出來源
+  rescue: (L.skills.check || []).map(([en, zh]) => (zh ? X(en, zh) : ZH_SUPPLEMENT[en] ? { ...X(en, ZH_SUPPLEMENT[en]), zhBy: 'supplement' } : X(en, ''))),
 })])));
 
 export const ACCOUNTS = Object.freeze([
