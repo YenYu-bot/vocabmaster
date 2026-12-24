@@ -105,7 +105,7 @@ function playFile(win, src, timeoutMs) {
 
 // 整合：單字、例句走語音；字母音、子音組合只走錄音清單。
 // teacher：老師朗讀模式，學生端不出聲，直接當作「播完」（由老師唸）。
-export function createAudio(win, { registry = createRecordingRegistry(), speech = createSpeech(win), timeoutMs = 8000 } = {}) {
+export function createAudio(win, { registry = createRecordingRegistry(), speech = createSpeech(win), timeoutMs = 8000, toneMs = 300 } = {}) {
   const st = { teacher: false, rate: 0.85 };
   return {
     get teacher() { return st.teacher; }, set teacher(v) { st.teacher = !!v; },
@@ -119,9 +119,11 @@ export function createAudio(win, { registry = createRecordingRegistry(), speech 
       if (!registry.usable(soundId)) return Promise.resolve(false);
       const e = registry.get(soundId);
       if (e.src) return playFile(win, e.src, timeoutMs);
-      if (e.placeholder && e.tone) return playTone(win, e.tone);
+      if (e.placeholder && e.tone) return playTone(win, e.tone, toneMs);
       return Promise.resolve(false);
     },
     canScore: soundId => registry.canScore(soundId),
+    // 這個 ID 是不是替代音（不是錄音）：自然拼讀只拿替代音代替沒錄的音，不會拿別的真人錄音來代替
+    isPlaceholder: soundId => !!registry.get(soundId)?.placeholder,
   };
 }

@@ -2,11 +2,12 @@
 //   每題只算第一次作答（onRecord），按「下一題」才換題（onNext）；聽的題目用 audioGate，聽完才解鎖；
 //   換題後舊的語音回呼和鍵盤監聽都作廢（qtoken、frame.onCleanup）。
 //   pic 看圖選字　listen 聽音選圖　scramble 字母重組　type 打字拼字　hang 猜字母
-// 原型的圖一律換成「中文＋詞性」卡（zhBox）。
+// 原型的圖：有自繪圖卡就放圖（ui/picture.mjs），沒有就是「中文＋詞性」卡（zhBox）。
 import { esc, shuffle } from '../core/dom.mjs';
 import { meaningChoices, spellingOptions, spellingKey } from '../core/words.mjs';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { renderMC, renderSpell, renderBlocks, renderQuestion, finishCommon, zhBox, zhAns, markOk, syllableLine } from './questions.mjs';
+import { picSpan } from './picture.mjs';
 
 const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${syllableLine(w.en).includes('・') ? `（${esc(syllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
 
@@ -42,7 +43,7 @@ export function renderListen(env) {
   box.dataset.done = '';
   const opts = meaningChoices(word, pool);
   box.innerHTML = `<div class="qbox"><p class="dim">聽發音，選出圖</p>${speakBtnHtml()}
-    <div class="opts">${opts.map(o => `<button class="opt opt-zh" type="button" data-answer data-v="${esc(o.id)}"><b>${esc(o.zh)}</b>${o.pos ? `<small>${esc(o.pos)}</small>` : ''}</button>`).join('')}</div>
+    <div class="opts">${opts.map(o => `<button class="opt opt-zh" type="button" data-answer data-v="${esc(o.id)}">${picSpan(o.en, 'opt-pic')}<b>${esc(o.zh)}</b>${o.pos ? `<small>${esc(o.pos)}</small>` : ''}</button>`).join('')}</div>
     <div class="feedback" aria-live="polite"></div></div>`;
   actions.innerHTML = '';
   choose(env, opts, b => b.querySelector('b').textContent);

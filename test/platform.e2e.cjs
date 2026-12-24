@@ -1,4 +1,5 @@
 // 新平台學生端的瀏覽器測試（Playwright）：390px 手機、1280px 桌機各跑一次完整的今日任務，以及課程練習的一種練習、一種遊戲、一場考試（考到一半真正重新整理），
+// 自然拼讀的路線、第 9 堂和換音列車（做到一半真正重新整理）、陌生字救援作答前不洩漏答案，
 // 中途用真正的 page.reload() 重新整理（背誦、測驗、訂正各一次），檢查接續、不重複加分、完成後重整仍看得到結果。
 // 檔案用 page.route 從 repo 直接供應，不連網路、不碰 Firebase；瀏覽器語音換成假的（播完就觸發 onend）。
 // 執行：npm i -D playwright && npx playwright install chromium && node test/platform.e2e.cjs   （VM_UI_SCREENSHOTS＝截圖資料夾）
@@ -247,6 +248,58 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     });
     await step('課程練習、遊戲、考試都不加分、不寫學生資料', async () => {
       assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
+    });
+    // ── 自然拼讀（第 3 批）：路線、這一堂、換音列車做到一半真正重新整理；陌生字救援作答前沒有答案 ──
+    const phRun = sk => kv(`bhcsPlatform.v1.phonics.demo-s1.demo-A.L9.${sk}`);
+    async function phSwap(right, { next = true } = {}) {
+      const run = await phRun('swap'), k = run.keys[run.att.findIndex(a => !a.done)], i = +k.slice(1), ch = seed.PHONICS_LESSONS[9].swap;
+      const from = ch[i - 1].en, to = ch[i].en, j = [...from].findIndex((c, x) => c !== to[x]);
+      await page.click('#q [data-speak]');
+      await page.waitForFunction(() => [...document.querySelectorAll('#q [data-answer]')].every(b => !b.disabled));
+      await page.click(`#q .car[data-car="${j}"]`);
+      if (!right) { const bad = 'bdfgklnprstvwz'.split('').find(l => l !== to[j] && l !== from[j]); await page.click(`#q .tile[data-l="${bad}"]`); await page.locator('#q .feedback.bad').waitFor(); }
+      await page.click(`#q .tile[data-l="${to[j]}"]`);
+      await page.locator('#q .feedback.ok').waitFor();
+      if (next) await page.click('#g-next');
+    }
+    await step('自然拼讀：40 堂路線和第 9 堂（先學、練習、挑戰）', async () => {
+      await page.evaluate(() => { location.hash = '#phonics'; }); await page.locator('#ph-lessons').waitFor();
+      assert.equal(await page.locator('#ph-lessons .lesson').count(), 8);
+      assert.equal(await page.locator('#ph-lessons .lesson:not(.locked)').count(), 3);
+      await noSideScroll(); await shot('phonics-route');
+      await page.evaluate(() => { location.hash = '#phonics-9'; }); await page.locator('#ph-lesson').waitFor();
+      assert.match(await text('#ph-same'), /同一批 5 個字/);
+      assert.match(await text('[data-status="check"]'), /只能練習/);
+      await noSideScroll(); await shot('phonics-lesson');
+    });
+    await step('換音列車：答錯一次，做到第 3 題真正重新整理，接著做完；拼讀技能記下、不加分', async () => {
+      await page.click('[data-st="swap"]'); await page.locator('#game:not([hidden]) .train').waitFor();
+      await noSideScroll(); await shot('phonics-swap');
+      await phSwap(false); await phSwap(true, { next: false });
+      await page.reload();
+      await page.locator('#game:not([hidden]) .train').waitFor();
+      assert.match(await text('.g-count'), /3 \/ 4/);
+      const r = await phRun('swap'); assert.equal(r.att[0].first, false); assert.equal(r.att[0].tries, 2);
+      await phSwap(true); await phSwap(true);
+      await page.locator('#ph-result').waitFor();
+      assert.match(await text('#ph-first'), /第一次就答對 3 \/ 4/);
+      await noSideScroll(); await shot('phonics-result');
+      const p = await kv('bhcsPlatform.v1.synthetic.skills.demo-s1.demo-A');
+      assert.deepEqual(p.lessons['9'].swap.first, { s1: false, s2: true, s3: true, s4: true });
+      // 站上的畫面下面原本就有這一堂的頁面（重新整理時先畫的），回這一堂會重新讀拼讀技能再畫一次：等新的畫面
+      await page.click('#menu'); await page.locator('#game[hidden]').waitFor({ state: 'attached' });
+      await page.waitForFunction(() => /1 \/ 4 項/.test(document.querySelector('#ph-skills')?.textContent || ''));
+      assert.match(await text('#ph-skills'), /1 \/ 4 項/);
+      assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
+    });
+    await step('陌生字救援：還沒確認的字母音不計成績；作答前畫面沒有拼法、中文、圖', async () => {
+      await page.click('[data-st="check"]'); await page.locator('#game:not([hidden]) #ph').waitFor();
+      assert.equal((await text('#ph-unscored')).trim(), '這個音還沒確認，不計成績');
+      const leak = await page.evaluate(words => { const g = document.querySelector('#game'); const attrs = [...g.querySelectorAll('*')].flatMap(e => [...e.attributes].map(a => a.value)).join(' ');
+        return words.filter(w => g.innerText.includes(w.zh) || new RegExp('\\b' + w.en + '\\b').test(g.innerText) || attrs.includes(w.en)).map(w => w.en).concat(g.querySelector('svg, img, [data-say]') ? ['media'] : []); }, seed.PHONICS_LESSONS[9].rescue);
+      assert.deepEqual(leak, []);
+      await noSideScroll(); await shot('phonics-rescue');
+      await page.click('#g-back'); await page.locator('#ph-lesson').waitFor();
     });
     await step('下一批開發的入口', async () => { await page.evaluate(() => { location.hash = '#me'; }); await page.locator('#placeholder').waitFor(); assert.match(await text('#placeholder'), /下一批開發/); await shot('placeholder'); });
     await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });

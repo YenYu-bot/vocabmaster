@@ -107,7 +107,7 @@ export function createQuest(R) {
         return `<li data-word="${esc(w.en)}"><span class="w" lang="en">${esc(w.en)}</span><span>${esc(w.zh)}</span><span class="spacer"></span><span class="pill ${a?.ok ? 'ok' : 'bad'}">${a?.ok ? '第一次就對' : '答錯・魔王關已訂正'}</span></li>`; }).join('')}</ul></div>`;
     parts.actions.innerHTML = '<button class="gpill" id="again" type="button">再玩一次這個單元</button><button class="gpill sun" id="menu" type="button">回選單</button>';
     parts.actions.querySelector('#menu').onclick = () => leave(st);
-    parts.actions.querySelector('#again').onclick = () => { R.clear('quest'); start({ v: 1, slot: 'quest', courseId: st.courseId, chip: st.chip, range: st.range, pool: st.pool, zh: st.zh }, [...new Set(st.quiz.map(q => q[0]))]); };
+    parts.actions.querySelector('#again').onclick = () => { R.clear('quest'); start({ v: 1, slot: 'quest', courseId: st.courseId, chip: st.chip, range: st.range, pool: st.pool, zh: st.zh, ...(st.backHash ? { backHash: st.backHash } : {}) }, [...new Set(st.quiz.map(q => q[0]))]); };
   }
   const leave = st => { R.clear('quest'); ctx.frame.close(); R.back(st); };
 

@@ -1,0 +1,29 @@
+/* 自然拼讀（照第 5 版原型）：段落書背、堂次卡、站、列車與車廂，以及共用的自繪圖卡大小 */
+.unit.lesson{color:var(--ink);text-decoration:none}
+.unit.lesson.locked{opacity:.55;filter:grayscale(.6)}
+.unit .ws{color:var(--dim);margin:6px 0 0;line-height:1.55}
+.station{text-decoration:none}
+.station.off{opacity:.5;cursor:not-allowed}
+.bar{height:10px;background:#e8ebe9;border-radius:999px;overflow:hidden}.bar>div{height:100%;background:var(--teal);border-radius:999px}
+.train{display:flex;gap:6px;justify-content:center;align-items:flex-end;margin:16px 0 8px;flex-wrap:wrap}
+.train .eng{font-size:2.4rem}
+.car{width:64px;height:66px;border-radius:12px 12px 6px 6px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:2rem;font-weight:800;border:3px solid var(--blue-d);cursor:pointer;position:relative;font-family:inherit}
+.car::after{content:"";position:absolute;bottom:-10px;left:8px;right:8px;height:10px;background:radial-gradient(circle at 10px 5px,#16233f 5px,transparent 6px),radial-gradient(circle at calc(100% - 10px) 5px,#16233f 5px,transparent 6px)}
+.car.empty{background:#dfe7f8;color:var(--blue)}
+.car.sel{border-color:var(--sun);box-shadow:0 0 0 3px var(--sun)}
+.car.bad{background:var(--bad);border-color:var(--bad)}
+.car.playing,.slot.playing{box-shadow:0 0 0 4px var(--sun)}
+.car:disabled{cursor:default}
+.ph-opts{grid-template-columns:repeat(3,minmax(0,1fr))}.ph-opts .opt{font-size:2rem}
+.snd-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.unscored{font-weight:800;margin-bottom:8px}
+@media(max-width:420px){.car{width:52px;height:56px;font-size:1.6rem}.train .eng{font-size:1.8rem}}
+/* 自繪圖卡（data/pictures.mjs）：同一張圖用在今日任務、課程練習、自然拼讀 */
+.pic-svg{display:inline-block;width:96px;height:96px;line-height:0}.pic-svg svg{width:100%;height:100%}
+.pic-zh.has-pic{gap:2px}.pic-zh .pic-svg{width:110px;height:110px}
+.flash-pic{width:120px;height:120px;margin:0 auto 4px;display:block}
+.q-pic{width:96px;height:96px;margin:0 auto;display:block}
+.opt-pic{width:56px;height:56px;display:block;margin:0 auto 2px}
+.ph-pic{width:48px;height:48px;vertical-align:middle;margin:0 4px}
+.unit .pics .pic-svg{width:52px;height:52px}
+.lesson-link{color:inherit;font-weight:800}

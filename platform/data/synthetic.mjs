@@ -1,9 +1,10 @@
 // 合成資料層：資料只存在這個瀏覽器的 localStorage，不連網路、不碰 Firebase。
 // 每個帳號的學習紀錄分開存（key 帶帳號 ID），寫入次數另外記一份，給測試檢查「只在背完、完成時寫」。
-import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, seedUser } from './synthetic-seed.mjs';
-import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, keysWithPrefix, removeKey, PREFIX } from './store.mjs';
+import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, seedUser } from './synthetic-seed.mjs';
+import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, keysWithPrefix, removeKey, PREFIX } from './store.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog } from '../features/practice-log.mjs';
+import { normalizeProgress } from '../features/phonics-skills.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
@@ -65,6 +66,16 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now() 
     async savePracticeLog(uid, classId, log) {
       if (!inClass(uid, classId)) throw new Error('practice log refused: student is not in this class');
       writeJSON(storage, practiceLogKey(uid, classId), normalizeLog(log));
+    },
+    // ── 自然拼讀：每一堂另外的內容（換音、陌生字）；拼讀技能進度每個帳號、每個班一份，不在這班就拒絕讀寫 ──
+    async getPhonicsLessons() { return clone(PHONICS_LESSONS); },
+    async getSkillProgress(uid, classId) {
+      if (!inClass(uid, classId)) throw new Error('skill progress refused: student is not in this class');
+      return normalizeProgress(readJSON(storage, skillKey(uid, classId)));
+    },
+    async saveSkillProgress(uid, classId, prog) {
+      if (!inClass(uid, classId)) throw new Error('skill progress refused: student is not in this class');
+      writeJSON(storage, skillKey(uid, classId), normalizeProgress(prog));
     },
     // 合成資料才有：寫入紀錄、重設
     writeLog(uid) { return readJSON(storage, writeLogKey(uid), []); },

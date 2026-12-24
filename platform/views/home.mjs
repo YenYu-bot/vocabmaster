@@ -40,7 +40,7 @@ export function viewHome(ctx) {
     <ul class="list">
      <li><b>今日任務</b><span class="dim">每日新字、到期複習、測驗、錯題訂正。測驗第一次答對每題 10 分，訂正不加分。</span></li>
      <li><b>課程練習</b><span class="dim">選課本和單元，先學單字再練習、遊戲、單元闖關或考試。不加正式積分，也不改複習排程。</span></li>
-     <li><b>自然拼讀</b><span class="dim">40 堂循序，先學再練再挑戰。（下一批開發）</span></li>
+     <li><b>自然拼讀</b><span class="dim">40 堂循序，先學再練再挑戰（字母音辨識、拼讀列車、換音列車、陌生字救援）。只記拼讀技能，不加正式積分。</span></li>
      <li><b>我的學習</b><span class="dim">單字本、複習本、錯題紀錄、積分、考試紀錄、成就。（下一批開發）</span></li></ul></aside></div>`, 'home', homeSpines(ctx));
   ctx.doc.querySelectorAll('[data-class]').forEach(b => b.onclick = () => { if (b.dataset.class !== classInfo.id) ctx.switchClass(b.dataset.class); });
 }

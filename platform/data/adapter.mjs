@@ -60,6 +60,15 @@
  * @property {{id:string,from:string,at:string,courseId:string}[]} mistakes  答錯就記，訂正後保留，最多 50 筆
  * @property {Object<string,{n:number,from:string}>} pending                 還沒訂正的字；訂正答對就移出
  *
+ * @typedef {Object} SkillProgress  拼讀技能（每個帳號、每個班一份；正式版存哪裡另案決定，不放進 score、sr、daily_progress、quiz_stats、notebook）
+ * @property {1} v
+ * @property {Object<string,Object<string,{first:Object<string,boolean>,retries:Object<string,number>,runs:number,done:boolean,at:string}>>} lessons
+ *   lessons[堂次][技能]：first＝每題第一次作答對不對（只記第一次）；retries＝之後又試了幾次。只記「計分」的題目：
+ *   用到還沒確認的字母音（授權錄音沒有 verified）的題目只能練習，不寫進這裡（features/phonics-skills.mjs）。
+ *
+ * @typedef {Object} PhonicsLessonExtra  自然拼讀每一堂另外的內容：{swap:[{en,zh}], rescue:[{en,zh}]}
+ *   這一堂「教的字」不放這裡，一律用 Course.units[].lesson 接到的單元裡的單字（同一批單字 ID）。
+ *
  * @typedef {Object} DataAdapter
  * @property {string} kind                                          'synthetic' | 'vocabmaster'
  * @property {() => Promise<Account[]>} listAccounts
@@ -75,8 +84,11 @@
  * @property {(uid:string, classId?:string) => Promise<ExamRecord[]>} listExamRecords
  * @property {(uid:string, classId:string) => Promise<PracticeLog>} getPracticeLog
  * @property {(uid:string, classId:string, log:PracticeLog) => Promise<void>} savePracticeLog
+ * @property {() => Promise<Object<string,PhonicsLessonExtra>>} getPhonicsLessons
+ * @property {(uid:string, classId:string) => Promise<SkillProgress>} getSkillProgress   學生不在這班就拒絕（正式版要由規則擋）
+ * @property {(uid:string, classId:string, p:SkillProgress) => Promise<void>} saveSkillProgress
  *
- * 課程練習、遊戲、單元闖關、考試都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
+ * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
  */
 import { createSyntheticAdapter } from './synthetic.mjs';
 import { createVocabmasterAdapter } from './vocabmaster.mjs';

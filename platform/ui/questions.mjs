@@ -5,11 +5,12 @@ import { esc } from '../core/dom.mjs';
 import { meaningChoices, spellingOptions, spellingKey, spellHint } from '../core/words.mjs';
 import { teachingSpellingBlocks, shuffleBlocks, syllableText } from '../../modules/syllables.js';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
+import { picSpan } from './picture.mjs';
 
 export const syllableLine = en => teachingSpellingBlocks(en)?.join('・') || syllableText(en);
 
-// 原型有圖的地方一律改成「中文＋詞性」的卡（VocabMaster 的單字沒有圖）。
-export const zhBox = w => `<div class="pic-zh" role="img" aria-label="中文意思：${esc(w.zh)}"><b>${esc(w.zh)}</b>${w.pos ? `<small>${esc(w.pos)}</small>` : ''}</div>`;
+// 原型有圖的地方：這個字有自繪圖卡（data/pictures.mjs）就放圖，沒有就是「中文＋詞性」的卡。中文一直都在卡上。
+export const zhBox = w => { const p = picSpan(w.en); return `<div class="pic-zh${p ? ' has-pic' : ''}" role="img" aria-label="中文意思：${esc(w.zh)}">${p}<b>${esc(w.zh)}</b>${w.pos ? `<small>${esc(w.pos)}</small>` : ''}</div>`; };
 // 答案裡的中文：課程練習的「中文意思：不顯示」時不出現
 export const zhAns = (env, w) => (env.zhMode === '不顯示' ? '' : esc(w.zh));
 // 考試：作答後不顯示對錯和答案（不能偷看），只記第一次作答
@@ -54,7 +55,7 @@ export function renderSpell(env) {
   box.dataset.done = '';
   const keys = spellingOptions(word, batch || []);
   const hint = keys.size === 1 ? spellHint(word.en) : '';
-  box.innerHTML = `<div class="qbox"><p class="dim">看中文，拼出英文</p><div class="prompt zh">${esc(word.zh)}</div>
+  box.innerHTML = `<div class="qbox"><p class="dim">看中文，拼出英文</p>${picSpan(word.en, 'q-pic')}<div class="prompt zh">${esc(word.zh)}</div>
     ${word.pos ? `<p class="dim">${esc(word.pos)}</p>` : ''}${hint ? `<p class="hint-line" lang="en">${esc(hint)}</p>` : ''}
     <input class="spell-in" id="ty" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="打出單字" placeholder="在這裡打單字" data-answer lang="en">
     <div class="feedback" aria-live="polite"></div></div>`;
@@ -83,7 +84,7 @@ export function renderBlocks(env) {
   if (!pool) return renderSpell(env);
   box.dataset.done = '';
   const picked = []; let open = false;
-  box.innerHTML = `<div class="zh-line">${esc(word.zh)}</div><p class="dim">聽整個單字，把積木排成完整單字。</p>${speakBtnHtml()}
+  box.innerHTML = `${picSpan(word.en, 'q-pic')}<div class="zh-line">${esc(word.zh)}</div><p class="dim">聽整個單字，把積木排成完整單字。</p>${speakBtnHtml()}
     <div class="sb-answer" id="sb-answer" aria-label="你排的順序"></div><div class="sb-pool" id="sb-pool" aria-label="拼字積木"></div><div class="feedback" aria-live="polite"></div>`;
   actions.innerHTML = '<button class="gpill" id="sb-reset" type="button" data-answer>重來</button><button class="gpill sun" id="sb-ok" type="button" data-answer>送出答案</button>';
   const locked = () => !open || box.dataset.done === '1';
