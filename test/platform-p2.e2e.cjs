@@ -213,6 +213,23 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await noScroll();
     });
 
+    await step('本班課本順序：只調本班、隔日生效及重新整理', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-order');
+      await p.locator('#co-list [data-co-id]').first().waitFor();
+      const before=await p.locator('#co-list [data-co-id]').evaluateAll(xs=>xs.map(x=>x.dataset.coId));
+      assert.equal(await p.locator('[data-staff-class]').count(),1);
+      await p.locator('[data-co-down="0"]').click();
+      const expected=[before[1],before[0],...before.slice(2)];
+      assert.deepEqual(await p.locator('#co-list [data-co-id]').evaluateAll(xs=>xs.map(x=>x.dataset.coId)),expected);
+      await p.locator('#co-save').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('#co-save');
+      await p.locator('#co-pending').filter({hasText:'已有'}).waitFor();
+      const current=await p.locator('#co-current').textContent();assert.match(current,/合成共用課本 → 合成 A 課本 1/);
+      await reload();await p.locator('#co-list [data-co-id]').first().waitFor();
+      assert.deepEqual(await p.locator('#co-list [data-co-id]').evaluateAll(xs=>xs.map(x=>x.dataset.coId)),expected);
+      await noScroll();
+    });
+
     await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
       await p.evaluate(() => localStorage.clear()); await reload();
       await login('demo-s4');

@@ -151,6 +151,7 @@
  * 錯題紀錄、待訂正、拼讀技能（不是學習紀錄 vm_users）只走 commitPracticeLog、commitSkillRun。
  * 寫學習紀錄的只有：今日任務（commitStudyDone 背完一次、commitDailyTask 完成一次；成就併在完成那一次）和我的學習的複習本（commitNotebook，加入、移出，一次改一次寫）。
  */
+import { courseOrderCmp } from '../features/course-order.mjs';
 import { createSyntheticAdapter } from './synthetic.mjs';
 import { createVocabmasterAdapter } from './vocabmaster.mjs';
 
@@ -164,7 +165,7 @@ export function createAdapter(kind, opts = {}) {
 export function visibleCourses(courses, classId) {
   return courses
     .filter(c => (c.classIds || (c.classId ? [c.classId] : [])).includes(classId))
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+    .sort(courseOrderCmp(classId));
 }
 
 // 沒分派給這個班的課程：畫面上顯示成灰色、鎖住的書背（主管未分派），只留名字，不載入單字。

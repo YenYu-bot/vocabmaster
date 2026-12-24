@@ -234,3 +234,26 @@ test('教材分類、版本與冊次可修改及清空，保留ID/單元/班級�
  ad.signIn('demo-admin');const seeded=(await ad.getCourses()).find(c=>c.id==='cX');assert.equal(seeded.gradeLevel,'國中');
  await ad.updateCourse('cX',{meta:{gradeLevel:null}});assert.equal((await ad.getCourses()).find(c=>c.id==='cX').gradeLevel,undefined,'清除原始種子資料欄位不能復活');
 });
+
+test('本班課本順序隔日生效、共享課本各班獨立，不可越班或覆寫舊名單',async()=>{
+ const {createAdapter,visibleCourses}=await A;const s=memStorage();let date=TODAY;
+ const ad=createAdapter('synthetic',{storage:s,today:()=>date,strict:true});ad.signIn('demo-t1');
+ const order=await ad.getManagedCourseOrder('demo-A'),b0=visibleCourses(await ad.getCourses(),'demo-B').map(c=>c.id);
+ const flipped=order.current.slice().reverse();
+ await assert.rejects(ad.scheduleCourseOrder('demo-B',{ids:b0,expectedRevision:0,expectedIds:b0}),refused('other-class'));
+ await assert.rejects(ad.scheduleCourseOrder('demo-A',{ids:[...flipped,'cB1'],expectedRevision:0,expectedIds:order.live}),refused('bad-course-order'));
+ const next=await ad.scheduleCourseOrder('demo-A',{ids:flipped,expectedRevision:order.revision,expectedIds:order.live});
+ assert.equal(next.pending.effectiveDate,'2026-12-24');
+ assert.deepEqual(visibleCourses(await ad.getCourses(),'demo-A').map(c=>c.id),order.current);
+ await assert.rejects(ad.scheduleCourseOrder('demo-A',{ids:flipped,expectedRevision:0,expectedIds:order.live}),refused('stale-course-order'));
+ ad.signIn('demo-s1');await assert.rejects(ad.getManagedCourseOrder('demo-A'),refused('not-staff'));
+ const user=await ad.getUser('demo-s1');date='2026-12-24';
+ assert.deepEqual(visibleCourses(await ad.getCourses(),'demo-A').map(c=>c.id),flipped);
+ assert.deepEqual(visibleCourses(await ad.getCourses(),'demo-B').map(c=>c.id),b0);
+ assert.deepEqual(await ad.getUser('demo-s1'),user);
+ ad.signIn('demo-admin');
+ await ad.setCourseClasses('cU',['demo-A']);
+ const changed=await ad.getManagedCourseOrder('demo-A');assert.equal(changed.current.at(-1),'cU');
+ await assert.rejects(ad.scheduleCourseOrder('demo-A',{ids:flipped,expectedRevision:changed.revision,expectedIds:order.live}),refused('stale-course-order'));
+ assert.deepEqual(visibleCourses([{id:'a',classIds:['x'],sortOrder:0},{id:'b',classIds:['x'],classOrder:{x:2}}],'x').map(c=>c.id),['b','a']);
+});
