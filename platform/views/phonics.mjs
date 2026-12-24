@@ -9,7 +9,6 @@ import { picSpan } from '../ui/picture.mjs';
 import { courseUI } from './course.mjs';
 
 const COLORS = ['c-blue', 'c-green', 'c-orange', 'c-purple', 'c-ocean'], IMGS = ['🔤', '🐱', '🦁', '🚂', '🦉'];
-const BHCS_PHONICS = 'https://yenyu-bot.github.io/bhcs-phonics/';
 const phUI = ctx => (ctx.phonicsUI ||= { seg: 1 });
 
 async function progressOf(ctx) {
@@ -51,7 +50,7 @@ function routePage(ctx, prog) {
    <aside class="panel"><h2>每一堂怎麼走</h2><ol class="steps"><li>① 先學單字</li><li>② 練習</li><li>③ 挑戰</li></ol>
     <p class="dim">先用字卡學這一堂的字，再用課程練習的練習和遊戲練同一批字，最後挑戰四個拼讀技能：字母音辨識、拼讀列車、換音列車、陌生字救援。拼讀只記技能進度，不加正式積分。</p>
     <p class="dim">字母音只用授權真人錄音，有人聽過確認才計分；還沒確認的音只能練習。測試版只放了第 9～12 堂的合成字。</p>
-    <div class="notice">老師上課投影和過關紀錄仍用原本的 <a href="${BHCS_PHONICS}" target="_blank" rel="noopener">百宏自然拼讀</a>，這裡不改它。</div></aside></div>`,
+    <div class="notice" id="ph-teacher-note">老師上課投影和老師過關紀錄仍在原本的百宏自然拼讀課程頁，不放進學生平台（老師端有連結）。</div></aside></div>`,
   'phonics', spines(ctx, prog));
 }
 

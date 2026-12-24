@@ -25,10 +25,10 @@ test('學生資料欄位照 VocabMaster vm_users；sr 的 key 是 班級ID_單�
   for (const c of cs) assert.ok(Array.isArray(c.classIds) && c.id && c.name);
 });
 
-test('三個合成學生：甲 A 班、乙 B 班、丙 A＋B 班', async () => {
+test('合成學生：甲 A 班、乙 B 班、丙 A＋B 班；第 4 批加了丁 A 班、戊 B 班（老師端每班至少 3 人）', async () => {
   const { createAdapter } = await A;
   const ad = createAdapter('synthetic', { storage: memStorage(), today });
-  assert.deepEqual((await ad.listAccounts()).map(a => a.classes), [['demo-A'], ['demo-B'], ['demo-A', 'demo-B']]);
+  assert.deepEqual((await ad.listAccounts()).map(a => a.classes), [['demo-A'], ['demo-B'], ['demo-A', 'demo-B'], ['demo-A'], ['demo-B']]);
   assert.equal(await ad.getAccount('nobody'), null);
   await assert.rejects(ad.getUser('nobody'), /no such account/);
 });

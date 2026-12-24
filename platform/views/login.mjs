@@ -1,17 +1,22 @@
-// 合成資料的「登入」：選一個合成學生（沒有密碼）。給之後的批次測換帳號、換班。
+// 合成資料的「登入」：選一個合成學生，或合成老師、主管（沒有密碼）。給測換帳號、換班、老師端。
 // 正式版走 VocabMaster 原本的登入，這個畫面不會出現在正式資料層。
 import { esc } from '../core/dom.mjs';
 
 export async function viewLogin(ctx) {
-  const accounts = await ctx.adapter.listAccounts();
-  const classes = await ctx.adapter.getClasses([...new Set(accounts.flatMap(a => a.classes))]);
+  const accounts = await ctx.adapter.listAccounts(), staff = ctx.adapter.listStaff ? await ctx.adapter.listStaff() : [];
+  const classes = await ctx.adapter.getClasses([...new Set([...accounts.flatMap(a => a.classes), ...staff.flatMap(s => s.assignedClasses || [])])]);
   const cname = id => classes.find(c => c.id === id)?.name || id;
-  const cur = ctx.state.account?.id;
+  const cur = ctx.state.account?.id || ctx.state.staff?.id;
+  const btn = (attr, a, sub) => `<button class="station ${a.id === cur ? 'done' : ''}" type="button" ${attr}="${esc(a.id)}">
+      <span class="n" aria-hidden="true">${a.id === cur ? '✓' : attr === 'data-login' ? '👤' : '🧑‍🏫'}</span><span><b>${esc(a.name)}</b><br><span class="dim">${esc(sub)}</span></span></button>`;
   ctx.shell.show(`<div class="stack"><div class="card" id="login">
     <h1>選擇合成學生</h1>
     <p class="dim">試玩用的合成帳號，沒有密碼。每個帳號的紀錄分開存，換帳號不會看到別人的進度。</p>
-    <div class="grid g3" style="margin-top:12px">${accounts.map(a => `<button class="station ${a.id === cur ? 'done' : ''}" type="button" data-login="${esc(a.id)}">
-      <span class="n" aria-hidden="true">${a.id === cur ? '✓' : '👤'}</span><span><b>${esc(a.name)}</b><br><span class="dim">${a.classes.map(cname).map(esc).join('、')}</span></span></button>`).join('')}</div>
-  </div></div>`, '');
+    <div class="grid g3" style="margin-top:12px">${accounts.map(a => btn('data-login', a, a.classes.map(cname).join('、'))).join('')}</div>
+  </div>
+  ${staff.length ? `<div class="card" id="login-staff"><h2>老師端（合成老師、主管）</h2>
+    <p class="dim">老師只看得到、改得到自己負責的班；主管看全部。老師端和學生畫面分開。</p>
+    <div class="grid g3" style="margin-top:12px">${staff.map(s => btn('data-staff', s, s.isSuper ? '主管：全部的班' : '負責 ' + (s.assignedClasses || []).map(cname).join('、'))).join('')}</div></div>` : ''}</div>`, '');
   ctx.doc.querySelectorAll('[data-login]').forEach(b => b.onclick = () => ctx.switchAccount(b.dataset.login));
+  ctx.doc.querySelectorAll('[data-staff]').forEach(b => b.onclick = () => ctx.switchStaff(b.dataset.staff));
 }

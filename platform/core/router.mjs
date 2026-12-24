@@ -1,4 +1,4 @@
-// 網址 # 路由：#home、#today、#course、#phonics、#me、#login、#teacher
+// 網址 # 路由：#home、#today、#course、#phonics、#me、#login、#teacher（老師朗讀）、#staff（老師端，第 4 批）
 export const NAV = Object.freeze([
   ['home', '🏠', '首頁'],
   ['today', '📅', '今日任務'],
@@ -7,12 +7,21 @@ export const NAV = Object.freeze([
   ['me', '⭐', '我的學習'],
 ]);
 
+// 老師端（老師、主管帳號登入才看得到；和學生畫面分開）
+export const STAFF_NAV = Object.freeze([
+  ['staff', '📋', '學生進度'],
+  ['staff-wrong', '🧩', '易錯字'],
+  ['staff-exams', '📝', '考試紀錄'],
+  ['staff-courses', '📚', '課程指派'],
+  ['staff-skills', '🚂', '拼讀技能'],
+]);
+
 export function parseHash(hash) {
   const parts = String(hash || '').replace(/^#\/?/, '').split(/[-/]/).filter(Boolean);
   const [page = 'home', ...rest] = parts;
   return { page, rest };
 }
 
-export function navHtml(cur, withIcons) {
-  return NAV.map(([id, ic, t]) => `<a href="#${id}" ${cur === id ? 'aria-current="page"' : ''}>${withIcons ? `<span aria-hidden="true">${ic}</span>` : ''}${t}</a>`).join('');
+export function navHtml(cur, withIcons, nav = NAV) {
+  return nav.map(([id, ic, t]) => `<a href="#${id}" ${cur === id ? 'aria-current="page"' : ''}>${withIcons ? `<span aria-hidden="true">${ic}</span>` : ''}${t}</a>`).join('');
 }

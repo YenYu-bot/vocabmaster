@@ -78,13 +78,13 @@ async function answer(t, right, { next = true } = {}) {
 
   console.log('登入與首頁');
   let t = await make();
-  ok($(t, '#login') && t.d.querySelectorAll('[data-login]').length === 3, '沒登入：先選合成學生（3 個，沒有密碼）');
+  ok($(t, '#login') && t.d.querySelectorAll('[data-login]').length === 5 && t.d.querySelectorAll('[data-staff]').length === 3, '沒登入：先選合成學生（5 個，沒有密碼；第 4 批另有 3 個老師端帳號）');
   await click($(t, '[data-login="demo-s1"]'), 30);
   ok(txt(t, '#home-points') === '120' && /合成同學甲/.test(txt(t, '#view')) && /合成 A 班/.test(txt(t, '#who')), '甲的首頁：積分 120、顯示 A 班');
   ok(t.d.querySelectorAll('#spines .spine').length === 4 && t.d.querySelectorAll('#topnav a').length === 5 && t.d.querySelectorAll('#bottomnav a').length === 5, '書背 4 個入口、上方和底部導覽各 5 項');
   ok(!/唯一會加正式積分|只有「今日任務」/.test(t.d.body.textContent), '沒有宣稱只有今日任務加分（舊的自由測驗、文法、逾期複習仍有積分）');
-  // 自然拼讀第 3 批做好了（test/platform-flow-phonics.cjs），只剩我的學習是下一批
-  for (const p of ['me']) { await go(t, '#' + p); ok($(t, '#placeholder') && /下一批開發/.test(txt(t, '#placeholder')) && $(t, '#topnav [aria-current=page]').getAttribute('href') === '#' + p, `「${txt(t, '#placeholder h1')}」顯示下一批開發`); }
+  // 我的學習第 4 批做好了（test/platform-flow-me-teacher.cjs），已經沒有「下一批開發」的入口
+  await go(t, '#me', 60); ok($(t, '#me') && !$(t, '#placeholder') && !/下一批開發/.test(txt(t, '#view')) && $(t, '#topnav [aria-current=page]').getAttribute('href') === '#me', '我的學習已經做好（第 4 批），不再是下一批開發');
 
   await go(t, '#course'); ok($(t, '#sel-panel') && !$(t, '#placeholder'), '課程練習已經做好（第 2 批），不再是下一批開發');
   await go(t, '#phonics'); ok($(t, '#ph-lessons') && !$(t, '#placeholder'), '自然拼讀已經做好（第 3 批），不再是下一批開發');

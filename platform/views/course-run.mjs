@@ -35,8 +35,8 @@ export function createCourseRunner(ctx) {
       if (!st && raw) R.clear(slot);
       return st;
     },
-    // 從自然拼讀那一堂開的練習（backHash）做完回那一堂；其他回課本
-    back: st => ctx.go(/^#phonics-\d{1,2}$/.test(st?.backHash || '') ? st.backHash : '#course-' + (st?.courseId || ''), true),
+    // 從自然拼讀那一堂、我的學習開的練習（backHash）做完回原來的頁；其他回課本
+    back: st => ctx.go(/^#(phonics-\d{1,2}|me-[a-z]+)$/.test(st?.backHash || '') ? st.backHash : '#course-' + (st?.courseId || ''), true),
     env(parts, w, st, more = {}) {
       const pool = (st.pool || []).map(R.word).filter(Boolean);
       return { ...parts, doc, word: w, pool: pool.length >= 4 ? pool : ctx.state.words, batch: (st.qs || st.quiz || []).map(q => R.word(q[0])).filter(Boolean),
@@ -166,11 +166,11 @@ export function createCourseRunner(ctx) {
     }, onNext: ok => { if (!ok) toast(doc, '這個字等一下會再出現一次'); fixRound(st); } }, 'fill');
   }
 
-  // 課程頁的「待訂正」：訂正這個班還沒訂正的字（只限現在看得到的字）
-  function fixPending(ids, courseId) {
+  // 課程頁、我的學習的「待訂正」：訂正這個班還沒訂正的字（只限現在看得到的字）。backHash：做完回哪一頁
+  function fixPending(ids, courseId, backHash) {
     const list = ids.filter(id => R.word(id));
     if (!list.length) return;
-    const st = { v: 1, slot: 'practice', kind: 'fix', id: 'fix', courseId, title: '錯題訂正', chip: ['錯題', '訂正'], qs: list.map(id => [id, 'fill']), ans: [], phase: 'fix', fixQ: shuffle(list).map(id => [id, 'fill']), fixed: [], fixMiss: 0, logged: true };
+    const st = { v: 1, slot: 'practice', kind: 'fix', id: 'fix', courseId, title: '錯題訂正', chip: ['錯題', '訂正'], qs: list.map(id => [id, 'fill']), ans: [], phase: 'fix', fixQ: shuffle(list).map(id => [id, 'fill']), fixed: [], fixMiss: 0, logged: true, ...(backHash ? { backHash } : {}) };
     R.save(st); fixRound(st);
   }
 

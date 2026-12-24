@@ -1,16 +1,27 @@
 // 合成資料層：資料只存在這個瀏覽器的 localStorage，不連網路、不碰 Firebase。
 // 每個帳號的學習紀錄分開存（key 帶帳號 ID），寫入次數另外記一份，給測試檢查「只在背完、完成時寫」。
-import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, seedUser } from './synthetic-seed.mjs';
-import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, keysWithPrefix, removeKey, PREFIX } from './store.mjs';
+// 第 4 批：signIn(帳號) 記下「現在登入的人」（actor），讀寫學生資料時檢查是不是本人（老師、主管走 synthetic-staff.mjs 的班級方法）。
+//   strict＝true（平台畫面用）：沒登入就拒絕；strict＝false（單元測試直接測資料層）：沒登入時不檢查。
+//   這只是資料層自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。
+import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
+import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX } from './store.mjs';
+import { requireSelf, canReadExam, AccessError } from '../features/access.mjs';
+import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog } from '../features/practice-log.mjs';
 import { normalizeProgress } from '../features/phonics-skills.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createSyntheticAdapter({ storage, today, now = () => Date.now() }) {
+export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false }) {
   if (!storage) throw new Error('synthetic adapter needs storage');
   const account = uid => ACCOUNTS.find(a => a.id === uid) || null;
+  let actor = null;
+  const getActor = () => actor;
+  // 學生本人的資料（strict 時沒登入也拒絕）
+  const self = uid => { if (actor || strict) requireSelf(actor, uid); };
+  // 課程：老師、主管改過的分派蓋在 COURSES 上
+  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return COURSES.map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
@@ -18,16 +29,25 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now() 
     return u;
   };
   const inClass = (uid, classId) => !!account(uid) && account(uid).classes.includes(classId);
+  const notInClass = what => new AccessError(what + ' refused: student is not in this class', { reason: 'other-class' });
+  const exams = () => allExamRecords(storage, seedExams, now());
+  const visibleExam = r => !(actor || strict) || canReadExam(actor, r);
   return {
     kind: 'synthetic',
+    // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
+    signIn(id) { const a = account(id) ? { ...clone(account(id)), role: 'student' } : STAFF.find(s => s.id === id) ? clone(STAFF.find(s => s.id === id)) : null; actor = a; return a ? clone(a) : null; },
+    signOut() { actor = null; },
+    whoami() { return actor ? clone(actor) : null; },
+    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams }),
     async listAccounts() { return clone(ACCOUNTS); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
     async getClassSettings(classId) { return clone(CLASS_SETTINGS[classId] || {}); },
-    async getCourses() { return clone(COURSES); },
+    async getCourses() { return courses(); },
     async getWords(courseIds) { const s = new Set(courseIds); return clone(WORDS.filter(w => s.has(w.cid))); },
-    async getUser(uid) { return clone(loadUser(uid)); },
+    async getUser(uid) { self(uid); return clone(loadUser(uid)); },
     async updateUser(uid, patch) {
+      self(uid);
       const u = loadUser(uid);
       Object.assign(u, clone(patch));
       writeJSON(storage, userDocKey(uid), u);
@@ -39,9 +59,11 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now() 
     async saveExamRecord(examId, rec) {
       const problem = examRecordProblem(examId, rec);
       if (problem) throw new Error('exam record refused: ' + problem);
-      if (!inClass(rec.studentId, rec.classId)) throw new Error('exam record refused: student is not in this class');
-      const course = COURSES.find(c => c.id === rec.courseId);
-      if (!course || !course.classIds.includes(rec.classId)) throw new Error('exam record refused: course is not assigned to this class');
+      self(rec.studentId);
+      if (!inClass(rec.studentId, rec.classId)) throw notInClass('exam record');
+      const course = courses().find(c => c.id === rec.courseId);
+      if (!course || !course.classIds.includes(rec.classId)) throw new AccessError('exam record refused: course is not assigned to this class', { reason: 'course-class' });
+      exams();   // 種子紀錄先放進去
       const all = readJSON(storage, examsKey(rec.studentId), {});
       if (all[examId]) throw new ExamExistsError(examId);
       const doc = Object.fromEntries(CLIENT_FIELDS.map(k => [k, clone(rec[k])]));
@@ -52,29 +74,33 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now() 
     },
     async getExamRecord(examId) {
       const m = EXAM_ID_RE.exec(String(examId || '')); if (!m) return null;
-      const r = readJSON(storage, examsKey(m[1]), {})[examId];
-      return r ? clone(r) : null;
+      const r = exams().find(x => x.id === examId);
+      if (r && !visibleExam(r)) throw new AccessError('exam record refused: not yours', { reason: 'not-self' });
+      if (!r) return null;
+      const { id, ...doc } = r; return doc;
     },
-    // 學生只看自己的；classId 給了就只看那一班
+    // 學生只看自己的（看別人的就拒絕）；classId 給了就只看那一班。老師、主管用 listClassExamRecords。
     async listExamRecords(uid, classId) {
-      const all = readJSON(storage, examsKey(uid), {});
-      return Object.entries(all).map(([id, r]) => ({ id, ...clone(r) }))
-        .filter(r => !classId || r.classId === classId).sort((a, b) => b.completedAt - a.completedAt);
+      self(uid);
+      return exams().filter(r => r.studentId === uid && (!classId || r.classId === classId)).sort((a, b) => b.completedAt - a.completedAt);
     },
     // ── 錯題紀錄、待訂正：每個帳號、每個班一份 ──
-    async getPracticeLog(uid, classId) { return normalizeLog(readJSON(storage, practiceLogKey(uid, classId))); },
+    async getPracticeLog(uid, classId) { self(uid); return normalizeLog(readJSON(storage, practiceLogKey(uid, classId))); },
     async savePracticeLog(uid, classId, log) {
-      if (!inClass(uid, classId)) throw new Error('practice log refused: student is not in this class');
+      self(uid);
+      if (!inClass(uid, classId)) throw notInClass('practice log');
       writeJSON(storage, practiceLogKey(uid, classId), normalizeLog(log));
     },
     // ── 自然拼讀：每一堂另外的內容（換音、陌生字）；拼讀技能進度每個帳號、每個班一份，不在這班就拒絕讀寫 ──
     async getPhonicsLessons() { return clone(PHONICS_LESSONS); },
     async getSkillProgress(uid, classId) {
-      if (!inClass(uid, classId)) throw new Error('skill progress refused: student is not in this class');
+      self(uid);
+      if (!inClass(uid, classId)) throw notInClass('skill progress');
       return normalizeProgress(readJSON(storage, skillKey(uid, classId)));
     },
     async saveSkillProgress(uid, classId, prog) {
-      if (!inClass(uid, classId)) throw new Error('skill progress refused: student is not in this class');
+      self(uid);
+      if (!inClass(uid, classId)) throw notInClass('skill progress');
       writeJSON(storage, skillKey(uid, classId), normalizeProgress(prog));
     },
     // 合成資料才有：寫入紀錄、重設

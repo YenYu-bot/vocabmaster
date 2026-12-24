@@ -1,5 +1,7 @@
 // 合成資料（全部自編，不是任何教材）。形狀照 VocabMaster：vm_classes、vm_class_settings、vm_courses、vm_words、vm_users。
-// 三個合成學生：甲只在 A 班、乙只在 B 班、丙同時在 A、B 兩班。另有一門只分派給 C 班的課程，用來測「看不到別班的課」。
+// 合成學生：甲只在 A 班、乙只在 B 班、丙同時在 A、B 兩班；丁（A 班）、戊（B 班）是第 4 批加的，有前幾天的每日任務和考試紀錄，給老師端的進度、易錯字、考試紀錄用。
+// 另有一門只分派給 C 班的課程，用來測「看不到別班的課」；一門沒分派給任何班的課程，只有主管能指派。
+// 老師端（第 4 批）：合成老師 T1 負責 A 班、T2 負責 B 班，合成主管看全部（STAFF）。
 // 自然拼讀（第 3 批）：課程單元的 lesson 把一批字接到第幾堂。第 9 堂（A 課本 1 Unit 1）只有 A 班有；第 10 堂（共用課本 Unit 3）兩班都有；
 // 第 11 堂（A 課本 2 Unit 3）只有 A 班；第 12 堂（B 課本 1 Unit 3）只有 B 班。其他堂這一版沒有放字。
 import { dayShift } from '../../modules/daily-task.js';
@@ -25,6 +27,7 @@ export const COURSES = Object.freeze([
   { id: 'cA2', name: '合成 A 課本 2', classIds: ['demo-A'], sortOrder: 2, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3', lesson: 11 }] },
   { id: 'cB1', name: '合成 B 課本 1', classIds: ['demo-B'], sortOrder: 1, units: [{ id: 'u1', name: 'Unit 1' }, { id: 'u2', name: 'Unit 2' }, { id: 'u3', name: 'Unit 3', lesson: 12 }] },
   { id: 'cX', name: '合成 C 班專用', classIds: ['demo-C'], sortOrder: 1 },
+  { id: 'cU', name: '合成未分派課本', classIds: [], sortOrder: 9 },
 ]);
 
 const W = (cid, en, zh, pos, unit, rule, ex) => ({ id: 'w-' + cid + '-' + en, cid, en, zh, pos, ...(unit ? { unit } : {}), ...(rule ? { rule } : {}), ...(ex ? { ex } : {}) });
@@ -39,6 +42,7 @@ export const WORDS = Object.freeze([
   W('cB1', 'box', '盒子', 'n.', 'u1', '-ox'), W('cB1', 'melon', '甜瓜', 'n.', 'u2', '兩拍'), W('cB1', 'pizza', '披薩', 'n.', 'u2', '兩拍'),
   W('cB1', 'pillow', '枕頭', 'n.', 'u2', '兩拍'), W('cB1', 'water', '水', 'n.', 'u2', '兩拍'),
   W('cX', 'zebra', '斑馬', 'n.'), W('cX', 'lion', '獅子', 'n.'),
+  W('cU', 'owl', '貓頭鷹', 'n.'), W('cU', 'fox', '狐狸', 'n.'),
   // 自然拼讀第 10～12 堂的字（加在每本最後面，不影響原本「新字從最後學到的字往後接」的順序）。這幾個字都有自繪圖卡（data/pictures.mjs）。
   W('cS', 'peg', '衣夾', 'n.', 'u3', '短 e'), W('cS', 'nest', '鳥巢', 'n.', 'u3', '短 e'), W('cS', 'desk', '書桌', 'n.', 'u3', '短 e'), W('cS', 'belt', '皮帶', 'n.', 'u3', '短 e'),
   W('cA2', 'wig', '假髮', 'n.', 'u3', '短 i'), W('cA2', 'zip', '拉鍊', 'n.', 'u3', '短 i'), W('cA2', 'lid', '蓋子', 'n.', 'u3', '短 i'), W('cA2', 'sink', '水槽', 'n.', 'u3', '短 i'),
@@ -59,7 +63,16 @@ export const ACCOUNTS = Object.freeze([
   { id: 'demo-s1', name: '合成同學甲', classes: ['demo-A'] },
   { id: 'demo-s2', name: '合成同學乙', classes: ['demo-B'] },
   { id: 'demo-s3', name: '合成同學丙', classes: ['demo-A', 'demo-B'] },
+  { id: 'demo-s4', name: '合成同學丁', classes: ['demo-A'] },
+  { id: 'demo-s5', name: '合成同學戊', classes: ['demo-B'] },
 ]);
+
+// 老師端的合成帳號（照 VocabMaster vm_accounts：老師有 assignedClasses，主管 isSuper）。沒有密碼。
+export const STAFF = Object.freeze([
+  { id: 'demo-t1', name: '合成老師 T1', role: 'teacher', assignedClasses: ['demo-A'] },
+  { id: 'demo-t2', name: '合成老師 T2', role: 'teacher', assignedClasses: ['demo-B'] },
+  { id: 'demo-admin', name: '合成主管', role: 'admin', isSuper: true },
+].map(Object.freeze));
 
 const id = (cid, en) => 'w-' + cid + '-' + en;
 const at = (today, lv, days) => ({ level: lv, nextDate: dayShift(today, days) });
@@ -100,5 +113,34 @@ export function seedUser(uid, today) {
         ['demo-B_' + id('cB1', 'dog')]: at(today, 1, 0),
       } };
   }
+  if (uid === 'demo-s4') {
+    const ks = ['star', 'kite'].map(e => id('cS', e)).concat(['cat', 'hat', 'map', 'bag', 'sun'].map(e => id('cA1', e)));
+    return { ...base, score: 150, known: knownOf(ks), notebook: [id('cA1', 'sun')], achievements: ['first_day', 'dex:slime:' + dayShift(today, -20) + ':3', 'dex:bat:' + dayShift(today, -9) + ':1'],
+      sr: Object.fromEntries(ks.map((k, i) => ['demo-A_' + k, at(today, 1 + (i % 3), 1 + i)])),
+      daily_progress: history(today, 'demo-A', [[-1, 8, 6, ['map', 'sun'].map(e => id('cA1', e))], [-2, 8, 7, [id('cA1', 'map')]], [-3, 8, 8, []]]) };
+  }
+  if (uid === 'demo-s5') {
+    const ks = ['star', 'kite'].map(e => id('cS', e)).concat(['dog', 'frog', 'bed', 'box'].map(e => id('cB1', e)));
+    return { ...base, score: 60, known: knownOf(ks),
+      sr: Object.fromEntries(ks.map((k, i) => ['demo-B_' + k, at(today, 1 + (i % 2), 2 + i)])),
+      daily_progress: history(today, 'demo-B', [[-1, 8, 5, ['frog', 'box', 'dog'].map(e => id('cB1', e))], [-2, 8, 7, [id('cB1', 'frog')]]]) };
+  }
   return null;
+}
+
+// 前幾天做完的每日任務（欄位照 today-task.mjs finishPatch）：[幾天前, 題數, 第一次答對, 第一次答錯的字]
+function history(today, cid, days) {
+  return Object.fromEntries(days.map(([d, total, okN, wrong]) => [cid + '_' + dayShift(today, d), { studyDone: true, quizStarted: true, quizDone: true,
+    finalPct: Math.round(okN / total * 100), quizTotal: total, quizCorrect: okN, wrongWords: wrong, retries: wrong.length, mode: 'normal' }]));
+}
+
+// 本週起點分數（vm_rank 的 weekBase）：沒寫的人本週起點＝一開始的分數
+export const RANK_WEEK_BASE = Object.freeze({ 'demo-s4': 120, 'demo-s5': 40 });
+
+// 丁、戊前幾天的考試紀錄（一場一份，形狀照 features/exam-record.mjs）；第一次讀那個學生的考試紀錄時才放進去
+export function seedExams(uid, nowMs) {
+  const rec = (key, cid, courseId, range, total, correct, wrong, daysAgo) => [`${uid}_${key}`, { studentId: uid, classId: cid, courseId, range, total, correct, wrongIds: wrong, completedAt: nowMs - daysAgo * 86400000 }];
+  if (uid === 'demo-s4') return Object.fromEntries([rec('SeedExamA1aaaaaa', 'demo-A', 'cA1', '合成 A 課本 1 Unit 1', 5, 3, [id('cA1', 'map'), id('cA1', 'sun')], 2)]);
+  if (uid === 'demo-s5') return Object.fromEntries([rec('SeedExamB1bbbbbb', 'demo-B', 'cB1', '合成 B 課本 1 Unit 1', 5, 4, [id('cB1', 'frog')], 1)]);
+  return {};
 }

@@ -12,7 +12,7 @@
 - `data/`：資料層。`adapter.mjs` 是介面說明；`synthetic.mjs` 是合成資料（形狀照 VocabMaster 的 vm_ 集合，存在本機、每個帳號分開存）；`vocabmaster.mjs` 是之後接正式資料層的空殼，呼叫就丟錯。
 - `features/`：今日任務的規則（純函式），排程、出題計算直接用 `modules/daily-task.js`、`modules/syllables.js`。
 - `ui/`：共用元件——遊戲外框、題目（選意思、打字、拼字積木）、題目號碼（換題後舊語音回呼作廢）、聽完才作答、聲音模組（單字用瀏覽器語音；字母音只用授權真人錄音，`verified` 才計分，目前清單是空的）。
-- `views/`：首頁、今日任務、帳號選擇、工具；我的學習先顯示「下一批開發」（自然拼讀在第 3 批做好了）。
+- `views/`：首頁、今日任務、帳號選擇、工具（我的學習在第 4 批做好了）。
 - 班級只看得到 `classIds` 有本班的課程，這只是畫面上的篩選；真正的班級隔離要由 Firestore 規則保證（另開 PR）。
 
 ## 第 2 批（platform-2-practice）：課程練習
@@ -36,4 +36,17 @@
 - 接續：每一站每作答一次就存本機（帳號＋班級＋堂次＋技能），重新整理停在同一站、同一題，第一次作答的結果不能重來。
 - 圖卡：`data/pictures.mjs` 是唯一的圖卡來源（英文 → 自繪 SVG，40 張），來自百宏自然拼讀課程自己畫的 SVG；emoji 和草稿預覽圖不收（見檔頭）。今日任務、課程練習（中文＋詞性卡有圖就放圖）、自然拼讀都用同一張圖；沒有圖的字照舊是中文卡。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`（jsdom，需要 jsdom）、`node test/platform.e2e.cjs`（Playwright，CI 會跑）。
+## 第 4 批（platform-4-me-teacher）：我的學習、老師端
+
+- 我的學習（`views/me.mjs`、`views/me-records.mjs`，資料整理在 `features/me-data.mjs`）：單字本（搜尋這個班看得到的字，狀態標籤照 VocabMaster renderStuSearch）、複習本、錯字本（待訂正、複習排程、錯題紀錄三件事分開）、積分與考試、排名、成就、拼讀技能。全部「每個帳號、目前這一班」：兩個班的學生切班就看到另一班的；複習本是帳號一份，畫面只列這班看得到的字，另外說別班還有幾個。
+- 寫入只有複習本的加入、移出（VocabMaster 原本就有的寫入）：一次改一次 `updateUser({notebook})`，全部移出也只寫一次；寫的時候按鈕鎖住，連按不會寫兩次。搜尋打字不寫任何東西。
+- 積分：只顯示分數和來源。今日任務、逾期複習第一次答對每題 10 分，自由測驗每題 10 分（一天最多 100），文法每題 5 分（同一組一天只算第一次）——這些照 VocabMaster；新平台的課程練習、遊戲、單元闖關、考試、自然拼讀都不加分。新平台目前沒有自由測驗、文法、補複習，畫面寫「在 VocabMaster 做」。
+- 成就：定義照 VocabMaster `ACHIEVEMENTS`（app.js 的 ACHIEVEMENTS、goalBadge、earnAchievements、getEarnedAchievements；圖鑑照 monsterDex），搬到 `features/achievements.mjs`。新達成的成就併在今日任務完成那一次寫入（VocabMaster 是另外再寫一次）。怪物圖鑑只讀 VocabMaster 打怪的紀錄。
+- 排名（`features/rank.mjs`）：讀排名摘要（形狀照 vm_rank，名字照 rankName 遮成「王○明」，自己那一列換回全名）；班級、本週（score − weekBase）、全校前 30。
+- 老師端（`views/staff*.mjs`）：合成老師 T1（A 班）、T2（B 班）、合成主管（全部）在帳號選擇畫面。學生進度／每日任務（照 VocabMaster 老師工作台的狀態和用字，近 7 天）、全班易錯字（只算完成的每日任務、第一次作答的錯字，每人每天同一個字算 1 次，至少 3 名學生才排名）、考試紀錄（可下載 CSV，防公式注入）、課程指派、拼讀技能（全班）。老師端用自己的導覽，學生帳號打開 `#staff` 只看到「這是老師端」。
+- 課程指派照 bhcs-system 規則 `vmTeacherCourseOk` 和 VocabMaster `saveCourseClasses`：老師只能勾、取消自己負責的班；別班照舊；至少留一個班；未分派或只在別班的課程只有主管能改。勾選先存本機草稿（重新整理還在），按儲存才寫一次。未分派的課程學生完全看不到（連鎖住的書背也不列）。
+- 隔離：資料層 `signIn(帳號)` 記下現在登入的人，每一次讀寫用 `features/access.mjs` 檢查：學生只能讀寫自己的資料、只看自己的考試紀錄；老師只能讀自己負責班的名單、每日任務摘要（不給整份學習紀錄）、考試紀錄、拼讀技能，只能改自己班的課程指派；主管看全部。不行就丟 `AccessError`（code＝permission-denied 等，reason 給畫面顯示）。畫面另外只列自己的班。**這兩層都只是新平台自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。**
+- 老師朗讀（`#teacher`）從老師端的學生進度頁打得開（另開分頁）。**自然拼讀的老師投影和老師過關紀錄留在原本的百宏自然拼讀課程頁（bhcs-phonics），不搬進、不連進、不嵌進學生平台**；只有老師端放了連結。
+- 合成資料多了：丁（A 班）、戊（B 班）兩個學生（有前幾天的每日任務、一場考試，讓每班有 3 人，易錯字才會排名）、老師和主管帳號、一門沒分派給任何班的課程。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform.e2e.cjs`（Playwright，CI 會跑）。

@@ -1,6 +1,6 @@
 // 版面外框：上方導覽（桌機）、底部導覽（手機）、書背列、主畫面。照原型的 show()。
 import { esc } from '../core/dom.mjs';
-import { navHtml } from '../core/router.mjs';
+import { navHtml, NAV, STAFF_NAV } from '../core/router.mjs';
 
 const spineHtml = s => {
   const tag = s.href && !s.locked ? 'a' : 'button';
@@ -13,9 +13,10 @@ const spineHtml = s => {
 export function createShell(ctx) {
   const { doc, win } = ctx;
   const $ = id => doc.getElementById(id);
-  const setNav = cur => { $('topnav').innerHTML = navHtml(cur, false); $('bottomnav').innerHTML = navHtml(cur, true); };
+  // 老師端用自己的導覽，學生的入口不出現
+  const setNav = cur => { const nav = ctx.state.staff ? STAFF_NAV : NAV; $('topnav').innerHTML = navHtml(cur, false, nav); $('bottomnav').innerHTML = navHtml(cur, true, nav); };
   const setWho = () => {
-    const a = ctx.state.account, c = ctx.state.classInfo;
+    const a = ctx.state.account || ctx.state.staff, c = ctx.state.classInfo;
     $('who').innerHTML = a ? `<span class="who-name">${esc(a.name)}</span><span class="who-class">${esc(c?.name || '')}</span>` : '';
     $('who').hidden = !a;
   };

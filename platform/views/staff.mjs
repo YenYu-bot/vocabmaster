@@ -1,0 +1,68 @@
+// 老師端（第 4 批）：老師、主管帳號登入後才看得到，和學生畫面分開（自己的導覽，沒有學生的入口）。
+// 頁面：學生進度／每日任務（這一頁）、易錯字、考試紀錄、拼讀技能（staff-pages.mjs）、課程指派（staff-courses.mjs）。
+// 老師只看得到、改得到自己負責的班；主管看全部。資料層每一次讀寫都檢查（features/access.mjs），畫面也只列自己的班；
+// 但正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR），不是這裡。
+import { esc } from '../core/dom.mjs';
+import { studyPlan } from '../../modules/daily-task.js';
+import { BADGES, todayRows, todayCounts, lastDays } from '../features/teacher-data.mjs';
+import { STAFF_PAGES } from './staff-pages.mjs';
+import { viewStaffCourses } from './staff-courses.mjs';
+
+const BHCS_PHONICS = 'https://yenyu-bot.github.io/bhcs-phonics/';
+export const staffUI = ctx => (ctx.staffUI ||= { filter: 'todo', wrongDays: 1 });
+
+// 上方：選班（老師只有自己的班；主管全部）
+export function classChips(ctx, { all = false, allOn = false } = {}) {
+  const { classes, classInfo } = ctx.state;
+  if (!classes.length) return '';
+  return `<div class="row" id="staff-classes" role="group" aria-label="班級">${classes.map(c => `<button class="btn small ${!allOn && c.id === classInfo?.id ? '' : 'ghost'}" type="button" data-staff-class="${esc(c.id)}" aria-pressed="${!allOn && c.id === classInfo?.id}">${esc(c.name)}</button>`).join('')}
+    ${all ? `<a class="btn small ${allOn ? '' : 'ghost'}" href="#staff-exams-all" aria-pressed="${allOn}" id="staff-all">全部班級</a>` : ''}</div>`;
+}
+export function bindChips(ctx, hash) {
+  ctx.doc.querySelectorAll('[data-staff-class]').forEach(b => b.onclick = () => {
+    if (b.dataset.staffClass === ctx.state.classInfo?.id && !/-all$/.test(ctx.win.location.hash)) return;
+    ctx.win.history.replaceState(null, '', hash); ctx.switchStaffClass(b.dataset.staffClass);
+  });
+}
+export function staffPage(ctx, nav, title, html) {
+  const { staff } = ctx.state;
+  ctx.shell.show(`<div class="stack" id="staff" data-page="${nav}"><div class="head-row"><h1>${title}</h1><span class="dim">${esc(staff.name)}・${staff.isSuper ? '主管（全部的班）' : '老師（只看自己負責的班）'}</span></div>
+    ${html}</div>`, nav);
+}
+const noClass = ctx => staffPage(ctx, 'staff', '老師端', '<div class="card" id="staff-no-class"><h2>還沒有分派給你的班級</h2><p>請主管到 VocabMaster 的「設定 → 帳號」分派負責的班級。</p></div>');
+
+export async function viewStaff(ctx, rest = []) {
+  if (!ctx.state.classInfo) return noClass(ctx);
+  if (rest[0] === 'courses') return viewStaffCourses(ctx);
+  if (STAFF_PAGES[rest[0]]) return STAFF_PAGES[rest[0]](ctx, rest.slice(1));
+  return viewProgress(ctx);
+}
+
+// ── 學生進度／每日任務：每個學生今天的狀態、近 7 天，照 VocabMaster 老師工作台 ──
+async function viewProgress(ctx) {
+  const { classInfo } = ctx.state, epoch = ctx.state.epoch, today = ctx.today(), days = lastDays(today, 7);
+  const [progress, settings] = await Promise.all([ctx.adapter.listClassProgress(classInfo.id, days), ctx.adapter.getClassSettings(classInfo.id)]);
+  if (ctx.state.epoch !== epoch) return;
+  const rows = todayRows(progress, today), n = todayCounts(rows), ui = staffUI(ctx), plan = studyPlan(settings, classInfo.level);
+  const todo = rows.filter(r => r.status !== 'done'), done = rows.filter(r => r.status === 'done');
+  const shown = ui.filter === 'all' ? rows : ui.filter === 'done' ? done : todo;
+  const byId = new Map(progress.map(p => [p.id, p]));
+  const strip = id => `<span class="week" aria-label="近 7 天">${days.map(d => { const x = byId.get(id).days[d]; return `<span class="${x?.quizDone ? 'ok' : x ? 'part' : ''}" title="${d.slice(5)}">${x?.quizDone ? '✓' : x ? '…' : '·'}</span>`; }).join('')}</span>`;
+  const row = r => `<li data-student="${esc(r.id)}" data-status="${r.status}"><span class="avatar" aria-hidden="true">${esc([...r.name][0] || '')}</span><b>${esc(r.name)}</b>
+    <span class="pill ${r.status === 'done' ? 'ok' : r.status === 'waiting' ? '' : 'warn'}">${BADGES[r.status]}</span>${r.status === 'done' && r.d.quizTotal ? `<span class="dim">第一次答對 ${r.d.quizCorrect} / ${r.d.quizTotal}（${r.d.finalPct}%）</span>` : ''}
+    <span class="spacer"></span>${strip(r.id)}<span class="dim">積分 ${r.score}</span></li>`;
+  staffPage(ctx, 'staff', '學生進度・每日任務', `${classChips(ctx)}
+    <div class="layout"><div class="stack">
+     <div class="card" id="staff-today"><p class="dim">${esc(classInfo.name)}・${today}</p><h2>今天，哪些學生需要跟進？</h2>
+      <div class="grid g4" id="staff-counts"><div class="stat"><div class="k">已收到完成紀錄</div><div class="v" data-count="done">${n.done}</div></div><div class="stat"><div class="k">已有部分進度</div><div class="v" data-count="doing">${n.doing}</div></div>
+       <div class="stat"><div class="k">未收到紀錄</div><div class="v" data-count="waiting">${n.waiting}</div></div><div class="stat"><div class="k">全班</div><div class="v">${n.total}</div></div></div>
+      <p class="dim" style="margin-top:8px">未收到紀錄不代表學生沒有作答。每日 ${plan.total} 字、新字最多 ${plan.newMax} 個（班級學習計畫在 VocabMaster 調整）。</p></div>
+     <div class="card"><div class="row" role="group" aria-label="篩選名單">${[['todo', '待追蹤', todo.length], ['done', '已完成', done.length], ['all', '全班', rows.length]].map(([k, t, c]) => `<button class="btn small ${ui.filter === k ? '' : 'ghost'}" type="button" data-filter="${k}" aria-pressed="${ui.filter === k}">${t} ${c}</button>`).join('')}</div>
+      <ul class="list staff-roster" id="staff-roster">${shown.length ? shown.map(row).join('') : `<li class="dim">${ui.filter === 'done' ? '還沒有完成紀錄。' : rows.length ? '目前沒有待追蹤的學生 🎉' : '這班還沒有學生。'}</li>`}</ul>
+      <p class="dim">近 7 天：✓ 完成、… 有部分進度、· 沒收到紀錄。只看得到這班的每日任務摘要，看不到學生的整份學習紀錄。</p></div></div>
+    <aside class="panel" id="staff-aside"><h2>老師朗讀</h2><p class="dim">學生的裝置沒有英文語音時，學生在「工具」打開老師朗讀模式，老師在自己的手機或另一個分頁開老師朗讀畫面，照著唸。學生畫面不顯示要唸的字。</p>
+      <p><a class="btn ghost small" href="#teacher" target="_blank" rel="noopener" id="staff-read">開老師朗讀畫面（另開分頁）</a></p><p class="dim">不要投影老師朗讀畫面。測試版只在同一台瀏覽器同步，跨裝置同步接正式資料層時再做。</p>
+      <h2 style="margin-top:14px">自然拼讀上課</h2><p class="dim" id="staff-phonics-note">自然拼讀的老師投影和老師過關紀錄仍在原本的 <a href="${BHCS_PHONICS}" target="_blank" rel="noopener">百宏自然拼讀</a> 課程頁，不搬進學生平台，也不嵌進來。這裡的「拼讀技能」只看學生自己練習的紀錄。</p></aside></div>`);
+  ctx.doc.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { staffUI(ctx).filter = b.dataset.filter; viewProgress(ctx); });
+  bindChips(ctx, '#staff');
+}
