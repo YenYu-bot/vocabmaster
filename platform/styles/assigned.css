@@ -22,3 +22,9 @@
 .pilot-slot-labels span{width:47px;text-align:center}.pilot-slot-labels span:nth-child(2){color:#875800;font-weight:800}
 #q .pilot-slots~.row{justify-content:center}
 .pilot-tile:hover:not(:disabled){background:#ffdf6a}.pilot-tile:disabled{opacity:.35}
+.reward-entry{border:1px solid #d9e4f8;border-radius:14px;padding:12px;display:grid;gap:6px}
+.reward-entry p{margin:0;overflow-wrap:anywhere}
+.reward-reject{display:grid;gap:8px;margin-top:8px}
+.reward-reject textarea{width:100%;padding:10px;border:1px solid #b9c9df;border-radius:9px;font:inherit;resize:vertical}
+
+#reward-review{scroll-margin-top:120px}

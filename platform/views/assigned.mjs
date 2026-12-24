@@ -1,6 +1,7 @@
 // 指派任務：綁定原實例的 spec、實際單字與每站題數。試跑不寫舊積分／今日進度／正式獎勵。
 import { picSpan } from '../ui/picture.mjs';
 import { esc, shuffle, toast } from '../core/dom.mjs';
+import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID } from '../data/fast-phonics-pilot.mjs';
 import { assignedQuestions, assignedResult, activityName, progressLabel } from '../features/assigned-activities.mjs';
 
 const titleFor = 'Fast Phonics Unit 1・短母音 a';
@@ -29,9 +30,17 @@ export async function viewAssigned(ctx,rid='') {
   const rows=[...data.overdue,...data.runs,...(data.history||[])];
   const row=rows.find(r=>r.run.id===rid);
   if(!rid||!row){
+    let rewardPanel='';
+    if(ctx.state.courses.some(c=>c.id===FAST_PHONICS_PILOT_ID)){
+      try {
+        const [summary,entries]=await Promise.all([ctx.adapter.lessonRewards(account.id,classInfo.id,FAST_PHONICS_UNIT1_ID),ctx.adapter.listRewardLedger(classInfo.id,{lessonId:FAST_PHONICS_UNIT1_ID,studentId:account.id})]);
+        rewardPanel=`<div class="card" id="pilot-reward-summary"><h2>Unit 1 自主練習獎勵</h2><p class="dim">${summary.enabled?'老師已設定本課獎勵。':'本課尚未啟用獎勵。'} 待確認不計積分。</p><div class="grid g4"><div class="stat"><div class="k">每課上限</div><div class="v" id="pilot-reward-cap">${summary.cap}</div></div><div class="stat"><div class="k">已得</div><div class="v" id="pilot-reward-earned">${summary.earned}</div></div><div class="stat"><div class="k">待確認</div><div class="v" id="pilot-reward-pending">${summary.pending}</div></div><div class="stat"><div class="k">剩餘上限</div><div class="v" id="pilot-reward-remaining">${summary.remaining}</div></div></div>${entries.some(e=>e.status==='rejected')?`<ul class="list">${entries.filter(e=>e.status==='rejected').map(e=>`<li><span class="pill warn">已駁回</span> ${esc(e.rejectReason)}</li>`).join('')}</ul>`:''}<p class="dim">此處顯示獎勵狀態與剩餘上限；同一資格已申領時不可再領。老師任務不自動發自主練習獎勵。</p></div>`;
+      }catch{rewardPanel='<p class="notice warn">本課獎勵暫時無法讀取。</p>';}
+      if(!alive())return;
+    }
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 Unit 1 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
       <div class="card"><h2>目前與待補任務</h2>${[...data.overdue,...data.runs].length?list([...data.overdue,...data.runs]):'<p class="dim">目前沒有老師指派的任務。</p>'}</div>
-      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div><a class="btn ghost" href="#home">回首頁</a></div>`,'home');
+      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
     return;
   }
   function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor)}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}

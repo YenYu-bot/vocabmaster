@@ -18,11 +18,12 @@ export function stepsHtml(k) {
 
 export async function viewHome(ctx) {
   const { user, account, classInfo, todayPlan: p } = ctx.state;
-  let assigned = '';
+  let assigned = '', points = null;
   if (ctx.pilotFastPhonics) {
     const epoch = ctx.state.epoch, hash = ctx.win.location.hash;
     try {
-      const taskRows = await ctx.adapter.myTaskRuns(account.id,classInfo.id);
+      const [taskRows,overview] = await Promise.all([ctx.adapter.myTaskRuns(account.id,classInfo.id),ctx.adapter.pointsOverview(account.id).catch(()=>null)]);
+      points=overview;
       const n = taskRows.runs.filter(x=>x.status!=='done').length + taskRows.overdue.length;
       assigned = `<div class="card pilot-callout" id="home-assigned"><h2>老師指派任務</h2><p>${n ? '待完成 '+n+' 件（含待補做／訂正）' : '查看指定任務與學習成果'}</p><a class="btn" href="#assigned" id="assigned-go">${n?'開始指派任務':'查看指派任務'}</a><p class="dim">Fast Phonics Unit 1 試跑・不增加正式積分</p></div>`;
     } catch { assigned = '<div class="card notice warn">指派任務暫時讀不到，<a href="#assigned">重新查詢</a></div>'; }
@@ -42,7 +43,7 @@ export async function viewHome(ctx) {
      ${stepsHtml(k)}
      <a class="btn" href="#today" id="home-go">${done ? '看今日結果' : state === 'none' ? '看今日任務' : '開始今日任務'}</a></div>
     <div class="grid g4">
-     <div class="stat"><div class="k">正式積分</div><div class="v" id="home-points">${user.score || 0}</div></div>
+     <div class="stat"><div class="k">${points?'總積分':'正式積分'}</div><div class="v" id="home-points">${points?points.total:user.score || 0}</div>${points?'<div class="dim">已確認獎勵 +'+points.rewards+'</div>':''}</div>
      <div class="stat"><div class="k">連續天數</div><div class="v">${streakDays(user, ctx.today())} 天</div></div>
      <div class="stat"><div class="k">已學單字</div><div class="v">${Object.keys(user.known || {}).length}</div></div>
      <div class="stat"><div class="k">複習本</div><div class="v">${(user.notebook || []).length}</div></div></div>
