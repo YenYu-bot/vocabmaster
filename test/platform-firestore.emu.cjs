@@ -1384,6 +1384,21 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(final.user,start.user);assert.deepEqual(final.rank,start.rank);
       assert.equal(a.whoami().role,'admin');assert.equal(b.whoami().role,'admin');
     });
+    await step('每日任務全錯後訂正完成：0 分仍同步已學字數及完成課程，重送不再寫',async()=>{
+      const id='bhcs00888',email=id+'@stu.bhcs.local',uid=await authUser(email);
+      await seed(async db=>{
+        await setDoc(doc(db,'vm_accounts',id),{role:'student',name:'合成零分',classes:[A],uid,authEmail:email});
+        await setDoc(doc(db,'logins',id),{uid,authEmail:email});
+        await setDoc(doc(db,'vm_uids',uid),{accountId:id,role:'student'});
+      });
+      await rollout(STRICT);
+      const zero=client('zero-rank');await login(zero,id,email);await zero.getUser(id);
+      const words=ids('cA',wA),delta=daily(A,words,0,[{id:'cA',wordIds:words}]);
+      const r=await zero.commitDailyTask(id,delta);assert.equal(r.gain,0);
+      const rank=await peek('vm_rank',id);assert.equal(rank.score,0);assert.equal(rank.learned,words.length);assert.equal(rank.done,1);
+      assert.equal((await peek('vm_users',id)).score,0);
+      assert.equal((await zero.commitDailyTask(id,delta)).applied,false);assert.deepEqual(await peek('vm_rank',id),rank);
+    });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);

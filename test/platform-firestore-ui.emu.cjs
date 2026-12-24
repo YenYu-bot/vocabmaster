@@ -8,7 +8,8 @@ const root=path.resolve(__dirname,'..'), project='demo-bhcs-platform';
 const firestore=process.env.FIRESTORE_EMULATOR_HOST, auth=process.env.FIREBASE_AUTH_EMULATOR_HOST;
 if(!/^(127\.0\.0\.1|localhost):8086$/.test(firestore||'')||!/^(127\.0\.0\.1|localhost):9099$/.test(auth||''))throw Error('Run only with local demo emulators on 8086 and 9099.');
 const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
-const A='UI-甲班',B='UI-乙班';
+const A='UI-甲班',B='UI-乙班',C='UI-丙班',D='UI-丁班';
+const coreWords=[['ui-dog','dog','狗'],['ui-log','log','木頭'],['ui-fog','fog','霧'],['ui-pot','pot','鍋'],['ui-hot','hot','熱'],['ui-red','red','紅色'],['ui-bed','bed','床']];
 const people=[
  {id:'bhcs61001',name:'合成甲',classes:[A,B],role:'student'},
  {id:'bhcs61002',name:'合成乙',classes:[B],role:'student'},
@@ -18,7 +19,8 @@ const people=[
  {id:'bhcs61005',name:'合成獎勵生',classes:[A],role:'student'},
  {id:'bhcs61006',name:'合成班籍生',classes:[A,B],role:'student'},
  {id:'bhcst0611',name:'合成乙班老師',assignedClasses:[B],role:'teacher'},
- {id:'ui-admin',name:'合成主管',role:'admin'}
+ {id:'ui-admin',name:'合成主管',role:'admin'},
+ {id:'bhcs61007',name:'合成學習生',classes:[C,D],role:'student'}
 ];
 async function run(){
  const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
@@ -47,17 +49,20 @@ async function run(){
    }
    await setDoc(doc(db,'vm_users',people[6].id),{score:111,known:{},sr:{},daily_progress:{},quiz_stats:{},notebook:[],completed_courses:[],achievements:[],joinDate:day});
    await setDoc(doc(db,'vm_rank',people[6].id),{name:'合○生',score:111,classes:[A,B],learned:0,done:0,updatedAt:1});
-   for(const id of [A,B]){
+   for(const id of [A,B,C,D]){
     await setDoc(doc(db,'vm_classes',id),{name:id,level:'國小'});
-    await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:3,startDate:day});
+    await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:id===D?2:3,startDate:day});
    }
-   const courses=[{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]}];
-   const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-cap',cid:'uiA',unit:'u1',en:'cap',zh:'帽子'},{id:'ui-bat',cid:'uiA',unit:'u1',en:'bat',zh:'蝙蝠'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'}];
+   const courses=[{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]},{id:'uiC',name:'合成丙課本',classIds:[C],units:[{id:'u1',name:'短母音 o'}]},{id:'uiD',name:'合成丁課本',classIds:[D],units:[{id:'u1',name:'短母音 e'}]}];
+   const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-cap',cid:'uiA',unit:'u1',en:'cap',zh:'帽子'},{id:'ui-bat',cid:'uiA',unit:'u1',en:'bat',zh:'蝙蝠'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'},...coreWords.map(([id,en,zh],i)=>({id,en,zh,cid:i<5?'uiC':'uiD',unit:'u1'}))];
    const bundles=buildBundles({courses,words,ver:1});
    // Tests run after the data layer script in same demo, so combine synthetic bundles without disturbing prior fixture docs.
    for(const [id,d] of Object.entries(bundles))await setDoc(doc(db,'vm_bundles',id),d);
-   await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true,taskMaterialsRequired:true});
+   await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true,taskMaterialsRequired:true,writeClassWrongIds:true});
    await setDoc(doc(db,'vm_settings','account_counter'),{studentNext:73001});
+   await setDoc(doc(db,'vm_grammar_sets','ui-grammar'),{name:'合成文法測驗',count:4});
+   for(let i=0;i<4;i++)await setDoc(doc(db,'vm_grammar_questions','ui-grammar-'+i),{setId:'ui-grammar',q:'Synthetic sentence '+(i+1)+' ___ here.',opts:['is','are','am','be'],ans:0,explain:'合成題目',createdAt:i});
+
   });
   const src=`import {initializeApp} from 'firebase/app';
    import * as firestore from 'firebase/firestore';import * as auth from 'firebase/auth';
@@ -93,6 +98,10 @@ async function run(){
     const u=new URL(route.request().url());
     if(u.hostname!=='127.0.0.1'&&u.hostname!=='localhost'){external.push(u.origin);return route.abort();}
     return route.continue();
+   });
+   await context.addInitScript(()=>{
+     window.SpeechSynthesisUtterance=function(t){this.text=t;};
+     Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[{lang:'en-US'}],cancel(){},speak(u){setTimeout(()=>u.onend?.(),20);}},configurable:true});
    });
    const p=await context.newPage(), q=await context.newPage();
    for(const x of [p,q])x.on('pageerror',e=>errors.push(e.message));
@@ -345,6 +354,91 @@ async function run(){
    await logout(p);await login(q,{id:newId,password:pwd});await has(q,'#who',newName);await has(q,'#home-points','0');
    await logout(q);await wait(p,'#firebase-login-form');
    console.log('  ok real student provisioning UI, secondary Auth keeps teacher, new student 0 points @ '+width);
+   {
+   // Core legacy study flows using the real SDK, not only synthetic adapters.
+   // This learner's isolated fixture is reset for each viewport; unrelated students untouched.
+   const learner=people[9], readCore=async()=>{let value;await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();value={u:(await getDoc(doc(db,'vm_users',learner.id))).data(),r:(await getDoc(doc(db,'vm_rank',learner.id))).data(),c:(await getDoc(doc(db,'vm_class_progress',C,'days',day,'students',learner.id))).data(),d:(await getDoc(doc(db,'vm_class_progress',D,'days',day,'students',learner.id))).data()};});return value;};
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'vm_users',learner.id),{score:200,known:{},sr:{},daily_progress:{},quiz_stats:{},notebook:[],completed_courses:[],achievements:[],joinDate:day});
+     await setDoc(doc(db,'vm_rank',learner.id),{name:'合○生',score:200,classes:[C,D],learned:0,done:0,updatedAt:1});});
+   await login(p,learner);await has(p,'#who',learner.name);await has(q,'#who',learner.name);await has(p,'#home-points','200');
+   await q.locator('[data-class="'+D+'"]').click();await has(q,'#who',D);await has(p,'#who',C);
+   const stored=(x,key)=>x.evaluate(k=>JSON.parse(localStorage.getItem('firebase.'+k)||'null'),key);
+   const taskKey=cid=>'bhcsPlatform.v1.task.'+learner.id+'.'+cid+'.'+day;
+   const wordMap=new Map(coreWords.map(([id,en])=>[id,en]));
+   const answer=async(x,wid,correct=true)=>{
+     if(await x.locator('#q .opt').count())await x.locator(correct?'#q .opt[data-v="'+wid+'"]':'#q .opt:not([data-v="'+wid+'"])').first().click();
+     else if(await x.locator('#q #ty').count()){await x.fill('#q #ty',correct?wordMap.get(wid):'wrong');await x.click('#ty-ok');}
+     else {
+       assert.ok(correct,'test wrong answer uses MC or whole spelling');await x.click('#q [data-speak]');
+       for(let left=wordMap.get(wid);left.length;){
+         const i=await x.evaluate(rest=>[...document.querySelectorAll('#sb-pool .sb-chip')].findIndex(b=>rest.toLowerCase().startsWith(b.textContent.toLowerCase())),left);
+         assert.ok(i>=0);const part=await x.locator('#sb-pool .sb-chip').nth(i).innerText();await x.locator('#sb-pool .sb-chip').nth(i).click();left=left.slice(part.length);
+       }await x.click('#sb-ok');
+     }
+     await wait(x,'#g-next');
+   };
+   const startDaily=async(x,cid)=>{await x.click('#home-go');await wait(x,'#today-card');await x.click('#go');await wait(x,'#know');
+     for(let i=0;i<5&&await x.locator('#know').count();i++)await x.click('#know');
+     await wait(x,'#q .opt:first-of-type');assert.equal((await stored(x,taskKey(cid))).stage,'quiz');
+   };
+   await startDaily(p,C);await startDaily(q,D);
+   let ps=await stored(p,taskKey(C)),qs=await stored(q,taskKey(D));assert.equal(ps.quiz.length,3);assert.equal(qs.quiz.length,2);
+   const wrong=ps.quiz[0][0];await answer(p,wrong,false);await p.click('#g-next');
+   await p.reload();await wait(p,'#today-card');await has(p,'#resume-note','測驗');await p.click('#go');await wait(p,'#q .opt:first-of-type');
+   ps=await stored(p,taskKey(C));assert.equal(ps.ans.length,1);
+   while(ps.ans.length<ps.quiz.length){await answer(p,ps.quiz[ps.ans.length][0]);await p.click('#g-next');ps=await stored(p,taskKey(C));}
+   await wait(p,'#fix-card');await p.click('#go');await answer(p,wrong); // first-attempt miss stays recorded
+   await answer(q,qs.quiz[0][0]);await q.click('#g-next');qs=await stored(q,taskKey(D));await answer(q,qs.quiz[1][0]);
+   // Submit both classes from independent tabs simultaneously.
+   await Promise.all([p.click('#g-next'),q.click('#g-next')]);
+   await has(p,'#r-first','2 / 3');await has(q,'#r-first','2 / 2');await has(p,'#r-gain','+20');await has(q,'#r-gain','+20');
+   let result=await readCore();assert.equal(result.u.score,240);assert.equal(result.r.score,240);
+   assert.deepEqual(result.u.daily_progress[C+'_'+day].wrongWords,[wrong]);assert.equal(result.c.accuracy,67);assert.equal(result.d.accuracy,100);
+   assert.equal(result.c.status,'completed');assert.equal(result.d.status,'completed');assert.deepEqual(result.c.wrongIds,[wrong]);
+   await p.reload();await q.reload();await wait(p,'#today-result');await wait(q,'#today-result');assert.equal((await readCore()).u.score,240);
+   await p.evaluate(()=>location.hash='#home');await has(p,'#home-points','240');
+   await p.evaluate(()=>location.hash='#me-rank-class');await has(p,'#rank-list','240');
+   console.log('  ok real student daily study, wrong/resume/correction, two classes concurrent +40, summaries/rank @ '+width);
+   await p.evaluate(()=>location.hash='#course-quiz');await wait(p,'#fq-card');
+   const quizKey='bhcsPlatform.v1.quiz.'+learner.id+'.'+C;
+   for(let round=0;round<3;round++){
+     await p.selectOption('#fq-count','5');await p.click('#fq-start');await wait(p,'#q .opt:first-of-type');
+     for(let i=0;i<5;i++){const st=await stored(p,quizKey);await answer(p,st.qs[i][0]);if(round<2)await wait(p,'#fq-status b');else await has(p,'#fq-status','已經滿了');await p.click('#g-next');}
+     await has(p,'#fq-gain',round<2?'+50':'+0');
+     if(round<2){await p.click('#fq-again');await wait(p,'#fq-card');}
+   }
+   result=await readCore();assert.equal(result.u.score,340);assert.equal(result.r.score,340);
+   await p.reload();await wait(p,'#fq-result');assert.equal((await readCore()).u.score,340);
+   console.log('  ok real free quiz daily cap 100, no reload duplicate @ '+width);
+   await p.evaluate(()=>location.hash='#course-grammar');await wait(p,'#gr-sets');
+   for(let round=0;round<2;round++){
+     await p.click('[data-gstart="ui-grammar"]');
+     for(let i=0;i<4;i++){await p.click('[data-gopt="0"]');await p.click('#g-next');}
+     await has(p,'#gr-gain',round===0?'+20':'+0');
+     if(round===0){await p.click('#gr-back');await wait(p,'#gr-sets');}
+   }
+   result=await readCore();assert.equal(result.u.score,360);assert.equal(result.r.score,360);
+   await p.reload();await wait(p,'#gr-result');assert.equal((await readCore()).u.score,360);
+   console.log('  ok real grammar score once and reload @ '+width);
+   // Simulate passage of time for two remaining words using only this test fixture.
+   const previous=result.u.daily_progress,yesterday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();const known={...result.u.known},sr={...result.u.sr};
+     for(const [id] of coreWords.slice(0,5))known[id]=true;
+     for(const id of ['ui-pot','ui-hot'])sr[C+'_'+id]={level:1,nextDate:yesterday,grad:false};
+     await setDoc(doc(db,'vm_users',learner.id),{known,sr},{merge:true});
+   });
+   await p.reload();await has(p,'#who',learner.name);await p.evaluate(()=>location.hash='#today-overdue');await wait(p,'#od-go');
+   await p.click('#od-go');await wait(p,'#know');for(let i=0;i<4&&await p.locator('#know').count();i++)await p.click('#know');
+   await wait(p,'#q');const odKey='bhcsPlatform.v1.overdue.'+learner.id+'.'+C+'.'+day;
+   let od=await stored(p,odKey);assert.equal(od.quiz.length,2);
+   await answer(p,od.quiz[0][0]);await p.click('#g-next');
+   await p.reload();await wait(p,'#od-resume');await p.click('#od-go');od=await stored(p,odKey);assert.equal(od.ans.length,1);
+   await answer(p,od.quiz[1][0]);await p.click('#g-next');await has(p,'#od-gain','+20');
+   result=await readCore();assert.equal(result.u.score,380);assert.equal(result.r.score,380);assert.deepEqual(result.u.daily_progress,previous);
+   await p.reload();await has(p,'#od-gain','+20');assert.equal((await readCore()).u.score,380);
+   console.log('  ok real overdue review, resume, +20, no daily rewrite or duplicate @ '+width);
+   await logout(p);await wait(q,'#firebase-login-form');
+   }
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);
