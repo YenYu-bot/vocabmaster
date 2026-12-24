@@ -6,6 +6,7 @@ import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStar
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
 import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
@@ -292,34 +293,24 @@ async function flushBundles() {
 // week／weekBase：第幾週（台灣時間週一換週）和本週起點分數，本週排名＝score − weekBase。規則 vmRankWeekOk() 檢查。
 const SCHOOL_RANK_LIMIT = 30;
 function rankName(n) { const c=[...String(n||'')]; return c.length<=1 ? c.join('') : c.length===2 ? c[0]+'○' : c[0]+'○'+c.at(-1); }
-function rankWeek(t=Date.now()) { return Math.floor((t - 316800000) / 604800000); }
 function weekGain(r, w=rankWeek()) { return r.week===w && typeof r.weekBase==='number' ? Math.max(0,(Number(r.score)||0)-r.weekBase) : 0; }
-let ownRankStored = null;   // 自己這份摘要上次存進去的 {id, week, weekBase, score}；none 表示還沒有
-async function addRankWeek(id, data, ref) {
-  if (ownRankStored?.id !== id) {
-    const snap = await getDoc(ref).catch(() => null);
-    if (!snap) return;                       // 讀不到就先不帶本週欄位，下次再補
-    const d = snap.exists() ? snap.data() : null;
-    ownRankStored = d ? { id, week:d.week, weekBase:d.weekBase, score:d.score } : { id, none:true };
-  }
-  const st = ownRankStored, w = rankWeek();
-  data.week = w;
-  data.weekBase = st.none ? data.score : st.week === w && typeof st.weekBase === 'number' ? st.weekBase : (Number(st.score) || 0);
-}
 const RANK_TTL_MS = 60_000;
 const rankReads = new Map();
 let pendingOwnRank = null;
-function clearRankCache() { rankReads.clear(); pendingOwnRank = null; ownRankStored = null; }
+function clearRankCache() { rankReads.clear(); pendingOwnRank = null; }
 function rankClasses(student) { return [...new Set(student.classes || [])].sort(); }
 function rankKey(mode, student) { return JSON.stringify([student.id, mode, rankClasses(student)]); }
 function rankFresh(entry) { return entry && Date.now() - entry.at < RANK_TTL_MS; }
-function rankSort(rows) { return rows.sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id)); }
+function rankSort(rows) { return rows.sort((a,b)=>rankPoints(b)-rankPoints(a)||a.id.localeCompare(b.id)); }
+function rankCompatWrite(owner,id,data,staff=false) {
+  return commitRankCompat({fs:{runTransaction},db,rank:doc(db,C('rank'),id),rollout:doc(db,C('settings'),'class_progress_rollout'),
+    reward:doc(db,C('reward_totals'),id),data,staff,current:()=>CU===owner});
+}
 function syncRank(id, score) {
   const owner = CU;
   if (!owner) return;
-  const ref = doc(db, C('rank'), id);
   if (owner.role !== 'student' || owner.id !== id) {
-    updateDoc(ref, { score, updatedAt: Date.now() }).catch(() => {});
+    rankCompatWrite(owner,id,{score,updatedAt:Date.now()},true).catch(() => {});
     clearRankCache();
     return;
   }
@@ -331,7 +322,7 @@ function syncRank(id, score) {
   rankReads.delete(schoolKey);
   const write = { owner, classKey, settled:null };
   pendingOwnRank = write;
-  const settle = (saved) => {
+  const settle = (saved, savedData) => {
     if (CU !== owner || pendingOwnRank !== write) return;
     pendingOwnRank = null;
     if (!saved || rankKey('class',owner) !== classKey) {
@@ -341,28 +332,36 @@ function syncRank(id, score) {
     const cached = rankReads.get(classKey);
     if (!rankFresh(cached) || !data.classes.length) return;
     // 只在伺服器確認摘要後更新自己，不延長同班同學資料的有效期。
-    cached.promise = cached.promise.then(rows => rankSort([...rows.filter(row=>row.id!==id), {...data,id}]));
+    cached.promise = cached.promise.then(rows => rankSort([...rows.filter(row=>row.id!==id), {...savedData,id}]));
     const patched = cached.promise;
     patched.catch(() => { if (rankReads.get(classKey)?.promise === patched) rankReads.delete(classKey); });
     if (!document.getElementById('s-student').classList.contains('active')) return;
     if (_stuTab === 'home') renderHomeRank(owner);
     if (_stuTab === 'rank' && (rankMode === 'class' || rankMode === 'week')) renderRank();
   };
-  write.settled = addRankWeek(id, data, ref).then(() => setDoc(ref, data)).then(() => {
-    if (CU === owner) ownRankStored = 'week' in data ? { id, week:data.week, weekBase:data.weekBase, score } : null;
-    settle(true);
-  }, () => { if (CU === owner) ownRankStored = null; settle(false); });
+  write.settled = rankCompatWrite(owner,id,data).then(saved => settle(true,saved), () => settle(false));
 }
 async function getRankDocs(mode, student) {
   const classes = rankClasses(student), key = rankKey(mode,student);
+  // 每次點全校榜都讀一次開關（不是登入/首頁），避免舊快取跨越隔離切換。
+  // 讀取開關失敗不使用舊查詢繞過限制；班級快取仍維持 60 秒。
+  const roll = mode==='school' ? await getDocFromServer(doc(db,C('settings'),'class_progress_rollout')) : null;
+  if(CU!==student) return [];
+  const snapshotOnly = roll?.exists() && roll.data().schoolRankSnapshotOnly===true;
   const cached = rankReads.get(key);
-  if (rankFresh(cached)) return cached.promise;
+  if (rankFresh(cached) && (mode!=='school' || cached.snapshotOnly===snapshotOnly)) return cached.promise;
   const write = pendingOwnRank;
   if (write?.owner === student) {
     // 無快取才等寫入，避免查詢讀到 SDK 尚未確認的本機分數。
     await write.settled;
     if (CU !== student) return [];
     return getRankDocs(mode,student);
+  }
+  if (snapshotOnly) {
+    const promise = getDocFromServer(doc(db,C('school_rank'),'current')).then(s => Object.assign(validatedSchoolRows(s.exists()?s.data():null),{schoolSnapshot:true}));
+    rankReads.set(key,{at:Date.now(),promise,snapshotOnly:true});
+    promise.catch(()=>{if(rankReads.get(key)?.promise===promise)rankReads.delete(key);});
+    return promise;
   }
   const ranks = collection(db, C('rank'));
   const lookups = mode === 'school'
@@ -375,9 +374,9 @@ async function getRankDocs(mode, student) {
       if (d.id === student.id && d.metadata?.hasPendingWrites) continue;
       rows.set(d.id, {...d.data(), id:d.id});
     }
-    return rankSort([...rows.values()]);
+    return mode==='school' ? [...rows.values()].sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id)) : rankSort([...rows.values()]);
   });
-  rankReads.set(key, {at:Date.now(), promise});
+  rankReads.set(key, {at:Date.now(), promise,snapshotOnly:false});
   promise.catch(() => { if (rankReads.get(key)?.promise === promise) rankReads.delete(key); });
   return promise;
 }
@@ -731,7 +730,7 @@ async function enterApp(user) {
       if (!CU_DATA) {
         const newData = { score:0, known:{}, sr:{}, completed_courses:[], daily_progress:{},
           quiz_stats:{}, achievements:[], joinDate: todayStr(), createdAt: Date.now() };
-        await setOne('users', CU.id, newData);
+        await setDoc(doc(db,C('users'),CU.id),newData); // 下方統一同步排名一次
         CU_DATA = { id: CU.id, ...newData };
       } else {
         // ensure required fields exist without overwriting existing data
@@ -3288,7 +3287,7 @@ async function renderRank(){
   const student=CU, mode=rankMode, version=++rankRenderVersion;
   const stillHere=()=>CU===student && _stuTab==='rank' && version===rankRenderVersion;
   document.getElementById('rank-scope').textContent = mode==='school'
-    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : mode==='week' ? '這週一起，班上每個人多拿的分數' : '';
+    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : mode==='week' ? '這週一起，班上每個人多拿的原有練習積分（不含確認獎勵）' : '總點數＝練習積分＋老師已確認獎勵';
   list.innerHTML='<div class="loading">載入中...</div>';
   let allUsers;
   const w=rankWeek();
@@ -3299,23 +3298,25 @@ async function renderRank(){
   catch(e) { if(stillHere()) list.textContent='暫時無法讀取排名，請再點一次排名分頁。'; return; }
   if(!stillHere()) return;
   list.innerHTML='';
+  const schoolLabel=allUsers.schoolSnapshot ? '總點數' : '原有練習積分（相容期間，未含確認獎勵）';
+  if(mode==='school') document.getElementById('rank-scope').textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel;
   if(!allUsers.length){list.innerHTML='<p class="text-muted text-sm" style="padding:8px">暫無排名資料</p>';return;}
   allUsers.forEach((u,i)=>{
     const isMe=u.id===CU.id;const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
     const row=document.createElement('div');row.className='rank-row';
-    const name=isMe?(CU.name||u.name||u.id):(u.name||u.id), pts=mode==='week'?'+'+weekGain(u,w):(Number(u.score)||0);
+    const name=isMe?(CU.name||u.name||u.id):(u.name||u.id), pts=mode==='week'?'+'+weekGain(u,w):mode==='school'?(Number(u.score)||0):rankPoints(u);
     row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc([...name][0]||'')}</div><div style="flex:1"><div class="bold text-sm">${esc(name)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${pts} 分</div>`;
     list.appendChild(row);
   });
   if(mode==='school' && !allUsers.some(u=>u.id===student.id)){
     const scope=document.getElementById('rank-scope');
-    scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的名次請見班級排名。';
+    scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel+'。你的名次請見班級排名。';
     const cachedClass=rankReads.get(rankKey('class',student));
     if(rankFresh(cachedClass)){
       const classmates=await cachedClass.promise.catch(()=>[]);
       if(stillHere()){
         const pos=classmates.findIndex(u=>u.id===student.id);
-        if(pos>=0) scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的班級排名：第 '+(pos+1)+' 名。';
+        if(pos>=0) scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel+'。你的班級排名：第 '+(pos+1)+' 名。';
       }
     }
   }

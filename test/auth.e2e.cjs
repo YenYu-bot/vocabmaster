@@ -56,6 +56,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/rank-compat.js?v=')) return js('../modules/rank-compat.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
     if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
     if (u.startsWith('https://vm.test/modules/word-games.js?v=')) return js('../modules/word-games.js');
@@ -2919,6 +2920,38 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => [...document.querySelectorAll('#rank-list .rank-row')].some(r => r.textContent.includes('測○2') && r.textContent.includes('500 分')));
     assert.equal(await page.evaluate(d0 => window.__FAKE.denied.length - d0, denied0), 0, '學生自己的排名寫入沒有被規則擋下');
     assert.ok((await rankReads()).length > lists0);
+    // 已部署舊規則時不寫新欄位；新的規則/開關就緒後才加總點數。
+    assert.ok(!('rewardTotal' in mine) && !('totalPoints' in mine));
+    await page.evaluate(() => {
+      const f=window.__FAKE,db=f.stores['[DEFAULT]'];f.rankNewRules=true;
+      db.vm_settings??={};db.vm_settings.class_progress_rollout={rankTotalsWrite:true};
+      db.vm_reward_totals={bhcs00001:{total:30}};
+      // 模擬老師已確認獎勵（新版同一交易寫入兩份）
+      const r=db.vm_rank.bhcs00001;r.rewardTotal=30;r.totalPoints=r.score+30;
+    });
+    await page.evaluate(()=>window.__vmTest.updateScore('w0',true));
+    await page.waitForFunction(prior=>{const db=window.__FAKE.stores['[DEFAULT]'],r=db.vm_rank.bhcs00001;return r.score>prior && r.rewardTotal===30 && r.totalPoints===r.score+30 && r.score===db.vm_users.bhcs00001.score;},mine.score);
+    const newMine=(await S()).vm_rank.bhcs00001;
+    assert.equal(newMine.totalPoints,newMine.score+30);
+    await page.waitForFunction(total=>document.querySelector('#rank-list .rank-row')&&[...document.querySelectorAll('#rank-list .rank-row')].some(r=>r.textContent.includes('(我)')&&r.textContent.includes(total+' 分')),newMine.totalPoints);
+    const legacyLists=(await rankReads()).length;
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];db.vm_settings.class_progress_rollout.schoolRankSnapshotOnly=true;
+      db.vm_school_rank={current:{rows:[{id:'bhcs00001',name:'王○明',score:db.vm_rank.bhcs00001.totalPoints,learned:1,done:0}],publishedAt:Date.now()}};
+    });
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(()=>document.getElementById('rank-scope').textContent.includes('總點數')&&document.querySelectorAll('#rank-list .rank-row').length===1);
+    assert.equal((await rankReads()).length,legacyLists,'全校固定摘要不查跨班清單');
+    await page.click('[data-rank-mode="class"]');
+    await page.evaluate(()=>{const f=window.__FAKE;delete f.stores['[DEFAULT]'].vm_school_rank.current;window.__rankOldNow=Date.now;const now=Date.now();Date.now=()=>now+61000;});
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(()=>document.getElementById('rank-list').textContent.includes('暫時無法讀取排名'));
+    assert.equal((await rankReads()).length,legacyLists,'摘要不存在，不降級為全校清單');
+    await page.evaluate(()=>{
+      const f=window.__FAKE,db=f.stores['[DEFAULT]'];Date.now=window.__rankOldNow;delete window.__rankOldNow;
+      delete f.rankNewRules;delete db.vm_settings.class_progress_rollout;delete db.vm_reward_totals;delete db.vm_school_rank;
+      delete db.vm_rank.bhcs00001.rewardTotal;delete db.vm_rank.bhcs00001.totalPoints;
+    });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     // 主管：舊摘要裡的全名一次改成遮過的
     await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00001.name = '王 小明'; db.vm_rank.bhcs00002.name = '測試 2'; });
