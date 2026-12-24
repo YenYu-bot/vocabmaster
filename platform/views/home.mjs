@@ -26,6 +26,7 @@ export async function viewHome(ctx) {
       points=overview;
       const n = taskRows.runs.filter(x=>x.status!=='done').length + taskRows.overdue.length;
       assigned = `<div class="card pilot-callout" id="home-assigned"><h2>老師指派任務</h2><p>${n ? '待完成 '+n+' 件（含待補做／訂正）' : '查看指定任務與學習成果'}</p><a class="btn" href="#assigned" id="assigned-go">${n?'開始指派任務':'查看指派任務'}</a><p class="dim">${ctx.pilotSecondary?'國高中課本': 'Fast Phonics '+(ctx.pilotFull?'12 課':'Unit 1')} 試跑・不增加正式積分</p></div>`;
+      if(ctx.pilotSecondary)assigned+='<div class="card"><h2>自主闖關與逐課獎勵</h2><p>完成一輪本課自主活動，符合老師門檻才能送交確認。</p><a class="btn ghost" href="#assigned-practice" id="home-practice">自主闖關</a></div>';
       if(ctx.state.courses.some(c=>c.id==='fp-pilot'))assigned += '<div class="card"><h2>自己練習・Fast Phonics '+(ctx.pilotFull?'12 課':'Unit 1')+'</h2><p>'+ (ctx.pilotFull?'選課、先認識單字再闖關，達標後送交老師確認。':'挑一種遊戲，自主練習；符合老師設定後送交確認。')+'</p><a class="btn ghost" href="#assigned-practice" id="home-practice">自主闖關</a></div>';
     } catch { assigned = '<div class="card notice warn">指派任務暫時讀不到，<a href="#assigned">重新查詢</a></div>'; }
     if (ctx.state.epoch!==epoch || ctx.win.location.hash!==hash) return;

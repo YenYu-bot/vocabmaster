@@ -65,4 +65,4 @@
 
 /* 任務報表等位在表單末端的操作，手機捲至可見區避免被固定導覽蓋住。 */
 @media(max-width:760px){#assign-existing{scroll-margin-block:80px}#assign-existing button,#assign-existing select{scroll-margin-bottom:90px}}
-@media(max-width:760px){#view:has(#assign-existing){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+@media(max-width:760px){#view:has(#assign-existing),#view:has(#reward-review){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
