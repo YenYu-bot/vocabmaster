@@ -1,6 +1,6 @@
 # 新平台功能盤點（舊 VocabMaster → 百宏英文學習平台）
 
-2026-12-24，分支 `platform-8-p2`（從 `platform-7-tab` 接著做）。對照的是 `main` 上的舊版 `app.js`（7094 行）、`index.html`、`modules/`；行號是 `main` 的 `app.js`。
+2026-12-24，分支 `platform-8-p2`（從 `platform-7-tab` 接著做）；`platform-12-contract` 補上第六節（資料契約）、課程練習的選取。對照的是 `main` 上的舊版 `app.js`（7094 行）、`index.html`、`modules/`；行號是 `main` 的 `app.js`。
 舊版完全沒改。新平台只用合成資料，沒碰 Firebase、Firestore、正式資料，沒有部署。
 
 狀態：**已補回**＝新平台有、行為照舊（或照 YenYu 已做的決定）；**部分**＝主要流程有，表格寫了缺哪些；**還沒有**＝新平台沒有，寫原因；**不搬**＝刻意不放進新平台，寫原因。
@@ -97,3 +97,18 @@
 2. **要外部解析器**：PDF／Word 匯入單字、docx 匯入文法（舊版從 CDN 載 mammoth、pdf.js）。
 3. **會刪學習紀錄或大量改班**：刪除帳號、清空學生紀錄、學期升班、批次轉班。**YenYu 12/24 決定：這 4 項暫留舊版 VocabMaster**（涉及歷史資料），等正式資料層穩定後再安全搬到新平台，最後統一到新平台。「不得重置歷史紀錄」。
 4. **還沒排到**：班級設定、手動指定今天的字、課程排序／分類／回收站、批次指派、列印、老師的複製文字範本。
+
+## 六、資料契約（platform-12-contract，第 ① 步）
+
+新的資料形狀和資料層方法，細節在 `docs/platform-data-contract.md`。這一步**只有資料層**，沒有畫面；舊版 VocabMaster 沒有這些功能。
+
+| 功能（規格） | 新平台 | 狀態 / 說明 |
+|---|---|---|
+| 課程練習的共用單字選取 | `features/course-picks.mjs`、`views/course.mjs` | 已修：一份選取（哪一課選了哪個字）；字表取消一個字＝每一課都拿掉、畫面說；取消一組或一課只拿掉別課沒有的字；重新整理還在 |
+| 單元裡每個字的角色（規格 1） | `features/contract/lesson.mjs`、`tools/import-phonics.cjs` | 資料有：40 堂每個字五選一；只有必學字算通關。畫面還沒顯示角色（字表照舊列出必學、對比、複習、例外的字；未見挑戰字不列） |
+| 課的定義（目標、聲音、規則、分組、活動、通關） | 同上 | 資料有：40 堂都有；通關門檻 minRate 等老師設定。Fast Phonics 對照等原始資料 |
+| 國高中課程（規格 2） | `features/contract/answers.mjs`、`core/words.mjs` | 資料、判分有：版本、冊次、學部、易混淆字、老師設定的可接受答案；照例句判是純邏輯。沒有國高中的字表、沒有老師設定 accept 的畫面（合成資料層 saveWord 可以存） |
+| 老師自訂任務（規格 7） | `features/contract/tasks.mjs`、`data/contract-methods.mjs` | 資料層有：任務設定、每天一個實例、學生進度、逾期補做歸原日期、老師看全班。沒有派任務、首頁今日任務、老師追蹤的畫面（第 ② 步） |
+| 每課自主練習獎勵（規格 6） | `features/contract/rewards.mjs`、`data/contract-methods.mjs` | 資料層有：設定版本、帳本、待確認 → 確認、上限、不回扣、只加 reward_total。沒有畫面（第 ③ 步）；答對率要等伺服器批改才可信，所以一律待確認 |
+| 正式資料層 | `data/firestore/contract.mjs` | 寫了、預設不開；規則複本沒有這些集合，所以 Emulator 上會被擋，邏輯用假的 Firestore SDK 測。規則在 bhcs-system 另一個 PR |
+

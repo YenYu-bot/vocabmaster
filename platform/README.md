@@ -127,3 +127,14 @@
 - 測試：`npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs"`（需要 firebase-tools、firebase@10.12.0、@firebase/rules-unit-testing@3；CI 的 firestore-emulator job）。測試帳號由測試在 Auth Emulator 建立，密碼每次隨機、只放在記憶體。
 
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-flow-p1fix.cjs`、`node test/platform-flow-details.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。
+
+## 第 ① 步：共用單字的選取、資料契約（platform-12-contract，YenYu 12/24 核定的順序 ①）
+
+- **共用單字的選取只有一份**（`features/course-picks.mjs`）：以前課程練習有兩份——選到的字（sel）和來源單元（src），共用的字對不起來：第 38、40 堂都選了，在第 40 堂取消 cake，第 38 堂還有同一個字，總數不變；取消第 38 堂的一組，是從整份選取刪字，連第 40 堂的同一批 6 個字也一起拿掉。現在選取＝`picks＝[[單元, 單字]]`（哪一課選了哪個字）：
+  - 看得到的字＝聯集；每個字的來源單元＝課本順序裡第一個選了它的課（錯題紀錄、待訂正的 unitId 記這個）。
+  - 字表（看字表／挑單字）取消一個字＝這次練習不練這個字（每一課都拿掉），畫面寫「cake 從第 38 堂…、第 40 堂…一起拿掉（已選 19 → 18 個字）」；勾回來算勾的那一課。
+  - 取消一組或一課＝只拿掉那一課選的；別的選了的課也有的字留著，畫面寫字數怎麼變（不變也寫）。
+  - 字數、已選的課、範圍文字、卡片和每一組的勾、練習的字、錯題紀錄的 unitId 都從同一份算；選取存本機（帳號＋班級一格，`coursePicksKey`），重新整理還在；自然拼讀跳轉也寫同一份。
+- **資料契約**（`docs/platform-data-contract.md`，沒有新畫面、新遊戲）：單元裡每個字的角色（必學、對比、複習、例外、未見挑戰，只有必學字算通關；40 堂由匯入工具從原課程的標記換算，不刪字）、課的定義（目標、聲音、規則、單元內分組、活動、通關）、國高中課程欄位（版本、冊次、學部；詞性、例句、易混淆字、老師設定的可接受答案）、老師任務（每天一個實例、逾期補做歸原日期、台灣時間）、每課獎勵（設定版本、只能新增的帳本、待確認 → 確認一次、只加 reward_total）。純函式在 `features/contract/`，資料層方法在 `data/contract-methods.mjs`（合成資料層、正式資料層同一份）。
+- **判分改了一條**：字上有 `accept`（老師設定的可接受答案，可以是空的）就只收這個字＋accept，同一批中文一樣的別的字不算；舊資料（沒有 accept）照舊。目前只有合成的 C 班國中課程用契約，學生畫面看不出差別。
+
