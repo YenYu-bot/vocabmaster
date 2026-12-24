@@ -30,7 +30,7 @@ const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings',
   'commitStudyDone', 'commitDailyTask', 'commitNotebook', 'watchUser', 'clearReadAloudCue', 'postReadAloudCue', 'readAloudCue',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
-  'setCourseClasses', 'listRank',
+  'setCourseClasses', 'listRank', 'publishBorrowedWords',
   'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet',
   'listManagedAccounts', 'createStudents', 'updateStudent', 'createStaff', 'updateStaff', 'createCourse', 'updateCourse', 'saveWord', 'deleteWord', 'importWords', 'studentReport', 'listClassReport',
   // platform-12 資料契約（data/contract-methods.mjs）：老師任務、每課獎勵

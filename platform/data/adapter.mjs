@@ -142,8 +142,10 @@
  *   課程多 edition、volume、gradeLevel；單元多 roles（每個字五選一：core 必學／contrast 對比／review 複習／exception 例外／challenge 未見挑戰）、
  *   challenge、goal、sounds、rules、activities、pass（features/contract/lesson.mjs）；單字多 confusables、accept（老師設定的可接受答案，core/words.mjs acceptedSpellings）。
  *   老師任務 saveTask、ensureTaskRuns、listTasks、myTaskRuns、commitTaskProgress、listRunProgress（vm_tasks、vm_task_runs、vm_task_progress；features/contract/tasks.mjs）。
- *   每課獎勵 saveRewardSetting、getRewardSetting、claimReward、confirmReward、listRewardLedger、lessonRewards（vm_reward_settings、vm_reward_ledger；
- *   學習紀錄只加 reward_total，不寫 point_ops、不動 score；features/contract/rewards.mjs）。
+ *   每課獎勵 saveRewardSetting、getRewardSetting、claimReward、confirmReward、listRewardLedger、lessonRewards、getRewardTotals
+ *   （vm_reward_settings＋凍結的 _v{n}、vm_reward_ledger、vm_reward_totals；學習紀錄 vm_users 完全不動；features/contract/rewards.mjs）。
+ *   platform-13：欄位、查詢照 bhcs-system 的規則（audience、unitIds、minAccuracy 0～100、伺服器時間、vm_reward_totals）。
+ *   publishBorrowedWords(課程) 重做借字投影 vm_bundles/r_{課程}（正式資料層；合成資料層每次現算）；getWords 讀 w_＋r_。
  *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
  * 錯題紀錄、待訂正、拼讀技能（不是學習紀錄 vm_users）只走 commitPracticeLog、commitSkillRun。
