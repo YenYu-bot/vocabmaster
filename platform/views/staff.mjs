@@ -11,6 +11,7 @@ import { viewStaffAccounts } from './staff-accounts.mjs';
 import { viewStaffEdit } from './staff-edit.mjs';
 import { viewStaffReports } from './staff-reports.mjs';
 import { viewStaffAssign } from './staff-assign.mjs';
+import { viewStaffPhonicsAssessment } from './staff-phonics-assessment.mjs';
 import { viewStaffRewards } from './staff-rewards.mjs';
 
 const BHCS_PHONICS = 'https://yenyu-bot.github.io/bhcs-phonics/';
@@ -40,6 +41,7 @@ export async function viewStaff(ctx, rest = []) {
   if (!ctx.state.classInfo) return noClass(ctx);
   if (rest[0] === 'assign' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffAssign(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'rewards' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffRewards(ctx,rest.slice(1).join('-')||undefined);
+  if (rest[0] === 'phonics' && rest[1] === 'assess' && ctx.synthetic && !ctx.pilotSecondary) return viewStaffPhonicsAssessment(ctx);
   if (rest[0] === 'courses') return viewStaffCourses(ctx);
   if (rest[0] === 'accounts') return viewStaffAccounts(ctx);
   if (rest[0] === 'edit') return viewStaffEdit(ctx, rest.slice(1));
@@ -73,7 +75,7 @@ async function viewProgress(ctx) {
       <p class="dim">近 7 天：✓ 完成、… 有部分進度、· 沒收到紀錄。只看得到這班的每日任務摘要，看不到學生的整份學習紀錄。</p></div></div>
     <aside class="panel" id="staff-aside"><h2>老師朗讀</h2><p class="dim">學生的裝置沒有英文語音時，學生在「工具」打開老師朗讀模式，老師在自己的手機或另一個分頁開老師朗讀畫面，照著唸。學生畫面不顯示要唸的字。</p>
       <p><a class="btn ghost small" href="#teacher" target="_blank" rel="noopener" id="staff-read">開老師朗讀畫面（另開分頁）</a></p><p class="dim">不要投影老師朗讀畫面。測試版只在同一台瀏覽器同步，跨裝置同步接正式資料層時再做。</p>
-      <h2 style="margin-top:14px">自然拼讀上課</h2><p class="dim" id="staff-phonics-note">自然拼讀的老師投影和老師過關紀錄仍在原本的 <a href="${BHCS_PHONICS}" target="_blank" rel="noopener">百宏自然拼讀</a> 課程頁，不搬進學生平台，也不嵌進來。這裡的「拼讀技能」只看學生自己練習的紀錄。</p></aside></div>`);
+      <h2 style="margin-top:14px">自然拼讀上課</h2>${ctx.synthetic&&!ctx.pilotSecondary?'<p><a class="btn" id="ph-assess-link" href="#staff-phonics-assess">教師過關登記（試跑）</a></p>':''}<p class="dim" id="staff-phonics-note">原課老師投影、題目及舊過關紀錄仍在 <a href="${BHCS_PHONICS}" target="_blank" rel="noopener">百宏自然拼讀</a> 課程頁，舊紀錄未遷移。新登記與學生自己的拼讀技能分開。</p></aside></div>`);
   ctx.doc.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { staffUI(ctx).filter = b.dataset.filter; viewProgress(ctx); });
   bindChips(ctx, '#staff');
 }
