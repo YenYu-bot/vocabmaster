@@ -25,13 +25,16 @@
 //   報表：老師只讀每日任務摘要（class_progress）；studentReport、listClassReport 的正式讀法要和規則一起定（主管讀整份 vm_users）。
 // watchUser：onSnapshot(doc(db,'vm_users',uid))，別的分頁、裝置寫了就更新畫面上的分數。
 // 老師朗讀（postReadAloudCue / readAloudCue / clearReadAloudCue）：正式版還沒有安全的跨裝置做法；考試一律不送朗讀字（views/course-run.mjs）。
+import { CONTRACT_METHODS } from './contract-methods.mjs';
 const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getCourses', 'getWords', 'getUser', 'updateUser',
   'commitStudyDone', 'commitDailyTask', 'commitNotebook', 'watchUser', 'clearReadAloudCue', 'postReadAloudCue', 'readAloudCue',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
-  'setCourseClasses', 'listRank',
+  'setCourseClasses', 'listRank', 'publishBorrowedWords',
   'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet',
-  'listManagedAccounts', 'createStudents', 'updateStudent', 'createStaff', 'updateStaff', 'createCourse', 'updateCourse', 'saveWord', 'deleteWord', 'importWords', 'studentReport', 'listClassReport'];
+  'listManagedAccounts', 'createStudents', 'updateStudent', 'createStaff', 'updateStaff', 'createCourse', 'updateCourse', 'saveWord', 'deleteWord', 'importWords', 'studentReport', 'listClassReport',
+  // platform-12 資料契約（data/contract-methods.mjs）：老師任務、每課獎勵
+  ...CONTRACT_METHODS];
 // platform-10-firestore：正式資料層寫好了（data/firestore/，照上面的寫法），但只有明確選用才會用：
 //   呼叫的人先自己建好（createFirestoreAdapter，見 data/firestore/index.mjs），再用 adapterOptions.firestore 傳進來。
 //   這個檔不 import data/firestore/，所以平台預設、單一 HTML 都不會載入 Firebase；沒傳就是原本的空殼，呼叫就丟錯。

@@ -93,7 +93,7 @@ export function createCourseRunner(ctx) {
   };
 
   // ── 開始一場：info＝{key:'p:mc'|'g:hang'|'exam'|'q:quest', course, ids, pool, chip, range, zh, units?} ──
-  //   units＝{單字ID: 來源單元ID}（學生實際從哪一課選的，features/course-select.mjs sourceUnits）：錯題紀錄、待訂正記這個（platform-11）
+  //   units＝{單字ID: 來源單元ID}（學生實際從哪一課選的，features/course-picks.mjs sourceUnits：課本順序第一個選了它的課）：錯題紀錄、待訂正記這個（platform-11）
   function start(info) {
     const [k, id] = info.key === 'exam' ? ['exam', 'exam'] : info.key.split(':');
     const base = { v: 1, courseId: info.course.id, chip: info.chip, range: info.range, pool: info.pool, zh: info.zh, title: setTitle(info.key, info.ids), ...(info.backHash ? { backHash: info.backHash } : {}),

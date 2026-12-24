@@ -6,13 +6,15 @@
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
-import { wordsInCourses } from '../features/course-words.mjs';
+import { wordsInCourses, borrowedWords } from '../features/course-words.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { createContent } from './synthetic-content.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
+import { contractMethods } from './contract-methods.mjs';
+import { syntheticStore } from './synthetic-collections.mjs';
 import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem, mergeGrammarSet, grammarOpProblem } from '../features/points.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -62,6 +64,9 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   const notInClass = what => new AccessError(what + ' refused: student is not in this class', { reason: 'other-class' });
   const exams = () => allExamRecords(storage, seedExams, now(), content.accounts());
   const visibleExam = r => !(actor || strict) || canReadExam(actor, r);
+  // 資料契約：老師任務、每課獎勵（vm_tasks…、vm_reward_…）；確認的獎勵只寫 vm_reward_totals，學習紀錄（score、point_ops）不動
+  const contract = contractMethods({ store: syntheticStore({ storage, now }),
+    getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })) });
   return {
     kind: 'synthetic',
     // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
@@ -70,16 +75,27 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     whoami() { return actor ? clone(actor) : null; },
     ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
+    ...contract,
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
     async getClassSettings(classId) { return clone(CLASS_SETTINGS[classId] || {}); },
     async getCourses() { return courses(); },
     // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
+    // platform-13：和正式資料層一樣，只拿這些課程的「家」的字（w_）加上它們的單元借來的字（r_，features/course-words.mjs borrowedWords），
+    //   不會因為單元借了別門課程的一個字，就拿到那門課程全部的字。
     async getWords(courseIds) {
       const s = new Set(courseIds), list = courses().filter(c => s.has(c.id));
       if (actor || strict) requireReadCourses(actor, [...s].map(id => list.find(c => c.id === id) || null));
-      return clone(wordsInCourses(list, content.words()));
+      const all = content.words(), got = new Map(all.filter(w => s.has(w.cid)).map(w => [w.id, w]));
+      list.forEach(c => Object.entries(borrowedWords(c, all)).forEach(([id, w]) => { if (!got.has(id)) got.set(id, w); }));
+      return clone(wordsInCourses(list, all.filter(w => got.has(w.id))));   // 順序照字庫（和以前一樣）
+    },
+    // 正式資料層要把借字寫成 vm_bundles/r_{課程}；合成資料層每次讀都現算（getWords），這裡只回報每門課程借了幾個字
+    async publishBorrowedWords(courseIds) {
+      if (actor || strict) { if (!isStaff(actor)) throw new AccessError('只有老師和主管能發布教材', { reason: 'not-staff' }); }
+      const all = content.words(), s = new Set(courseIds);
+      return Object.fromEntries(courses().filter(c => s.has(c.id)).map(c => [c.id, Object.keys(borrowedWords(c, all)).length]));
     },
     async getUser(uid) { self(uid); return clone(loadUser(uid)); },
     // 照 Firestore updateDoc：頂層欄位整個換掉。畫面不再用它寫學習紀錄（會用舊快照蓋掉別的分頁），改用下面的 commit*。

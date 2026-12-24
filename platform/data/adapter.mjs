@@ -138,6 +138,15 @@
  *   文法題庫 getGrammarSets（登入就能讀）、createGrammarSet、importGrammarQuestions、deleteGrammarQuestion、deleteGrammarSet（老師、主管）；
  *   報表 studentReport(學號, 班, 日期)（老師只看自己班的學生）、listClassReport(班, 日期)（只有主管：完整成績匯出）。
  *
+ * platform-12 資料契約（docs/platform-data-contract.md；兩個資料層同一份 data/contract-methods.mjs）：
+ *   課程多 edition、volume、gradeLevel；單元多 roles（每個字五選一：core 必學／contrast 對比／review 複習／exception 例外／challenge 未見挑戰）、
+ *   challenge、goal、sounds、rules、activities、pass（features/contract/lesson.mjs）；單字多 confusables、accept（老師設定的可接受答案，core/words.mjs acceptedSpellings）。
+ *   老師任務 saveTask、ensureTaskRuns、listTasks、myTaskRuns、commitTaskProgress、listRunProgress（vm_tasks、vm_task_runs、vm_task_progress；features/contract/tasks.mjs）。
+ *   每課獎勵 saveRewardSetting、getRewardSetting、claimReward、confirmReward、listRewardLedger、lessonRewards、getRewardTotals
+ *   （vm_reward_settings＋凍結的 _v{n}、vm_reward_ledger、vm_reward_totals；學習紀錄 vm_users 完全不動；features/contract/rewards.mjs）。
+ *   platform-13：欄位、查詢照 bhcs-system 的規則（audience、unitIds、minAccuracy 0～100、伺服器時間、vm_reward_totals）。
+ *   publishBorrowedWords(課程) 重做借字投影 vm_bundles/r_{課程}（正式資料層；合成資料層每次現算）；getWords 讀 w_＋r_。
+ *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
  * 錯題紀錄、待訂正、拼讀技能（不是學習紀錄 vm_users）只走 commitPracticeLog、commitSkillRun。
  * 寫學習紀錄的只有：今日任務（commitStudyDone 背完一次、commitDailyTask 完成一次；成就併在完成那一次）和我的學習的複習本（commitNotebook，加入、移出，一次改一次寫）。

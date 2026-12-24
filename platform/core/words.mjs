@@ -13,12 +13,22 @@ export function spellingVariants(value) {
   return [...new Set([key, ...parts, ...[key, ...parts].flatMap(variantsOf)])];
 }
 
-// 同一批裡意思相同的字，拼哪一個都算對
-export function spellingOptions(target, batch = []) {
-  const meaning = glossKey(target.zh), keys = new Set(spellingVariants(target.en));
+// 看中文拼英文，哪些拼法算對（platform-12 資料契約，YenYu 12/24：同義答案由老師明確設定，或照例句語境判）：
+//   用契約的字（字上有 accept 清單，可以是空的）：只收這個字（和它的拼法變體）＋老師設定的 accept；同一批裡中文一樣的別的字不算。
+//   舊資料（字上沒有 accept）照舊：同一批裡意思相同的字，拼哪一個都算對（VocabMaster 原本的規則）。
+//   sentence＝題目有顯示例句：照例句判，只收例句裡的那個字；accept 裡標 {en, inSentence:true} 的才另外算對。
+export function acceptedSpellings(target, { batch = [], sentence = false } = {}) {
+  const keys = new Set(spellingVariants(target.en));
+  if (Array.isArray(target.accept)) {
+    for (const a of target.accept) { const e = typeof a === 'string' ? { en: a, inSentence: false } : a; if (e && (!sentence || e.inSentence === true)) spellingVariants(e.en).forEach(k => keys.add(k)); }
+    return keys;
+  }
+  if (sentence) return keys;
+  const meaning = glossKey(target.zh);
   if (meaning) for (const w of batch) if (glossKey(w.zh) === meaning) spellingVariants(w.en).forEach(k => keys.add(k));
   return keys;
 }
+export const spellingOptions = (target, batch = [], opts = {}) => acceptedSpellings(target, { ...opts, batch });
 
 // 選意思：選項的中文不能重複，不然會有兩個都對；選項裡也不能有兩個同音字（聽音選意思時聽到的音兩個都對，P1 複驗）
 export function meaningChoices(target, pool, rand = Math.random) {

@@ -51,3 +51,18 @@ export function shownCourseId(courses, words, w) {
 }
 
 export const unitRefIds = groupIds;
+
+// 借字（platform-13，和 bhcs-system 規則的 vm_bundles/r_{課程} 對齊）：這門課程的單元引用、但家在別門課程的字。
+//   字的 ID、cid（家）都不變——只是多一份唯讀的投影給這門課程用。讀的人只拿得到自己課程用到的那幾個字，不是整份別班的單字包。
+//   回傳 {單字ID: 單字}（照單元順序，不重複）。合成資料層的 getWords、正式資料層的發布（publishBorrowedWords）都用這一個。
+export function borrowedWords(course, all) {
+  const byId = new Map(all.map(w => [w.id, w])), out = {};
+  for (const u of course?.units || []) for (const id of groupIds(u)) { const w = byId.get(id); if (w && w.cid !== course.id && !out[id]) out[id] = w; }
+  return out;
+}
+// 誰引用誰（vm_bundles/_index.s：{家的課程: [引用它的課程…]}）：改了家裡的字，要重做哪些課程的借字
+export function borrowRegistry(courses, all) {
+  const s = {};
+  for (const c of courses) for (const w of Object.values(borrowedWords(c, all))) { const list = (s[w.cid] ||= []); if (!list.includes(c.id)) list.push(c.id); }
+  return s;
+}

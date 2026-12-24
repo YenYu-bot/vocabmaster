@@ -132,15 +132,16 @@ test('單元和發音規則組：照課程 units 順序；沒標單元、規則�
 
 test('選字：整課、規則組、挑單字、題數、打亂；考試最多 50 題；範圍文字 120 字內', async () => {
   const { COURSES, WORDS } = await SEED;
-  const S = await SEL;
+  const S = await SEL, { picksFromIds } = await import('../platform/features/course-picks.mjs');
+  const pk = (units, sel) => picksFromIds(units, [...sel]);   // platform-12：範圍文字從選取（哪一課選了哪個字）算
   const cA1 = COURSES.find(c => c.id === 'cA1'), us = S.courseUnits(cA1, WORDS);
   let sel = new Set(S.unitIds(us[0]));
   sel = S.toggleIds(sel, us[0].groups[0].ids, false);
   assert.deepEqual(S.selectedIds(us, sel), ['w-cA1-map', 'w-cA1-bag', 'w-cA1-sun']);
-  assert.equal(S.rangeLabel(cA1, us, sel), '合成 A 課本 1・Unit 1（-ap、-ag、-un）');
+  assert.equal(S.rangeLabel(cA1, us, pk(us, sel)), '合成 A 課本 1・Unit 1（-ap、-ag、-un）');
   sel = S.toggleIds(sel, S.unitIds(us[1]));
-  assert.equal(S.rangeLabel(cA1, us, sel), '合成 A 課本 1・Unit 1（-ap、-ag、-un）、Unit 2');
-  assert.deepEqual(S.rangeChip(cA1, us, sel), ['合成 A 課本 1', '2 課']);
+  assert.equal(S.rangeLabel(cA1, us, pk(us, sel)), '合成 A 課本 1・Unit 1（-ap、-ag、-un）、Unit 2');
+  assert.deepEqual(S.rangeChip(cA1, us, pk(us, sel)), ['合成 A 課本 1', '2 課']);
   assert.equal(S.toggleIds(sel, S.unitIds(us[1])).size, 3, '整課都選了再點一次是取消');
   assert.deepEqual(S.sessionIds(us, sel, { count: '2' }), ['w-cA1-map', 'w-cA1-bag']);
   assert.deepEqual(S.sessionIds(us, sel, { shuffle: true }, ids => ids.slice().reverse()).at(0), 'w-cA1-rabbit');
@@ -150,7 +151,7 @@ test('選字：整課、規則組、挑單字、題數、打亂；考試最多 5
   assert.equal(S.sessionIds(big, all, { exam: true }).length, 50);
   assert.equal(S.sessionIds(big, all, {}).length, 80);
   const longName = { id: 'L', name: '長'.repeat(130) };
-  assert.ok(S.rangeLabel(longName, big, all).length <= 120);
+  assert.ok(S.rangeLabel(longName, big, pk(big, all)).length <= 120);
 });
 
 test('每個班看得到的課本；沒分派的只留名字（鎖住）；兩班的學生每班不同', async () => {
