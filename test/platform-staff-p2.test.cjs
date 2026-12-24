@@ -152,3 +152,25 @@ test('報表：老師只看自己班的學生；完整匯出只有主管；CSV �
   assert.equal(csvLine(['=1+1', '-x', 'a"b']), '"\'=1+1","\'-x","a""b"', '公式開頭的格子加 \'');
   assert.ok(csvText(['a']).startsWith('\uFEFF'));
 });
+
+test('新匯入批次完整驗證、保留單元與明確別名，不改舊版判分或半批儲存', async () => {
+  const { ad } = await make(); ad.signIn('demo-t1');
+  const { authoredWord } = await import('../platform/features/word-authoring.mjs');
+  const { acceptedSpellings } = await import('../platform/core/words.mjs');
+  const c = (await ad.getCourses()).find(x=>x.id==='cA1');
+  const good = { en:'color', zh:'顏色', unit:c.units[0].id, accept:[{en:'hue',inSentence:false}] };
+  const invalid = { en:'woman / women', zh:'女人', accept:[] };
+  assert.ok(authoredWord(invalid,c.units).errors.length);
+  assert.ok(authoredWord({...good,accept:[{en:'colour / colors'}]},c.units).errors.length);
+  await assert.rejects(ad.importWords(c.id,[good,invalid]),refused('bad-word'));
+  assert.ok(!(await ad.getWords([c.id])).some(w=>w.en==='color'));
+  await assert.rejects(ad.importWords(c.id,[{...good,unit:'other'}]),refused('bad-word'));
+  await assert.rejects(ad.saveWord(c.id,invalid),refused('bad-word'));
+  const result=await ad.importWords(c.id,[good]); assert.equal(result.added.length,1);
+  const saved=(await ad.getWords([c.id])).find(w=>w.en==='color');
+  assert.equal(saved.unit,c.units[0].id); assert.deepEqual(saved.accept,good.accept);
+  assert.ok(acceptedSpellings(saved).has('hue')); assert.ok(!acceptedSpellings(saved,{sentence:true}).has('hue'));
+  assert.equal((await ad.importWords(c.id,[{...good,zh:'不能覆寫'}])).duplicates,1);
+  assert.equal((await ad.getWords([c.id])).find(w=>w.en==='color').zh,'顏色');
+  await assert.rejects(ad.importWords('cB1',[good]),refused('not-your-course'));
+});
