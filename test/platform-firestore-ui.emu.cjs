@@ -1,0 +1,121 @@
+// Only localhost demo emulators. Browser UI uses real Auth + Firestore adapter and exact fixture rules.
+// Credentials are random test-only strings in process memory, never printed or included in artifacts.
+const fs=require('node:fs'), path=require('node:path'), http=require('node:http'), crypto=require('node:crypto'), assert=require('node:assert/strict');
+const {initializeTestEnvironment}=require('@firebase/rules-unit-testing'), {doc,setDoc,getDoc}=require('firebase/firestore');
+const {chromium}=require('playwright'), esbuild=require('esbuild');
+const {pathToFileURL}=require('node:url');
+const root=path.resolve(__dirname,'..'), project='demo-bhcs-platform';
+const firestore=process.env.FIRESTORE_EMULATOR_HOST, auth=process.env.FIREBASE_AUTH_EMULATOR_HOST;
+if(!/^(127\.0\.0\.1|localhost):8086$/.test(firestore||'')||!/^(127\.0\.0\.1|localhost):9099$/.test(auth||''))throw Error('Run only with local demo emulators on 8086 and 9099.');
+const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+const A='UI-甲班',B='UI-乙班';
+const people=[
+ {id:'bhcs61001',name:'合成甲',classes:[A,B],role:'student'},
+ {id:'bhcs61002',name:'合成乙',classes:[B],role:'student'},
+ {id:'bhcs61003',name:'合成待改密碼',classes:[A],role:'student',mustChangePassword:true},
+ {id:'bhcs61004',name:'合成尚未分班',classes:[],role:'student'},
+ {id:'bhcst0610',name:'合成老師',assignedClasses:[A],role:'teacher'}
+];
+async function run(){
+ const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
+ let server,browser;
+ try{
+  for(const p of people){
+   p.password=crypto.randomBytes(18).toString('base64url');
+   p.email=p.id+(p.role==='student'?'@stu.bhcs.local':'@bhcs.local');
+   const r=await fetch('http://'+auth+'/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:p.email,password:p.password,returnSecureToken:true})});
+   const j=await r.json();if(!j.localId)throw Error('Cannot create synthetic Auth account');p.uid=j.localId;
+  }
+  const {buildBundles}=await import(pathToFileURL(path.join(root,'platform/features/bundles.mjs')).href);
+  await env.withSecurityRulesDisabled(async c=>{
+   const db=c.firestore();
+   for(const p of people){
+    await setDoc(doc(db,'logins',p.id),{authEmail:p.email,uid:p.uid});
+    if(p.role==='student'){
+     await setDoc(doc(db,'vm_accounts',p.id),{role:'student',name:p.name,uid:p.uid,authEmail:p.email,classes:p.classes,...(p.mustChangePassword?{mustChangePassword:true}:{})});
+     await setDoc(doc(db,'vm_uids',p.uid),{accountId:p.id,role:'student'});
+    }else{
+     await setDoc(doc(db,'teachers',p.uid),{name:p.name,userId:p.id});
+     await setDoc(doc(db,'vm_accounts',p.id),{role:'admin',assignedClasses:p.assignedClasses});
+    }
+   }
+   for(const id of [A,B]){
+    await setDoc(doc(db,'vm_classes',id),{name:id,level:'國小'});
+    await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:3,startDate:day});
+   }
+   const courses=[{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]}];
+   const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'}];
+   const bundles=buildBundles({courses,words,ver:1});
+   // Tests run after the data layer script in same demo, so combine synthetic bundles without disturbing prior fixture docs.
+   for(const [id,d] of Object.entries(bundles))await setDoc(doc(db,'vm_bundles',id),d);
+   await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true});
+  });
+  const src=`import {initializeApp} from 'firebase/app';
+   import * as firestore from 'firebase/firestore';import * as auth from 'firebase/auth';
+   import {createApp} from './platform/app.mjs';import {createFirestoreAdapter} from './platform/data/firestore/index.mjs';
+   if(location.hostname!=='127.0.0.1')throw Error('Local demo only');
+   const app=initializeApp({projectId:'demo-bhcs-platform',apiKey:'demo-key',authDomain:'localhost'},'platform-ui-demo');
+   const db=firestore.getFirestore(app), au=auth.getAuth(app);
+   firestore.connectFirestoreEmulator(db,'127.0.0.1',8086);auth.connectAuthEmulator(au,'http://127.0.0.1:9099',{disableWarnings:true});
+   document.querySelector('footer').textContent='本機 Firebase 模擬器｜全部合成資料，非正式網站';
+   document.querySelector('.demo-flag').textContent='本機模擬器';
+   createApp(window,{adapterKind:'vocabmaster',adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
+  `;
+  const bundle=(await esbuild.build({stdin:{contents:src,resolveDir:root},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'error',nodePaths:(process.env.NODE_PATH||'').split(path.delimiter).filter(Boolean)})).outputFiles[0].text;
+  server=http.createServer((req,res)=>{
+   const p=new URL(req.url,'http://127.0.0.1').pathname;
+   if(p==='/platform/ui-emulator.mjs'){res.setHeader('content-type','text/javascript');return res.end(bundle);}
+   if(p==='/platform/index.html'){
+    res.setHeader('content-type','text/html; charset=utf-8');
+    return res.end(fs.readFileSync(path.join(root,p),'utf8').replace('<script type="module" src="./file-reader-init.mjs"></script>','').replace('./main.mjs','./ui-emulator.mjs'));
+   }
+   const file=path.resolve(root,'.'+p);
+   if(!file.startsWith(root+path.sep)||!/^\/(platform|assets|modules)\//.test(p)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end();}
+   const types={'.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp'};
+   res.setHeader('content-type',types[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
+  });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/platform/index.html';
+  browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),args:['--no-sandbox']});
+  for(const width of [390,1280]){
+   const context=await browser.newContext({viewport:{width,height:844}}), external=[],errors=[];
+   await context.route('**/*',route=>{
+    const u=new URL(route.request().url());
+    if(u.hostname!=='127.0.0.1'&&u.hostname!=='localhost'){external.push(u.origin);return route.abort();}
+    return route.continue();
+   });
+   const p=await context.newPage(), q=await context.newPage();
+   for(const x of [p,q])x.on('pageerror',e=>errors.push(e.message));
+   const wait=async(x,selector)=>x.locator(selector).waitFor({timeout:15000});
+   const has=async(x,selector,t)=>{await x.locator(selector).filter({hasText:t}).waitFor({timeout:15000});};
+   const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
+   const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
+   await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   await login(p,people[0],'not-the-password');await has(p,'#login-issue','帳號或密碼錯誤');
+   await login(p,people[0]);await has(p,'#who','合成甲');await has(q,'#who','合成甲');await has(p,'#who',A);await has(q,'#who',A);
+   await p.locator('[data-class="'+B+'"]').click();await has(p,'#who',B);await has(q,'#who',A);
+   await p.reload();await has(p,'#who',B);await has(q,'#who',A);
+   await p.evaluate(()=>location.hash='#staff');await wait(p,'#staff-refused');
+   await logout(q);await wait(p,'#firebase-login-form');assert.equal(await p.locator('#home-points').count(),0);
+   await login(q,people[1]);await has(p,'#who','合成乙');await has(q,'#who','合成乙');assert.equal(await p.locator('[data-class="'+A+'"]').count(),0);
+   await logout(p);await wait(q,'#firebase-login-form');
+   await login(p,people[2]);await has(p,'#login-issue','首次密碼變更');assert.equal(await p.locator('#home-points').count(),0);await p.click('#firebase-logout');
+   await wait(q,'#firebase-login-form');await login(q,people[3]);await has(q,'#login-issue','尚未指派班級');assert.equal(await q.locator('#home-points').count(),0);await q.click('#firebase-logout');
+   await wait(p,'#firebase-login-form');await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('[data-acc="'+people[1].id+'"]').count(),0);assert.ok(await p.locator('[data-acc="'+people[0].id+'"]').count());
+   await p.locator('#tools-btn').click();assert.equal(await p.locator('#reset').count(),0);assert.equal(await p.locator('#teacher-mode').count(),0);
+   await p.locator('#tools-close').click();
+   await q.evaluate(()=>location.hash='#staff-accounts');await wait(q,'#acc-list');
+   await q.locator('[data-classes="'+people[0].id+'"]').click();await wait(q,'.modal-back');
+   await logout(p);await wait(q,'#firebase-login-form');assert.equal(await q.locator('.modal-back').count(),0,'old account dialog closed');
+   // Forged app-local storage must not establish any identity without Firebase Auth.
+   await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
+   await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);
+   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+   console.log('  ok real browser / emulator login, reload, class switch, cross-tab sign-out and switch, role guard, blocked records, scoped teacher roster @ '+width);
+   await context.close();
+  }
+  await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();for(const p of people.slice(2,4))assert.ok(!(await getDoc(doc(db,'vm_users',p.id))).exists(),'blocked login must not initialize progress');});
+  console.log('PASS real Firebase UI, 390/1280, localhost only.');
+ }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await env.cleanup();}
+}
+run().catch(e=>{console.error(String(e?.message||e).replace(/Bearer\s+[^\s]+/g,'[redacted]'));process.exit(1);});

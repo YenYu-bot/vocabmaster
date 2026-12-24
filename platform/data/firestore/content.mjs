@@ -27,31 +27,33 @@ const PHONICS_LESSONS = Object.fromEntries(PHONICS_DATA.map(L => [L.n, {
 export function contentMethods(c) {
   const { io, now } = c;
   const need = () => { if (!c.actor) throw Object.assign(new Error('還沒登入'), { code: 'unauthenticated' }); return c.actor; };
+  // 每個查詢沿用起始的登入及快取物件，跨分頁換帳號時不能把舊資料寫進新快取。
+  const current=(a,k)=>{if(c.actor!==a||c.cache!==k||!a||c.auth.currentUser?.uid!==a.uid)throw new AccessError('登入已切換',{reason:'session-changed'});};
   async function index() {
-    const k = c.cache;
+    const a=need(),k=c.cache;current(a,k);
     if (k.idx && now() - k.idxAt < INDEX_TTL) return k.idx;
     const snap = await io.get(io.ref('vm_bundles', '_index')).catch(e => rethrow(e, 'course index'));
-    const d = snap.exists() ? snap.data() : {};
+    current(a,k);const d = snap.exists() ? snap.data() : {};
     k.idx = { c: d.c || 0, w: d.w || {}, r: d.r || {}, s: d.s || {} }; k.idxAt = now();
     return k.idx;
   }
   async function courseItems() {
-    const idx = await index(), k = c.cache;
+    const a=need(),k=c.cache,idx=await index();current(a,k);
     if (k.courses && k.coursesVer === idx.c) return k.courses;
     let items = {};
     if (idx.c) { const snap = await io.get(io.ref('vm_bundles', 'courses')).catch(e => rethrow(e, 'course list')); items = snap.exists() ? snap.data().items || {} : {}; }
-    k.courses = items; k.coursesVer = idx.c;
+    current(a,k);k.courses = items; k.coursesVer = idx.c;
     return items;
   }
   // kind＝'w'（家在這門課程的字）或 'r'（這門課程借來的字）；版本沒變不重讀
   //   platform-14：r_ 過期（家的版本比 r_ 的 src 新）就整份不用，記在 c.cache.stale（staleBorrowed() 回報），不會拿到舊的中文、拼法
   async function bundle(cid, kind = 'w') {
-    const idx = await index(), k = c.cache, ver = idx[kind][cid] || 0, key = kind + '_' + cid;
+    const a=need(),k=c.cache,idx=await index();current(a,k);const ver = idx[kind][cid] || 0, key = kind + '_' + cid;
     let doc = k.words[key] && k.wordVer[key] === ver ? k.words[key] : null;
     if (!doc) {
       doc = { words: {}, src: null };
       if (ver) { const snap = await io.get(io.ref('vm_bundles', key)).catch(e => rethrow(e, 'words of ' + key)); if (snap.exists()) doc = { words: snap.data().words || {}, src: snap.data().src || null }; }
-      k.words[key] = doc; k.wordVer[key] = ver;
+      current(a,k);k.words[key] = doc; k.wordVer[key] = ver;
     }
     if (kind === 'r' && Object.keys(doc.words).length) {
       k.stale ||= new Set();
@@ -178,14 +180,14 @@ export function contentMethods(c) {
     },
     // 這些課程看得到的字：家在這些課程（w_），或被這些課程的單元借來（r_；一個字一筆、ID 和家的 cid 不變）。
     async getWords(courseIds) {
-      const actor = need();
+      const actor = need(),k=c.cache;current(actor,k);
       const items = await courseItems(), ids = [...new Set(courseIds || [])];
       const list = ids.map(id => (items[id] ? asCourse(id, items[id]) : null));
-      requireReadCourses(actor, list);
+      current(actor,k);requireReadCourses(actor, list);
       const all = new Map();
       for (const cid of ids) {
         for (const kind of ['w', 'r']) {
-          const words = await bundle(cid, kind);
+          current(actor,k);const words = await bundle(cid, kind);current(actor,k);
           Object.entries(words).forEach(([id, w]) => { if (!all.has(id)) all.set(id, { ...clone(w), id, cid: w.cid || cid }); });
         }
       }

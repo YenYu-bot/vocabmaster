@@ -9,6 +9,9 @@ export const ADMIN_EMAIL = 'admin@bhcs.local';
 
 export function sessionMethods(c) {
   const { io, auth, authFns } = c;
+  let revision=0;
+  function clear(){revision++;c.actor=null;c.resetCache();}
+  const live=()=>c.actor&&auth.currentUser?.uid===c.actor.uid?c.actor:null;
   // 把 Firebase Auth 使用者對回平台的身分；對不到回傳 null（照 resolveAccount）
   async function resolve(user) {
     const email = user.email || '';
@@ -19,12 +22,13 @@ export function sessionMethods(c) {
       const id = link.data().accountId, acct = await io.get(io.ref('vm_accounts', id));
       if (!acct.exists() || acct.data().role !== 'student') return null;
       const a = acct.data();
+      if(a.uid && a.uid!==user.uid)return null;
       return { id, role: 'student', name: a.name || id, classes: (a.classes || []).slice(), uid: user.uid, mustChangePassword: a.mustChangePassword === true };
     }
     const t = await io.get(io.ref('teachers', user.uid)).catch(() => null);
     if (t && t.exists()) {
       const td = t.data(), acct = await io.get(io.ref('vm_accounts', td.userId)).catch(() => null);
-      return { id: td.userId, role: 'teacher', name: (acct?.exists() && acct.data().role === 'admin' && acct.data().name) || td.name || td.userId, assignedClasses: (acct?.exists() ? acct.data().assignedClasses || [] : []).slice(), isSuper: false, uid: user.uid };
+      return { id: td.userId, role: 'teacher', name: (acct?.exists() && acct.data().role === 'admin' && acct.data().name) || td.name || td.userId, assignedClasses: (acct?.exists() ? acct.data().assignedClasses || [] : []).slice(), isSuper: false, uid: user.uid, mustChangePassword: td.mustChangePassword === true };
     }
     const ad = await io.get(io.ref('admins', user.uid)).catch(() => null);
     if (ad && ad.exists()) return { id: 'admin', role: 'admin', name: '主管', isSuper: true, uid: user.uid };
@@ -41,30 +45,41 @@ export function sessionMethods(c) {
         if (!ls.exists()) throw Object.assign(new Error('帳號或密碼錯誤'), { code: 'auth/invalid-credential' });
         email = ls.data().authEmail;
       }
-      if (auth.currentUser) { c.actor = null; await authFns.signOut(auth).catch(() => {}); }
+      if (auth.currentUser) { clear(); await authFns.signOut(auth); }
       const cred = await authFns.signInWithEmailAndPassword(auth, email, password);
       const who = await resolve(cred.user);
+      if(auth.currentUser?.uid!==cred.user.uid)throw Object.assign(new Error('登入已切換'),{code:'session-changed'});
       if (!who) { await authFns.signOut(auth).catch(() => {}); throw Object.assign(new Error('這個帳號無法使用 VocabMaster，請聯絡老師'), { code: 'permission-denied' }); }
       c.actor = who; c.resetCache();
       return clone(who);
     },
     // 重新整理後：Firebase Auth 還記得登入的人，對回身分（沒有登入回傳 null）
     async restoreSession() {
-      const user = auth.currentUser;
-      c.actor = user ? await resolve(user) : null;
-      return c.actor ? clone(c.actor) : null;
+      const user=auth.currentUser;clear();const mine=revision;
+      const who=user?await resolve(user):null;
+      if(mine!==revision||auth.currentUser?.uid!==user?.uid)return null;
+      c.actor=who;return who?clone(who):null;
     },
     // 平台畫面的介面：signIn(帳號) 是同步的。正式版不在這裡登入（要先 signInWithPassword），只確認登入的人就是這個帳號。
-    signIn(id) { return c.actor && c.actor.id === id ? clone(c.actor) : null; },
-    async signOutAsync() { c.actor = null; c.resetCache(); await authFns.signOut(auth); },
-    signOut() { c.actor = null; c.resetCache(); authFns.signOut(auth).catch(() => {}); },
-    whoami() { return c.actor ? clone(c.actor) : null; },
+    signIn(id) { const a=live();return a&&a.id===id?clone(a):null; },
+    async signOutAsync() { clear(); await authFns.signOut(auth); },
+    signOut() { clear(); authFns.signOut(auth).catch(() => {}); },
+    whoami() { const a=live();return a?clone(a):null; },
+    // Firebase Auth 才是登入來源；跨分頁變更立即清除舊身份／教材快取。
+    watchSession(cb) {
+      let last;
+      return authFns.onAuthStateChanged(auth,user=>{
+        const uid=user?.uid||null;if(uid===last)return;last=uid;
+        if(!live())clear();
+        cb(uid);
+      });
+    },
     // 合成資料才有帳號清單；正式版走登入畫面
     async listAccounts() { return []; },
     async listStaff() { return []; },
     async getStaff(id) { return c.actor && c.actor.role !== 'student' && c.actor.id === id ? clone(c.actor) : null; },
     async getAccount(uid) {
-      const a = c.actor;
+      const a = live();
       if (a && a.role === 'student' && a.id === uid) return { id: a.id, name: a.name, classes: a.classes.slice() };
       if (!a || a.role === 'student') return null;
       const snap = await io.get(io.ref('vm_accounts', uid)).catch(() => null);
