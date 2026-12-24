@@ -6,6 +6,7 @@ import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStar
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {effectiveLegacyClassSettings,legacyClassSettingsWrite,LEGACY_PLAN_MESSAGE} from './modules/class-settings-compat.js?v=3711f7e1e2';
 import {assertLegacyEditable,assertLegacyReadable,assertNoGroupReferences,legacyWriteProtected,LEGACY_CONTENT_MESSAGE,legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction} from './modules/legacy-content.js?v=ae2f5d2742';
 import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
 import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
@@ -35,11 +36,12 @@ async function getAll(col) {
 }
 async function getOne(col, id) {
   const snap = await getDoc(doc(db, C(col), id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  return snap.exists() ? { id: snap.id, ...(col==='class_settings'?effectiveLegacyClassSettings(snap.data(),todayStr()):snap.data()) } : null;
 }
 async function setOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   const owner = CU;
+  if(col==='class_settings')return legacySettingsWrite(id,data,owner);
   await setDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
   if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
@@ -47,10 +49,12 @@ async function setOne(col, id, data) {
 async function updateOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   const owner = CU;
+  if(col==='class_settings')return legacySettingsWrite(id,data,owner);
   await updateDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
   if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
+function legacySettingsWrite(cid,data,owner=CU){return legacyClassSettingsWrite({fs:{runTransaction},db,ref:doc(db,C('class_settings'),cid),data,current:()=>CU===owner});}
 async function delOne(col, id) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, null);
   await deleteDoc(doc(db, C(col), id));
@@ -470,6 +474,7 @@ function authErrMsg(e) {
   if (/network-request-failed/.test(c)) return '連線失敗，請檢查網路';
   if (/requires-recent-login/.test(c)) return '請重新登入後再試';
   if(c==='legacy-content')return LEGACY_CONTENT_MESSAGE;
+  if(c==='legacy-class-plan')return LEGACY_PLAN_MESSAGE;
   if (/permission-denied/.test(c)) return '沒有權限執行這個動作';
   if (!c) return '系統發生問題，請重新整理頁面後再試一次。如果一直發生，請告訴老師。';
   return '發生錯誤（' + c + '），請稍後再試。';
@@ -5053,8 +5058,8 @@ window.saveClassThreshold=async function(cid,btn){
     const plan=readPlanSettings(modal,'tc');
     // 新字數有改才存成這個班自己的上限；沒改就繼續跟著學部預設
     if(String(newPerDay)!==modal.dataset.newMax) plan.planNewMax=newPerDay;
-    await setDoc(doc(db,C('class_settings'),cid),{upgradeCompletion:completion,upgradeAccuracy:accuracy,
-      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount,...plan},{merge:true});
+    await legacySettingsWrite(cid,{upgradeCompletion:completion,upgradeAccuracy:accuracy,
+      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount,...plan},owner);
     if(!canEditDailySettings(owner,cid)||!modal.isConnected) return;
     // update APP_SETTINGS if this is current class
     if(CURRENT_CLASS?.id===cid){
@@ -5066,7 +5071,7 @@ window.saveClassThreshold=async function(cid,btn){
     }
     msg.style.color='var(--success)';msg.textContent='✓ 已儲存！';
     setTimeout(()=>modal.remove(),800);
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='沒有儲存，請再試一次。';btn.disabled=false;}
+  }catch(e){msg.style.color='var(--danger)';msg.textContent=e.code==='legacy-class-plan'?LEGACY_PLAN_MESSAGE:'沒有儲存，請再試一次。';btn.disabled=false;}
 };
 
 window.editClassName=async function(cid,currentName){
@@ -6969,15 +6974,15 @@ window.saveSettings=async function(){
   dailySettingsButtons().forEach(b=>b.disabled=true);
   showDailySettingsMessage('正在儲存班級設定…');
   try {
-    await setDoc(doc(db,C('class_settings'),view.cid),settingsData,{merge:true});
+    await legacySettingsWrite(view.cid,settingsData,CU);
     if(!currentDailySettings(view)) return;
     Object.assign(APP_SETTINGS,settingsData);
     if(settingsData.planNewMax!=null) view.newMax=String(perDay);
     view.extraInputs=extra;view.needsStartDate=false;
     showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。','success');
     refreshSettingsDayInfo();renderTodayPlanPreview();
-  } catch {
-    if(currentDailySettings(view)) showDailySettingsMessage('沒有儲存，請再試一次。','danger');
+  } catch(e) {
+    if(currentDailySettings(view)) showDailySettingsMessage(e.code==='legacy-class-plan'?LEGACY_PLAN_MESSAGE:'沒有儲存，請再試一次。','danger');
   } finally {
     view.busy=false;
     if(currentDailySettings(view)) dailySettingsButtons().forEach(b=>b.disabled=false);

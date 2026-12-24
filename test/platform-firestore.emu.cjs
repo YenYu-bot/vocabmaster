@@ -1019,6 +1019,32 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(await peek('vm_users','bhcs00001'),beforeUser);
     });
 
+    await step('正式班級學習計畫：同日不重排，次日生效、舊稿拒寫、跨班權限、舊欄位與手動任務保留',async()=>{
+      const {legacyClassSettingsWrite,effectiveLegacyClassSettings}=await import('../modules/class-settings-compat.js');
+      await rollout({...STRICT});
+      let stamp=Date.now();const t=client('class-plan-t',{now:()=>stamp}),st=client('class-plan-s',{now:()=>stamp});
+      await login(t,'bhcst0001','bhcst0001@bhcs.local');await login(st,'bhcs00001','bhcs00001@stu.bhcs.local');
+      const prior=await peek('vm_class_settings',A),other=await peek('vm_class_settings',B),p0=await peek('vm_daily_plan',A+'_'+TODAY);
+      const patch={newWordsPerDay:30,planTotal:30,planGrad:'strict',planSpots:2,quizCount:10,upgradeCompletion:80,upgradeAccuracy:90};
+      const start=await t.getManagedClassSettings(A);assert.equal(start.revision,0);assert.equal(start.current.newWordsPerDay,prior.newWordsPerDay);
+      await rejects(t.updateClassSettings(B,{patch,expectedRevision:0}),/other-class/,'老師不能改別班');
+      await rejects(st.updateClassSettings(A,{patch,expectedRevision:0}),/not-staff/,'學生不能改班級設定');
+      await rejects(t.updateClassSettings(A,{patch:{...patch,newWordsPerDay:31},expectedRevision:0}),/bad-settings/,'超過30');
+      const next=await t.updateClassSettings(A,{patch,expectedRevision:0});assert.equal(next.revision,1);assert.equal(next.pending.effectiveDate,TOMORROW);assert.equal(next.current.newWordsPerDay,prior.newWordsPerDay);
+      const doc1=await peek('vm_class_settings',A),{platformPlan,...base}=doc1;assert.deepEqual(base,prior);assert.equal(platformPlan.pending.settings.dailyLimit,30);
+      assert.equal((await st.getClassSettings(A)).newWordsPerDay,prior.newWordsPerDay);
+      await rejects(t.updateClassSettings(A,{patch,expectedRevision:0}),/stale-settings/,'舊版本');
+      // 舊版開啟頁面的寫入被新版方案保護，直接寫同樣由草稿規則拒絕。
+      await rejects(legacyClassSettingsWrite({fs:firestore,db:t._db,ref:doc(t._db,'vm_class_settings',A),data:{newWordsPerDay:1}}),/legacy-class-plan/,'舊版防呆');
+      await rejects(updateDoc(doc(t._db,'vm_class_settings',A),{newWordsPerDay:1}),/permission/i,'舊版開啟頁面直寫規則拒絕');
+      const revised=await t.updateClassSettings(A,{patch:{...patch,newWordsPerDay:1,planTotal:null,planSpots:null},expectedRevision:1});assert.equal(revised.revision,2);assert.equal(revised.current.newWordsPerDay,prior.newWordsPerDay);
+      stamp+=86400000;const effective=await st.getClassSettings(A);assert.equal(effective.newWordsPerDay,1);assert.equal(effective.planNewMax,1);assert.equal(effective.planTotal,null);assert.equal(effective.startDate,prior.startDate);
+      assert.equal(effectiveLegacyClassSettings(await peek('vm_class_settings',A),TOMORROW).newWordsPerDay,1);
+      assert.equal((await t.getManagedClassSettings(A)).pending,null);
+      assert.deepEqual(await peek('vm_class_settings',B),other);assert.deepEqual(await peek('vm_daily_plan',A+'_'+TODAY),p0);
+      await rollout({});
+    });
+
     await step('教材指紋：同一字 ID 改意思後不可以續做／補做／訂正，回復原教材不重算成績',async()=>{
       await rollout({...STRICT,taskMaterialsRequired:true});
       const t=client('material-t');await login(t,'bhcst0001','bhcst0001@bhcs.local');

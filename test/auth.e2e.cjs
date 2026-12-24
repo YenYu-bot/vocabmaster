@@ -56,6 +56,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/class-settings-compat.js?v=')) return js('../modules/class-settings-compat.js');
     if (u.startsWith('https://vm.test/modules/legacy-content.js?v=')) return js('../modules/legacy-content.js');
     if (u.startsWith('https://vm.test/modules/rank-compat.js?v=')) return js('../modules/rank-compat.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
@@ -1679,6 +1680,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await modalInput.waitFor({state:'detached'});
     await page.evaluate(cid=>window.editClassThreshold(cid),other);
     assert.equal(await modalInput.count(),0);
+    // 新版計畫由另一個分頁排定，舊版原畫面必須拒寫，次日讀生效值。
+    const prepared=await page.evaluate(cls=>{
+      const db=window.__FAKE.stores['[DEFAULT]'],raw=db.vm_class_settings[cls],keys=['newWordsPerDay','planNewMax','dailyLimit','planTotal','planGrad','planSpots','quizCount','upgradeCompletion','upgradeAccuracy'];
+      raw.platformPlan={revision:1,current:Object.fromEntries(keys.filter(k=>k in raw).map(k=>[k,raw[k]])),pending:{effectiveDate:window.__vmTest.dayShift(window.__vmTest.todayStr(),1),settings:{newWordsPerDay:17,planNewMax:17,dailyLimit:17,planTotal:25,planGrad:'standard',planSpots:null,quizCount:10,upgradeCompletion:80,upgradeAccuracy:90}}};
+      return structuredClone(raw);
+    },cls);
+    await go('settings');await page.waitForFunction(()=>!document.querySelector('[data-save-daily-settings]').disabled);assert.equal(await input.inputValue(),'13');
+    await input.fill('21');await save.click();await page.locator('#settings-msg').getByText(/已使用新版學習計畫/).waitFor();
+    assert.deepEqual((await S()).vm_class_settings[cls],prepared);
+    await page.evaluate(()=>{window.__classPlanRealNow=Date.now;const n=Date.now();Date.now=()=>n+86400000;});
+    await go('classes');await go('settings');await page.waitForFunction(()=>!document.querySelector('[data-save-daily-settings]').disabled);assert.equal(await input.inputValue(),'17');
+    await page.evaluate(()=>{Date.now=window.__classPlanRealNow;delete window.__classPlanRealNow;});
     // Remove only the synthetic fixture changes before the other workflows run.
     await page.evaluate(({cls,other,original})=>{
       const db=window.__FAKE.stores['[DEFAULT]'];

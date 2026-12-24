@@ -171,11 +171,6 @@ export function contentMethods(c) {
       c.cache.classIds = snap.docs.map(d => d.id);
       return c.cache.classIds;
     },
-    async getClassSettings(classId) {
-      need();
-      const snap = await io.get(io.ref('vm_class_settings', classId)).catch(e => rethrow(e, 'class settings'));
-      return snap.exists() ? clone(snap.data()) : {};
-    },
     async getCourses() {
       need();
       const items = await courseItems();
