@@ -31,3 +31,9 @@
 .syl-gap{border:0;background:transparent;color:#c8d0dd;font-size:.8em;padding:0 4px;min-width:28px;min-height:44px;cursor:pointer;border-radius:8px}.syl-gap.on{color:var(--red,#d1243f);background:#fff1f3}
 #ph-off .list li{flex-wrap:wrap;gap:6px}#ph-off summary{cursor:pointer;font-weight:700}
 .ph-context{margin:6px 0 10px;padding:8px 12px;border:1px dashed var(--line,#d8d2c0);border-radius:12px;background:#fffdf3}.ph-context .ptag{font-size:.75rem;font-weight:700;color:var(--dim);margin-right:4px}.ph-context b{font-size:1.15rem}
+
+/* 不計分四線格：長字有明確可捲的書寫區，不讓整頁橫向溢出。 */
+.write-pad{max-width:850px;margin:auto}.write-target{font-size:clamp(1.45rem,5vw,2.2rem);font-weight:800}
+.write-controls{justify-content:center;align-items:center;gap:8px;margin:12px 0}.write-controls select{padding:6px;border:1px solid var(--line);border-radius:8px;min-height:42px}
+.write-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border:2px solid var(--line);border-radius:12px;margin:8px 0 12px}
+#writing-board{display:block;min-width:var(--board-min);width:100%;height:auto;max-height:255px;touch-action:none;user-select:none;cursor:crosshair}
