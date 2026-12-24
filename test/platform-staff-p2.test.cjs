@@ -170,7 +170,8 @@ test('新匯入批次完整驗證、保留單元與明確別名，不改舊版�
   const saved=(await ad.getWords([c.id])).find(w=>w.en==='color');
   assert.equal(saved.unit,c.units[0].id); assert.deepEqual(saved.accept,good.accept);
   assert.ok(acceptedSpellings(saved).has('hue')); assert.ok(!acceptedSpellings(saved,{sentence:true}).has('hue'));
-  assert.equal((await ad.importWords(c.id,[{...good,zh:'不能覆寫'}])).duplicates,1);
+  await assert.rejects(ad.importWords(c.id,[{...good,zh:'不能覆寫'}]),refused('meaning-conflict'));
+  assert.equal((await ad.importWords(c.id,[good])).duplicates,1);
   assert.equal((await ad.getWords([c.id])).find(w=>w.en==='color').zh,'顏色');
   await assert.rejects(ad.importWords('cB1',[good]),refused('not-your-course'));
 });

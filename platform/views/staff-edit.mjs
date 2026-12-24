@@ -30,13 +30,17 @@ export async function viewStaffEdit(ctx, rest = []) {
   const homeName = cid => (courses.find(c => c.id === cid)?.name) || cid;
   staffPage(ctx, 'staff-edit', '課程編輯', `${tabs('words')}${admin ? '' : classChips(ctx)}
     <div class="card" id="edit-help"><p>${admin ? '主管：所有課程都能改；新增的課程是「未分派」，到「課程指派」再指派給班級。' : `老師：只能編輯指派給自己班的課程；新增的課程放在${esc(classInfo.name)}。`}</p>
-     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。從 PDF／Word 選檔匯入、單字排序、課程分類、回收站、列印單字卷還沒搬（見盤點表）。</p>
+     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。單字排序、課程分類、回收站、列印單字卷還沒搬（見盤點表）。</p>
      <div class="row"><input id="ec-new" aria-label="新課程名稱" placeholder="新課程名稱"><button class="btn small" type="button" id="ec-create">新增課程</button><span class="dim" id="ec-msg" role="status"></span></div></div>
     ${courses.length ? `<div class="card"><div class="row" id="ec-courses" role="group" aria-label="選課程">${courses.map(c => `<button class="btn small ${c.id === cur.id ? '' : 'ghost'}" type="button" data-ec="${esc(c.id)}" aria-pressed="${c.id === cur.id}">${esc(c.name)}</button>`).join('')}</div></div>
     <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button><span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
       <div class="row"><input id="ec-unit" aria-label="新單元名稱" placeholder="新單元名稱（例：Unit 4）"><button class="btn ghost small" type="button" id="ec-unit-add">新增單元</button></div>
       <h3 style="margin-top:12px">新增一個字</h3><div class="row" id="ec-add"><input id="ew-en" aria-label="英文" placeholder="英文" lang="en"><input id="ew-zh" aria-label="中文" placeholder="中文"><input id="ew-pos" aria-label="詞性" placeholder="詞性（n.）" size="6">
        <select id="ew-unit" aria-label="單元"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button class="btn small" type="button" id="ew-save">新增</button><span class="dim" id="ew-msg" role="status"></span></div>
+      <h3 style="margin-top:12px">匯入教材</h3>
+      <div class="panel" id="ec-file-panel"><label class="field"><span>選擇 PDF、DOC 或 DOCX（教用版）</span><input id="ec-file" type="file" accept=".pdf,.doc,.docx"></label>
+      <p class="dim" id="ec-file-help">檔案只在本機辨識。初次需要網路載入固定驗證的解析元件；掃描圖片與缺少答案的檔案需手動補正。</p>
+      <div id="ec-file-status" role="status"></div><div class="row" id="ec-file-groups"></div></div>
       <h3 style="margin-top:12px">貼上匯入</h3><p class="dim">一行一個字：<code>英文 | 中文 | 詞性 | 例句 | 音標</code>、<code>英文,中文,詞性,例句</code>，或整段「1apple n. 蘋果2run v. 跑」（照 VocabMaster）。同一門課程已有的英文會略過、不覆蓋。</p>
       <label class="field"><span>匯入單元</span><select id="ec-import-unit"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select></label><textarea id="ec-paste" rows="3" aria-label="貼上單字"></textarea><div class="row"><button class="btn ghost small" type="button" id="ec-parse">解析</button></div><div id="ec-preview"></div>
       <ul class="list" id="ec-words" style="margin-top:12px">${own.map(w => `<li data-wid="${esc(w.id)}"><b lang="en">${esc(w.en)}</b><span>${esc(w.zh)}</span><span class="dim">${esc(w.pos || '')}</span>${w.unit ? `<span class="pill">${esc(unitName(w.unit) || w.unit)}</span>` : ''}<span class="spacer"></span>
@@ -65,7 +69,7 @@ function bindCourse(ctx, cur, words) {
     try { const { word, errors } = authoredWord({ en: $('ew-en').value, zh: $('ew-zh').value, pos: $('ew-pos').value, unit: $('ew-unit').value, accept: [] }, cur.units || []); if (errors.length) throw new Error(errors[0]); await ctx.adapter.saveWord(cur.id, word); toast(doc, '已新增'); await ctx.reloadStaff(); again(); }
     catch (e) { fail($('ew-msg'), e); }
   };
-  bindWordReview(ctx, cur, again);
+  bindWordReview(ctx, cur, again, words.filter(w=>w.cid===cur.id));
   doc.querySelectorAll('[data-ew]').forEach(b => b.onclick = () => {
     const w = words.find(x => x.id === b.dataset.ew);
     const f = (id, label, v, lang = '') => `<label class="field"><span>${label}</span><input id="${id}" value="${esc(v || '')}" ${lang ? `lang="${lang}"` : ''}></label>`;

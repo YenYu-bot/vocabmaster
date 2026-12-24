@@ -6,6 +6,7 @@
 // 每個方法先用 features/access.mjs 檢查現在登入的人，不行就丟 AccessError。寫不進去一律丟錯（code＝unavailable），畫面要說。
 // 正式版：帳號走 Firebase Auth（建立帳號、密碼都在 Auth，這裡沒有密碼欄位）＋ vm_accounts；課程 vm_courses、vm_words；文法 vm_grammar_sets／vm_grammar_questions。
 //   真正的權限要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
+import { meaningConflicts } from '../features/file-review.mjs';
 import { authoredWord } from '../features/word-authoring.mjs';
 import { courseMetaProblems, wordMetaProblems } from '../features/contract/answers.mjs';
 import { ACCOUNTS, CLASSES, COURSES, WORDS, STAFF } from './synthetic-seed.mjs';
@@ -185,7 +186,13 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
               if (errors.length) throw bad(errors[0], 'bad-word');
             }
           });
-          const c = content(), have = new Set(words().filter(w => w.cid === courseId).map(w => w.en.trim().toLowerCase()));
+
+          const existing = words().filter(w => w.cid === courseId);
+          if (rows.some(r=>r.accept!==undefined)) {
+            const conflicts=meaningConflicts(rows,existing);
+            if(conflicts.size)throw bad(conflicts.values().next().value,'meaning-conflict');
+          }
+          const c = content(), have = new Set(existing.map(w => w.en.trim().toLowerCase()));
           const added = [];
           let duplicates = 0;
           rows.forEach(r => {

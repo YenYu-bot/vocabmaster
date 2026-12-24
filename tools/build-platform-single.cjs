@@ -31,6 +31,8 @@ links.slice(1).forEach(m => { html = html.replace(m[0], ''); });
 const entry = '<script type="module" src="./main.mjs"></script>\n';
 if (!html.includes(entry)) throw new Error('index.html 找不到 main.mjs 入口');
 html = html.replace(entry, '');
+html = html.replace('<script type="module" src="./file-reader-init.mjs"></script>\n', ''); // offline file demo: no CDN readers
+
 // 頁面本身（不算 JavaScript 裡的範本字串）不能留下任何相對路徑的資源
 const rel = html.match(/<(?:link|script|img|source)\b[^>]*(?:src|href)="(?!#|data:|https?:)[^"]+"/g);
 if (rel) throw new Error('還有相對路徑：' + rel.join(', '));
