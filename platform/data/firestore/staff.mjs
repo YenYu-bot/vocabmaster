@@ -4,6 +4,7 @@
 //   課程指派：transaction 裡讀最新的 courses，照 courseClassChange（老師只動自己的班、至少留一個班）改這一門的 classIds，
 //     老師寫要附 touched（規則一次查最多 10 門）。
 // 正式資料層還沒做的老師端功能（帳號建立／重設、課程編輯、文法題庫編輯、完整成績匯出、老師朗讀）丟 code＝unimplemented，請在 VocabMaster 做。
+import { formalAccountMethods } from './accounts.mjs';
 import { courseAdminMethods, courseVersion } from './course-admin.mjs';
 import { clone, rethrow, toMillis, unsupported } from './base.mjs';
 import { AccessError, isStaff, isAdmin, requireClass, courseClassChange, staffClassIds } from '../../features/access.mjs';
@@ -120,7 +121,7 @@ export function staffMethods(c, content) {
       return { count:rows.length };
     },
     listClassReport: unsupported('完整成績匯出'),
-    listManagedAccounts: unsupported('帳號管理'), createStudents: unsupported('新增學生帳號'), updateStudent: unsupported('修改學生帳號'),
+    ...formalAccountMethods(c), createStudents: unsupported('新增學生帳號'),
     createStaff: unsupported('新增老師帳號'), updateStaff: unsupported('修改老師帳號'),
     ...courseAdminMethods(c),
     createGrammarSet: unsupported('新增文法題組'), importGrammarQuestions: unsupported('匯入文法題目'), deleteGrammarQuestion: unsupported('刪除文法題目'), deleteGrammarSet: unsupported('刪除文法題組'),

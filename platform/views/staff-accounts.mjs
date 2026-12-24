@@ -21,9 +21,10 @@ export async function viewStaffAccounts(ctx) {
   }
   if (ctx.state.epoch !== epoch) return;
   const allClasses = await ctx.adapter.getClasses([...new Set([...classes.map(c => c.id), ...data.students.flatMap(s => s.classes), ...data.staff.flatMap(s => s.assignedClasses || [])])]);
+  if (ctx.state.epoch !== epoch) return;
   const cname = id => allClasses.find(c => c.id === id)?.name || id, q = ui(ctx).q.trim().toLowerCase();
-  const shown = data.students.filter(s => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.classes.some(c => cname(c).toLowerCase().includes(q)));
-  const row = s => `<li data-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.classes.map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有班級</span>'}
+  const matches = s => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.classes.some(c => cname(c).toLowerCase().includes(q));
+  const row = s => `<li data-acc="${esc(s.id)}"${matches(s) ? '' : ' style="display:none"'}><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.classes.map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有班級</span>'}
     ${s.otherClasses ? `<span class="dim">另外在 ${s.otherClasses} 個別的班</span>` : ''}<span class="spacer"></span>${admin ? `<button class="btn ghost small" type="button" data-rename="${esc(s.id)}">改姓名</button>` : ''}<button class="btn ghost small" type="button" data-classes="${esc(s.id)}">班級</button></li>`;
   const staffRow = s => `<li data-staff-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.isSuper ? '<span class="pill ok">主管（全部的班）</span>' : (s.assignedClasses || []).map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有負責的班</span>'}
     <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">改姓名</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
@@ -36,7 +37,7 @@ export async function viewStaffAccounts(ctx) {
       <div class="row" style="margin-top:8px"><label>班級 <select id="acc-class">${pickable.map(c => `<option value="${esc(c.id)}" ${c.id === ctx.state.classInfo?.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
        <button class="btn small" type="button" id="acc-create">預覽新增</button><span class="dim" id="acc-msg" role="status"></span></div></div>
     <div class="card"><h2>學生</h2><label class="me-search"><span>搜尋姓名、學號或班級</span><input type="search" id="acc-q" value="${esc(ui(ctx).q)}" autocomplete="off"></label>
-      <ul class="list" id="acc-list">${shown.map(row).join('') || '<li class="dim">沒有符合的學生。</li>'}</ul></div>
+      <ul class="list" id="acc-list">${data.students.map(row).join('')}<li id="acc-empty" class="dim" style="${data.students.some(matches) ? 'display:none' : ''}">沒有符合的學生。</li></ul></div>
     ${admin ? `<div class="card" id="acc-staff"><h2>老師帳號</h2><ul class="list" id="acc-staff-list">${data.staff.map(staffRow).join('')}</ul>
       <h3 style="margin-top:12px">新增老師</h3><div class="row"><input id="acc-staff-name" aria-label="老師姓名" placeholder="老師姓名">
        ${allClasses.map(c => `<label class="pill pick"><input type="checkbox" data-new-staff-class value="${esc(c.id)}"> ${esc(c.name)}</label>`).join('')}<button class="btn small" type="button" id="acc-staff-create">新增老師</button><span class="dim" id="acc-staff-msg" role="status"></span></div></div>` : ''}`);
@@ -45,8 +46,17 @@ export async function viewStaffAccounts(ctx) {
 
 function bind(ctx, data, allClasses, pickable, cname) {
   const { doc } = ctx, $ = id => doc.getElementById(id), again = () => viewStaffAccounts(ctx);
-  const qi = $('acc-q'); let t = null;
-  qi.oninput = () => { ctx.win.clearTimeout(t); t = ctx.win.setTimeout(() => { ui(ctx).q = qi.value; again().then(() => { const n = doc.getElementById('acc-q'); n.focus(); }); }, 200); };
+  const qi = $('acc-q');
+  // 搜尋只過濾這次已載入的名單，不為每個字元重新查 Firestore。
+  const searchable=new Map(data.students.map(s=>[s.id,[s.id,s.name,...s.classes.map(cname)].join(' ').toLowerCase()]));
+  qi.oninput=()=>{
+    ui(ctx).q=qi.value;const q=qi.value.trim().toLowerCase();let count=0;
+    for(const row of $('acc-list').querySelectorAll('[data-acc]')){
+      const show=searchable.get(row.dataset.acc).includes(q);
+      row.style.display=show?'':'none';if(show)count++;
+    }
+    $('acc-empty').style.display=count?'none':'';
+  };
   $('acc-create').onclick = () => {
     const classId=$('acc-class').value,msg=$('acc-msg');
     if(!pickable.some(c=>c.id===classId)){msg.textContent='請選班級';return;}
@@ -66,13 +76,12 @@ function bind(ctx, data, allClasses, pickable, cname) {
       try { await save(picked); m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#pc-msg').textContent = refused(e); }
     };
   };
-  doc.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => { const s = data.students.find(x => x.id === b.dataset.rename); rename(s.id, s.name, v => ctx.adapter.updateStudent(s.id, { name: v })); });
+  doc.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => { const s = data.students.find(x => x.id === b.dataset.rename); rename(s.id, s.name, v => ctx.adapter.updateStudent(s.id, { name: v, expectedName: s.name })); });
   doc.querySelectorAll('[data-classes]').forEach(b => b.onclick = () => {
-    const s = data.students.find(x => x.id === b.dataset.classes), shownIds = pickable.map(c => c.id);
-    // 老師只看到自己的班：畫面上沒列的班（別班）原樣補回去再送；資料層也會再檢查一次（別班的變更一律拒絕）
+    const s = data.students.find(x => x.id === b.dataset.classes);
+    // 老師只送自己班的選擇及原名冊；交易內保留最新其他班級，不把別班資料帶到畫面。
     pickClasses(`${s.name} 的班級`, pickable, s.classes, async picked => {
-      const full = await ctx.adapter.getAccount(s.id), keep = (full?.classes || []).filter(c => !shownIds.includes(c));
-      return ctx.adapter.updateStudent(s.id, { classes: [...keep, ...picked] });
+      return ctx.adapter.updateStudent(s.id, { ...(isAdmin(ctx.state.staff) ? { classes: picked } : { ownClasses: picked }), expectedClasses: s.classes });
     }, s.otherClasses ? '別的班照舊（只有主管能改）。' : '');
   });
   doc.querySelectorAll('[data-staff-rename]').forEach(b => b.onclick = () => { const s = data.staff.find(x => x.id === b.dataset.staffRename); rename(s.id, s.name, v => ctx.adapter.updateStaff(s.id, { name: v })); });

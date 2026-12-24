@@ -1157,6 +1157,64 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       }
     });
 
+    await step('正式名冊：25 人逐班查、跨班遮罩、雙份班籍同交易、不動積分與歷史', async()=>{
+      const D='合成-名冊班', tid='bhcst0050', email=tid+'@bhcs.local', tuid=await authUser(email);
+      const id='bhcs50000', solo='bhcs50001';
+      await seed(async db=>{
+        const b=firestore.writeBatch(db);
+        b.set(doc(db,'vm_classes',D),{name:D,level:'國小'});
+        b.set(doc(db,'teachers',tuid),{userId:tid,name:'合成名冊老師'});
+        b.set(doc(db,'vm_accounts',tid),{role:'admin',assignedClasses:[D]});
+        b.set(doc(db,'logins',tid),{uid:tuid,authEmail:email});
+        for(let i=0;i<25;i++){
+          const sid='bhcs'+(50000+i);
+          b.set(doc(db,'vm_accounts',sid),{role:'student',name:'合成名冊'+i,classes:i===0?[D,B]:[D],uid:'fixture-'+i,authEmail:sid+'@stu.bhcs.local'});
+        }
+        b.set(doc(db,'vm_rank',id),{classes:[D,B],name:'合○0',score:200,rewardTotal:30,totalPoints:230,updatedAt:1,learned:3,done:2,week:1,weekBase:100});
+        b.set(doc(db,'vm_users',id),{score:200,daily_progress:{old:{quizDone:true}}});
+        b.set(doc(db,'vm_reward_totals',id),{total:30,studentId:id});
+        await b.commit();
+      });
+      await rollout({teacherSummariesOnly:true});
+      const t=client('roster-teacher');await login(t,tid,email);
+      t.resetStats();
+      let list=await t.listManagedAccounts();
+      assert.equal(list.students.length,25);assert.equal(t.readStats().reads,26);assert.deepEqual(list.staff,[]);
+      const cross=list.students.find(s=>s.id===id);
+      assert.deepEqual(cross,{id,name:'合成名冊0',classes:[D],otherClasses:1});
+      assert.ok(list.students.every(s=>!('uid' in s)&&!('authEmail' in s)));
+      // rules 也必須拒絕老師讀別班整份名冊。
+      await rejects(getDocs(collection(t._db,'vm_accounts')),/permission/i,'老師不可全查');
+      await rejects(t.updateStudent(id,{ownClasses:[B]}),/other-class/,'不能直接勾別班');
+      await rejects(t.updateStudent(id,{classes:[D]}),/other-class/,'不能移除別班');
+      await rejects(t.updateStudent(id,{name:'不准改名'}),/admin-only/,'不能改名');
+      await rejects(t.updateStudent(id,{ownClasses:[],expectedClasses:[]}),/stale-roster/,'舊班籍預覽');
+      const score=await peek('vm_users',id),reward=await peek('vm_reward_totals',id),rank=await peek('vm_rank',id);
+      await t.updateStudent(id,{ownClasses:[],expectedClasses:[D]});
+      assert.deepEqual((await peek('vm_accounts',id)).classes,[B]);
+      assert.deepEqual(await peek('vm_rank',id),{...rank,classes:[B]});
+      assert.deepEqual(await peek('vm_users',id),score);assert.deepEqual(await peek('vm_reward_totals',id),reward);
+      await rejects(t.updateStudent(id,{ownClasses:[D]}),/permission|other-class/i,'移出後不能拉回');
+      await t.updateStudent(solo,{ownClasses:[],expectedClasses:[D]});
+      assert.deepEqual((await peek('vm_accounts',solo)).classes,[]);assert.equal(await peek('vm_rank',solo),null);
+      const ad=client('roster-admin');await ad.signInWithPassword('admin@bhcs.local',secrets.get('admin@bhcs.local'));
+      list=await ad.listManagedAccounts();assert.ok(list.students.some(s=>s.id===solo));
+      assert.ok(list.staff.some(s=>s.id===tid&&s.assignedClasses.includes(D)));
+      assert.ok(list.staff.every(s=>!('uid' in s)&&!('authEmail' in s)));
+      await ad.updateStudent(id,{name:'  合成 新名  ',expectedName:'合成名冊0',classes:[D,B],expectedClasses:[B]});
+      const r=await peek('vm_rank',id),acct=await peek('vm_accounts',id);
+      assert.equal(acct.name,'合成 新名');assert.equal(acct.nameKey,'合成新名');
+      assert.deepEqual(r,{...rank,name:'合○名',classes:[D,B]});assert.deepEqual(await peek('vm_users',id),score);
+      await rejects(ad.updateStudent(id,{classes:['不存在']}),/unknown-class/,'不存在班');
+      // 老師授權改變，即使舊分頁仍保有舊 assignedClasses，也要重讀。
+      await seed(db=>updateDoc(doc(db,'vm_accounts',tid),{assignedClasses:[D,B]}));
+      list=await t.listManagedAccounts();assert.equal(list.students.filter(s=>s.id===id).length,1);assert.deepEqual(list.students.find(s=>s.id===id).classes,[D,B]);
+      await seed(db=>updateDoc(doc(db,'vm_accounts',tid),{assignedClasses:[]}));
+      list=await t.listManagedAccounts();assert.equal(list.students.length,0);
+      await rejects(t.updateStudent(id,{ownClasses:[]}),/permission|other-class/i,'老師撤權');
+      await rollout({});
+    });
+
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
