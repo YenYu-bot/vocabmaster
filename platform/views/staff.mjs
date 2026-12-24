@@ -41,7 +41,7 @@ const noClass = ctx => staffPage(ctx, 'staff', '老師端', '<div class="card" i
 
 export async function viewStaff(ctx, rest = []) {
   if (!ctx.state.classInfo) return noClass(ctx);
-  if (rest[0] === 'assign' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffAssign(ctx,rest.slice(1).join('-')||undefined);
+  if (rest[0] === 'assign' && (ctx.pilotFastPhonics||ctx.pilotSecondary||!ctx.synthetic)) return viewStaffAssign(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'rewards' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffRewards(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'phonics' && rest[1] === 'assess' && ctx.synthetic && !ctx.pilotSecondary) return viewStaffPhonicsAssessment(ctx);
   if (rest[0] === 'order' && ctx.synthetic) return viewStaffCourseOrder(ctx);
@@ -68,7 +68,7 @@ async function viewProgress(ctx) {
     <span class="pill ${r.status === 'done' ? 'ok' : r.status === 'waiting' ? '' : 'warn'}">${BADGES[r.status]}</span>${r.status === 'done' && r.d.quizTotal ? `<span class="dim">第一次答對 ${r.d.quizCorrect} / ${r.d.quizTotal}（${r.d.finalPct}%）</span>` : ''}
     <span class="spacer"></span>${strip(r.id)}<span class="dim">積分 ${r.score}</span></li>`;
   staffPage(ctx, 'staff', '學生進度・每日任務', `${classChips(ctx)}
-    ${ctx.pilotSecondary?'<div class="card pilot-callout"><h2>國高中課本任務</h2><p>按班級、課本與單元指派任務，查詢學生首答與訂正。</p><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a><a class="btn ghost" id="staff-rewards-link" href="#staff-rewards">自主練習獎勵</a></div>':ctx.pilotFastPhonics ? '<div class="card pilot-callout"><h2>Fast Phonics '+(ctx.pilotFull?'12 課':'Unit 1')+' 試跑</h2><p>指派今日或指定日期的學習任務，查看成果。</p><div class="row"><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a><a class="btn ghost" id="staff-rewards-link" href="#staff-rewards">自主練習獎勵</a></div></div>' : ''}
+    ${!ctx.synthetic?'<div class="card pilot-callout"><h2>班級課本任務</h2><p>按班級、課本與單元指派任務，查詢首答與訂正。</p><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a></div>':ctx.pilotSecondary?'<div class="card pilot-callout"><h2>國高中課本任務</h2><p>按班級、課本與單元指派任務，查詢學生首答與訂正。</p><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a><a class="btn ghost" id="staff-rewards-link" href="#staff-rewards">自主練習獎勵</a></div>':ctx.pilotFastPhonics ? '<div class="card pilot-callout"><h2>Fast Phonics '+(ctx.pilotFull?'12 課':'Unit 1')+' 試跑</h2><p>指派今日或指定日期的學習任務，查看成果。</p><div class="row"><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a><a class="btn ghost" id="staff-rewards-link" href="#staff-rewards">自主練習獎勵</a></div></div>' : ''}
     <div class="layout"><div class="stack">
      <div class="card" id="staff-today"><p class="dim">${esc(classInfo.name)}・${today}</p><h2>今天，哪些學生需要跟進？</h2>
       <div class="grid g4" id="staff-counts"><div class="stat"><div class="k">已收到完成紀錄</div><div class="v" data-count="done">${n.done}</div></div><div class="stat"><div class="k">已有部分進度</div><div class="v" data-count="doing">${n.doing}</div></div>

@@ -38,7 +38,9 @@ const normalized=s=>String(s||'').trim().toLowerCase();
 export async function viewAssigned(ctx,rid='') {
   const {account,classInfo,words,epoch}=ctx.state, hash=ctx.win.location.hash;
   const alive=()=>ctx.state.epoch===epoch && ctx.win.location.hash===hash && ctx.state.account?.id===account.id;
-  const secondary=ctx.pilotSecondary;
+  const secondary=ctx.pilotSecondary||!ctx.synthetic;
+  // Reward practice is a separate rollout; assigned tasks never claim rewards.
+  if(!ctx.synthetic&&rid.startsWith('practice'))rid='';
   const courseFor=run=>ctx.state.courses.find(c=>c.id===run.spec.scope?.courseId);
   const unitFor=run=>{const c=courseFor(run);return c?courseUnits(c,words).find(u=>u.id===run.spec.scope?.unitIds?.[0]):null;};
   const secondaryUnits=secondary?await Promise.all(ctx.state.courses.flatMap(c=>courseUnits(c,words).map(async u=>({course:c,unit:u,key:await unitLessonId(c.id,u.id)})))):[];
@@ -78,16 +80,16 @@ export async function viewAssigned(ctx,rid='') {
   const row=practice?{run:{id:rid,classId:classInfo.id,date:ctx.today(),spec:{taskVersion:1,scope:{type:'unit',courseId:pilotCourse.id,unitIds:[practiceUnit.id]},wordIds:secondary?unitIds(practiceUnit):idsFor(practiceUnit),...(secondary?{lessonId:practiceLesson}:{}),activities:[{id:practiceActivity.id,count:secondary?practiceActivity.count:practiceCount(practiceUnit,practiceActivity.id)}],pass:{minAccuracy:0},requireCorrection:false}},progress:null}:rows.find(r=>r.run.id===rid);
   if(!rid||!row){
     let rewardPanel='';
-    if(!ctx.pilotFull&&ctx.state.courses.some(c=>c.id===FAST_PHONICS_PILOT_ID)){
+    if(ctx.synthetic&&!ctx.pilotFull&&ctx.state.courses.some(c=>c.id===FAST_PHONICS_PILOT_ID)){
       try {
         const [summary,entries]=await Promise.all([ctx.adapter.lessonRewards(account.id,classInfo.id,FAST_PHONICS_UNIT1_ID),ctx.adapter.listRewardLedger(classInfo.id,{lessonId:FAST_PHONICS_UNIT1_ID,studentId:account.id})]);
         rewardPanel=`<div class="card" id="pilot-reward-summary"><h2>Unit 1 自主練習獎勵</h2><p class="dim">${summary.enabled?'老師已設定本課獎勵。':'本課尚未啟用獎勵。'} 待確認不計積分。</p><div class="grid g4"><div class="stat"><div class="k">每課上限</div><div class="v" id="pilot-reward-cap">${summary.cap}</div></div><div class="stat"><div class="k">已得</div><div class="v" id="pilot-reward-earned">${summary.earned}</div></div><div class="stat"><div class="k">待確認</div><div class="v" id="pilot-reward-pending">${summary.pending}</div></div><div class="stat"><div class="k">剩餘上限</div><div class="v" id="pilot-reward-remaining">${summary.remaining}</div></div></div>${entries.some(e=>e.status==='rejected')?`<ul class="list">${entries.filter(e=>e.status==='rejected').map(e=>`<li><span class="pill warn">已駁回</span> ${esc(e.rejectReason)}</li>`).join('')}</ul>`:''}<p class="dim">此處顯示獎勵狀態與剩餘上限；同一資格已申領時不可再領。老師任務不自動發自主練習獎勵。</p><a class="btn" id="practice-open" href="#assigned-practice">開始自主練習</a></div>`;
       }catch{rewardPanel='<p class="notice warn">本課獎勵暫時無法讀取。</p>';}
       if(!alive())return;
     }
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 ${secondary?'國高中課本':ctx.pilotFull?'12 課':'Unit 1'} 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 ${!ctx.synthetic?'本班指派':secondary?'國高中課本':ctx.pilotFull?'12 課':'Unit 1'}${ctx.synthetic?' 試跑':''}，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
       <div class="card"><h2>目前與待補任務</h2>${[...data.overdue,...data.runs].length?list([...data.overdue,...data.runs]):'<p class="dim">目前沒有老師指派的任務。</p>'}</div>
-      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}${secondary||ctx.pilotFull&&pilotCourse?'<a class="btn" href="#assigned-practice">選課自主闖關</a>':''}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
+      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}${ctx.synthetic&&(secondary||ctx.pilotFull&&pilotCourse)?'<a class="btn" href="#assigned-practice">選課自主闖關</a>':''}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
     return;
   }
   function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor(r.run))}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}
@@ -121,7 +123,7 @@ export async function viewAssigned(ctx,rid='') {
   let draft=taskDraft(ctx,key,questions), submitting=false;
   if(practice && draft.submitted===true&&draft.answers.length===questions.length&&draft.attemptId)return await renderPracticeResult();
   const save=(next)=>{if(!saveDraft(ctx,key,next))return false;draft=next;return true;};
-  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${secondary?'先學本課單字、詞性及例句，再完成老師指定的活動。試跑不增加正式積分。':ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯及自編例句待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
+  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor(run))}${practice?'｜自主練習':''}</h1><p>${esc(run.date)}・${pool.length} 字・${practice?esc(name(practiceActivity.id))+' '+run.spec.activities[0].count+' 題':'首次答對率目標 '+run.spec.pass.minAccuracy+'%'}</p><p>${secondary?'先學本課單字、詞性及例句，再完成老師指定的活動。不增加正式積分。':ctx.pilotFull?esc(unit.goal)+' 先學再闖關。單字中譯及自編例句待審；不計正式分。':'看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。'}</p></div>
     <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(studyContext?pilotContext(unit.id,w.id)?.zh||w.zh:w.zh)}</span>${secondary?`<p class="dim">${esc(w.pos||'')}</p><p lang="en">${esc(w.ex||'')}</p>`:studyContext?`<p class="dim" lang="en">${esc(pilotContext(unit.id,w.id)?.sentence.replace("____",w.en)||"")}</p>`: ''}<p class="dim" lang="en">${secondary?'':esc(ctx.pilotFull?(unit.pilotWordRules?.[w.id]?.label||'拼法').toString():w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
     ${run.spec.activities.some(a=>a.id==='vowel-repair')?`<div class="card stack"><h2>短字與長字對照（複習）</h2><p class="dim">短字只是對照用，不加入原書長母音字表。字尾 e 不另算一拍；先聽完整兩字再練習。</p><div class="pilot-compare-grid">${vowelPairs(unit.id,run.spec.wordIds).map(p=>`<div class="pilot-compare-row"><div><b lang="en">${esc(p.short)}</b><span>${esc(p.shortZh)}</span><button class="btn ghost small" data-say="${esc(p.short)}">聽短字</button></div><div><b lang="en">${esc(p.long)}</b><span>${esc(p.longZh)}</span><button class="btn ghost small" data-say="${esc(p.long)}">聽長字</button></div></div>`).join('')}</div></div>`:''}
     <div class="card"><h2>2 ${practice?'完成自主練習':'完成老師指定活動'}</h2><ul class="list">${run.spec.activities.map(a=>`<li><b>${esc(name(a.id))}</b><span class="spacer"></span>${a.count} 題</li>`).join('')}</ul>

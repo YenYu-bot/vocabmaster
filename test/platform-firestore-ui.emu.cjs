@@ -44,11 +44,11 @@ async function run(){
     await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:3,startDate:day});
    }
    const courses=[{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]}];
-   const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'}];
+   const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-cap',cid:'uiA',unit:'u1',en:'cap',zh:'帽子'},{id:'ui-bat',cid:'uiA',unit:'u1',en:'bat',zh:'蝙蝠'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'}];
    const bundles=buildBundles({courses,words,ver:1});
    // Tests run after the data layer script in same demo, so combine synthetic bundles without disturbing prior fixture docs.
    for(const [id,d] of Object.entries(bundles))await setDoc(doc(db,'vm_bundles',id),d);
-   await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true});
+   await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true,taskMaterialsRequired:true});
   });
   const src=`import {initializeApp} from 'firebase/app';
    import * as firestore from 'firebase/firestore';import * as auth from 'firebase/auth';
@@ -107,6 +107,55 @@ async function run(){
    await q.evaluate(()=>location.hash='#staff-accounts');await wait(q,'#acc-list');
    await q.locator('[data-classes="'+people[0].id+'"]').click();await wait(q,'.modal-back');
    await logout(p);await wait(q,'#firebase-login-form');assert.equal(await q.locator('.modal-back').count(),0,'old account dialog closed');
+   // Actual teacher assignment, student answers, correction and report through the SDK.
+   await login(p,people[4]);await has(p,"#who","合成老師");
+   await wait(p,'#staff-assign-link');await p.click('#staff-assign-link');await wait(p,'#assign-form');
+   assert.equal(await p.locator('#assign-unit option').count(),1);
+   assert.equal(await p.locator('#assign-unit option').first().textContent(),'合成甲課本・短母音 a');
+   await p.selectOption('#assign-audience',people[0].id);
+   await p.locator('[data-activity="unit-listen"]').uncheck();
+   await p.locator('[data-activity="unit-blocks"]').uncheck();
+   await p.fill('[data-count-for="unit-meaning"]','2');
+   const oldRuns=await p.locator('#assign-runs option').evaluateAll(xs=>xs.map(x=>x.value));
+   await p.click('#assign-submit');
+   await p.waitForFunction(old=>Array.from(document.querySelectorAll('#assign-runs option')).some(o=>!old.includes(o.value)),oldRuns,{timeout:20000});
+   const rid=await p.locator('#assign-runs option').evaluateAll((xs,old)=>xs.find(x=>!old.includes(x.value)).value,oldRuns);
+   await p.selectOption('#assign-runs',rid);await p.click('#assign-report');
+   await has(p,'#assign-report-out','尚未開始');
+   await logout(p);await wait(q,'#firebase-login-form');
+   await login(q,people[1]);await has(q,'#who',B);
+   await q.evaluate(id=>location.hash='#assigned-'+id,rid);await has(q,'#view','這個任務不在目前班級');
+   assert.equal(await q.locator('#assigned-start').count(),0);
+   await logout(q);await login(p,people[0]);await has(p,'#who','合成甲');
+   if(!(await p.locator('#who').textContent()).includes(A)){await p.locator('[data-class="'+A+'"]').click();await has(p,'#who',A);}
+   let score;await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();score=(await getDoc(doc(db,'vm_users',people[0].id))).data()?.score||0;});
+   await wait(p,'#assigned-go');await p.click('#assigned-go');
+   await p.locator('a[href="#assigned-'+rid+'"]').click();await wait(p,'#assigned-start');
+   assert.equal(await p.locator('.pilot-word').count(),3);
+   await p.click('#assigned-start');await wait(p,'.qbox .opts');
+   // First word wrong, second right; refresh between questions must retain first answer.
+   const first=await p.locator('.qbox .prompt').textContent();
+   const ids={cat:'ui-cat',cap:'ui-cap',bat:'ui-bat'};
+   assert.ok(ids[first]);
+   await p.locator('.qbox .opt:not([data-v="'+ids[first]+'"])').first().click();
+   await wait(p,'#g-next');await p.reload();await wait(p,'#assigned-start');
+   await has(p,'#assigned-resume','1 / 2');await p.click('#assigned-start');await wait(p,'.qbox .opts');
+   const second=await p.locator('.qbox .prompt').textContent();assert.notEqual(second,first);
+   await p.locator('.qbox .opt[data-v="'+ids[second]+'"]').click();await p.click('#g-next');
+   await has(p,'#assigned-result','待訂正');await has(p,'#assigned-result','50%');
+   await p.click('#assigned-correct');await p.fill('#assigned-correct-input',first);await p.click('#assigned-correct-submit');
+   await has(p,'#assigned-result','未達標');await has(p,'#assigned-result','50%');
+   await p.reload();await has(p,'#assigned-result','50%');assert.equal(await p.locator('#assigned-start').count(),0);
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(), progress=(await getDoc(doc(db,'vm_task_progress',rid+'_'+people[0].id))).data();
+    assert.equal(progress.firstTryRate,50);assert.equal(progress.fullyDone,true);assert.deepEqual(progress.wrongIds,[ids[first]]);assert.deepEqual(progress.corrected,[ids[first]]);
+    assert.equal((await getDoc(doc(db,'vm_users',people[0].id))).data()?.score||0,score);
+   });
+   await logout(p);await login(q,people[4]);await has(q,'#who','合成老師');
+   await q.evaluate(()=>location.hash='#staff-assign');await wait(q,'#assign-runs');await q.selectOption('#assign-runs',rid);await q.click('#assign-report');
+   await has(q,'#assign-report-out','首次答對 50%');await has(q,'#assign-report-out','訂正 1/1');
+   await has(q,'#assign-report-out','未達標');assert.equal(await q.locator('[data-result-student]').count(),1);
+   await logout(q);await wait(p,'#firebase-login-form');
+   console.log('  ok real teacher assignment / student resume, 50%, correction, no points, other class denied, teacher result @ '+width);
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);
