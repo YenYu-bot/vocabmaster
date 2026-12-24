@@ -6,6 +6,7 @@
 // 每個方法先用 features/access.mjs 檢查現在登入的人，不行就丟 AccessError。寫不進去一律丟錯（code＝unavailable），畫面要說。
 // 正式版：帳號走 Firebase Auth（建立帳號、密碼都在 Auth，這裡沒有密碼欄位）＋ vm_accounts；課程 vm_courses、vm_words；文法 vm_grammar_sets／vm_grammar_questions。
 //   真正的權限要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
+import { authoredWord } from '../features/word-authoring.mjs';
 import { courseMetaProblems, wordMetaProblems } from '../features/contract/answers.mjs';
 import { ACCOUNTS, CLASSES, COURSES, WORDS, STAFF } from './synthetic-seed.mjs';
 import { GRAMMAR_SETS, GRAMMAR_QUESTIONS } from './synthetic-grammar.mjs';
@@ -143,6 +144,10 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
         async saveWord(courseId, w) {
           const a = actor(), course = courses().find(x => x.id === courseId);
           requireEditCourse(a, course);
+          if (w?.accept !== undefined) {
+            const { errors } = authoredWord(w, course.units || []);
+            if (errors.length) throw bad(errors[0], 'bad-word');
+          }
           const en = String(w?.en ?? '').trim(), zh = String(w?.zh ?? '').trim();
           if (!en || !zh) throw bad('英文和中文為必填', 'empty');
           if (en.length > 60 || zh.length > 60) throw bad('英文、中文最多 60 個字', 'too-long');
@@ -173,6 +178,13 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           requireEditCourse(a, course);
           if (!Array.isArray(rows) || !rows.length) throw bad('沒有可匯入的資料', 'empty');
           if (rows.length > 300) throw bad('一次最多 300 個字', 'too-many');
+          // Validate the entire reviewed batch before any write; don't silently truncate.
+          rows.forEach(r => {
+            if (r.accept !== undefined) {
+              const { errors } = authoredWord(r, course.units || []);
+              if (errors.length) throw bad(errors[0], 'bad-word');
+            }
+          });
           const c = content(), have = new Set(words().filter(w => w.cid === courseId).map(w => w.en.trim().toLowerCase()));
           const added = [];
           let duplicates = 0;
@@ -182,7 +194,7 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
             if (have.has(en.toLowerCase())) { duplicates++; return; }
             have.add(en.toLowerCase());
             const id = 'w-' + courseId + '-' + rand();
-            c.words[id] = { id, cid: courseId, en: en.slice(0, 60), zh: zh.slice(0, 60), pos: String(r.pos || '').trim(), ...(r.ex ? { ex: String(r.ex).trim() } : {}), ...(r.phonetic ? { phonetic: String(r.phonetic).trim() } : {}) };
+            c.words[id] = { id, cid: courseId, en: en.slice(0, 60), zh: zh.slice(0, 60), pos: String(r.pos || '').trim(), ...(r.ex ? { ex: String(r.ex).trim() } : {}), ...(r.phonetic ? { phonetic: String(r.phonetic).trim() } : {}), ...(r.unit ? { unit: r.unit } : {}), ...(r.accept !== undefined ? { accept: clone(r.accept) } : {}) };
             added.push(id);
           });
           put(contentKey(), c);

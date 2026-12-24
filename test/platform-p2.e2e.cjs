@@ -80,6 +80,31 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await p.locator('#g-next').waitFor();
     };
 
+    await step('教材匯入：逐筆預覽、未解析資料、拆斜線、補字與單元', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-edit');
+      await p.locator('[data-ec="cA1"]').click();
+      await p.locator('#ec-import-unit').selectOption('u1');
+      await p.fill('#ec-paste','cat | 貓\nwoman / women | 女人\ncolor,顏色,n.\n未解析行');
+      await p.click('#ec-parse');
+      assert.equal(await p.locator('[data-review-row]').count(),4);
+      assert.ok(await p.locator('#ec-import').isDisabled());
+      await p.locator('[data-review-row="1"] [data-review="en"]').fill('woman');
+      await p.locator('[data-review-row="2"] [data-review="aliases"]').fill('hue');
+      await p.locator('[data-review-remove="3"]').click();
+      await p.click('#ec-review-add');
+      await p.locator('[data-review-row="3"] [data-review="en"]').fill('women');
+      await p.locator('[data-review-row="3"] [data-review="zh"]').fill('女人們');
+      assert.ok(await p.locator('#ec-import').isEnabled());
+      await p.locator('#ec-import').evaluate(el=>el.scrollIntoView({block:'center'})); await p.click('#ec-import');
+      await p.locator('#ec-words li').filter({hasText:'women'}).waitFor();
+      const c=await local('bhcsPlatform.v1.synthetic.content');
+      const saved=Object.values(c.words).filter(w=>w&&['woman','women','color'].includes(w.en));
+      assert.equal(saved.length,3); assert.ok(saved.every(w=>w.unit==='u1'&&Array.isArray(w.accept)));
+      assert.deepEqual(saved.find(w=>w.en==='color').accept,[{en:'hue',inSentence:false}]);
+      await noScroll();
+    });
+
     await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
       await p.evaluate(() => localStorage.clear()); await reload();
       await login('demo-s4');
