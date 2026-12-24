@@ -11,6 +11,7 @@ import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey,
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
 import { wordsInCourses, borrowedWords } from '../features/course-words.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
+import { createClassCourseOrder } from './synthetic-course-order.mjs';
 import { classSettingsMethods } from './synthetic-class-settings.mjs';
 import { createContent } from './synthetic-content.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
@@ -47,7 +48,9 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...seedCourses.map(clone), ...(fullPilot ? [fullPilot.course] : !secondary && pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const baseCourses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...seedCourses.map(clone), ...(fullPilot ? [fullPilot.course] : !secondary && pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const courseOrder=createClassCourseOrder({storage,today,classes,baseCourses,getActor,staffList:content.staffList});
+  const courses=courseOrder.courses;
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
@@ -119,6 +122,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     whoami() { return actor ? clone(actor) : null; },
     ...staffMethods({ storage, now, getActor, classes, loadUser: uid => loadUser(uid), rewardTotalOf: uid => (readJSON(storage, collectionKey('vm_reward_totals'), {}) || {})[uid]?.total || 0, courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
+    ...courseOrder.methods,
     ...contract,
     ...phonicsTeacherAssessmentMethods({store:cstore,getActor,courses,accounts:content.accounts,words:content.words}),
     async listAccounts() { return clone(content.accounts()); },
