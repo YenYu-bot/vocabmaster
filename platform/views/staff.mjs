@@ -5,6 +5,7 @@
 import { esc } from '../core/dom.mjs';
 import { studyPlan } from '../../modules/daily-task.js';
 import { BADGES, todayRows, todayCounts, lastDays } from '../features/teacher-data.mjs';
+import { viewStaffClassSettings } from './staff-class-settings.mjs';
 import { STAFF_PAGES } from './staff-pages.mjs';
 import { viewStaffCourses } from './staff-courses.mjs';
 import { viewStaffAccounts } from './staff-accounts.mjs';
@@ -42,6 +43,7 @@ export async function viewStaff(ctx, rest = []) {
   if (rest[0] === 'assign' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffAssign(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'rewards' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return viewStaffRewards(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'phonics' && rest[1] === 'assess' && ctx.synthetic && !ctx.pilotSecondary) return viewStaffPhonicsAssessment(ctx);
+  if (rest[0] === 'settings' && ctx.synthetic) return viewStaffClassSettings(ctx);
   if (rest[0] === 'courses') return viewStaffCourses(ctx);
   if (rest[0] === 'accounts') return viewStaffAccounts(ctx);
   if (rest[0] === 'edit') return viewStaffEdit(ctx, rest.slice(1));
@@ -69,7 +71,7 @@ async function viewProgress(ctx) {
      <div class="card" id="staff-today"><p class="dim">${esc(classInfo.name)}・${today}</p><h2>今天，哪些學生需要跟進？</h2>
       <div class="grid g4" id="staff-counts"><div class="stat"><div class="k">已收到完成紀錄</div><div class="v" data-count="done">${n.done}</div></div><div class="stat"><div class="k">已有部分進度</div><div class="v" data-count="doing">${n.doing}</div></div>
        <div class="stat"><div class="k">未收到紀錄</div><div class="v" data-count="waiting">${n.waiting}</div></div><div class="stat"><div class="k">全班</div><div class="v">${n.total}</div></div></div>
-      <p class="dim" style="margin-top:8px">未收到紀錄不代表學生沒有作答。每日 ${plan.total} 字、新字最多 ${plan.newMax} 個（班級學習計畫在 VocabMaster 調整）。</p></div>
+      <p class="dim" style="margin-top:8px">未收到紀錄不代表學生沒有作答。每日 ${plan.total} 字、新字最多 ${plan.newMax} 個。 ${ctx.synthetic?'<a href="#staff-settings" id="staff-settings-link" class="btn ghost small">調整班級學習計畫</a>':'（班級學習計畫在 VocabMaster 調整）'}</p></div>
      <div class="card"><div class="row" role="group" aria-label="篩選名單">${[['todo', '待追蹤', todo.length], ['done', '已完成', done.length], ['all', '全班', rows.length]].map(([k, t, c]) => `<button class="btn small ${ui.filter === k ? '' : 'ghost'}" type="button" data-filter="${k}" aria-pressed="${ui.filter === k}">${t} ${c}</button>`).join('')}</div>
       <ul class="list staff-roster" id="staff-roster">${shown.length ? shown.map(row).join('') : `<li class="dim">${ui.filter === 'done' ? '還沒有完成紀錄。' : rows.length ? '目前沒有待追蹤的學生 🎉' : '這班還沒有學生。'}</li>`}</ul>
       <p class="dim">近 7 天：✓ 完成、… 有部分進度、· 沒收到紀錄。只看得到這班的每日任務摘要，看不到學生的整份學習紀錄。</p></div></div>

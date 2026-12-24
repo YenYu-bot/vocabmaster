@@ -175,3 +175,36 @@ test('新匯入批次完整驗證、保留單元與明確別名，不改舊版�
   assert.equal((await ad.getWords([c.id])).find(w=>w.en==='color').zh,'顏色');
   await assert.rejects(ad.importWords('cB1',[good]),refused('not-your-course'));
 });
+
+test('班級設定：次日生效、隔離、限制、舊設定保留、重複分頁不得覆蓋',async()=>{
+  const {createAdapter}=await A;const s=memStorage();let date=TODAY;
+  const ad=createAdapter('synthetic',{storage:s,today:()=>date,strict:true});
+  const patch={newWordsPerDay:30,planTotal:40,planGrad:'strict',planSpots:3,quizCount:20,upgradeCompletion:80,upgradeAccuracy:90};
+  ad.signIn('demo-t1');
+  const start=await ad.getManagedClassSettings('demo-A');
+  assert.equal(start.current.planNewMax,4);
+  await assert.rejects(ad.updateClassSettings('demo-B',{patch,expectedRevision:0}),refused('other-class'));
+  await assert.rejects(ad.updateClassSettings('demo-A',{patch:{...patch,newWordsPerDay:31},expectedRevision:0}),refused('bad-settings'));
+  await assert.rejects(ad.updateClassSettings('demo-A',{patch:{...patch,extra:'x'},expectedRevision:0}),refused('bad-settings'));
+  const next=await ad.updateClassSettings('demo-A',{patch,expectedRevision:start.revision});
+  assert.equal(next.current.planNewMax,4);assert.equal(next.pending.effectiveDate,'2026-12-24');
+  assert.equal(next.pending.settings.planNewMax,30);assert.equal(next.pending.settings.dailyLimit,30);
+  await assert.rejects(ad.updateClassSettings('demo-A',{patch,expectedRevision:0}),refused('stale-settings'));
+  ad.signIn('demo-s1');
+  await assert.rejects(ad.getManagedClassSettings('demo-A'),refused('not-staff'));
+  await assert.rejects(ad.updateClassSettings('demo-A',{patch,expectedRevision:1}),refused('not-staff'));
+  const oldUser=await ad.getUser('demo-s1');
+  assert.equal((await ad.getClassSettings('demo-A')).planNewMax,4);
+  date='2026-12-24';
+  const effective=await ad.getClassSettings('demo-A');
+  assert.equal(effective.planNewMax,30);assert.equal(effective.quizCount,20);assert.equal(effective.planGrad,'strict');
+  assert.equal((await ad.getClassSettings('demo-B')).planNewMax,4);
+  assert.deepEqual(await ad.getUser('demo-s1'),oldUser);
+  ad.signIn('demo-admin');
+  const state=await ad.getManagedClassSettings('demo-A');assert.equal(state.pending,null);
+  await ad.updateClassSettings('demo-A',{patch:{...patch,newWordsPerDay:1,planTotal:null,planSpots:null},expectedRevision:state.revision});
+  assert.equal((await ad.getClassSettings('demo-A')).planNewMax,30);
+  date='2026-12-25';
+  assert.equal((await ad.getClassSettings('demo-A')).planNewMax,1);
+  assert.equal((await ad.getClassSettings('demo-A')).planTotal,null);
+});

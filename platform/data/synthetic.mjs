@@ -11,6 +11,7 @@ import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey,
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
 import { wordsInCourses, borrowedWords } from '../features/course-words.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
+import { classSettingsMethods } from './synthetic-class-settings.mjs';
 import { createContent } from './synthetic-content.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
@@ -123,7 +124,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => classes[i]).filter(Boolean).map(clone); },
-    async getClassSettings(classId) { return clone(classSettings[classId] || {}); },
+    ...classSettingsMethods({storage,today,seed:classSettings,classes,getActor,staffList:content.staffList}),
     async getCourses() { return courses(); },
     // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
     // platform-13：和正式資料層一樣，只拿這些課程的「家」的字（w_）加上它們的單元借來的字（r_，features/course-words.mjs borrowedWords），
