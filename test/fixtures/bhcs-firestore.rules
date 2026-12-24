@@ -1,5 +1,5 @@
 // 測試用的複本，不是正式規則。正式規則（source of truth）在 YenYu-bot/bhcs-system 的 firestore.rules；
-// 這份照 bhcs-system 分支 f5d9ba82a7c16b29f6ce76d9483c48622fe44b46 的 commit f5d9ba8 原樣複製（tools/sync-rules-fixture.cjs），
+// 這份照 bhcs-system 分支 499ad66c0ab6ed9d18f5547000a840dcf212aebc 的 commit 499ad66 原樣複製（tools/sync-rules-fixture.cjs），
 // 只給 test/platform-firestore.emu.cjs 在 Firestore Emulator 上用（專案 ID 一律 demo-…，不會連到正式專案）。
 // 規則改了要重新複製：node tools/sync-rules-fixture.cjs <bhcs-system 資料夾> [分支或 commit]；比對：加 --check。
 rules_version = '2';
@@ -902,7 +902,8 @@ service cloud.firestore {
     }
 
     match /vm_uids/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
+      // 主管原本可列出全部對應；允許單筆交易核對，避免重設時誤覆蓋 UID。
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow list: if isAdmin();
       allow write: if isAdmin();
       // 老師：只能替自己班上的學生建立，而且要和該學生帳號上登記的 uid 相同；不能蓋掉既有的對應

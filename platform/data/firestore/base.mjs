@@ -48,6 +48,7 @@ export function createIo(fs, db) {
           async get(r) { const s = await t.get(r); note('read', r.path); return s; },
           set(r, data, opt) { opt ? t.set(r, data, opt) : t.set(r, data); note('write', r.path); },
           update(r, data) { t.update(r, data); note('write', r.path); },
+          delete(r) { t.delete(r); note('write', r.path); },
         };
         return fn(w);
       });

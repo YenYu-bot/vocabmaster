@@ -29,13 +29,14 @@ export async function viewStaffAccounts(ctx) {
   if (!front()) return;
   const cname = id => allClasses.find(c => c.id === id)?.name || id, q = ui(ctx).q.trim().toLowerCase();
   const matches = s => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.classes.some(c => cname(c).toLowerCase().includes(q));
+  const canReset=admin&&!ctx.synthetic&&ctx.adapter.canResetStudentPassword?.();
   const row = s => `<li data-acc="${esc(s.id)}"${matches(s) ? '' : ' style="display:none"'}><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.classes.map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有班級</span>'}
-    ${s.otherClasses ? `<span class="dim">另外在 ${s.otherClasses} 個別的班</span>` : ''}<span class="spacer"></span>${admin ? `<button class="btn ghost small" type="button" data-rename="${esc(s.id)}">改姓名</button>` : ''}<button class="btn ghost small" type="button" data-classes="${esc(s.id)}">班級</button></li>`;
+    ${s.otherClasses ? `<span class="dim">另外在 ${s.otherClasses} 個別的班</span>` : ''}<span class="spacer"></span>${admin ? `<button class="btn ghost small" type="button" data-rename="${esc(s.id)}">改姓名</button>` : ''}${canReset?`<button class="btn ghost small" type="button" data-reset-password="${esc(s.id)}">重設密碼</button>`:''}<button class="btn ghost small" type="button" data-classes="${esc(s.id)}">班級</button></li>`;
   const staffRow = s => `<li data-staff-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.isSuper ? '<span class="pill ok">主管（全部的班）</span>' : (s.assignedClasses || []).map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有負責的班</span>'}
     <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">英文平台名稱</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
   const pickable = admin ? allClasses : classes, canCreate=ctx.synthetic||ctx.adapter.canCreateStudents?.();
   staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以把學生移到自己負責的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
-     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':canCreate?'學生帳號沿用 VocabMaster，新增初始密碼只在本次輸入，重設仍在舊版管理。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
+     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':canCreate?'學生帳號沿用 VocabMaster，新增初始密碼只在本次輸入，主管可重設學生密碼（本機模擬器）。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
     <div class="grid g3"><div class="stat"><div class="k">學生帳號</div><div class="v" id="acc-n">${data.students.length}</div></div>${admin ? `<div class="stat"><div class="k">老師帳號</div><div class="v" id="acc-staff-n">${data.staff.length}</div></div>` : ''}</div>
     ${canCreate?'<div class="card" id="acc-add"><h2>新增學生</h2>'+`<p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
       <textarea id="acc-names" rows="3" aria-label="學生姓名，一行一個" placeholder="王小明&#10;李小華"></textarea>
@@ -89,6 +90,28 @@ function bind(ctx, data, allClasses, pickable, cname) {
       try { await save(picked); if(!active()||!m.el.isConnected)return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { if(active()&&m.el.isConnected){m.el.querySelector('#pc-msg').textContent = refused(e);b.disabled=false;} }
     };
   };
+  doc.querySelectorAll('[data-reset-password]').forEach(b=>b.onclick=async()=>{
+    if(!active()||b.disabled)return;b.disabled=true;
+    let target;
+    try{target=await ctx.adapter.prepareStudentPasswordReset(b.dataset.resetPassword);}
+    catch(e){if(active()){toast(doc,refused(e));b.disabled=false;}return;}
+    if(!active())return;b.disabled=false;
+    const m=open(`<h2>重設學生密碼</h2><p><b>${esc(target.name)}</b>（${esc(target.id)}）</p><p class="notice warn">確認後舊登入將失去資料存取權，學號、班級、積分與學習紀錄保留。請將新密碼交給本人。</p>
+      <form class="stack" id="reset-password-form"><label>新密碼（8～128 字元） <input id="reset-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label>再輸入一次 <input id="reset-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label><input type="checkbox" id="reset-force" checked> 首次登入須更改密碼</label><p id="reset-message" role="alert"></p><button class="btn" id="reset-submit" type="submit">確認重設密碼</button><button class="btn ghost" type="button" data-close>取消</button></form>`);
+    const form=m.el.querySelector('#reset-password-form'),msg=m.el.querySelector('#reset-message'),button=m.el.querySelector('#reset-submit');
+    form.onsubmit=async e=>{
+      e.preventDefault();if(!active()||!m.el.isConnected||button.disabled)return;
+      const pw=m.el.querySelector('#reset-password'),confirm=m.el.querySelector('#reset-confirm'),password=pw.value,force=m.el.querySelector('#reset-force').checked;
+      if(password!==confirm.value){msg.textContent='兩次新密碼不一致。';return;}
+      pw.value='';confirm.value='';button.disabled=true;msg.textContent='重設中…';
+      try{
+        const r=await ctx.adapter.resetStudentPassword({id:target.id,expectedUid:target.expectedUid,password,force});
+        if(!active()||!m.el.isConnected)return;
+        if(r.status==='reset'){m.close();toast(doc,'已重設 '+target.id+' 的密碼，學習紀錄保留。');again();}
+        else msg.textContent=r.status==='failed'?'重設未完成，原登入未由本次操作變更。請關閉後重新核對。':'重設結果尚未確認，請主管核對帳號，不要直接重送。';
+      }catch(e){if(active()&&m.el.isConnected)msg.textContent=refused(e);}
+    };
+  });
   doc.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => { const s = data.students.find(x => x.id === b.dataset.rename); rename(s.id, s.name, v => ctx.adapter.updateStudent(s.id, { name: v, expectedName: s.name })); });
   doc.querySelectorAll('[data-classes]').forEach(b => b.onclick = () => {
     const s = data.students.find(x => x.id === b.dataset.classes);

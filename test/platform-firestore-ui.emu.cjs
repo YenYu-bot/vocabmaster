@@ -308,6 +308,27 @@ async function run(){
    await logout(p);await login(q,otherTeacher);await has(q,'#who',B);await wait(q,'#staff-settings-link');assert.equal(await q.locator('[data-staff-class="'+A+'"]').count(),0);
    await logout(q);await wait(p,'#firebase-login-form');
    console.log('  ok real roster UI: scoped remove retains other class, stale modal denied, supervisor restores/renames, teacher assignment and revoke, shared identity preserved @ '+width);
+   // Only supervisor can reset, and the stable student's learning/rank stay.
+   await login(p,people[4]);await has(p,'#who','合成老師');await wait(p,'#staff-settings-link');
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('[data-reset-password]').count(),0);
+   await logout(p);await login(p,administrator);await has(p,'#who','主管');await wait(p,'#staff-settings-link');
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');
+   const resetPerson=people[6],resetOld=resetPerson.password,newPwd=crypto.randomBytes(18).toString('base64url');
+   let resetBefore;await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();resetBefore={account:(await getDoc(doc(db,'vm_accounts',resetPerson.id))).data(),user:(await getDoc(doc(db,'vm_users',resetPerson.id))).data(),rank:(await getDoc(doc(db,'vm_rank',resetPerson.id))).data()};});
+   await clickRoster(p,'[data-reset-password="'+resetPerson.id+'"]');await wait(p,'#reset-password-form');
+   await p.fill('#reset-password',newPwd);await p.fill('#reset-confirm','different-test-password');await p.click('#reset-submit');await has(p,'#reset-message','不一致');
+   await p.fill('#reset-confirm',newPwd);await p.uncheck('#reset-force');await p.click('#reset-submit');await p.locator('#reset-password-form').waitFor({state:'detached'});
+   await has(p,'#who','主管');
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),acct=(await getDoc(doc(db,'vm_accounts',resetPerson.id))).data(),l=(await getDoc(doc(db,'logins',resetPerson.id))).data();
+     assert.notEqual(acct.uid,resetBefore.account.uid);assert.equal(acct.uid,l.uid);assert.deepEqual(acct.classes,resetBefore.account.classes);
+     assert.ok(!(await getDoc(doc(db,'vm_uids',resetBefore.account.uid))).exists());
+     assert.deepEqual((await getDoc(doc(db,'vm_users',resetPerson.id))).data(),resetBefore.user);
+     assert.deepEqual((await getDoc(doc(db,'vm_rank',resetPerson.id))).data(),resetBefore.rank);
+   });
+   resetPerson.password=newPwd;
+   await logout(p);await login(q,resetPerson,resetOld);await has(q,'#login-issue','帳號或密碼錯誤');
+   await login(q,resetPerson);await has(q,'#who',resetBefore.account.name);await has(q,'#home-points','111');await logout(q);await wait(p,'#firebase-login-form');
+   console.log('  ok supervisor password reset UI, old password rejected, unchanged points and class @ '+width);
    // Local emulator UI: create a genuine Auth user, three linked Firestore
    // documents and a new login without changing the teacher's active identity.
    await login(p,people[4]);await has(p,'#who','合成老師');await wait(p,'#staff-settings-link');
