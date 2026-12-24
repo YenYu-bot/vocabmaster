@@ -8,6 +8,7 @@ import { clone, rethrow, toMillis, unsupported } from './base.mjs';
 import { AccessError, isStaff, isAdmin, requireClass, courseClassChange, staffClassIds } from '../../features/access.mjs';
 import { normalizeProgress } from '../../features/phonics-skills.mjs';
 import { normalizeLog } from '../../features/practice-log.mjs';
+import { rankPoints, schoolRankSnapshot, SCHOOL_RANK_LIMIT } from '../../features/rank.mjs';
 
 const fromSummary = s => (s ? { studyDone: s.status !== 'study', quizStarted: true, quizDone: s.status === 'completed', ...(Number.isInteger(s.accuracy) ? { finalPct: s.accuracy } : {}),
   ...(Array.isArray(s.wrongIds) ? { wrongWords: s.wrongIds.slice() } : {}), started: true } : null);
@@ -91,9 +92,31 @@ export function staffMethods(c, content) {
       const a = c.actor;
       if (!a || a.role !== 'student') throw new AccessError('排名只給學生看', { reason: 'not-student' });
       if (mode !== 'school' && !a.classes.includes(classId)) throw new AccessError('只能看自己班的排名', { reason: 'other-class' });
-      const q = mode === 'school' ? fs.query(io.col('vm_rank'), fs.orderBy('score', 'desc'), fs.limit(30)) : fs.query(io.col('vm_rank'), fs.where('classes', 'array-contains', classId));
+      // 不直接跨班查 vm_rank，連查詢失敗也不回退。從單一主管發布的摘要讀取。
+      if (mode === 'school') {
+        const snap = await io.get(io.ref('vm_school_rank', 'current')).catch(e => rethrow(e, 'school rank'));
+        if (!snap.exists()) throw new AccessError('全校榜尚未發布', { reason: 'school-rank-unpublished' });
+        const data = snap.data(), at = toMillis(data.publishedAt);
+        if (!Array.isArray(data.rows) || data.rows.length > SCHOOL_RANK_LIMIT || !at) throw new AccessError('全校榜尚未發布', { reason: 'school-rank-unpublished' });
+        return data.rows.map(r => ({ ...clone(r), snapshotAt: at }));
+      }
+      const q = fs.query(io.col('vm_rank'), fs.where('classes', 'array-contains', classId));
       const s = await io.list(q, 'vm_rank?' + mode).catch(e => rethrow(e, 'rank'));
       return s.docs.map(d => ({ id: d.id, ...clone(d.data()) }));
+    },
+    // 預備／更新全校榜（主管、未接 UI）。兩次 index count 防止仍有舊文件沒有 totalPoints。
+    // 遷移全部排名摘要、舊前端相容後，才由主管正式啟用規則開關；這裡不改開關及學習紀錄。
+    async publishSchoolRankSnapshot() {
+      if (!isAdmin(staff())) throw new AccessError('只有主管能發布全校榜', { reason: 'admin-only' });
+      const col = io.col('vm_rank'), ranked = fs.query(col, fs.orderBy('totalPoints','desc'));
+      const [all, indexed] = await Promise.all([fs.getCountFromServer(col), fs.getCountFromServer(ranked)]);
+      if (all.data().count !== indexed.data().count) throw new AccessError('排名資料尚未完成總積分遷移，不能發布不完整排名', { reason: 'rank-migration-required' });
+      const top = await io.list(fs.query(ranked,fs.limit(SCHOOL_RANK_LIMIT)), 'vm_rank?school-publish');
+      const docs = top.docs.map(d => ({ id:d.id,...clone(d.data()) }));
+      if (docs.length !== Math.min(all.data().count,SCHOOL_RANK_LIMIT) || docs.some(r => typeof r.totalPoints !== 'number' || !Number.isFinite(r.totalPoints) || r.totalPoints !== rankPoints(r))) throw new AccessError('排名資料不一致，請重新核對', { reason:'rank-migration-required' });
+      const rows = schoolRankSnapshot(docs);
+      await io.set(io.ref('vm_school_rank','current'),{rows,publishedAt:fs.serverTimestamp()});
+      return { count:rows.length };
     },
     listClassReport: unsupported('完整成績匯出'),
     listManagedAccounts: unsupported('帳號管理'), createStudents: unsupported('新增學生帳號'), updateStudent: unsupported('修改學生帳號'),

@@ -219,3 +219,12 @@ test('老師端的整理：今日狀態、易錯字（至少 3 人才排名、�
   assert.equal(tallyWrong([P('a', { d1: { quizDone: true, wrongWords: ['x', 'x'] } })], ['d1'], cat).evidence, 0, '重複的錯字清單不採用');
   assert.equal(csvLine(['=1+1', 'a"b', '-2', 3]), `"'=1+1","a""b","'-2","3"`);
 });
+
+test('全校摘要以總積分取前30，不暴露班級或獎勵明細', async () => {
+ const {schoolRankSnapshot}=await import('../platform/features/rank.mjs');
+ const base=Array.from({length:30},(_,i)=>({id:'s'+i,score:100+i,name:'測○生',classes:['A'],rewardTotal:0}));
+ const rows=schoolRankSnapshot([...base,{id:'winner',name:'王小明',score:99,rewardTotal:100,classes:['B']}]);
+ assert.equal(rows.length,30);
+ assert.deepEqual(rows[0],{id:'winner',name:'王○明',score:199,learned:0,done:0});
+ assert.ok(rows.every(r=>!('classes' in r)&&!('rewardTotal' in r)));
+});

@@ -352,10 +352,35 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(t.createStudents([]), /unimplemented/, 'not in the real layer yet');
     });
 
-    await step('排名：學生讀自己班、全校前 30；讀不到別人的學習紀錄', async () => {
-      const cls = await tabA.listRank('class', A), school = await tabA.listRank('school', A);
-      assert.ok(cls.every(r => r.classes.includes(A))); assert.ok(school.length >= 1);
+    await step('排名：依總積分發布固定前 30；拒絕遷移不全、限制跨班任意查詢，只需讀一份', async () => {
+      const cls = await tabA.listRank('class', A);
+      assert.ok(cls.every(r => r.classes.includes(A)));
       assert.equal(cls.find(r => r.id === 'bhcs00003').name, '合○丙');
+      const rankAdmin = client('rank-admin'); await rankAdmin.signInWithPassword('admin@bhcs.local',secrets.get('admin@bhcs.local'));
+      await rejects(tabA.listRank('school', A), /rules|school-rank-unpublished/, '沒有摘要不回退跨班查詢');
+      await seed(async db => {
+        const rankDoc=(id,score,rewardTotal,totalPoints)=>setDoc(doc(db,'vm_rank',id),{name:'合○名',classes:['QA-OTHER'],score,rewardTotal,...(totalPoints===undefined?{}:{totalPoints}),learned:0,done:0});
+        for(let i=0;i<30;i++) await rankDoc('qa'+i,1000+i,0,1000+i);
+        await rankDoc('qa-winner',999,2000,undefined);
+      });
+      await rejects(rankAdmin.publishSchoolRankSnapshot(),/rank-migration-required/,'缺 totalPoints 不允許發布假前30');
+      await seed(async db => {
+        const ranks=await getDocs(collection(db,'vm_rank'));
+        for(const r of ranks.docs) if(r.data().totalPoints === undefined) await updateDoc(r.ref,{totalPoints:r.data().score+(r.data().rewardTotal||0)});
+      });
+      assert.deepEqual(await rankAdmin.publishSchoolRankSnapshot(),{count:30});
+      await seed(db=>setDoc(doc(db,'vm_settings','class_progress_rollout'),{schoolRankSnapshotOnly:true},{merge:true}));
+      tabA.resetStats();
+      const school=await tabA.listRank('school', A);
+      assert.equal(school.length,30);
+      assert.equal(school[0].id,'qa-winner'); assert.equal(school[0].score,2999);
+      assert.ok(school.every(r=>!('classes' in r)&&!('rewardTotal' in r)));
+      assert.equal(tabA.readStats().reads,1);
+      await rejects(getDocs(query(collection(tabA._db,'vm_rank'),where('classes','array-contains','QA-OTHER'),firestore.limit(1))),/permission/i,'任意查別班限定筆數也不准');
+      await rejects(getDocs(query(collection(tabA._db,'vm_rank'),firestore.orderBy('score','desc'),firestore.limit(30))),/permission/i,'舊全校直接查也拒絕');
+      assert.ok((await tabA.listRank('class',A)).every(r=>r.classes.includes(A)));
+      await rejects(tabA.publishSchoolRankSnapshot(),/not-staff|admin-only/,'學生不能發布');
+      await seed(db=>setDoc(doc(db,'vm_settings','class_progress_rollout'),{schoolRankSnapshotOnly:false},{merge:true}));
     });
 
     // ── platform-13：資料契約（真的資料層 × 真的規則）──

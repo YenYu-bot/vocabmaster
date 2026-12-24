@@ -39,7 +39,7 @@ export function studentMethods(c) {
     const week = rankWeek(now());
     const weekBase = !prev ? score : prev.week === week && typeof prev.weekBase === 'number' ? prev.weekBase : Number(prev.score) || 0;
     return { name: acct.name ? rankName(acct.name) : acct.id, score, classes: (acct.classes || []).slice(), learned: Object.keys(user.known || {}).length,
-      done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase, ...(rewardTotal ? { rewardTotal } : {}) };
+      done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase, rewardTotal, totalPoints: score + rewardTotal };
   }
   // 共用的提交：tx 裡讀最新的學習紀錄（＋排名、帳號、開關），merge 算出 patch，applied 才寫
   async function commit(uid, what, merge, { day = null } = {}) {
