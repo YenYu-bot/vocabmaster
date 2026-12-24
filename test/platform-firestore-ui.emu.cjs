@@ -60,7 +60,8 @@ async function run(){
    firestore.connectFirestoreEmulator(db,'127.0.0.1',8086);auth.connectAuthEmulator(au,'http://127.0.0.1:9099',{disableWarnings:true});
    document.querySelector('footer').textContent='本機 Firebase 模擬器｜全部合成資料，非正式網站';
    document.querySelector('.demo-flag').textContent='本機模擬器';
-   createApp(window,{adapterKind:'vocabmaster',adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
+   const now=()=>Date.now()+(new URLSearchParams(location.search).get('readTomorrow')==='1'?86400000:0);
+   createApp(window,{adapterKind:'vocabmaster',now,adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true,now})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
   `;
   const bundle=(await esbuild.build({stdin:{contents:src,resolveDir:root},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'error',nodePaths:(process.env.NODE_PATH||'').split(path.delimiter).filter(Boolean)})).outputFiles[0].text;
   server=http.createServer((req,res)=>{
@@ -91,6 +92,14 @@ async function run(){
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
    await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   // Repeated navigation while signed out must not replace a filled form.
+   await p.fill('#firebase-id',people[0].id);await p.fill('#firebase-password','synthetic-form-probe');
+   const form=await p.locator('#firebase-login-form').elementHandle();
+   await p.evaluate(async()=>{location.hash='#home';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));location.hash='#login';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+   await wait(p,'#firebase-login-form');
+   assert.equal(await form.evaluate(el=>el.isConnected),true);
+   assert.equal(await p.locator('#firebase-id').inputValue(),people[0].id);
+   assert.equal(await p.locator('#firebase-password').inputValue(),'synthetic-form-probe');
    await login(p,people[0],'not-the-password');await has(p,'#login-issue','帳號或密碼錯誤');
    await login(p,people[0]);await has(p,'#who','合成甲');await has(q,'#who','合成甲');await has(p,'#who',A);await has(q,'#who',A);
    await p.locator('[data-class="'+B+'"]').click();await has(p,'#who',B);await has(q,'#who',A);
@@ -102,6 +111,37 @@ async function run(){
    await login(p,people[2]);await has(p,'#login-issue','首次密碼變更');assert.equal(await p.locator('#home-points').count(),0);await p.click('#firebase-logout');
    await wait(q,'#firebase-login-form');await login(q,people[3]);await has(q,'#login-issue','尚未指派班級');assert.equal(await q.locator('#home-points').count(),0);await q.click('#firebase-logout');
    await wait(p,'#firebase-login-form');await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
+   // Same class settings opened twice: only the current revision may save.
+   const tomorrow=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10), requested=width===390?1:2;
+   const snapshot=async()=>{let value;await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();value={a:(await getDoc(doc(db,'vm_class_settings',A))).data(),b:(await getDoc(doc(db,'vm_class_settings',B))).data(),daily:(await getDoc(doc(db,'vm_daily_plan',A+'_'+day))).data(),user:(await getDoc(doc(db,'vm_users',people[0].id))).data()};});return value;};
+   const beforePlan=await snapshot();
+   await wait(p,'#staff-settings-link');await p.click('#staff-settings-link');await wait(p,'#cs-save');
+   await q.evaluate(()=>location.hash='#staff-settings');await wait(q,'#cs-save');
+   assert.equal(await p.locator('[data-staff-class="'+B+'"]').count(),0);
+   await has(p,'#class-settings-active','新字上限 3 字');
+   await p.fill('#cs-new','31');await p.click('#cs-save');await has(p,'#cs-msg','1～30');
+   await p.fill('#cs-new',String(requested));await p.selectOption('#cs-total','30');await p.selectOption('#cs-grad','strict');await p.selectOption('#cs-spots','2');await p.selectOption('#cs-quiz','10');
+   await p.click('#cs-save');await has(p,'#class-settings-pending',tomorrow);
+   await p.waitForFunction(n=>document.querySelector('#cs-new')?.value===String(n)&&!document.querySelector('#cs-save')?.disabled,requested);
+   await has(p,'#class-settings-active','新字上限 3 字');
+   await q.fill('#cs-new','3');await q.click('#cs-save');await has(q,'#cs-msg','重新讀取');
+   await p.reload();await has(p,'#class-settings-pending',tomorrow);assert.equal(await p.locator('#cs-new').inputValue(),String(requested));
+   const afterPlan=await snapshot();
+   assert.equal(afterPlan.a.platformPlan.revision,(beforePlan.a.platformPlan?.revision||0)+1);
+   assert.equal(afterPlan.a.platformPlan.pending.effectiveDate,tomorrow);
+   assert.equal(afterPlan.a.platformPlan.pending.settings.newWordsPerDay,requested);
+   assert.equal(afterPlan.a.newWordsPerDay,3);
+   assert.deepEqual(afterPlan.b,beforePlan.b);assert.deepEqual(afterPlan.daily,beforePlan.daily);assert.deepEqual(afterPlan.user,beforePlan.user);
+   await logout(p);await login(q,people[0]);await has(q,'#who',A);
+   await q.evaluate(()=>location.hash='#today');await has(q,'#today-card','新字 3');
+   // Read only using a test fixture clock offset; real emulator request.time is unchanged.
+   await q.goto(url+'?readTomorrow=1#today');await has(q,'#today-card','新字 '+requested);
+   await has(q,'#today-card','每日上限 30');
+   await q.goto(url+'#today');await has(q,'#today-card','新字 3');
+   await q.evaluate(()=>location.hash='#staff-settings');await wait(q,'#staff-refused');
+   await logout(q);await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
+   await wait(p,'#staff-settings-link');await wait(q,'#staff-settings-link');
+   console.log('  ok real class plan UI: invalid, stale, next Taipei-day effective, other class and existing history untouched @ '+width);
    await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('[data-acc="'+people[1].id+'"]').count(),0);assert.ok(await p.locator('[data-acc="'+people[0].id+'"]').count());
    await p.locator('#tools-btn').click();assert.equal(await p.locator('#reset').count(),0);assert.equal(await p.locator('#teacher-mode').count(),0);
    await p.locator('#tools-close').click();

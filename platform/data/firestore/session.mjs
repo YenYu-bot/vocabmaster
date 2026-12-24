@@ -65,6 +65,7 @@ export function sessionMethods(c) {
     async signOutAsync() { clear(); await authFns.signOut(auth); },
     signOut() { clear(); authFns.signOut(auth).catch(() => {}); },
     whoami() { const a=live();return a?clone(a):null; },
+    currentAuthUid() { return auth.currentUser?.uid||null; },
     // Firebase Auth 才是登入來源；跨分頁變更立即清除舊身份／教材快取。
     watchSession(cb) {
       let last;

@@ -191,7 +191,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
 
   let ready = Promise.resolve(false);
   // 正式資料層：Auth 決定登入者，永遠不從合成帳號儲存還原身份。
-  let authBusy=false,authEpoch=0,unAuth=()=>{},authObserved=null;
+  let authBusy=false,authEpoch=0,unAuth=()=>{},authObserved=null,handledAuthUid;
   function clearFormalView(){
     resetMemory();ctx.tools?.close();
     doc.querySelectorAll('.modal-back,.toast').forEach(el=>el.remove());
@@ -199,6 +199,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   }
   function changeFormalSession({keepRoute=false}={}){
     const serial=++authEpoch;
+    handledAuthUid=adapter.currentAuthUid();
     clearFormalView();ctx.loginIssue='';
     const oldHash=win.location.hash;
     ready=(async()=>{
@@ -225,7 +226,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     if(synthetic||authBusy)return false;
     authBusy=true;authEpoch++;clearFormalView();
     try{await adapter.signInWithPassword(login,password);}
-    catch{ctx.loginIssue='帳號或密碼錯誤，或目前無法登入。請再試一次。';await adapter.signOutAsync().catch(()=>{});authBusy=false;ready=Promise.resolve(false);win.history.replaceState(null,'','#login');await route();return false;}
+    catch{ctx.loginIssue='帳號或密碼錯誤，或目前無法登入。請再試一次。';await adapter.signOutAsync().catch(()=>{});handledAuthUid=adapter.currentAuthUid();authBusy=false;ready=Promise.resolve(false);win.history.replaceState(null,'','#login');await route();return false;}
     authBusy=false;
     return changeFormalSession();
   };
@@ -236,7 +237,9 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     authBusy=false;return changeFormalSession();
   };
   async function route() {
-    await ready;
+    // A hash change may race an Auth restore. Never render using a superseded ready promise.
+    let awaited;do{awaited=ready;await awaited;}while(awaited!==ready);
+    if (!synthetic&&authBusy)return;
     if (syncing) return;   // 正在跟著別的分頁換帳號：換好會再畫一次
     // 保險：沒收到 storage 事件（例如分頁被凍結過）也要發現帳號換了，絕不在別的帳號底下畫前一個人的畫面
     if (syncAccount()) return;
@@ -291,9 +294,13 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
         let first=true;
         await new Promise(resolve=>{
           unAuth=adapter.watchSession(uid=>{
+            if(uid!==adapter.currentAuthUid())return;
             authObserved=uid;
             if(authBusy)return;
             const initial=first;first=false;
+            // The local sign-in/out already restored this same UID. A delayed SDK
+            // notification must not tear down a fresh login form or re-render data.
+            if(!initial&&uid===handledAuthUid)return;
             changeFormalSession({keepRoute:initial}).finally(()=>{if(initial)resolve();});
           });
         });
