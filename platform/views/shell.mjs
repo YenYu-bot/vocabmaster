@@ -29,7 +29,9 @@ export function createShell(ctx) {
       $('shelf').hidden = !spines;
       $('spines').innerHTML = spines ? spines.map(spineHtml).join('') : '';
       doc.body.classList.remove('has-startbar');
-      $('view').innerHTML = html;
+      // 只顯示一次的說明（例如別的分頁換了帳號，這個分頁跟著換）
+      const flash = ctx.flash || ''; ctx.flash = null;
+      $('view').innerHTML = flash + html;
       try { win.scrollTo(0, 0); } catch {}
     },
     setWho,

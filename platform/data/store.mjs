@@ -10,7 +10,10 @@ export const phonicsRunKey = (uid, classId, n, skill) => `${PREFIX}.phonics.${ui
 // 課程練習的接續狀態：每個帳號、每個班，練習、考試、闖關各一格
 export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${classId}.${slot}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
+// 登入的人：整個瀏覽器共用一份（正式版是 Firebase Auth，所有分頁同一個登入）。classId 是最後一次自己選的班（新分頁沒選過就用它）。
 export const SESSION_KEY = `${PREFIX}.session`;
+// 這個分頁自己選的班（sessionStorage，每個分頁一份，重新整理同一個分頁還在，別的分頁看不到）：每個帳號一格
+export const tabClassKey = id => `${PREFIX}.tab.class.${id}`;
 export const CUE_KEY = `${PREFIX}.cue`;
 
 export function readJSON(storage, key, fallback = null) {

@@ -299,7 +299,8 @@ function storedStrings(s) {
     const tS = await tab({ storage: S2 }); await login(tS, 'demo-s1'); await go(tS, '#teacher');
     ok($(tS, '#teacher-refused') && !tS.d.body.textContent.includes(practiceWord), '學生自己打 #teacher：拒絕，看不到字（練習也一樣）');
     close(tT1); close(tT2); close(tS);
-    await click($(st, '#g-back'), 30);
+    // 同一個瀏覽器只有一個登入：別的分頁登入老師時，這個分頁馬上跟著換（關掉練習畫面），最後別的分頁換回甲，這裡也回到甲
+    ok(st.app.ctx.state.account?.id === 'demo-s1' && !gameOn(st), '（說明）別的分頁換帳號時這個分頁跟著換、練習畫面關掉；換回甲後這裡也是甲');
   }
 
   console.log('P0-2 考試中：老師朗讀關掉，所有路都看不到答案');
