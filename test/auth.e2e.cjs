@@ -56,6 +56,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/legacy-content.js?v=')) return js('../modules/legacy-content.js');
     if (u.startsWith('https://vm.test/modules/rank-compat.js?v=')) return js('../modules/rank-compat.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
     if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
@@ -2964,6 +2965,35 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok(Object.values(s.vm_rank).every(r => !/^測試 /.test(r.name)), '不留全名');
     assert.equal(await page.evaluate(() => localStorage.getItem('vmRankNamesMasked')), '1');
     await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00002; window.logout(); }); await waitScreen('s-login');
+  });
+  await step('舊版防止新版共享字被寫壞：編輯、刪除、學生舊入口安全拒絕',async()=>{
+    await login('admin','adminpw');await waitScreen('s-admin');
+    await go('import');await page.selectOption('#import-course','c1');await page.fill('#import-text','newshared|合成字');
+    const before=await page.evaluate(()=>{
+      const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles;
+      b.courses.items.cBorrowQa={name:'合成新版課程',classIds:['國中-國一'],units:[{id:'u1',groups:[{wordIds:['w0']}]}]};
+      b._index.c=++b.courses.ver;b._index.r={cBorrowQa:1};b._index.s={c1:['cBorrowQa']};
+      b.trash??={items:{}};b.trash.items??={};b.trash.items.cRestoreQa={name:'合成新版備份',classIds:['國中-國一']};
+      b.trash_cRestoreQa={course:{name:'合成新版備份',classIds:['國中-國一'],units:[{id:'u1',groups:[{wordIds:['w0']}]}]},words:{},name:'合成新版備份',classIds:['國中-國一']};
+      return structuredClone(b);
+    });
+    await page.locator('#vm-paste-commit').click();
+    await page.getByText(/無法確認匯入/).waitFor();
+    assert.deepEqual((await S()).vm_bundles,before,'舊畫面匯入也不得寫入新版來源');
+    const errors=await page.evaluate(async()=>{
+      const t=window.__vmTest,tries=[];
+      for(const f of [()=>t.setWord('w0',{cid:'c1',zh:'不能改'}),()=>t.setCourse('cBorrowQa',{name:'不能改'}),()=>t.delCourse('c1')]){
+        try{await f();tries.push('ok');}catch(e){tries.push(e.code);}
+      }return tries;
+    });
+    assert.deepEqual(errors,['legacy-content','legacy-content','legacy-content']);
+    const dlg=uiDialogs.length;await page.evaluate(()=>window.deleteCourse('c1'));assert.match((await nextUiDialog('alert',dlg)).message,/新版整合教材/);
+    await page.evaluate(()=>window.restoreCourse('cRestoreQa',document.createElement('button')));
+    assert.deepEqual((await S()).vm_bundles,before,'拒絕後連備份及版本都不能寫');
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await login('bhcs00001','mine2468');await page.waitForFunction(()=>document.getElementById('login-err').textContent.includes('新版整合教材'));
+    assert.equal(await active(),'s-login');
+    await page.evaluate(()=>{const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles;delete b.courses.items.cBorrowQa;delete b._index.r;delete b._index.s;delete b.trash.items.cRestoreQa;delete b.trash_cRestoreQa;b._index.c=++b.courses.ver;});
   });
   await step('主管刪除學生：登入對應與資料一併清掉', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');

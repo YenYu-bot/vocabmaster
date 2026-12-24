@@ -1017,6 +1017,34 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(await peek('vm_users','bhcs00001'),beforeUser);
     });
 
+    await step('舊版教材交易：普通課本與索引同版，借字來源／新版教材拒寫，刪除備份同交易', async()=>{
+      const {legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction}=await import('../modules/legacy-content.js');
+      await rollout({});
+      const t=client('legacy-content-teacher');await login(t,'bhcst0001','bhcst0001@bhcs.local');
+      const db=t._db,ref=id=>doc(db,'vm_bundles',id),cid='cLegacyQa',other='cLegacyBorrow',w='wLegacyQa',fs=firestore;
+      const change=(patch,dropped=new Set())=>legacyCoursesTransaction({fs,db,ref,ids:[cid],patches:{[cid]:patch},dropped,teacher:true});
+      const write=ops=>legacyWordsTransaction({fs,db,ref,cid,ops});
+      await change({name:'合成舊版課本',classId:A,classIds:[A]});
+      const first=await write({[w]:{cid,en:'cat',zh:'貓'}});assert.equal((await peek('vm_bundles','_index')).w[cid],first);
+      // 另一台裝置的版本可能比時鐘快，必須單調遞增。
+      const ahead=Date.now()+60000;await seed(async db=>{await updateDoc(doc(db,'vm_bundles','w_'+cid),{ver:ahead});await updateDoc(doc(db,'vm_bundles','_index'),{['w.'+cid]:ahead});});
+      const next=await write({[w]:{zh:'小貓'}});assert.ok(next>ahead);assert.equal((await peek('vm_bundles','w_'+cid)).ver,next);assert.equal((await peek('vm_bundles','_index')).w[cid],next);
+      await seed(async db=>{await setDoc(doc(db,'vm_bundles','courses'),{items:{[other]:{name:'合成借用課',classIds:[B],units:[{id:'u1',groups:[{wordIds:[w]}]}]}}},{merge:true});});
+      const before=await peek('vm_bundles','w_'+cid),indexBefore=await peek('vm_bundles','_index');
+      await rejects(write({[w]:{zh:'錯誤'} }),/legacy-content/,'沒有反向索引仍拒來源編輯');
+      await rejects(change({name:'錯誤'}),/legacy-content/,'拒來源課程編輯');
+      await rejects(change(null,new Set([cid])),/legacy-content/,'拒來源課程刪除');
+      await rejects(legacyTrashTransaction({fs,db,ref,cid,expected:{cver:(await peek('vm_bundles','courses')).ver,wver:next},teacher:true,by:'QA'}),/legacy-content/,'借字來源不可備份刪除');
+      assert.deepEqual(await peek('vm_bundles','w_'+cid),before);assert.deepEqual(await peek('vm_bundles','_index'),indexBefore);assert.equal(await peek('vm_bundles','trash_'+cid),null);
+      await seed(db=>updateDoc(doc(db,'vm_bundles','courses'),{['items.'+other]:firestore.deleteField()}));
+      await change({name:'普通課本改名'});const cs=await peek('vm_bundles','courses');assert.equal(cs.ver,(await peek('vm_bundles','_index')).c);
+      const expected={cver:cs.ver,wver:next};
+      await rejects(legacyTrashTransaction({fs,db,ref,cid,expected:{...expected,wver:1},teacher:true,by:'QA'}),/教材或備份已變更/,'舊稿不刪');
+      await legacyTrashTransaction({fs,db,ref,cid,expected,teacher:true,by:'QA'});
+      assert.equal(await peek('vm_bundles','w_'+cid),null);assert.equal((await peek('vm_bundles','courses')).items[cid],undefined);
+      assert.equal((await peek('vm_bundles','trash_'+cid)).words[w].zh,'小貓');assert.equal((await peek('vm_bundles','trash')).items[cid].n,1);
+    });
+
     await step('舊版排名 transaction：不啟用保留舊欄位；新規則保留確認獎勵、總分與週起點，不覆寫學習積分', async () => {
       const {commitRankCompat,rankPoints,validatedSchoolRows}=await import('../modules/rank-compat.js');
       const uid='bhcs00009',u=await authUser(uid+'@stu.bhcs.local');
@@ -1056,7 +1084,17 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       // 可選：本機用已核對的目前 main 舊規則複驗同一個 app helper。CI 固定用草稿規則，不拉遠端。
       if(process.env.VM_LEGACY_RULES_FILE){
         const oldEnv=await initializeTestEnvironment({projectId:PROJECT,firestore:{rules:fs.readFileSync(process.env.VM_LEGACY_RULES_FILE,'utf8')}});
-        try {await seed(db=>deleteDoc(doc(db,'vm_rank',uid)));await write(210);const old=await peek('vm_rank',uid);assert.equal(old.score,210);assert.ok(!('rewardTotal' in old)&&!('totalPoints' in old));}
+        try {
+          await seed(db=>deleteDoc(doc(db,'vm_rank',uid)));await write(210);const old=await peek('vm_rank',uid);assert.equal(old.score,210);assert.ok(!('rewardTotal' in old)&&!('totalPoints' in old));
+          const {legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction}=await import('../modules/legacy-content.js');
+          const oldTeacher=client('legacy-rules-content');await login(oldTeacher,'bhcst0001','bhcst0001@bhcs.local');
+          const oldDb=oldTeacher._db,ref=id=>doc(oldDb,'vm_bundles',id),cid='oldLegacyQa',word='oldWordQa';
+          await legacyCoursesTransaction({fs:firestore,db:oldDb,ref,ids:[cid],patches:{[cid]:{name:'舊規則合成課本',classId:A,classIds:[A]}},dropped:new Set(),teacher:true});
+          const wver=await legacyWordsTransaction({fs:firestore,db:oldDb,ref,cid,ops:{[word]:{cid,en:'dog',zh:'狗'}}});
+          const cver=(await peek('vm_bundles','courses')).ver;
+          await legacyTrashTransaction({fs:firestore,db:oldDb,ref,cid,expected:{cver,wver},teacher:true,by:'QA'});
+          assert.equal((await peek('vm_bundles','trash_'+cid)).words[word].zh,'狗');assert.equal(await peek('vm_bundles','w_'+cid),null);
+        }
         finally {await oldEnv.cleanup();}
       }
     });
