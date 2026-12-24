@@ -9,7 +9,8 @@
 import { rosterVersion } from '../features/roster-review.mjs';
 import { meaningConflicts } from '../features/file-review.mjs';
 import { authoredWord } from '../features/word-authoring.mjs';
-import { courseMetaProblems, wordMetaProblems } from '../features/contract/answers.mjs';
+import { cleanCourseMeta, removeClearedMeta, courseMetaVersion } from '../features/course-meta.mjs';
+import { wordMetaProblems } from '../features/contract/answers.mjs';
 import { ACCOUNTS, CLASSES, COURSES, WORDS, STAFF } from './synthetic-seed.mjs';
 import { GRAMMAR_SETS, GRAMMAR_QUESTIONS } from './synthetic-grammar.mjs';
 import { readJSON, writeJSON, PREFIX } from './store.mjs';
@@ -56,7 +57,7 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
   const mergeCourses = list => {
     const c = content(), base = list.map(x => (c.courses[x.id] ? { ...x, ...clone(c.courses[x.id]), id: x.id, classIds: x.classIds } : x));
     const added = Object.values(c.courses).filter(x => x && x.created && !list.some(y => y.id === x.id)).map(clone);
-    return [...base, ...added];
+    return [...base, ...added].map(removeClearedMeta);
   };
   const words = () => {
     const c = content(), base = seedWords.filter(w => c.words[w.id] !== null).map(w => (c.words[w.id] ? { ...clone(w), ...clone(c.words[w.id]) } : w));
@@ -133,15 +134,18 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           return clone(course);
         },
         // meta（platform-12 資料契約）：{edition, volume, gradeLevel}（features/contract/answers.mjs courseMetaProblems）
-        async updateCourse(id, { name, addUnit, meta } = {}) {
+        async updateCourse(id, { name, addUnit, meta, expectedMeta } = {}) {
           const a = actor(), course = courses().find(x => x.id === id);
           requireEditCourse(a, course);
           const c = content(), cur = c.courses[id] || {}, next = { ...cur };
           if (name !== undefined) next.name = cleanName(name, '課程名稱');
           if (addUnit !== undefined) { const units = (cur.units || course.units || []).slice(); units.push({ id: 'u-' + rand(), name: cleanName(addUnit, '單元名稱') }); next.units = units; }
-          if (meta !== undefined) { const p = courseMetaProblems(meta || {}); if (p.length) throw bad(p[0], 'bad-meta'); for (const k of ['edition', 'volume', 'gradeLevel']) if (meta[k] !== undefined) next[k] = meta[k]; }
+          if (meta !== undefined) {
+            if(expectedMeta!==undefined&&expectedMeta!==courseMetaVersion(course))throw new AccessError('教材資料已更新，請關閉並重新讀取',{code:'aborted',reason:'stale-meta'});
+            const {next:clean,errors}=cleanCourseMeta(meta);if(errors.length)throw bad(errors[0],'bad-meta'); Object.assign(next,clean);
+          }
           c.courses[id] = next; put(contentKey(), c);
-          return clone({ ...course, ...next });
+          return clone(removeClearedMeta({ ...course, ...next }));
         },
         // 新增或修改一個字（en、zh 必填，照 saveEditWord）
         async saveWord(courseId, w) {

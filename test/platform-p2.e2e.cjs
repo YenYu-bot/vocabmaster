@@ -194,6 +194,25 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await p.locator('.modal-back [data-close]').click();assert.equal(await p.locator('#wp-preview').count(),0);await noScroll();
     });
 
+    await step('教材分類：版本冊次標籤、篩選、重新整理與班級隔離', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-edit');
+      await p.locator('[data-ec="cA1"]').click();await p.locator('#ec-course[data-course="cA1"]').waitFor();
+      await p.click('#ec-meta');
+      await p.fill('#cm-category','合成測試分類');await p.selectOption('#cm-grade','國小');await p.fill('#cm-edition','自編試跑');await p.fill('#cm-volume','第 2 冊');
+      await p.click('#cm-save');await p.locator('#ec-meta-text').filter({hasText:'合成測試分類'}).waitFor();
+      await p.selectOption('#ec-filter-category','合成測試分類');await p.selectOption('#ec-filter-grade','國小');await p.fill('#ec-filter-query','第 2 冊');
+      await p.click('#ec-filter-apply');await p.locator('#ec-courses [data-ec]').first().waitFor();
+      await p.waitForFunction(()=>document.querySelectorAll('#ec-courses [data-ec]').length===1);
+      assert.deepEqual(await p.locator('#ec-courses [data-ec]').evaluateAll(xs=>xs.map(x=>x.dataset.ec)),['cA1']);
+      await p.locator('#ec-filter-clear').click();await p.locator('[data-ec="cA2"]').waitFor();
+      await reload();await p.locator('[data-ec="cA1"]').click();await p.locator('#ec-course[data-course="cA1"]').waitFor();
+      assert.match(await p.locator('#ec-meta-text').textContent(),/自編試跑・第 2 冊/);
+      await login('demo-s1');await hashTo('#course-cA1');await p.locator('#book-meta').waitFor();assert.match(await p.locator('#book-meta').textContent(),/國小・自編試跑・第 2 冊/);
+      await loginStaff('demo-t2');await hashTo('#staff-edit');assert.equal(await p.locator('[data-ec="cA1"]').count(),0);
+      await noScroll();
+    });
+
     await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
       await p.evaluate(() => localStorage.clear()); await reload();
       await login('demo-s4');
