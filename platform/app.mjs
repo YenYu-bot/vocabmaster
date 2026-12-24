@@ -194,7 +194,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (ctx.state.staff) return page === 'staff' ? await viewStaff(ctx, rest) : ctx.go('#staff', true);
       if (!ctx.state.account) return await viewLogin(ctx);
       if (page === 'staff') return ctx.shell.show('<div class="card notice warn" id="staff-refused"><h1>這是老師端</h1><p>老師端要用老師或主管帳號登入。學生帳號看不到別人的進度和考試紀錄。</p><a class="btn" href="#home">回首頁</a></div>', '');
-      if (page === 'assigned' && ctx.pilotFastPhonics) return await viewAssigned(ctx, rest.join('-'));
+      if (page === 'assigned' && (ctx.pilotFastPhonics||ctx.pilotSecondary)) return await viewAssigned(ctx, rest.join('-'));
       if (page === 'today') return viewToday(ctx, rest);
       if (page === 'course') return await viewCourse(ctx, rest);
       if (page === 'phonics') {

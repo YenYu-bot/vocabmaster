@@ -19,6 +19,8 @@ import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from
 import { fullPilotPracticeEvidence } from '../features/full-pilot-rewards.mjs';
 import { validPilotUnit } from '../features/full-pilot-ui.mjs';
 import { contractMethods } from './contract-methods.mjs';
+import { unitTaskProblems } from '../features/unit-task-activities.mjs';
+import { isUnitLessonId } from '../features/contract/lesson-identity.mjs';
 import { scopePool } from '../features/contract/tasks.mjs';
 import { courseUnits } from '../features/course-select.mjs';
 import { syntheticStore, collectionKey } from './synthetic-collections.mjs';
@@ -88,6 +90,12 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const words = wordsInCourses([c], content.words());
       return scopePool(scope, c, words, courseUnits);
     },
+    ...(secondary?{taskValidator:(task,pool)=>{
+      if(!isUnitLessonId(task.lessonId))return ['請選本課的正確識別碼'];
+      if(!task.audience.includes('*')&&task.audience.some(id=>!inClass(id,task.classId)))return ['有學生不在這個班'];
+      const c=courses().find(x=>x.id===task.scope.courseId);
+      return unitTaskProblems(task,pool,wordsInCourses([c],content.words()));
+    }}:{}),
     ...(fullPilot?{practiceValidator:attempt=>{
       if(attempt.courseId!=='fp-pilot'&&!/^FP(?:[1-9]|1[0-2])$/.test(attempt.lessonId||''))return true;
       const course=courses().find(c=>c.id==='fp-pilot'&&c.classIds.includes(attempt.classId));

@@ -26,7 +26,7 @@ export const INITIAL_RUN_DAYS = 31, MAX_RUN_DAYS = 62;
 const withId = (id, d) => (d ? { id, ...d } : null);
 
 // wordPool(scope)＝這個範圍的題庫（照課程順序的單字 ID，features/contract/tasks.mjs scopePool）；legacyScore(學號)＝舊積分 vm_users.score
-export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0, practiceValidator = null }) {
+export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0, practiceValidator = null, taskValidator = null }) {
   const actor = () => { const a = getActor(); if (!a) throw new AccessError('還沒登入', { code: 'unauthenticated', reason: 'signed-out' }); return a; };
   // 學生本人、而且在這一班
   const studentIn = (a, studentId, classId) => {
@@ -73,6 +73,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
       const pool = await wordPool(task.scope, task.classId);
       if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
+      if(taskValidator){const errors=await taskValidator(task,pool);if(errors.length)throw bad(errors[0],'bad-task');}
       return store.tx(async t => {
         const old = await t.get('vm_tasks', task.id), at = now(), today = twDate(at);
         if (old && old.classId !== task.classId) throw new AccessError('任務不能換班', { reason: 'other-class' });
@@ -144,6 +145,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
         const pool = await wordPool(task.scope, task.classId);
         if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
+        if(taskValidator){const errors=await taskValidator(task,pool);if(errors.length)throw bad(errors[0],'bad-task');}
         return writeRuns(t, missing, by(a), task, pool);
       });
     },

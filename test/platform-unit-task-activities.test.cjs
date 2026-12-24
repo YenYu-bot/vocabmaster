@@ -1,0 +1,37 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+test('每種國高中活動不重複出題，使用每日單字，內容不允許越界或補猜',async()=>{
+ const {unitTaskQuestions,UNIT_ACTIVITIES,unitTaskProblems}=await import('../platform/features/unit-task-activities.mjs');
+ const {SECONDARY_PILOT_WORDS:words}=await import('../platform/data/secondary-pilot-seed.mjs');
+ const ws=words.filter(w=>w.cid==='sec-j1'&&w.unit==='u1'), ids=ws.map(w=>w.id);
+ const activities=UNIT_ACTIVITIES.map(a=>({id:a.id,count:3}));
+ const spec={wordIds:ids,activities};
+ const qs=unitTaskQuestions(spec,words);assert.equal(qs.length,15);assert.ok(qs.every(q=>ids.includes(q.wordId)));
+ for(const a of activities)assert.equal(new Set(qs.filter(q=>q.activityId===a.id).map(q=>q.wordId)).size,3);
+ assert.deepEqual(unitTaskQuestions(spec,words),qs);
+ assert.deepEqual(unitTaskQuestions({...spec,activities:[{id:'unit-context',count:7}]},words),[]);
+ assert.deepEqual(unitTaskQuestions({...spec,activities:[{id:'change',count:1}]},words),[]);
+ const corrupt=words.map(w=>w.id===ids[0]?{...w,en:'woman / women'}:w);
+ assert.deepEqual(unitTaskQuestions(spec,corrupt),[]);
+ assert.deepEqual(unitTaskQuestions({...spec,wordIds:[ids[0],ids[0]]},words),[]);
+ const missing=words.map(w=>ids.slice(3).includes(w.id)?{...w,ex:''}:w);
+ const task={id:'unit-test-task',classId:'demo-C',scope:{type:'unit',courseId:'sec-j1',unitIds:['u1']},dailyCount:3,activities,repeat:'once',startDate:'2026-12-24',dueDate:'2026-12-25'};
+ assert.deepEqual(unitTaskProblems(task,ids,missing),[]);
+ assert.match(unitTaskProblems({...task,repeat:'daily'},ids,missing)[0],/第 2 天/);
+ assert.deepEqual(unitTaskProblems({...task,repeat:'daily'},ids,words),[]);
+ assert.match(unitTaskProblems({...task,dailyCount:1,activities:[{id:'unit-meaning',count:1}]},ids,words)[0],/合適題數不足/);
+});
+test('合成資料層也拒錯誤課鍵、跨班、錯誤活動、重複灌題與外班學生，正確兩冊各自儲存',async()=>{
+ const {createAdapter}=await import('../platform/data/adapter.mjs'),{unitLessonId}=await import('../platform/features/contract/lesson-identity.mjs');
+ const m=new Map(),storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+ const ad=createAdapter('synthetic',{storage,strict:true,pilotSecondary:true,today:()=> '2026-12-24',now:()=>Date.UTC(2026,11,24,1)});
+ const k1=await unitLessonId('sec-j1','u1'),k2=await unitLessonId('sec-j2','u1');
+ const task={classId:'demo-C',audience:['*'],scope:{type:'unit',courseId:'sec-j1',unitIds:['u1']},lessonId:k1,dailyCount:2,activities:[{id:'unit-meaning',count:2},{id:'unit-context',count:2}],pass:{minAccuracy:80},startDate:'2026-12-24',dueDate:'2026-12-25',requireCorrection:true,reward:false,repeat:'daily'};
+ ad.signIn('demo-t3');
+ for(const patch of [{lessonId:k2},{lessonId:'FP1'},{activities:[{id:'unit-meaning',count:3}]},{activities:[{id:'change',count:1}]},{audience:['demo-s7']},{scope:{...task.scope,courseId:'sec-h1'},lessonId:await unitLessonId('sec-h1','u1')}])await assert.rejects(ad.saveTask({...task,...patch}));
+ const a=await ad.saveTask(task),b=await ad.saveTask({...task,scope:{...task.scope,courseId:'sec-j2'},lessonId:k2});
+ assert.equal(a.runs.length,2);assert.equal(b.runs.length,2);assert.equal((await ad.listClassTaskRuns('demo-C')).length,4);
+ ad.signIn('demo-s7');assert.equal((await ad.myTaskRuns('demo-s7','demo-D')).runs.length,0);
+ await assert.rejects(ad.myTaskRuns('demo-s7','demo-C'));
+ ad.signIn('demo-s6');const rows=(await ad.myTaskRuns('demo-s6','demo-C')).runs;
+ assert.equal(rows.length,2);assert.equal(new Set(rows.map(r=>r.run.spec.lessonId)).size,2);assert.ok(rows.every(r=>r.run.spec.wordIds.every(id=>id.startsWith('w-'+r.run.spec.scope.courseId+'-'))));
+});

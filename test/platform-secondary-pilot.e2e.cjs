@@ -5,9 +5,11 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
 (async()=>{
  const {SECONDARY_PILOT_WORDS:words}=await import('../platform/data/secondary-pilot-seed.mjs');
  const {teachingSpellingBlocks}=await import('../modules/syllables.js');
+ const {unitLessonId}=await import('../platform/features/contract/lesson-identity.mjs');
  const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),args:['--no-sandbox']});
  try{for(const width of [390,1280]){
   const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],external=[];
+  page.setDefaultTimeout(12000);
   page.on('pageerror',e=>errors.push(e.message));
   await context.addInitScript(()=>{window.SpeechSynthesisUtterance=function(t){this.text=t};Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{lang:'en-US'}],cancel(){},speak(u){window.testLastSpoken=u.text;setTimeout(()=>u.onend?.(),5)}}})});
   await context.route('**/*',r=>{
@@ -81,6 +83,52 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
   await go('#course-sec-j1','#course-locked');
   await go('#login','[data-staff="demo-t4"]');await page.click('[data-staff="demo-t4"]');await wait('[data-student="demo-s7"]');
   assert.equal(await page.locator('[data-student="demo-s6"]').count(),0);
+  // 老師按課本+單元派發。兩冊都叫 u1，必須是不同的任務與課鍵。
+  await go('#login','[data-staff="demo-t3"]');await page.click('[data-staff="demo-t3"]');await wait('#staff-assign-link');
+  await page.click('#staff-assign-link');await wait('#assign-form');
+  const k1=await unitLessonId('sec-j1','u1'),k2=await unitLessonId('sec-j2','u1');
+  assert.equal(await page.locator('#assign-unit option').count(),4);assert.notEqual(k1,k2);
+  async function assign(key,all){
+   await page.selectOption('#assign-unit',key);
+   await page.waitForFunction(k=>document.querySelector('#assign-unit')?.value===k,key);
+   await page.waitForFunction(k=>location.hash.endsWith(k)&&document.querySelector('#assign-form')?.dataset.lessonKey===k,key);
+   await page.fill('#assign-count','2');
+   for(const id of ['unit-meaning','unit-listen','unit-blocks','unit-dictation','unit-context']){
+    const cb=page.locator('[data-activity="'+id+'"]');
+    if(all||id==='unit-context')await cb.check();else await cb.uncheck();
+    await page.fill('[data-count-for="'+id+'"]','2');
+   }
+   await page.click('#assign-submit');await wait('#assign-runs');
+   return page.locator('#assign-runs').inputValue();
+  }
+  // 目前選第一課，先選第二冊再回第一冊，確認選課路由而非碰巧取 u1。
+  console.log('assigning secondary',width);const rid2=await assign(k2,false),rid1=await assign(k1,true);console.log('assigned both',width);assert.notEqual(rid1,rid2);
+  await go('#login','[data-login="demo-s6"]');await page.click('[data-login="demo-s6"]');await wait('#assigned-go');await page.click('#assigned-go');
+  await wait('a[href="#assigned-'+rid1+'"]');assert.equal(await page.locator('a[href="#assigned-'+rid2+'"]').count(),1);
+  await page.click('a[href="#assigned-'+rid1+'"]');await wait('#assigned-start');await page.click('#assigned-start');
+  const targets=words.filter(w=>w.cid==='sec-j1'&&w.unit==='u1').slice(0,2);
+  for(let i=0;i<10;i++){
+   await wait('#q .feedback');const w=targets[i%2],kind=Math.floor(i/2);
+   if(await page.locator('#q [data-speak]').count()){
+    assert.ok(await page.locator('#q [data-answer]:disabled').count()>0);
+    await page.click('#q [data-speak]');await page.waitForFunction(()=>document.querySelectorAll('#q [data-answer]:not([disabled])').length>0);
+   }
+   if(kind===0||kind===1)await page.click('#q .opt[data-v="'+w.id+'"]');
+   else if(kind===2&&await page.locator('#sb-pool').count()){
+    for(const b of teachingSpellingBlocks(w.en))await page.locator('#sb-pool .sb-chip',{hasText:b}).evaluateAll((els,exact)=>els.find(x=>x.textContent===exact&&!x.disabled).click(),b);
+    await page.click('#sb-ok');
+   }else if(kind===4){await page.fill('#context-input',i===8?'wrong-answer':w.en);await page.click('#context-check');}
+   else{await page.fill('#ty',w.en);await page.click('#ty-ok');}
+   await page.click('#g-next');
+   if(i===2){await page.reload();await wait('#assigned-start');assert.match(await text('#assigned-resume'),/3 \/ 10/);await page.click('#assigned-start');}
+  }
+  await wait('#assigned-result');assert.match(await text('#assigned-result'),/90%/);await page.click('#assigned-correct');
+  await page.fill('#assigned-correct-input',targets[0].en);await page.click('#assigned-correct-submit');await wait('#assigned-result');assert.match(await text('#assigned-result'),/任務完成/);
+  await go('#login','[data-staff="demo-t3"]');await page.click('[data-staff="demo-t3"]');await wait('#staff-assign-link');await go('#staff-assign-'+k1,'#assign-runs');
+  await page.locator('#assign-report').evaluate(el=>el.scrollIntoView({block:'center'}));assert.ok(await page.locator('#assign-report').evaluate(el=>el.getBoundingClientRect().bottom<document.querySelector('#bottomnav').getBoundingClientRect().top||getComputedStyle(document.querySelector('#bottomnav')).display==='none'));await page.click('#assign-report');await wait('[data-result-student="demo-s6"]');assert.match(await text('#assign-report-out'),/90%/);
+  await go('#login','[data-login="demo-s7"]');await page.click('[data-login="demo-s7"]');await wait('#assigned-go');await go('#assigned-'+rid1,'#home-assigned, #staff, a[href="#home"]');
+  assert.equal(await page.locator('#assigned-start').count(),0);
+  await go('#login','[data-staff="demo-t4"]');await page.click('[data-staff="demo-t4"]');await wait('[data-student="demo-s7"]');
   const old=await context.newPage();await old.goto(ENTRY+'#login');await old.locator('[data-login="demo-s1"]').waitFor();assert.equal(await old.locator('[data-login="demo-s6"]').count(),0);await old.click('[data-login="demo-s1"]');await old.locator('#home-points').waitFor();await old.close();
   assert.equal(await page.locator('[data-student="demo-s7"]').count(),1);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();console.log('Secondary separate accounts, course books, study, practice, staff and no overflow PASS',width);
