@@ -103,4 +103,16 @@
   - 拼字切塊＝一塊一塊的拼法和它的音（c｜a_e｜k、sh｜i｜p、r｜ai｜n，字尾 e 不發音不算一塊）：資料 `L.spellingChunks`（以前叫 `sounds`）、`spellingChunksOf`（以前 `soundsOf`）、`features/phonics-sounds.mjs spellingChunks`（以前 `segments`）；拼讀列車、陌生字救援寫「拼字切塊」、不提音節。拼讀列車播一塊亮那一塊的車廂（`chunkCars`：a_e 亮 a 和字尾 e、sh 亮兩節；以前只亮第 k 個字母）。
   - 測試 `test/platform-chunks-syllables.test.cjs` 檢查欄位名稱、站名說明，掃畫面字串：沒有一個字串同時把同一個東西叫成拼字切塊和音節；jsdom 流程 `test/platform-flow-p1fix.cjs` 檢查拼讀列車、拆音節、字卡的畫面用字。
 
+## 正式資料層（platform-10-firestore，只在 Firestore Emulator 上測過，還沒接到正式專案）
+
+- `data/firestore/`（每個檔 500 行以內）：和合成資料層同一個介面（`data/adapter.mjs`）的正式版，讀寫 VocabMaster 原本的集合和形狀（`vm_uids`、`vm_accounts`、`vm_users`、`vm_rank`、`vm_bundles` 的 `_index`／`courses`／`w_{課程}`、`vm_classes`、`vm_class_settings`、`vm_class_progress`、`vm_exams`），新加兩個集合：`vm_practice/{學號}_{班}`（錯題紀錄、待訂正）、`vm_skills/{學號}_{班}`（拼讀技能）。
+  - 登入：`signInWithPassword(學號或 Email, 密碼)` 是使用者自己在登入畫面的步驟（照 app.js `doLogin`、`resolveAccount`），密碼不存、不記；`restoreSession()` 重新整理後對回身分。
+  - 每一次寫入都是 Firestore transaction：transaction 裡讀最新的那一份 → 用和合成資料層同一套純函式合併（`features/user-commit.mjs`、`points.mjs`、`practice-log.mjs`、`phonics-skills.mjs`）→ 寫回；op id（`point_ops`＋`point_op_ids`、`ops`、`runIds`）防重送。今日任務同一次 transaction 另外寫班級日摘要（`vm_class_progress`＋`classProgressReceipt`）；分數變了同一次寫排名摘要（`vm_rank`）。寫不進去一律丟錯（規則擋的轉成 `AccessError`）。
+  - 兩個分頁同時交卷時，晚到的那一個被規則拿最新的那一份比對、回 permission-denied（不是衝突），SDK 不會自己重跑：`base.mjs` 的 `io.tx` 遇到 permission-denied 重讀重算最多 2 次，真的被規則擋的照樣丟錯。
+  - 考試紀錄：只能新增；同一個 ID 再寫被規則擋，讀讀看有就丟 `ExamExistsError`（already-exists）。老師朗讀在正式資料層不送、不讀（還沒有安全的跨裝置做法）。
+  - 還沒做（呼叫丟 code＝unimplemented，請在 VocabMaster 做）：帳號建立／修改、課程編輯、文法題庫編輯、完整成績匯出、老師朗讀。老師端的學生報表沒有積分紀錄（老師只讀班級日摘要）。
+- **只有明確選用才會用**：`createFirestoreAdapter({ sdk, db, auth, emulator: true })`（`data/firestore/index.mjs`；瀏覽器用 `data/firestore/sdk.mjs` 載入 Firebase JS SDK 10.12.0，和 app.js 同一版、同一種 gstatic 載法），再 `createApp(window, { adapterKind: 'vocabmaster', adapterOptions: { firestore: … } })`。沒寫 `emulator: true` 就要寫 `production: true`，否則拒絕建立；這裡沒有放正式專案的設定。平台預設（`main.mjs`）和驗收用的單一 HTML 都不 import `data/firestore/`（單元測試檢查），所以不會載入 Firebase。
+- 規則在 bhcs-system 分支 `vocab-class-isolation-rules`（另一個 PR）；這裡的 `test/fixtures/bhcs-firestore.rules` 是測試用的複本（正式規則以 bhcs-system 為準，`node tools/sync-rules-fixture.cjs <bhcs-system 資料夾>` 同步、加 `--check` 比對）。
+- 測試：`npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs"`（需要 firebase-tools、firebase@10.12.0、@firebase/rules-unit-testing@3；CI 的 firestore-emulator job）。測試帳號由測試在 Auth Emulator 建立，密碼每次隨機、只放在記憶體。
+
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-flow-p1fix.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。

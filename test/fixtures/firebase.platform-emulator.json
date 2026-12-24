@@ -1,0 +1,4 @@
+{
+  "firestore": {"rules": "bhcs-firestore.rules"},
+  "emulators": {"firestore": {"port": 8086}, "auth": {"port": 9099}, "ui": {"enabled": false}}
+}

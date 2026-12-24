@@ -34,11 +34,12 @@ function tabStorage(win) {
 }
 
 // recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
-export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
+export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {}, now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
   const doc = win.document, storage = win.localStorage, tab = tabStorage(win);
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
-  const adapter = createAdapter(adapterKind, { storage, today, now, strict: true, win });
+  // adapterOptions：只有選用正式資料層才用（{ firestore: createFirestoreAdapter(…) }，data/vocabmaster.mjs）；預設合成資料
+  const adapter = createAdapter(adapterKind, { storage, today, now, strict: true, win, ...adapterOptions });
   const synthetic = adapter.kind === 'synthetic';
   // 真人授權錄音優先：同一個音已經有錄音，就不放替代音
   const real = [...LICENSED_RECORDINGS, ...recordings], realIds = new Set(real.map(r => r.id));

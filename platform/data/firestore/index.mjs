@@ -1,0 +1,38 @@
+// 新平台的正式資料層（VocabMaster 的 Firestore）。介面和合成資料層一樣（data/adapter.mjs），畫面不用改。
+// 只有明確選用才會用到：
+//   const real = createFirestoreAdapter({ sdk, db, auth, emulator: true });   // sdk＝Firebase JS SDK 10.12.0（和 app.js 同一版，見 sdk.mjs）
+//   createApp(window, { adapterKind: 'vocabmaster', adapterOptions: { firestore: real } });
+// 平台預設（main.mjs）、驗收用的單一 HTML 都用合成資料層，沒有 import 這個資料夾，所以不會載入 Firebase、不會連到正式專案。
+// 安全閥：沒有寫 emulator: true（連 Firestore Emulator）就要寫 production: true，否則拒絕建立。目前只在 Emulator 上測過；
+//   正式上線（連 bhcs-system 專案）要等 bhcs-system 的班級隔離規則 PR、這個 PR 都驗收過，而且 YenYu 同意。
+import { createIo } from './base.mjs';
+import { sessionMethods } from './session.mjs';
+import { contentMethods } from './content.mjs';
+import { studentMethods } from './student.mjs';
+import { recordMethods } from './records.mjs';
+import { staffMethods } from './staff.mjs';
+import { todayStr } from '../../../modules/daily-task.js';
+
+export function createFirestoreAdapter({ sdk, db, auth, emulator = false, production = false, now = () => Date.now(), today } = {}) {
+  if (!sdk || !sdk.firestore || !sdk.auth || !db || !auth) throw new Error('Firestore adapter needs { sdk:{firestore,auth}, db, auth }');
+  if (!emulator && production !== true) throw new Error('Firestore adapter: only the emulator is allowed unless production: true is set explicitly');
+  const fs = sdk.firestore;
+  const io = createIo(fs, db);
+  const c = { io, fs, auth, authFns: sdk.auth, now, today: today || (() => todayStr(now())), actor: null, cache: null };
+  c.resetCache = () => { c.cache = { idx: null, idxAt: 0, courses: null, coursesVer: null, words: {}, wordVer: {}, classIds: null }; };
+  c.resetCache();
+  const content = contentMethods(c);
+  const { _index, _courseItems, allClassIds, canSeeCourse, ...contentApi } = content;
+  return {
+    kind: 'vocabmaster',
+    ...sessionMethods(c),
+    ...contentApi,
+    ...studentMethods(c),
+    ...recordMethods(c),
+    ...staffMethods(c, content),
+    // 測試、讀取量估算用：這個資料層讀寫了幾份文件（規則裡的 get()/exists() 另外計費，不在這裡）
+    readStats() { return { reads: io.stats.reads, writes: io.stats.writes, txs: io.stats.txs, log: io.stats.log.slice() }; },
+    resetStats() { io.resetStats(); },
+    clearCache() { c.resetCache(); },
+  };
+}

@@ -1,4 +1,4 @@
-// 正式資料層（VocabMaster 的 Firebase）。下一批才接；這一批不初始化 Firebase、不讀寫正式資料。
+// 正式資料層（VocabMaster 的 Firebase）的入口。實作在 data/firestore/（platform-10-firestore），只有明確選用才會用（見下面）。
 // 第 4 批加的方法（登入的人、老師端、排名）也先列在這裡：呼叫就丟錯，不會偷偷連網路。
 //
 // P0（2026-12-24）：學習紀錄的寫入一律走原子提交，接正式資料層時必須這樣做：
@@ -32,7 +32,18 @@ const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings',
   'setCourseClasses', 'listRank',
   'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet',
   'listManagedAccounts', 'createStudents', 'updateStudent', 'createStaff', 'updateStaff', 'createCourse', 'updateCourse', 'saveWord', 'deleteWord', 'importWords', 'studentReport', 'listClassReport'];
-export function createVocabmasterAdapter() {
+// platform-10-firestore：正式資料層寫好了（data/firestore/，照上面的寫法），但只有明確選用才會用：
+//   呼叫的人先自己建好（createFirestoreAdapter，見 data/firestore/index.mjs），再用 adapterOptions.firestore 傳進來。
+//   這個檔不 import data/firestore/，所以平台預設、單一 HTML 都不會載入 Firebase；沒傳就是原本的空殼，呼叫就丟錯。
+export const VOCABMASTER_METHODS = METHODS;
+export function createVocabmasterAdapter(opts = {}) {
+  const real = opts.firestore;
+  if (real) {
+    if (real.kind !== 'vocabmaster') throw new Error('adapterOptions.firestore must come from createFirestoreAdapter');
+    const missing = METHODS.filter(m => typeof real[m] !== 'function');
+    if (missing.length) throw new Error('Firestore adapter is missing: ' + missing.join(', '));
+    return real;
+  }
   const no = () => { throw new Error('VocabMaster 資料層還沒接上（not connected yet）'); };
   return { kind: 'vocabmaster', ...Object.fromEntries(METHODS.map(m => [m, no])) };
 }

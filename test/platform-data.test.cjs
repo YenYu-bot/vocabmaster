@@ -87,7 +87,22 @@ test('VocabMaster 正式資料層還沒接：呼叫就丟錯，不會偷偷連 F
   assert.throws(() => createAdapter('other'), /unknown adapter/);
 });
 
-test('平台程式沒有 Firebase、網路請求或 iframe；每個檔案不超過 500 行', async () => {
+test('正式資料層只有明確傳進來才用：介面要完整，不然丟錯', async () => {
+  const { createAdapter } = await A;
+  const { VOCABMASTER_METHODS } = await import('../platform/data/vocabmaster.mjs');
+  const full = { kind: 'vocabmaster', ...Object.fromEntries(VOCABMASTER_METHODS.map(m => [m, () => m])) };
+  assert.equal(createAdapter('vocabmaster', { firestore: full }), full);
+  const { getUser, ...partial } = full;
+  assert.throws(() => createAdapter('vocabmaster', { firestore: partial }), /missing: getUser/);
+  assert.throws(() => createAdapter('vocabmaster', { firestore: { kind: 'synthetic' } }), /createFirestoreAdapter/);
+  const { createFirestoreAdapter } = await import('../platform/data/firestore/index.mjs');
+  const fake = { sdk: { firestore: {}, auth: {} }, db: {}, auth: {} };
+  assert.throws(() => createFirestoreAdapter(fake), /only the emulator/);
+  const real = createFirestoreAdapter({ ...fake, emulator: true });
+  assert.deepEqual(VOCABMASTER_METHODS.filter(m => typeof real[m] !== 'function'), []);
+});
+
+test('平台程式沒有 Firebase、網路請求或 iframe（正式資料層 data/firestore/ 除外，而且沒有別的檔案 import 它）；每個檔案不超過 500 行', async () => {
   const fs = require('fs'), path = require('path');
   const root = path.join(__dirname, '..', 'platform');
   const files = [];
@@ -96,6 +111,10 @@ test('平台程式沒有 Firebase、網路請求或 iframe；每個檔案不超�
   for (const f of files) {
     const t = fs.readFileSync(f, 'utf8');
     assert.ok(t.split('\n').length <= 500, f + ' 超過 500 行');
-    if (/\.(mjs|html)$/.test(f)) assert.ok(!/firebase[\w-]*\.js|gstatic|initializeApp|getFirestore|\bfetch\(|XMLHttpRequest|<iframe/i.test(t.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')), f + ' 不能有 Firebase、網路請求或 iframe');
+    const code = t.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const firestoreDir = f.includes(path.join('platform', 'data', 'firestore') + path.sep);
+    if (/\.(mjs|html)$/.test(f) && !firestoreDir) assert.ok(!/firebase[\w-]*\.js|gstatic|initializeApp|getFirestore|\bfetch\(|XMLHttpRequest|<iframe/i.test(code), f + ' 不能有 Firebase、網路請求或 iframe');
+    if (/\.(mjs|html)$/.test(f) && !firestoreDir) assert.ok(!/from\s+['"][^'"]*firestore\/|import\(\s*['"][^'"]*firestore\//.test(code), f + ' 不能 import 正式資料層（只能由呼叫的人明確建立再傳進來）');
+    if (firestoreDir) assert.ok(!/AIza|bhcs-system\.firebaseapp|projectId:\s*['"]bhcs-system/.test(code), f + ' 不能放正式專案的設定');
   }
 });
