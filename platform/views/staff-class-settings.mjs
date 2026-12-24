@@ -27,7 +27,7 @@ export async function viewStaffClassSettings(ctx){
     <details><summary>升級條件（選填）</summary>
     ${n('cs-completion','課程完成率門檻（%）',s.upgradeCompletion||0,0,100)}
     ${n('cs-accuracy','測驗平均正確率門檻（%）',s.upgradeAccuracy||0,0,100)}
-    <p class="dim">0 表示不設條件。此試跑只保存設定，不會自動升班。</p></details>
+    <p class="dim">0 表示不設條件。這裡只保存設定，不會自動升班。</p></details>
     <div class="row"><button type="button" class="btn" id="cs-save">儲存明日設定</button><span id="cs-msg" role="status"></span></div></div>`);
   bindChips(ctx,'#staff-settings');
   const $=id=>ctx.doc.getElementById(id),btn=$('cs-save'),msg=$('cs-msg');

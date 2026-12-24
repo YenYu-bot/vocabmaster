@@ -45,7 +45,7 @@ export async function viewStaff(ctx, rest = []) {
   if (rest[0] === 'rewards' && (ctx.pilotFastPhonics||ctx.pilotSecondary||!ctx.synthetic)) return viewStaffRewards(ctx,rest.slice(1).join('-')||undefined);
   if (rest[0] === 'phonics' && rest[1] === 'assess' && ctx.synthetic && !ctx.pilotSecondary) return viewStaffPhonicsAssessment(ctx);
   if (rest[0] === 'order' && ctx.synthetic) return viewStaffCourseOrder(ctx);
-  if (rest[0] === 'settings' && ctx.synthetic) return viewStaffClassSettings(ctx);
+  if (rest[0] === 'settings') return viewStaffClassSettings(ctx);
   if (rest[0] === 'courses') return viewStaffCourses(ctx);
   if (rest[0] === 'accounts') return viewStaffAccounts(ctx);
   if (rest[0] === 'edit') return viewStaffEdit(ctx, rest.slice(1));
@@ -56,9 +56,9 @@ export async function viewStaff(ctx, rest = []) {
 
 // ── 學生進度／每日任務：每個學生今天的狀態、近 7 天，照 VocabMaster 老師工作台 ──
 async function viewProgress(ctx) {
-  const { classInfo } = ctx.state, epoch = ctx.state.epoch, today = ctx.today(), days = lastDays(today, 7);
+  const { classInfo } = ctx.state, epoch = ctx.state.epoch, hash=ctx.win.location.hash, today = ctx.today(), days = lastDays(today, 7);
   const [progress, settings] = await Promise.all([ctx.adapter.listClassProgress(classInfo.id, days), ctx.adapter.getClassSettings(classInfo.id)]);
-  if (ctx.state.epoch !== epoch) return;
+  if (ctx.state.epoch !== epoch||ctx.win.location.hash!==hash) return;
   const rows = todayRows(progress, today), n = todayCounts(rows), ui = staffUI(ctx), plan = studyPlan(settings, classInfo.level);
   const todo = rows.filter(r => r.status !== 'done'), done = rows.filter(r => r.status === 'done');
   const shown = ui.filter === 'all' ? rows : ui.filter === 'done' ? done : todo;
@@ -73,7 +73,7 @@ async function viewProgress(ctx) {
      <div class="card" id="staff-today"><p class="dim">${esc(classInfo.name)}・${today}</p><h2>今天，哪些學生需要跟進？</h2>
       <div class="grid g4" id="staff-counts"><div class="stat"><div class="k">已收到完成紀錄</div><div class="v" data-count="done">${n.done}</div></div><div class="stat"><div class="k">已有部分進度</div><div class="v" data-count="doing">${n.doing}</div></div>
        <div class="stat"><div class="k">未收到紀錄</div><div class="v" data-count="waiting">${n.waiting}</div></div><div class="stat"><div class="k">全班</div><div class="v">${n.total}</div></div></div>
-      <p class="dim" style="margin-top:8px">未收到紀錄不代表學生沒有作答。每日 ${plan.total} 字、新字最多 ${plan.newMax} 個。 ${ctx.synthetic?'<a href="#staff-settings" id="staff-settings-link" class="btn ghost small">調整班級學習計畫</a> <a href="#staff-order" id="staff-order-link" class="btn ghost small">本班課本順序</a>':'（班級學習計畫在 VocabMaster 調整）'}</p></div>
+      <p class="dim" style="margin-top:8px">未收到紀錄不代表學生沒有作答。每日 ${plan.total} 字、新字最多 ${plan.newMax} 個。 <a href="#staff-settings" id="staff-settings-link" class="btn ghost small">調整班級學習計畫</a> ${ctx.synthetic?'<a href="#staff-order" id="staff-order-link" class="btn ghost small">本班課本順序</a>':''}</p></div>
      <div class="card"><div class="row" role="group" aria-label="篩選名單">${[['todo', '待追蹤', todo.length], ['done', '已完成', done.length], ['all', '全班', rows.length]].map(([k, t, c]) => `<button class="btn small ${ui.filter === k ? '' : 'ghost'}" type="button" data-filter="${k}" aria-pressed="${ui.filter === k}">${t} ${c}</button>`).join('')}</div>
       <ul class="list staff-roster" id="staff-roster">${shown.length ? shown.map(row).join('') : `<li class="dim">${ui.filter === 'done' ? '還沒有完成紀錄。' : rows.length ? '目前沒有待追蹤的學生 🎉' : '這班還沒有學生。'}</li>`}</ul>
       <p class="dim">近 7 天：✓ 完成、… 有部分進度、· 沒收到紀錄。只看得到這班的每日任務摘要，看不到學生的整份學習紀錄。</p></div></div>
