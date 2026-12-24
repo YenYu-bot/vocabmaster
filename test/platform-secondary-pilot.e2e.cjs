@@ -1,0 +1,52 @@
+// 國高中合成試跑原頁/單一HTML。無外部網路或正式資料，實際走課本、字卡、測驗、換帳號。
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {pathToFileURL}=require('node:url');
+const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY=SINGLE?pathToFileURL(path.resolve(SINGLE)).href:'https://vm.test/platform/',MIME={'.html':'text/html','.mjs':'application/javascript','.js':'application/javascript','.css':'text/css'};
+(async()=>{
+ const {SECONDARY_PILOT_WORDS:words}=await import('../platform/data/secondary-pilot-seed.mjs');
+ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),args:['--no-sandbox']});
+ try{for(const width of [390,1280]){
+  const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],external=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await context.addInitScript(()=>{window.SpeechSynthesisUtterance=function(t){this.text=t};Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{lang:'en-US'}],cancel(){},speak(u){setTimeout(()=>u.onend?.(),5)}}})});
+  await context.route('**/*',r=>{
+   const u=new URL(r.request().url());if(SINGLE&&u.protocol==='file:'&&u.pathname===new URL(ENTRY).pathname)return r.continue();
+   if(u.origin!=='https://vm.test'){external.push(u.href);return r.fulfill({status:404,body:''});}
+   const rel=decodeURIComponent(u.pathname).replace(/^\/+/,''),f=path.join(ROOT,rel==='platform/'?'platform/index.html':rel);
+   if(!f.startsWith(ROOT+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});
+   return r.fulfill({body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'});
+  });
+  const wait=s=>page.locator(s).first().waitFor({state:'visible',timeout:12000});
+  const go=async(h,s)=>{await page.evaluate(x=>location.hash=x,h);await wait(s)};
+  const text=s=>page.locator(s).first().textContent();
+  const noOverflow=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');
+  await page.goto(ENTRY+'#login');await wait('#secondary-enter');await page.click('#secondary-enter');await wait('[data-login="demo-s6"]');
+  assert.equal(await page.locator('[data-login]').count(),2);assert.equal(await page.locator('[data-staff]').count(),3);
+  await page.click('[data-login="demo-s6"]');await wait('#secondary-course');const score=await text('#home-points');
+  await page.click('#secondary-course');await wait('#sel-title');assert.match(await text('#sel-title'),/已選 1 課、6 個單字/);
+  assert.equal(await page.locator('.unit').count(),2);await noOverflow();
+  await go('#course-sec-h1','#course-locked');assert.equal(await page.locator('.unit').count(),0);
+  await go('#course-sec-j2','#sel-title');assert.match(await text('#sel-title'),/6 個單字/);
+  await page.click('#learn');await wait('#learn-card');
+  const book=words.filter(w=>w.cid==='sec-j2'&&w.unit==='u1');
+  for(const w of book){assert.equal(await text('#learn-card .en'),w.en);assert.equal(await text('#learn-card .ex'),w.ex);await page.click('#learn-next');}
+  await wait('#sel-title');
+  if(width<1100){await page.click('#sb-pick');await page.click('.modal [data-game="p:mc"]');}
+  else await page.click('#sel-panel [data-game="p:mc"]');
+  for(let i=0;i<book.length;i++){
+   await wait('#q .opt');const en=(await text('#q .prompt')).trim(),w=book.find(x=>x.en===en);
+   assert.ok(w,en);await page.click('#q .opt[data-v="'+w.id+'"]');await wait('#g-next');await page.click('#g-next');
+  }
+  await wait('#course-result');assert.match(await text('#cr-score'),/6 \/ 6/);
+  await go('#home','#home-points');assert.equal(await text('#home-points'),score);
+  await go('#login','[data-login="demo-s7"]');await page.click('[data-login="demo-s7"]');await wait('#secondary-course');
+  await page.click('#secondary-course');await wait('#sel-title');assert.match(await text('#sel-title'),/6 個單字/);
+  assert.match(await page.locator('h1').first().textContent(),/高中・閱讀與思辨/);await noOverflow();
+  await go('#course-sec-j1','#course-locked');
+  await go('#login','[data-staff="demo-t4"]');await page.click('[data-staff="demo-t4"]');await wait('[data-student="demo-s7"]');
+  assert.equal(await page.locator('[data-student="demo-s6"]').count(),0);
+  const old=await context.newPage();await old.goto(ENTRY+'#login');await old.locator('[data-login="demo-s1"]').waitFor();assert.equal(await old.locator('[data-login="demo-s6"]').count(),0);await old.click('[data-login="demo-s1"]');await old.locator('#home-points').waitFor();await old.close();
+  assert.equal(await page.locator('[data-student="demo-s7"]').count(),1);
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();console.log('Secondary separate accounts, course books, study, practice, staff and no overflow PASS',width);
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

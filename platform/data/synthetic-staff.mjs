@@ -20,12 +20,12 @@ const dpSummary = dp => (dp ? { ...Object.fromEntries(DP_FIELDS.filter(k => k in
 export function staffMethods(h) {
   const roster = classId => h.accounts().filter(a => a.classes.includes(classId));
   const staffActor = () => { const a = h.getActor(); if (!isStaff(a)) throw new AccessError('只有老師和主管能用老師端', { reason: 'not-staff' }); return a; };
-  const allClassIds = Object.keys(CLASSES);
+  const classes = h.classes || CLASSES, allClassIds = Object.keys(classes);
   return {
     async listStaff() { return clone(h.staffList()); },
     async getStaff(id) { const s = h.staffList().find(x => x.id === id); return s ? clone(s) : null; },
     // 老師負責的班；主管是全部的班
-    async staffClasses() { return staffClassIds(staffActor(), allClassIds).map(id => clone(CLASSES[id])); },
+    async staffClasses() { return staffClassIds(staffActor(), allClassIds).map(id => clone(classes[id])); },
     async listClassStudents(classId) {
       requireClass(staffActor(), classId);
       return roster(classId).map(a => ({ id: a.id, name: a.name, classes: a.classes.slice() }));
@@ -76,7 +76,7 @@ export function staffMethods(h) {
     // 主管的成績匯出（照 buildAdminGradeExport）：帳號積分、已學單字、每天的每日任務（整筆）、每門課程進度%。只有主管。
     async listClassReport(classId, dates) {
       requireAdmin(staffActor(), '完整成績匯出');
-      if (!CLASSES[classId]) throw new AccessError('沒有這個班', { code: 'not-found', reason: 'no-class' });
+      if (!classes[classId]) throw new AccessError('沒有這個班', { code: 'not-found', reason: 'no-class' });
       const courses = h.courses().filter(c => (c.classIds || []).includes(classId)), words = await h.wordsOf(courses.map(c => c.id));
       return roster(classId).map(a => {
         const u = h.loadUser(a.id), dp = u.daily_progress || {}, known = u.known || {};

@@ -9,7 +9,15 @@ export async function viewLogin(ctx) {
   const cur = ctx.state.account?.id || ctx.state.staff?.id;
   const btn = (attr, a, sub) => `<button class="station ${a.id === cur ? 'done' : ''}" type="button" ${attr}="${esc(a.id)}">
       <span class="n" aria-hidden="true">${a.id === cur ? '✓' : attr === 'data-login' ? '👤' : '🧑‍🏫'}</span><span><b>${esc(a.name)}</b><br><span class="dim">${esc(sub)}</span></span></button>`;
-  ctx.shell.show(`<div class="stack">${ctx.synthetic ? (ctx.pilotFastPhonics ? (ctx.pilotFull ? '<div class="card pilot-callout"><h2>Fast Phonics 12 課試跑</h2><p>獨立合成資料。先選老師派發，再選學生完成任務。</p><a class="btn ghost small" href="?pilot=fp1#login">Unit 1 獎勵試跑</a><a class="btn ghost small" href="?#login">一般整合測試</a></div>' : '<div class="card pilot-callout"><h2>Fast Phonics Unit 1 試跑</h2><p>選 T1 老師派發，再選學生完成任務。只有合成帳號與紀錄。</p><a class="btn ghost small" id="pilot-exit" href="?#login">返回一般整合測試</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a></div>') : '<div class="card pilot-callout"><h2>Fast Phonics Unit 1 新任務試跑</h2><p>用老師及學生的合成帳號試完整派發與闖關流程。</p><a class="btn" id="pilot-enter" href="?pilot=fp1#login">進入 Unit 1 試跑</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a></div>') : ''}<div class="card" id="login">
+  const secondaryLink='<a class="btn ghost small" id="secondary-enter" href="?pilot=secondary#login">國高中試跑</a>';
+  let intro='';
+  if(ctx.synthetic){
+    if(ctx.pilotSecondary)intro='<h2>國高中單元試跑</h2><p>自編合成教材，國中兩冊、高中一冊。不計正式積分。</p><a class="btn ghost small" href="?#login">回一般整合測試</a><a class="btn ghost small" href="?pilot=fp12#login">國小12課試跑</a>';
+    else if(ctx.pilotFull)intro='<h2>Fast Phonics 12 課試跑</h2><p>獨立合成資料。先選老師派發，再選學生完成任務。</p><a class="btn ghost small" href="?pilot=fp1#login">Unit 1 獎勵試跑</a><a class="btn ghost small" href="?#login">一般整合測試</a>'+secondaryLink;
+    else if(ctx.pilotFastPhonics)intro='<h2>Fast Phonics Unit 1 試跑</h2><p>選 T1 老師派發，再選學生完成任務。只有合成帳號與紀錄。</p><a class="btn ghost small" id="pilot-exit" href="?#login">返回一般整合測試</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a>'+secondaryLink;
+    else intro='<h2>Fast Phonics Unit 1 新任務試跑</h2><p>用老師及學生的合成帳號試完整派發與闖關流程。</p><a class="btn" id="pilot-enter" href="?pilot=fp1#login">進入 Unit 1 試跑</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a>'+secondaryLink;
+  }
+  ctx.shell.show(`<div class="stack">${intro?'<div class="card pilot-callout">'+intro+'</div>':''}<div class="card" id="login">
     <h1>選擇合成學生</h1>
     <p class="dim">試玩用的合成帳號，沒有密碼。每個帳號的紀錄分開存，換帳號不會看到別人的進度。</p>
     <div class="grid g3" style="margin-top:12px">${accounts.map(a => btn('data-login', a, a.classes.map(cname).join('、'))).join('')}</div>

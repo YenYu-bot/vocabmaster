@@ -3,6 +3,7 @@
 // 第 4 批：signIn(帳號) 記下「現在登入的人」（actor），讀寫學生資料時檢查是不是本人（老師、主管走 synthetic-staff.mjs 的班級方法）。
 //   strict＝true（平台畫面用）：沒登入就拒絕；strict＝false（單元測試直接測資料層）：沒登入時不檢查。
 //   這只是資料層自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。
+import { SECONDARY_PILOT_CLASSES, SECONDARY_PILOT_SETTINGS, SECONDARY_PILOT_ACCOUNTS, SECONDARY_PILOT_STAFF, SECONDARY_PILOT_COURSES, SECONDARY_PILOT_WORDS } from './secondary-pilot-seed.mjs';
 import { fastPhonicsPilotCourse } from './fast-phonics-pilot.mjs';
 import { buildFastPhonicsFullPilot } from './fast-phonics-full-pilot.mjs';
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
@@ -25,18 +26,23 @@ import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null, pilotFastPhonics = false }) {
+export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null, pilotFastPhonics = false, pilotSecondary = false }) {
   if (!storage) throw new Error('synthetic adapter needs storage');
   let actor = null;
   const getActor = () => actor;
   // P2：帳號、課程、單字、文法題庫可以被老師、主管改（synthetic-content.mjs），改過的蓋在種子資料上
-  const fullPilot = pilotFastPhonics === 'full' ? buildFastPhonicsFullPilot(WORDS) : null;
-  const content = createContent({ storage, now, getActor, ...(fullPilot ? {seedWords:[...WORDS,...fullPilot.newWords]} : {}) });
+  const secondary = pilotSecondary===true;
+  const fullPilot = !secondary && pilotFastPhonics === 'full' ? buildFastPhonicsFullPilot(WORDS) : null;
+  const classes=secondary?{'demo-C':CLASSES['demo-C'],...SECONDARY_PILOT_CLASSES}:CLASSES;
+  const classSettings=secondary?{'demo-C':CLASS_SETTINGS['demo-C'],...SECONDARY_PILOT_SETTINGS}:CLASS_SETTINGS;
+  const seedCourses=secondary?SECONDARY_PILOT_COURSES:COURSES;
+  const content = createContent({ storage, now, getActor, ...(fullPilot ? {seedWords:[...WORDS,...fullPilot.newWords]} : {}),
+    ...(secondary ? {seedWords:SECONDARY_PILOT_WORDS,seedAccounts:SECONDARY_PILOT_ACCOUNTS,seedStaff:[...SECONDARY_PILOT_STAFF,...STAFF.filter(s=>s.isSuper)],seedClasses:classes}: {}) });
   const account = uid => content.account(uid);
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...COURSES.map(clone), ...(fullPilot ? [fullPilot.course] : pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...seedCourses.map(clone), ...(fullPilot ? [fullPilot.course] : !secondary && pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
@@ -95,13 +101,13 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     signIn(id) { const st = content.staffList().find(s => s.id === id); const a = account(id) ? { ...clone(account(id)), role: 'student' } : st ? clone(st) : null; actor = a; return a ? clone(a) : null; },
     signOut() { actor = null; },
     whoami() { return actor ? clone(actor) : null; },
-    ...staffMethods({ storage, now, getActor, loadUser: uid => loadUser(uid), rewardTotalOf: uid => (readJSON(storage, collectionKey('vm_reward_totals'), {}) || {})[uid]?.total || 0, courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
+    ...staffMethods({ storage, now, getActor, classes, loadUser: uid => loadUser(uid), rewardTotalOf: uid => (readJSON(storage, collectionKey('vm_reward_totals'), {}) || {})[uid]?.total || 0, courses, allExams: exams, accounts: content.accounts, staffList: content.staffList, content, wordsOf: async ids => { const k = new Set(ids); return wordsInCourses(courses().filter(c => k.has(c.id)), content.words()); } }),
     ...content.methods(courses),
     ...contract,
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
-    async getClasses(ids) { return ids.map(i => CLASSES[i]).filter(Boolean).map(clone); },
-    async getClassSettings(classId) { return clone(CLASS_SETTINGS[classId] || {}); },
+    async getClasses(ids) { return ids.map(i => classes[i]).filter(Boolean).map(clone); },
+    async getClassSettings(classId) { return clone(classSettings[classId] || {}); },
     async getCourses() { return courses(); },
     // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
     // platform-13：和正式資料層一樣，只拿這些課程的「家」的字（w_）加上它們的單元借來的字（r_，features/course-words.mjs borrowedWords），

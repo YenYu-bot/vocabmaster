@@ -14,7 +14,7 @@ export function createShell(ctx) {
   const { doc, win } = ctx;
   const $ = id => doc.getElementById(id);
   // 老師端用自己的導覽，學生的入口不出現
-  const setNav = cur => { const nav = ctx.state.staff ? STAFF_NAV : NAV; $('topnav').innerHTML = navHtml(cur, false, nav); $('bottomnav').innerHTML = navHtml(cur, true, nav); $('bottomnav').classList.toggle('staff', !!ctx.state.staff); };
+  const setNav = cur => { const nav = ctx.state.staff ? (ctx.pilotSecondary?STAFF_NAV.filter(([id])=>id!=='staff-skills'):STAFF_NAV) : (ctx.pilotSecondary?NAV.filter(([id])=>id!=='phonics'):NAV); $('topnav').innerHTML = navHtml(cur, false, nav); $('bottomnav').innerHTML = navHtml(cur, true, nav); $('bottomnav').classList.toggle('staff', !!ctx.state.staff); };
   const setWho = () => {
     const a = ctx.state.account || ctx.state.staff, c = ctx.state.classInfo;
     $('who').innerHTML = a ? `<span class="who-name">${esc(a.name)}</span><span class="who-class">${esc(c?.name || '')}</span>` : '';

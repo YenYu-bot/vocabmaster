@@ -22,27 +22,27 @@ const NAME_MAX = 40;
 const cleanName = (v, what = '名稱') => { const s = String(v ?? '').trim(); if (!s) throw bad(what + '不能是空的', 'empty'); if (s.length > NAME_MAX) throw bad(`${what}最多 ${NAME_MAX} 個字`, 'too-long'); return s; };
 const rand = () => Math.random().toString(36).slice(2, 10);
 
-export function createContent({ storage, now, getActor, seedWords = WORDS }) {
+export function createContent({ storage, now, getActor, seedWords = WORDS, seedAccounts = ACCOUNTS, seedStaff = STAFF, seedClasses = CLASSES }) {
   const read = (k, d) => readJSON(storage, k, d);
   const put = (k, v) => { if (!writeJSON(storage, k, v)) throw failed(); };
-  const allClassIds = Object.keys(CLASSES);
+  const allClassIds = Object.keys(seedClasses);
 
   // ── 帳號 ──
   const acc = () => read(accountsKey(), { students: {}, staff: {}, next: {} });
   const accounts = () => {
-    const a = acc(), base = ACCOUNTS.map(x => ({ ...clone(x), ...(a.students[x.id] || {}) }));
-    const added = Object.entries(a.students).filter(([id]) => !ACCOUNTS.some(x => x.id === id)).map(([id, v]) => ({ id, ...clone(v) }));
+    const a = acc(), base = seedAccounts.map(x => ({ ...clone(x), ...(a.students[x.id] || {}) }));
+    const added = Object.entries(a.students).filter(([id]) => !seedAccounts.some(x => x.id === id)).map(([id, v]) => ({ id, ...clone(v) }));
     return [...base, ...added];
   };
   const staffList = () => {
-    const a = acc(), base = STAFF.map(x => ({ ...clone(x), ...(a.staff[x.id] || {}) }));
-    const added = Object.entries(a.staff).filter(([id]) => !STAFF.some(x => x.id === id)).map(([id, v]) => ({ id, role: 'teacher', ...clone(v) }));
+    const a = acc(), base = seedStaff.map(x => ({ ...clone(x), ...(a.staff[x.id] || {}) }));
+    const added = Object.entries(a.staff).filter(([id]) => !seedStaff.some(x => x.id === id)).map(([id, v]) => ({ id, role: 'teacher', ...clone(v) }));
     return [...base, ...added];
   };
   const account = id => accounts().find(x => x.id === id) || null;
   const nextId = (a, kind) => {
     const used = new Set([...accounts(), ...staffList()].map(x => x.id)), prefix = kind === 's' ? 'demo-s' : 'demo-t';
-    let n = a.next[kind] || (kind === 's' ? ACCOUNTS.length + 1 : 3);
+    let n = a.next[kind] || (kind === 's' ? seedAccounts.length + 1 : 3);
     while (used.has(prefix + n)) n++;
     a.next[kind] = n + 1;
     return prefix + n;

@@ -38,6 +38,7 @@ jobs:
       - run: node test/platform-pilot-pattern-sort.e2e.cjs
       - run: node test/platform-pilot-vowel-repair.e2e.cjs
       - run: node test/platform-pilot-context.e2e.cjs
+      - run: node test/platform-secondary-pilot.e2e.cjs
       - run: node test/platform-full-pilot-rewards.e2e.cjs
       - run: node test/platform-pilot-rewards.e2e.cjs
         env:
@@ -64,6 +65,9 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-full-pilot-rewards.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-secondary-pilot.e2e.cjs
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-pilot-self-practice.e2e.cjs

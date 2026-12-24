@@ -36,8 +36,10 @@ function tabStorage(win) {
 
 // recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
 export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {}, now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
-  const pilotFull = adapterKind==='synthetic' && adapterOptions.pilotFastPhonics==='full';
-  const doc = win.document, storage = pilotFull ? scopedStorage(win.localStorage,'fp12.') : win.localStorage, rawTab = tabStorage(win), tab = pilotFull ? scopedStorage(rawTab,'fp12.') : rawTab;
+  const pilotSecondary = adapterKind==='synthetic' && adapterOptions.pilotSecondary===true;
+  const pilotFull = !pilotSecondary && adapterKind==='synthetic' && adapterOptions.pilotFastPhonics==='full';
+  const prefix=pilotSecondary?'secondary.':pilotFull?'fp12.':'';
+  const doc = win.document, storage = prefix ? scopedStorage(win.localStorage,prefix) : win.localStorage, rawTab = tabStorage(win), tab = prefix ? scopedStorage(rawTab,prefix) : rawTab;
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
   // adapterOptions：只有選用正式資料層才用（{ firestore: createFirestoreAdapter(…) }，data/vocabmaster.mjs）；預設合成資料
@@ -48,7 +50,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   const registry = createRecordingRegistry([...real, ...(synthetic ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic });
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
-  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotFull, pilotFastPhonics: synthetic && (adapterOptions.pilotFastPhonics === true || pilotFull), state: { epoch: 0 } };
+  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotFull, pilotSecondary, pilotFastPhonics: synthetic && !pilotSecondary && (adapterOptions.pilotFastPhonics === true || pilotFull), state: { epoch: 0 } };
   // 本機的作答進度（接續狀態、待送清單）：存不進去（儲存空間滿了、瀏覽器不給存）要說一次，不能默默丟掉
   let localWarned = false;
   ctx.saveLocal = (key, value) => {
@@ -195,7 +197,10 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (page === 'assigned' && ctx.pilotFastPhonics) return await viewAssigned(ctx, rest.join('-'));
       if (page === 'today') return viewToday(ctx, rest);
       if (page === 'course') return await viewCourse(ctx, rest);
-      if (page === 'phonics') return await viewPhonics(ctx, rest);
+      if (page === 'phonics') {
+        if(ctx.pilotSecondary)return ctx.go('#course',true);
+        return await viewPhonics(ctx, rest);
+      }
       if (page === 'me') return await viewMe(ctx, rest);
       return viewHome(ctx);
     } catch (e) {
