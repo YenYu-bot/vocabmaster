@@ -1,0 +1,37 @@
+.print-choice{display:flex;align-items:center;gap:8px;min-height:44px}
+.print-choice input{width:18px;height:18px}
+.worksheet-preview{margin-top:12px}
+.worksheet-preview .ps-sheet{border:1px solid #d9ddee;border-radius:10px;padding:12px;margin-top:12px;color:#000;background:#fff}
+.worksheet-preview .ps-table{width:100%;border-collapse:collapse;table-layout:fixed;overflow-wrap:anywhere}
+.worksheet-preview .ps-table td,.worksheet-preview .ps-table th{padding:4px;border-bottom:1px solid #ddd}
+.worksheet-preview .ps-table .ps-n{width:2em}.worksheet-preview .ps-items{list-style:none;padding:0}
+.worksheet-preview .ps-items li{display:flex;gap:6px;align-items:baseline;overflow-wrap:anywhere}
+.worksheet-preview .ps-line{flex:1;border-bottom:1px solid #000;min-width:2em}
+.worksheet-preview .ps-a{font-weight:700}
+.worksheet-preview .ps-fill{display:flex;flex-wrap:wrap;gap:8px}.worksheet-preview .ps-blank{display:inline-block;width:3em;border-bottom:1px solid #000}
+#platform-print-sheet{display:none}
+@media print{
+  @page{size:A4;margin:14mm 14mm 16mm}
+  body.printing-platform-sheet>*:not(#platform-print-sheet){display:none!important}
+  body.printing-platform-sheet{background:#fff!important}
+  body.printing-platform-sheet #platform-print-sheet{display:block;color:#000;background:#fff;font:12.5pt/1.5 'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif}
+  .ps-sheet+.ps-sheet{break-before:page;page-break-before:always}
+  .ps-head{border-bottom:1.5pt solid #000;margin-bottom:10pt;padding-bottom:6pt}
+  .ps-head h1{font-size:17pt;margin:0;line-height:1.3}
+  .ps-kind{margin:2pt 0 0;font-size:11pt}
+  .ps-fill{display:flex;flex-wrap:wrap;gap:6pt 18pt;margin-top:8pt}
+  .ps-blank{display:inline-block;width:28mm;border-bottom:1px solid #000;margin-left:4pt}
+  .ps-table{width:100%;border-collapse:collapse}
+  .ps-table th,.ps-table td{border-bottom:.5pt solid #999;padding:4pt 6pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  .ps-table th{border-bottom:1pt solid #000}
+  .ps-table tr{break-inside:avoid;page-break-inside:avoid}
+  .ps-table td.ps-n,.ps-table th.ps-n{width:2.2em;text-align:right}
+  .ps-ex td{font-size:10.5pt;color:#333;padding-top:0}
+  .ps-items{list-style:none;margin:0;padding:0;columns:2;column-gap:12mm}
+  .ps-items li{display:flex;align-items:baseline;gap:5pt;break-inside:avoid;page-break-inside:avoid;padding:7pt 0}
+  .ps-items .ps-n{flex:0 0 2em;text-align:right}
+  .ps-q{flex:0 1 auto;max-width:60%;overflow-wrap:anywhere}
+  .ps-line{flex:1 1 20mm;border-bottom:1px solid #000;height:1.1em}
+  .ps-a{flex:1 1 auto;font-weight:700;overflow-wrap:anywhere}
+  #platform-print-sheet small{color:#444;font-size:.85em}
+}
