@@ -217,3 +217,20 @@ test('名單預覽後班級名冊變動，拒絕建立；老師不能以預覽�
  await assert.rejects(ad.createStudents({names:['別班'],classId:'demo-B',expectedRoster}),refused('other-class'));
  assert.equal((await ad.listManagedAccounts()).students.filter(s=>s.name==='合成甲').length,1);
 });
+
+test('教材分類、版本與冊次可修改及清空，保留ID/單元/班級，預覽版本衝突拒絕',async()=>{
+ const {ad}=await make();const {courseCategory,filterCourses,courseMetaVersion}=await import('../platform/features/course-meta.mjs');
+ ad.signIn('demo-t1');const before=(await ad.getCourses()).find(c=>c.id==='cA1');
+ const words=await ad.getWords(['cA1']);
+ const changed=await ad.updateCourse(before.id,{meta:{category:'合成系列',gradeLevel:'國小',edition:'自編',volume:'第二冊'},expectedMeta:courseMetaVersion(before)});
+ assert.equal(changed.category,'合成系列');assert.deepEqual(changed.units,before.units);assert.deepEqual(changed.classIds,before.classIds);
+ assert.deepEqual(await ad.getWords(['cA1']),words);
+ assert.equal(filterCourses(await ad.getCourses(),{category:'合成系列',grade:'國小',query:'第二冊'})[0].id,'cA1');
+ await assert.rejects(ad.updateCourse(before.id,{meta:{volume:'第一冊'},expectedMeta:courseMetaVersion(before)}),refused('stale-meta'));
+ await assert.rejects(ad.updateCourse('cB1',{meta:{category:'x'}}),refused('not-your-course'));
+ await assert.rejects(ad.updateCourse(before.id,{meta:{category:'x',classIds:['demo-B']}}),refused('bad-meta'));
+ await ad.updateCourse(before.id,{meta:{category:'',edition:null,volume:'',gradeLevel:null},expectedMeta:courseMetaVersion(changed)});
+ const after=(await ad.getCourses()).find(c=>c.id==='cA1');assert.equal(after.category,undefined);assert.equal(after.edition,undefined);assert.equal(courseCategory(after),courseCategory(before));assert.deepEqual(after.classIds,before.classIds);
+ ad.signIn('demo-admin');const seeded=(await ad.getCourses()).find(c=>c.id==='cX');assert.equal(seeded.gradeLevel,'國中');
+ await ad.updateCourse('cX',{meta:{gradeLevel:null}});assert.equal((await ad.getCourses()).find(c=>c.id==='cX').gradeLevel,undefined,'清除原始種子資料欄位不能復活');
+});

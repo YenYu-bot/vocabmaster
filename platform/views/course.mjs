@@ -107,7 +107,7 @@ export async function viewCourse(ctx, rest = []) {
     ctx.shell.show(`<div class="layout"><section>
       ${resumeHtml ? `<div class="stack" style="margin-bottom:14px">${resumeHtml}</div>` : ''}
       <div class="card" id="more-practice" style="margin-bottom:14px">${MORE}</div>
-      <div class="head-row"><h1>${esc(book.name)}</h1><span class="dim">共 ${units.length} 課、${total} 字（合成資料）</span><span class="spacer"></span>
+      <div class="head-row"><h1>${esc(book.name)}</h1>${[book.gradeLevel,book.edition,book.volume].filter(Boolean).length?`<span class="pill" id="book-meta">${esc([book.gradeLevel,book.edition,book.volume].filter(Boolean).join("・"))}</span>`:''}<span class="dim">共 ${units.length} 課、${total} 字（合成資料）</span><span class="spacer"></span>
        <button class="btn ghost small" id="all-on" type="button">全選這冊</button><button class="btn ghost small" id="all-off" type="button">取消這冊</button></div>
       <div class="ugrid" id="units">${units.map(card).join('')}</div>
       <div class="card" id="pending-card" style="margin-top:18px"><h2>待訂正 ${pend.length} 個字</h2>

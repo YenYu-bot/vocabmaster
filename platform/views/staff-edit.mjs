@@ -9,6 +9,9 @@
 import { esc, modal, toast } from '../core/dom.mjs';
 import { canEditCourse, isAdmin } from '../features/access.mjs';
 import { parseGrammarText } from '../features/old-parsers.mjs';
+import { courseCategory, filterCourses } from '../features/course-meta.mjs';
+import { GRADE_LEVELS } from '../features/contract/answers.mjs';
+import { openCourseMeta } from './staff-course-meta.mjs';
 import { openStaffWorksheet } from './staff-worksheet.mjs';
 import { bindWordReview } from './word-review.mjs';
 import { authoredWord } from '../features/word-authoring.mjs';
@@ -20,22 +23,28 @@ const tabs = cur => `<div class="row" role="tablist" aria-label="課程編輯">$
 export async function viewStaffEdit(ctx, rest = []) {
   if (rest[0] === 'grammar') return grammarPage(ctx);
   const { staff, classInfo } = ctx.state, epoch = ctx.state.epoch, admin = isAdmin(staff), ui = staffUI(ctx);
-  const courses = (await ctx.adapter.getCourses()).filter(c => canEditCourse(staff, c));
-  if (ctx.state.epoch !== epoch) return;
+  const seq=ui.editSeq=(ui.editSeq||0)+1;
+  const allCourses=(await ctx.adapter.getCourses()).filter(c=>canEditCourse(staff,c));
+  if(ctx.state.epoch!==epoch||ui.editSeq!==seq)return;
+  const f=ui.editFilter||{}, courses=filterCourses(allCourses,f);
   const cur = courses.find(c => c.id === ui.editCourse) || courses[0] || null;
   const words = cur ? await ctx.adapter.getWords([cur.id]) : [];
-  if (ctx.state.epoch !== epoch) return;
+  if (ctx.state.epoch !== epoch||ui.editSeq!==seq||ctx.win.location.hash!=='#staff-edit') return;
   const unitName = id => (cur?.units || []).find(u => u.id === id)?.name || '';
   // 單元引用的字（家在別門課程，一個字一筆）：列出來但不能在這裡改、刪——要到它的家那門課程改，改了每個單元都一樣
   const own = words.filter(w => w.cid === cur?.id), refs = words.filter(w => w.cid !== cur?.id);
-  const homeName = cid => (courses.find(c => c.id === cid)?.name) || cid;
+  const homeName = cid => (allCourses.find(c => c.id === cid)?.name) || cid;
   staffPage(ctx, 'staff-edit', '課程編輯', `${tabs('words')}${admin ? '' : classChips(ctx)}
     <div class="card" id="edit-help"><p>${admin ? '主管：所有課程都能改；新增的課程是「未分派」，到「課程指派」再指派給班級。' : `老師：只能編輯指派給自己班的課程；新增的課程放在${esc(classInfo.name)}。`}</p>
-     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。單字排序、課程分類、回收站還沒搬（見盤點表）。</p>
+     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。單字排序、回收站還沒搬（見盤點表）。</p>
      <div class="row"><input id="ec-new" aria-label="新課程名稱" placeholder="新課程名稱"><button class="btn small" type="button" id="ec-create">新增課程</button><span class="dim" id="ec-msg" role="status"></span></div></div>
+    ${allCourses.length?`<div class="card"><h2>尋找教材（${courses.length}/${allCourses.length}）</h2><div class="row">
+      <label class="field"><span>教材分類</span><select id="ec-filter-category"><option value="">全部</option>${[...new Set(allCourses.map(courseCategory))].sort().map(x=>`<option value="${esc(x)}" ${f.category===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
+      <label class="field"><span>學部</span><select id="ec-filter-grade"><option value="">全部</option>${GRADE_LEVELS.map(x=>`<option value="${x}" ${f.grade===x?'selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="field"><span>名稱／版本／冊次</span><input id="ec-filter-query" value="${esc(f.query||'')}" placeholder="搜尋教材"></label><button class="btn small" id="ec-filter-apply" type="button">搜尋</button><button class="btn ghost small" id="ec-filter-clear" type="button">清除</button></div></div>`:''}
     ${courses.length ? `<div class="card"><div class="row" id="ec-courses" role="group" aria-label="選課程">${courses.map(c => `<button class="btn small ${c.id === cur.id ? '' : 'ghost'}" type="button" data-ec="${esc(c.id)}" aria-pressed="${c.id === cur.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button>${ctx.synthetic?'<button class="btn ghost small" type="button" id="ec-print">列印字表／小考卷</button>':''}<span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
-      <div class="row"><input id="ec-unit" aria-label="新單元名稱" placeholder="新單元名稱（例：Unit 4）"><button class="btn ghost small" type="button" id="ec-unit-add">新增單元</button></div>
+    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button>${ctx.synthetic?'<button class="btn ghost small" type="button" id="ec-meta">教材資料</button><button class="btn ghost small" type="button" id="ec-print">列印字表／小考卷</button>':''}<span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
+      <p class="dim" id="ec-meta-text">${esc([courseCategory(cur),cur.gradeLevel,cur.edition,cur.volume].filter(Boolean).join("・"))}</p><div class="row"><input id="ec-unit" aria-label="新單元名稱" placeholder="新單元名稱（例：Unit 4）"><button class="btn ghost small" type="button" id="ec-unit-add">新增單元</button></div>
       <h3 style="margin-top:12px">新增一個字</h3><div class="row" id="ec-add"><input id="ew-en" aria-label="英文" placeholder="英文" lang="en"><input id="ew-zh" aria-label="中文" placeholder="中文"><input id="ew-pos" aria-label="詞性" placeholder="詞性（n.）" size="6">
        <select id="ew-unit" aria-label="單元"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button class="btn small" type="button" id="ew-save">新增</button><span class="dim" id="ew-msg" role="status"></span></div>
       <h3 style="margin-top:12px">匯入教材</h3>
@@ -47,7 +56,7 @@ export async function viewStaffEdit(ctx, rest = []) {
       <ul class="list" id="ec-words" style="margin-top:12px">${own.map(w => `<li data-wid="${esc(w.id)}"><b lang="en">${esc(w.en)}</b><span>${esc(w.zh)}</span><span class="dim">${esc(w.pos || '')}</span>${w.unit ? `<span class="pill">${esc(unitName(w.unit) || w.unit)}</span>` : ''}<span class="spacer"></span>
         <button class="btn ghost small" type="button" data-ew="${esc(w.id)}">編輯</button><button class="btn ghost small" type="button" data-ewdel="${esc(w.id)}">刪除</button></li>`).join('') || '<li class="dim">這門課程還沒有單字。</li>'}</ul>
       ${refs.length ? `<details id="ec-refs" style="margin-top:8px"><summary>單元引用的字 ${refs.length} 個（家在別門課程，要到那門課程改）</summary><ul class="list">${refs.map(w => `<li data-ref="${esc(w.id)}"><b lang="en">${esc(w.en)}</b><span>${esc(w.zh)}</span><span class="spacer"></span><span class="pill">家：${esc(homeName(w.cid))}</span></li>`).join('')}</ul></details>` : ''}</div>`
-      : '<div class="card" id="ec-none"><p>沒有你能編輯的課程。</p></div>'}`);
+      : '<div class="card" id="ec-none"><p>沒有符合條件、可編輯的課程。</p></div>'}`);
   bindCourse(ctx, cur, words);
   if (!admin) bindChips(ctx, '#staff-edit');
 }
@@ -56,12 +65,17 @@ function bindCourse(ctx, cur, words) {
   const { doc } = ctx, $ = id => doc.getElementById(id), again = () => viewStaffEdit(ctx), ui = staffUI(ctx);
   const fail = (el, e) => { el.textContent = refused(e); el.className = 'bad-text'; el.setAttribute('role', 'alert'); };
   $('ec-create').onclick = async () => {
-    try { const c = await ctx.adapter.createCourse({ name: $('ec-new').value, classId: ctx.state.classInfo?.id }); ui.editCourse = c.id; toast(doc, '已新增課程'); await ctx.reloadStaff(); again(); }
+    try { const c = await ctx.adapter.createCourse({ name: $('ec-new').value, classId: ctx.state.classInfo?.id }); ui.editCourse = c.id; ui.editFilter={}; toast(doc, '已新增課程'); await ctx.reloadStaff(); again(); }
     catch (e) { fail($('ec-msg'), e); }
   };
+  if($('ec-filter-apply')){
+    $('ec-filter-apply').onclick=()=>{ui.editFilter={category:$('ec-filter-category').value,grade:$('ec-filter-grade').value,query:$('ec-filter-query').value};ctx.closeCourseMeta?.();again();};
+    $('ec-filter-clear').onclick=()=>{ui.editFilter={};ctx.closeCourseMeta?.();again();};
+  }
   if (!cur) return;
+  if($('ec-meta'))$('ec-meta').onclick=()=>openCourseMeta(ctx,cur,()=>{ui.editFilter={};again();});
   if ($('ec-print')) $('ec-print').onclick = () => openStaffWorksheet(ctx, cur, words);
-  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { ctx.closeWorksheet?.(); if ($('ec-print')) $('ec-print').disabled = true; ui.editCourse = b.dataset.ec; again(); });
+  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { ctx.closeWorksheet?.();ctx.closeCourseMeta?.(); if ($('ec-print')) $('ec-print').disabled = true; ui.editCourse = b.dataset.ec; again(); });
   $('ec-rename').onclick = () => {
     const m = modal(doc, `<h2>改課程名稱</h2><input id="cr-v" value="${esc(cur.name)}" aria-label="課程名稱"><p class="bad-text" id="cr-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="cr-ok">儲存</button></div>`);
     m.el.querySelector('#cr-ok').onclick = async () => { try { await ctx.adapter.updateCourse(cur.id, { name: m.el.querySelector('#cr-v').value }); m.close(); toast(doc, '已儲存'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#cr-msg').textContent = refused(e); } };
