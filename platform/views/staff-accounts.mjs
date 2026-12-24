@@ -14,14 +14,15 @@ const refused = e => (e && e.code !== 'unavailable' && e.message) || '沒有存�
 
 export async function viewStaffAccounts(ctx) {
   const { staff, classes } = ctx.state, epoch = ctx.state.epoch, admin = isAdmin(staff);
+  const front=()=>ctx.state.epoch===epoch&&ctx.win.location.hash==='#staff-accounts';
   let data;
   try { data = await ctx.adapter.listManagedAccounts(); } catch (e) {
-    if (ctx.state.epoch !== epoch) return;
+    if (!front()) return;
     return staffPage(ctx, 'staff-accounts', '帳號', `<div class="notice warn" id="acc-denied" role="alert">${esc(refused(e))}</div>`);
   }
-  if (ctx.state.epoch !== epoch) return;
+  if (!front()) return;
   const allClasses = await ctx.adapter.getClasses([...new Set([...classes.map(c => c.id), ...data.students.flatMap(s => s.classes), ...data.staff.flatMap(s => s.assignedClasses || [])])]);
-  if (ctx.state.epoch !== epoch) return;
+  if (!front()) return;
   const cname = id => allClasses.find(c => c.id === id)?.name || id, q = ui(ctx).q.trim().toLowerCase();
   const matches = s => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.classes.some(c => cname(c).toLowerCase().includes(q));
   const row = s => `<li data-acc="${esc(s.id)}"${matches(s) ? '' : ' style="display:none"'}><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.classes.map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有班級</span>'}
@@ -29,23 +30,29 @@ export async function viewStaffAccounts(ctx) {
   const staffRow = s => `<li data-staff-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.isSuper ? '<span class="pill ok">主管（全部的班）</span>' : (s.assignedClasses || []).map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有負責的班</span>'}
     <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">英文平台名稱</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
   const pickable = admin ? allClasses : classes;
-  staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以在自己的班新增學生、把學生移到自己的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
-     <p class="dim" id="acc-password-note">合成版沒有密碼欄位。正式版的帳號和密碼由 Firebase Auth 建立、重設，畫面不顯示密碼，也不存明文。改班級、改姓名都不會動學習紀錄和積分。重設密碼、列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
+  staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以把學生移到自己負責的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
+     <p class="dim" id="acc-password-note">${ctx.synthetic?'合成版沒有密碼欄位，僅供操作試跑。':'使用既有 VocabMaster 帳號。新增學生及重設密碼目前仍由舊版管理，不在此入口建立。'} 改班級、改姓名都不會動學習紀錄和積分。列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
     <div class="grid g3"><div class="stat"><div class="k">學生帳號</div><div class="v" id="acc-n">${data.students.length}</div></div>${admin ? `<div class="stat"><div class="k">老師帳號</div><div class="v" id="acc-staff-n">${data.staff.length}</div></div>` : ''}</div>
-    <div class="card" id="acc-add"><h2>新增學生</h2><p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
+    ${ctx.synthetic?'<div class="card" id="acc-add"><h2>新增學生</h2>'+`<p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
       <textarea id="acc-names" rows="3" aria-label="學生姓名，一行一個" placeholder="王小明&#10;李小華"></textarea>
       <div class="row" style="margin-top:8px"><label>班級 <select id="acc-class">${pickable.map(c => `<option value="${esc(c.id)}" ${c.id === ctx.state.classInfo?.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-       <button class="btn small" type="button" id="acc-create">預覽新增</button><span class="dim" id="acc-msg" role="status"></span></div></div>
+       <button class="btn small" type="button" id="acc-create">預覽新增</button><span class="dim" id="acc-msg" role="status"></span></div></div>`:'<div class="card" id="acc-add"><h2>新增學生</h2><p class="dim">正式帳號建立尚未開放，請先用既有 VocabMaster 帳號管理。</p><button class="btn ghost small" type="button" id="acc-create" disabled>尚未開放新增</button></div>'}
     <div class="card"><h2>學生</h2><label class="me-search"><span>搜尋姓名、學號或班級</span><input type="search" id="acc-q" value="${esc(ui(ctx).q)}" autocomplete="off"></label>
       <ul class="list" id="acc-list">${data.students.map(row).join('')}<li id="acc-empty" class="dim" style="${data.students.some(matches) ? 'display:none' : ''}">沒有符合的學生。</li></ul></div>
     ${admin ? `<div class="card" id="acc-staff"><h2>老師帳號</h2><ul class="list" id="acc-staff-list">${data.staff.map(staffRow).join('')}</ul>
-      <h3 style="margin-top:12px">新增老師</h3><div class="row"><input id="acc-staff-name" aria-label="老師姓名" placeholder="老師姓名">
-       ${allClasses.map(c => `<label class="pill pick"><input type="checkbox" data-new-staff-class value="${esc(c.id)}"> ${esc(c.name)}</label>`).join('')}<button class="btn small" type="button" id="acc-staff-create">新增老師</button><span class="dim" id="acc-staff-msg" role="status"></span></div></div>` : ''}`);
+      ${ctx.synthetic?`<h3 style="margin-top:12px">新增老師</h3><div class="row"><input id="acc-staff-name" aria-label="老師姓名" placeholder="老師姓名">
+       ${allClasses.map(c => `<label class="pill pick"><input type="checkbox" data-new-staff-class value="${esc(c.id)}"> ${esc(c.name)}</label>`).join('')}<button class="btn small" type="button" id="acc-staff-create">新增老師</button><span class="dim" id="acc-staff-msg" role="status"></span></div>`:'<p class="dim">新增共用教師帳號請至教室日誌管理；在這裡只設定既有老師的英文平台名稱與負責班級。</p>'}</div>` : ''}`);
   bind(ctx, data, allClasses, pickable, cname);
 }
 
 function bind(ctx, data, allClasses, pickable, cname) {
-  const { doc } = ctx, $ = id => doc.getElementById(id), epoch=ctx.state.epoch, active=()=>ctx.state.epoch===epoch, again = () => active()&&viewStaffAccounts(ctx);
+  const { doc,win } = ctx, $ = id => doc.getElementById(id), epoch=ctx.state.epoch, token=ctx.token.capture(), active=()=>ctx.state.epoch===epoch&&token.alive()&&win.location.hash==='#staff-accounts', again = () => active()&&viewStaffAccounts(ctx);
+  function open(html){
+    ctx.closeAccountModal?.();
+    const leave=()=>{if(win.location.hash!=='#staff-accounts')m.close();};
+    const m=modal(doc,html,{onClose:()=>{win.removeEventListener('hashchange',leave);if(ctx.closeAccountModal===m.close)ctx.closeAccountModal=null;}});
+    ctx.closeAccountModal=m.close;win.addEventListener('hashchange',leave);return m;
+  }
   const qi = $('acc-q');
   // 搜尋只過濾這次已載入的名單，不為每個字元重新查 Firestore。
   const searchable=new Map(data.students.map(s=>[s.id,[s.id,s.name,...s.classes.map(cname)].join(' ').toLowerCase()]));
@@ -57,23 +64,25 @@ function bind(ctx, data, allClasses, pickable, cname) {
     }
     $('acc-empty').style.display=count?'none':'';
   };
-  $('acc-create').onclick = () => {
+  if(ctx.synthetic)$('acc-create').onclick = () => {
+    if(!active())return;
     const classId=$('acc-class').value,msg=$('acc-msg');
     if(!pickable.some(c=>c.id===classId)){msg.textContent='請選班級';return;}
     const ok=openRosterReview(ctx,{text:$('acc-names').value,classId,className:cname(classId),students:data.students,complete:again});
     msg.textContent=ok?'':'請輸入至少一個姓名';
   };
   const rename = async (id, cur, save) => {
-    const m = modal(doc, `<h2>改姓名</h2><p class="dim">${esc(id)}</p><input id="rn-v" value="${esc(cur)}" aria-label="新的姓名"><p class="bad-text" id="rn-msg" role="alert"></p>
+    if(!active())return;const m = open(`<h2>改姓名</h2><p class="dim">${esc(id)}</p><input id="rn-v" value="${esc(cur)}" aria-label="新的姓名"><p class="bad-text" id="rn-msg" role="alert"></p>
       <div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="rn-ok">儲存</button></div>`);
-    m.el.querySelector('#rn-ok').onclick = async () => { try { await save(m.el.querySelector('#rn-v').value); if(!active())return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#rn-msg').textContent = refused(e); } };
+    m.el.querySelector('#rn-ok').onclick = async e => { const b=e.currentTarget;if(!active()||!m.el.isConnected||b.disabled)return;b.disabled=true;try { await save(m.el.querySelector('#rn-v').value); if(!active()||!m.el.isConnected)return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { if(active()&&m.el.isConnected){m.el.querySelector('#rn-msg').textContent = refused(e);b.disabled=false;} } };
   };
   const pickClasses = (title, list, cur, save, note = '') => {
-    const m = modal(doc, `<h2>${esc(title)}</h2>${note ? `<p class="dim">${note}</p>` : ''}<div class="stack" id="pc-list">${list.map(c => `<label><input type="checkbox" data-pc value="${esc(c.id)}" ${cur.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
+    if(!active())return;const m = open(`<h2>${esc(title)}</h2>${note ? `<p class="dim">${note}</p>` : ''}<div class="stack" id="pc-list">${list.map(c => `<label><input type="checkbox" data-pc value="${esc(c.id)}" ${cur.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
       <p class="bad-text" id="pc-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="pc-ok">儲存</button></div>`);
-    m.el.querySelector('#pc-ok').onclick = async () => {
+    m.el.querySelector('#pc-ok').onclick = async e => {
+      const b=e.currentTarget;if(!active()||!m.el.isConnected||b.disabled)return;b.disabled=true;
       const picked = [...m.el.querySelectorAll('[data-pc]')].filter(x => x.checked).map(x => x.value);
-      try { await save(picked); if(!active())return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#pc-msg').textContent = refused(e); }
+      try { await save(picked); if(!active()||!m.el.isConnected)return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { if(active()&&m.el.isConnected){m.el.querySelector('#pc-msg').textContent = refused(e);b.disabled=false;} }
     };
   };
   doc.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => { const s = data.students.find(x => x.id === b.dataset.rename); rename(s.id, s.name, v => ctx.adapter.updateStudent(s.id, { name: v, expectedName: s.name })); });

@@ -15,7 +15,10 @@ const people=[
  {id:'bhcs61003',name:'合成待改密碼',classes:[A],role:'student',mustChangePassword:true},
  {id:'bhcs61004',name:'合成尚未分班',classes:[],role:'student'},
  {id:'bhcst0610',name:'合成老師',assignedClasses:[A],role:'teacher'},
- {id:'bhcs61005',name:'合成獎勵生',classes:[A],role:'student'}
+ {id:'bhcs61005',name:'合成獎勵生',classes:[A],role:'student'},
+ {id:'bhcs61006',name:'合成班籍生',classes:[A,B],role:'student'},
+ {id:'bhcst0611',name:'合成乙班老師',assignedClasses:[B],role:'teacher'},
+ {id:'ui-admin',name:'合成主管',role:'admin'}
 ];
 async function run(){
  const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
@@ -35,11 +38,15 @@ async function run(){
     if(p.role==='student'){
      await setDoc(doc(db,'vm_accounts',p.id),{role:'student',name:p.name,uid:p.uid,authEmail:p.email,classes:p.classes,...(p.mustChangePassword?{mustChangePassword:true}:{})});
      await setDoc(doc(db,'vm_uids',p.uid),{accountId:p.id,role:'student'});
+    }else if(p.role==='admin'){
+     await setDoc(doc(db,'admins',p.uid),{name:p.name});
     }else{
      await setDoc(doc(db,'teachers',p.uid),{name:p.name,userId:p.id});
      await setDoc(doc(db,'vm_accounts',p.id),{role:'admin',assignedClasses:p.assignedClasses});
     }
    }
+   await setDoc(doc(db,'vm_users',people[6].id),{score:111,known:{},sr:{},daily_progress:{},quiz_stats:{},notebook:[],completed_courses:[],achievements:[],joinDate:day});
+   await setDoc(doc(db,'vm_rank',people[6].id),{name:'合○生',score:111,classes:[A,B],learned:0,done:0,updatedAt:1});
    for(const id of [A,B]){
     await setDoc(doc(db,'vm_classes',id),{name:id,level:'國小'});
     await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:3,startDate:day});
@@ -87,7 +94,7 @@ async function run(){
    });
    const p=await context.newPage(), q=await context.newPage();
    for(const x of [p,q])x.on('pageerror',e=>errors.push(e.message));
-   const wait=async(x,selector)=>x.locator(selector).waitFor({timeout:15000});
+   const wait=async(x,selector)=>{try{await x.locator(selector).waitFor({timeout:15000});}catch(e){throw Error(selector+' '+new URL(x.url()).hash+' '+(await x.locator('#view').innerText().catch(()=>'' )).slice(0,400)+' '+e.message);}};
    const has=async(x,selector,t)=>{await x.locator(selector).filter({hasText:t}).waitFor({timeout:15000});};
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
@@ -252,6 +259,39 @@ async function run(){
    await logout(p);await wait(q,'#firebase-login-form');
    console.log('  ok real reward setup, 200 → pending 200, flag off, reject, resubmit, approve 230, reload no duplicate @ '+width);
    console.log('  ok real teacher assignment / student resume, 50%, correction, no points, other class denied, teacher result @ '+width);
+   // Verify actual existing-account management and route-safe modal save.
+   const moved=people[6], otherTeacher=people[7], administrator=people[8];
+   const clickRoster=async(x,selector)=>{const b=x.locator(selector);await b.evaluate(el=>el.scrollIntoView({block:'center'}));await b.click();};
+   let oldUser,oldTeacher;
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();oldUser=(await getDoc(doc(db,'vm_users',moved.id))).data();oldTeacher=(await getDoc(doc(db,'teachers',otherTeacher.uid))).data();});
+   const inspectClass=async classes=>env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),a=(await getDoc(doc(db,'vm_accounts',moved.id))).data(),r=(await getDoc(doc(db,'vm_rank',moved.id))).data();
+    assert.deepEqual(a.classes.slice().sort(),classes.slice().sort());assert.deepEqual(r.classes.slice().sort(),classes.slice().sort());assert.equal(r.score,111);assert.deepEqual((await getDoc(doc(db,'vm_users',moved.id))).data(),oldUser);
+   });
+   await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');await wait(p,'#staff-settings-link');await wait(q,'#staff-settings-link');
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('#acc-create').isDisabled(),true);
+   await q.evaluate(()=>location.hash='#staff-accounts');await wait(q,'#acc-list');
+   await clickRoster(p,'[data-classes="'+moved.id+'"]');await wait(p,'#pc-list');
+   assert.equal(await p.locator('[data-pc]').count(),1);assert.equal(await p.locator('[data-pc][value="'+B+'"]').count(),0);
+   await p.evaluate(()=>location.hash='#staff');await wait(p,'#staff-settings-link');assert.equal(await p.locator('.modal-back').count(),0);
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');
+   await clickRoster(p,'[data-classes="'+moved.id+'"]');await clickRoster(q,'[data-classes="'+moved.id+'"]');
+   await p.uncheck('[data-pc][value="'+A+'"]');await p.click('#pc-ok');
+   await p.locator('[data-acc="'+moved.id+'"]').waitFor({state:'detached'});await inspectClass([B]);
+   await q.click('#pc-ok');await q.locator('#pc-msg').filter({hasText:/./}).waitFor();await inspectClass([B]);
+   await logout(p);await login(q,moved);await has(q,'#who',B);assert.equal(await q.locator('[data-class="'+A+'"]').count(),0);
+   await logout(q);await login(p,administrator);await has(p,'#who','主管');await wait(p,'#staff-settings-link');await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');
+   assert.equal(await p.locator('#acc-staff-create').count(),0);await clickRoster(p,'[data-classes="'+moved.id+'"]');await p.check('[data-pc][value="'+A+'"]');await p.click('#pc-ok');await p.locator('.modal-back').waitFor({state:'detached'});await has(p,'[data-acc="'+moved.id+'"]',A);await inspectClass([A,B]);
+   await clickRoster(p,'[data-rename="'+moved.id+'"]');await p.fill('#rn-v','合成改名'+width);await p.click('#rn-ok');await has(p,'[data-acc="'+moved.id+'"]','合成改名'+width);
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),a=(await getDoc(doc(db,'vm_accounts',moved.id))).data(),r=(await getDoc(doc(db,'vm_rank',moved.id))).data();assert.equal(a.name,'合成改名'+width);assert.equal(r.name,'合○'+String(width).at(-1));});
+   await clickRoster(p,'[data-staff-classes="'+otherTeacher.id+'"]');await p.check('[data-pc][value="'+A+'"]');await p.click('#pc-ok');await p.locator('.modal-back').waitFor({state:'detached'});await has(p,'[data-staff-acc="'+otherTeacher.id+'"]',A);
+   await clickRoster(p,'[data-staff-rename="'+otherTeacher.id+'"]');await p.fill('#rn-v','英文老師'+width);await p.click('#rn-ok');await has(p,'[data-staff-acc="'+otherTeacher.id+'"]','英文老師'+width);
+   await logout(p);await login(q,otherTeacher);await has(q,'#who','英文老師'+width);await wait(q,'[data-staff-class="'+A+'"]');
+   await logout(q);await login(p,administrator);await has(p,'#who','主管');await wait(p,'#staff-settings-link');await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-staff-list');
+   await clickRoster(p,'[data-staff-classes="'+otherTeacher.id+'"]');await p.uncheck('[data-pc][value="'+A+'"]');await p.click('#pc-ok');await p.locator('.modal-back').waitFor({state:'detached'});
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),a=(await getDoc(doc(db,'vm_accounts',otherTeacher.id))).data();assert.deepEqual(a.assignedClasses,[B]);assert.deepEqual((await getDoc(doc(db,'teachers',otherTeacher.uid))).data(),oldTeacher);});
+   await logout(p);await login(q,otherTeacher);await has(q,'#who',B);await wait(q,'#staff-settings-link');assert.equal(await q.locator('[data-staff-class="'+A+'"]').count(),0);
+   await logout(q);await wait(p,'#firebase-login-form');
+   console.log('  ok real roster UI: scoped remove retains other class, stale modal denied, supervisor restores/renames, teacher assignment and revoke, shared identity preserved @ '+width);
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);

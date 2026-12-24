@@ -75,3 +75,5 @@
 .teacher-prompt-card{padding:22px 12px;margin:12px 0;border-radius:18px;background:#fff3c5;font-weight:800;font-size:clamp(1.4rem,5vw,2.2rem)}.teacher-prompt-page .btn{margin:4px}.teacher-prompt-page #teacher-prompt-answer{margin:12px 0}
 @media(max-width:760px){#view:has(#cs-save){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#cs-save{scroll-margin-block:100px}}
 @media(max-width:760px){#view:has(#co-save){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#co-save{scroll-margin-block:100px}}
+/* Mobile account actions must be above the fixed staff navigation, even at the end of a long roster. */
+@media(max-width:760px){html:has(#acc-list){scroll-padding-bottom:90px}#view:has(#acc-list){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#acc-list button,#acc-staff-list button{scroll-margin-block:100px}}

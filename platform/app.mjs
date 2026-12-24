@@ -173,7 +173,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   let unwatch = () => {};
   function resetMemory() {
     unwatch(); unwatch = () => {};
-    ctx.closeWorksheet?.();ctx.closeRosterReview?.();ctx.closeCourseMeta?.();
+    ctx.closeWorksheet?.();ctx.closeRosterReview?.();ctx.closeCourseMeta?.();ctx.closeAccountModal?.();
     ctx.frame.close(); token.bump(); ctx.runner.reset(); ctx.overdueRun.reset(); ctx.freeQuiz.reset(); ctx.grammarRun.reset(); ctx.courseRun.reset(); ctx.phonicsRun.reset(); audio.teacher = false; audio.rate = 0.85;
     ctx.courseUI = null; ctx.phonicsUI = null; ctx.quizUI = null; ctx.accUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
