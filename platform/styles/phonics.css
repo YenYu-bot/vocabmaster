@@ -37,3 +37,18 @@
 .write-controls{justify-content:center;align-items:center;gap:8px;margin:12px 0}.write-controls select{padding:6px;border:1px solid var(--line);border-radius:8px;min-height:42px}
 .write-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border:2px solid var(--line);border-radius:12px;margin:8px 0 12px}
 #writing-board{display:block;min-width:var(--board-min);width:100%;height:auto;max-height:255px;touch-action:none;user-select:none;cursor:crosshair}
+
+/* 字形偵探：大一點的字母卡、清楚正誤提示，視覺配對不需要聲音。 */
+.shape-study-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:16px auto;max-width:850px}
+.shape-pair{border:2px solid #dae5f4;border-radius:16px;background:#f4f8ff;padding:8px;min-width:0}
+.shape-two{display:flex;justify-content:center;align-items:center;gap:12px;color:#2456a5}
+.shape-svg{height:96px;width:48px;max-width:100%;display:block;margin:auto}
+.shape-pair p{margin:0;font-size:.87rem;color:var(--ink)}
+.shape-question{max-width:520px;margin:auto}.shape-target{border-radius:18px;background:#fff3c5;padding:8px 12px;display:flex;gap:14px;justify-content:center;align-items:center;color:#25457a;margin:8px 0}
+.shape-target .shape-svg{height:100px;width:50px;margin:0}.shape-target strong{font-size:2.2rem}
+.shape-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.shape-choice{min-height:112px;border:2px solid #b8cae3;border-radius:16px;padding:5px;background:#f1f6ff;color:#2456a5;cursor:pointer}
+.shape-choice[data-color="1"]{background:#fff5d8;color:#815a19}.shape-choice[data-color="2"]{background:#ecf8ee;color:#246b3f}.shape-choice[data-color="3"]{background:#f6edff;color:#6a459f}
+.shape-choice.ok{background:var(--ok-l);color:var(--ok);border-color:var(--ok)}.shape-choice.bad{background:var(--bad-l);color:var(--bad);border-color:var(--bad)}.shape-choice:disabled{cursor:default}
+.shape-mark{display:block;font-size:.85rem;font-weight:800}.shape-choice .shape-svg{height:82px}
+@media(max-width:420px){.shape-study-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shape-two{gap:4px}.shape-svg{height:76px;width:38px}.shape-choice .shape-svg{height:74px}.shape-target .shape-svg{height:80px;width:40px}}
