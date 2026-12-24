@@ -88,7 +88,23 @@
  * @property {(uid:string, classId:string) => Promise<SkillProgress>} getSkillProgress   學生不在這班就拒絕（正式版要由規則擋）
  * @property {(uid:string, classId:string, p:SkillProgress) => Promise<void>} saveSkillProgress
  *
+ * 第 4 批（我的學習、老師端）：
+ * @property {(id:string) => Object|null} signIn            現在登入的人（學生或老師、主管）。之後每一次讀寫都檢查這個人能不能讀寫。
+ * @property {() => void} signOut
+ * @property {() => Object|null} whoami
+ * @property {() => Promise<Object[]>} listStaff             合成資料才有清單：{id,name,role:'teacher'|'admin',assignedClasses?,isSuper?}
+ * @property {() => Promise<ClassInfo[]>} staffClasses       老師負責的班；主管是全部的班
+ * @property {(classId:string) => Promise<Object[]>} listClassStudents                  名單（只有自己負責的班）
+ * @property {(classId:string, dates:string[]) => Promise<Object[]>} listClassProgress  每個學生這幾天的每日任務摘要（studyDone、quizDone、finalPct、wrongWords…）和積分
+ * @property {(classId?:string) => Promise<ExamRecord[]>} listClassExamRecords         老師只能查自己班；主管不帶班＝全部
+ * @property {(classId:string) => Promise<Object[]>} listClassSkills                    每個學生在這個班的拼讀技能
+ * @property {(courseId:string, classIds:string[]) => Promise<string[]>} setCourseClasses  課程分派：老師只能改自己的班、別班照舊、至少留一個班；未分派的課程只有主管（features/access.mjs）
+ * @property {(mode:'class'|'week'|'school', classId:string) => Promise<Object[]>} listRank 排名摘要（形狀照 vm_rank，名字遮過；features/rank.mjs）
+ *   不能讀寫時丟 AccessError（code＝permission-denied、failed-precondition…，reason 給畫面顯示）。
+ *   這些檢查只是新平台資料層自己的；正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR），畫面上的隱藏更不算。
+ *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
+ * 呼叫 updateUser 的只有：今日任務（背完一次、完成一次；成就併在完成那一次）和我的學習的複習本（加入、移出，一次改一次寫）。
  */
 import { createSyntheticAdapter } from './synthetic.mjs';
 import { createVocabmasterAdapter } from './vocabmaster.mjs';
@@ -108,9 +124,10 @@ export function visibleCourses(courses, classId) {
 
 // 沒分派給這個班的課程：畫面上顯示成灰色、鎖住的書背（主管未分派），只留名字，不載入單字。
 // 注意：這只是畫面上的鎖。正式版目前教材的讀取權限比班級分派寬，真正的班級隔離必須由 Firestore 規則擋讀取。
+// 還沒分派給任何班的課程（主管還沒指派）學生完全看不到，連書背也不列（照 VocabMaster：未分派的課程在各班底下都不出現）。
 export function lockedCourses(courses, classId) {
   const open = new Set(visibleCourses(courses, classId).map(c => c.id));
-  return courses.filter(c => !open.has(c.id)).map(c => ({ id: c.id, name: c.name, sortOrder: c.sortOrder ?? 0, locked: true }))
+  return courses.filter(c => !open.has(c.id) && (c.classIds || (c.classId ? [c.classId] : [])).length).map(c => ({ id: c.id, name: c.name, sortOrder: c.sortOrder ?? 0, locked: true }))
     .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 

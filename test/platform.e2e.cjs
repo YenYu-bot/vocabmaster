@@ -1,6 +1,8 @@
 // 新平台學生端的瀏覽器測試（Playwright）：390px 手機、1280px 桌機各跑一次完整的今日任務，以及課程練習的一種練習、一種遊戲、一場考試（考到一半真正重新整理），
 // 自然拼讀的路線、第 9 堂和換音列車（做到一半真正重新整理）、陌生字救援作答前不洩漏答案，
 // 中途用真正的 page.reload() 重新整理（背誦、測驗、訂正各一次），檢查接續、不重複加分、完成後重整仍看得到結果。
+// 第 4 批：我的學習（單字本搜尋、加入複習本、錯字本、積分與考試、排名、成就、拼讀技能）和老師端（T1 只看 A 班、課程指派草稿真正重新整理還在、主管看全部）。
+// 換頁以後畫面是非同步重畫的（要先讀資料）：每一步都等「新內容」出現（data-tab、data-page、特定文字），不是只等元素存在。
 // 檔案用 page.route 從 repo 直接供應，不連網路、不碰 Firebase；瀏覽器語音換成假的（播完就觸發 onend）。
 // 執行：npm i -D playwright && npx playwright install chromium && node test/platform.e2e.cjs   （VM_UI_SCREENSHOTS＝截圖資料夾）
 let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
@@ -78,7 +80,7 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     }
 
     await page.goto(BASE);
-    await step('合成帳號選擇畫面', async () => { await page.locator('#login').waitFor(); assert.equal(await page.locator('[data-login]').count(), 3); await noSideScroll(); await shot('login'); });
+    await step('合成帳號選擇畫面', async () => { await page.locator('#login').waitFor(); assert.equal(await page.locator('[data-login]').count(), 5); assert.equal(await page.locator('[data-staff]').count(), 3); await noSideScroll(); await shot('login'); });
     await step('首頁：積分、書背入口、導覽', async () => {
       await page.click('[data-login="demo-s1"]');
       await page.locator('#home-points').waitFor();
@@ -301,7 +303,103 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await noSideScroll(); await shot('phonics-rescue');
       await page.click('#g-back'); await page.locator('#ph-lesson').waitFor();
     });
-    await step('下一批開發的入口', async () => { await page.evaluate(() => { location.hash = '#me'; }); await page.locator('#placeholder').waitFor(); assert.match(await text('#placeholder'), /下一批開發/); await shot('placeholder'); });
+    // ── 我的學習（第 4 批）：前面做過的今日任務、考試、換音列車都要出現在對的地方 ──
+    const hashTo = h => page.evaluate(x => { location.hash = x; }, h);
+    // 等這一頁真的重畫好：#me 的 data-tab 對了，而且（有給的話）某個元素的文字符合
+    const meTab = async (tab, sel, re) => {
+      await page.waitForFunction(([t, s, r]) => { const m = document.querySelector('#me'); if (!m || m.dataset.tab !== t) return false; if (!s) return true; const e = document.querySelector(s); return !!e && new RegExp(r).test(e.textContent); }, [tab, sel || '', re ? re.source : '']);
+    };
+    await step('我的學習：單字本搜尋（打字不寫入），加入複習本寫一次', async () => {
+      await hashTo('#me'); await meTab('book', '#book-title', /已學 \d+ 字/);
+      await noSideScroll(); await shot('me-book');
+      const w0 = await writes();
+      await page.fill('#book-q', 'cat');
+      await page.waitForFunction(() => /搜尋「cat」/.test(document.querySelector('#book-title')?.textContent || ''));
+      assert.equal(await writes(), w0, '打字不寫入');
+      const inNb = await page.locator('#book-list [data-word="cat"] [data-nb="del"]').count();
+      await page.click(`#book-list [data-word="cat"] [data-nb="${inNb ? 'del' : 'add'}"]`);
+      await page.locator(`#book-list [data-word="cat"] [data-nb="${inNb ? 'add' : 'del'}"]`).waitFor();
+      assert.equal(await writes(), w0 + 1, '加入／移出複習本寫一次');
+      await shot('me-search');
+      await hashTo('#me-notebook'); await meTab('notebook', '#nb-title', /複習本 \d+ 個字/);
+      await noSideScroll(); await shot('me-notebook');
+    });
+    await step('我的學習：錯字本（待訂正、複習排程、錯題紀錄分開）', async () => {
+      await hashTo('#me-wrong'); await meTab('wrong', '#mistakes', /今日任務/);
+      for (const en of wrong) assert.match(await text('#mistakes'), new RegExp(en));
+      assert.match(await text('#mistakes'), /課程考試/);
+      assert.equal(await page.locator('#pending li').count() + await page.locator('#pending-empty').count() > 0, true);
+      await page.locator('#review-buckets').waitFor();
+      await noSideScroll(); await shot('me-wrong');
+    });
+    await step('我的學習：積分與考試（只有自己這一場）、排名（名字遮過）、成就、拼讀技能', async () => {
+      await hashTo('#me-points'); await meTab('points', '#me-score', /正式積分 \d+/);
+      assert.equal(await text('#me-score'), '正式積分 ' + (await score()));
+      assert.match(await text('#score-sources'), /自由測驗/); assert.match(await text('#score-sources'), /文法練習/);
+      assert.equal(await page.locator('#me-exams li').count(), 1, '只有甲自己的那一場考試');
+      assert.match(await text('#me-exams'), /4 \/ 5/);
+      await noSideScroll(); await shot('me-points');
+      await hashTo('#me-rank'); await meTab('rank', '#rank-list', /（我）/);
+      const rk = await text('#rank-list');
+      assert.match(rk, /合成同學甲（我）/); assert.match(rk, /合○丙/); assert.doesNotMatch(rk, /合成同學丙|乙|戊/);
+      await noSideScroll(); await shot('me-rank');
+      await hashTo('#me-badges'); await meTab('badges', '#badges-title', /個成就已解鎖/);
+      await page.locator('[data-badge="first_day"].done').waitFor();
+      await noSideScroll(); await shot('me-badges');
+      await hashTo('#me-skills'); await meTab('skills', '#me-skills', /第 9 堂/);
+      assert.match(await text('#me-skills [data-lesson="9"] [data-skill="swap"]'), /完成・第一次就答對 3 \/ 4/);
+      await noSideScroll(); await shot('me-skills');
+    });
+    await step('我的學習：重新整理停在同一頁；換帳號（乙）看不到甲的考試紀錄', async () => {
+      await page.reload(); await meTab('skills', '#me-skills', /第 9 堂/);
+      await hashTo('#login'); await page.click('[data-login="demo-s2"]'); await page.locator('#home-points').waitFor();
+      await hashTo('#me-points'); await meTab('points', '#me-score', /正式積分 80/);
+      assert.equal(await page.locator('#me-exams li').count(), 0); await page.locator('#me-exams-empty').waitFor();
+      await hashTo('#staff'); await page.locator('#staff-refused').waitFor();
+    });
+    // ── 老師端（第 4 批）：T1 只看 A 班；課程指派草稿真正重新整理還在；主管看全部 ──
+    const staffPage = (pg, sel, re) => page.waitForFunction(([p, s, r]) => { const m = document.querySelector('#staff'); if (!m || m.dataset.page !== p) return false; if (!s) return true; const e = document.querySelector(s); return !!e && new RegExp(r).test(e.textContent); }, [pg, sel || '', re ? re.source : '']);
+    await step('老師 T1：學生進度只有 A 班（甲已完成、丁未收到紀錄）', async () => {
+      await hashTo('#login'); await page.click('[data-staff="demo-t1"]');
+      await staffPage('staff', '#staff-today', /今天/);
+      assert.equal(await page.locator('#staff-classes [data-staff-class]').count(), 1);
+      await page.click('[data-filter="all"]'); await page.waitForFunction(() => document.querySelectorAll('#staff-roster li[data-student]').length === 3);
+      assert.equal(await page.locator('#staff-roster [data-student="demo-s1"][data-status="done"]').count(), 1);
+      assert.doesNotMatch(await text('#view'), /合成同學乙|合成同學戊/);
+      assert.equal(await page.locator('#staff-read').getAttribute('href'), '#teacher');
+      await noSideScroll(); await shot('staff-today');
+    });
+    await step('老師 T1：易錯字（近 7 天）、考試紀錄（只有 A 班）、拼讀技能', async () => {
+      await hashTo('#staff-wrong'); await staffPage('staff-wrong', '#staff-wrong', /只統計已完成的每日任務/);
+      await page.click('[data-wrong-days="7"]'); await page.locator('#staff-wrong[data-days="7"]').waitFor();
+      await noSideScroll(); await shot('staff-wrong');
+      await hashTo('#staff-exams'); await staffPage('staff-exams', '#staff-exam-card', /一場考試一筆/);
+      const cls = await page.locator('#staff-exams li').evaluateAll(ls => ls.map(l => l.dataset.class));
+      assert.equal(cls.length, 2, '甲和丁各一場'); assert.ok(cls.every(c => c === 'demo-A'));
+      await noSideScroll(); await shot('staff-exams');
+      await hashTo('#staff-skills'); await staffPage('staff-skills', '#staff-skill-card', /拼讀/);
+      assert.match(await text('#staff-skills [data-lesson="9"]'), /換音列車 1 \/ 3 人完成/);
+      await noSideScroll(); await shot('staff-skills');
+    });
+    await step('課程指派：T1 只能勾 A 班；草稿真正重新整理還在；至少要留一個班', async () => {
+      await hashTo('#staff-courses'); await staffPage('staff-courses', '#assign-list', /合成 A 課本 1/);
+      assert.equal(await page.locator('#assign-others [data-course="cB1"]').count(), 1);
+      assert.equal(await page.locator('[data-assign="cS"]').count(), 1, '共用課本：T1 只有 A 班的勾選');
+      await page.click('[data-assign="cA1"]'); await page.locator('[data-course="cA1"] [data-draft]').waitFor();
+      await page.reload(); await staffPage('staff-courses', '#assign-list', /合成 A 課本 1/);
+      await page.locator('[data-course="cA1"] [data-draft]').waitFor();
+      assert.equal(await page.locator('[data-assign="cA1"]').isChecked(), false);
+      await page.click('[data-save="cA1"]');
+      await page.waitForFunction(() => /至少要留一個班/.test(document.querySelector('[data-msg="cA1"]')?.textContent || ''));
+      await noSideScroll(); await shot('staff-courses');
+      await page.click('[data-undo="cA1"]'); await page.waitForFunction(() => !document.querySelector('[data-course="cA1"] [data-draft]'));
+    });
+    await step('主管：考試紀錄看全部班級', async () => {
+      await hashTo('#login'); await page.click('[data-staff="demo-admin"]'); await staffPage('staff', '#staff-today', /今天/);
+      await hashTo('#staff-exams-all'); await staffPage('staff-exams', '#staff-exam-card', /全部班級/);
+      assert.equal(await page.locator('#staff-exams li').count(), 3, 'A 班 2 場、B 班戊 1 場');
+      await noSideScroll(); await shot('staff-exams-all');
+    });
     await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });
     await context.close();
   }

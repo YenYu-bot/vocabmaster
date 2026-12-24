@@ -4,6 +4,7 @@ import { esc, toast } from '../core/dom.mjs';
 import { taskKey, readJSON, writeJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
+import { earnAchievements } from '../features/achievements.mjs';
 import { renderQuestion, syllableLine } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
@@ -133,7 +134,11 @@ export function createTodayRunner(ctx) {
       // 已經完成過（例如重新整理、另一個分頁先存好了）：不再寫、不再加分
       if (!user.daily_progress?.[p.key]?.quizDone) {
         const r = R.finishPatch({ st, user, classId: classInfo.id, key: p.key, words: p.words, courses, allWords: words, today: ctx.today(), intervals: p.plan.intervals });
+        // 新達成的成就併在同一次寫入（VocabMaster taskFinish 之後的 checkAchievements 是另一次寫入，這裡少寫一次）
+        const badges = earnAchievements({ ...user, ...r.patch }, { today: ctx.today(), courseCount: courses.length });
+        if (badges) r.patch.achievements = badges.achievements;
         await ctx.adapter.updateUser(uid, r.patch);
+        if (badges) toast(doc, `解鎖 ${badges.fresh.length} 個成就：${badges.fresh.join('、')}`, 4500);
         if (ctx.state.epoch !== epoch) return;
         ctx.applyPatch(r.patch);
       }
