@@ -60,3 +60,13 @@
 .sentence-word:disabled{opacity:.66}.sentence-word:hover:not(:disabled){background:#e6eeff}
 .sentence-legend{justify-content:center;margin-bottom:14px}
 .sentence-page #sentence-status{margin-top:10px;min-height:2em}
+
+/* 口型提示卡：大拼法、明確的音標文字、整字例卡，兩種聲音來源不混。 */
+.sound-card{max-width:860px;margin:auto}.sound-rule{background:#fff2c5;border:2px solid #ebc966;padding:14px;border-radius:16px;margin-bottom:12px}
+.sound-rule h2{font-size:clamp(1.85rem,7vw,3rem);margin:4px 0;color:#25457a}.sound-rule strong{font-size:1.6rem;display:block;color:#25457a}
+.sound-details{margin:12px 0;gap:10px;text-align:left}.sound-details>div{background:#f0f5fc;border-radius:14px;padding:12px}.sound-details p{margin:0}
+.sound-card h3{margin-top:12px}.sound-examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:12px 0}.sound-example{border:2px solid #dfE8f4;background:#f9fbff;border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:5px;overflow-wrap:anywhere}.sound-example b{font-size:1.4rem}.sound-pic{width:52px;height:52px}
+@media(max-width:760px){
+ .game:has(.sound-card) .g-actions{position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#2563c9;box-shadow:0 -4px 10px #163f8433;z-index:1}
+ .sound-rule{padding:9px}.sound-details>div{padding:9px}.sound-card .notice{font-size:.86rem}
+}
