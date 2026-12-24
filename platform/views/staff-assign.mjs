@@ -3,7 +3,8 @@ import { esc, toast } from '../core/dom.mjs';
 import { classChips, bindChips, staffPage } from './staff.mjs';
 import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID, FAST_PHONICS_UNIT1_WORD_IDS } from '../data/fast-phonics-pilot.mjs';
 import { changePairs } from '../features/assigned-activities.mjs';
-import { idsFor, pilotActivities, validPilotUnit } from '../features/full-pilot-ui.mjs';
+import { idsFor, pilotActivities, validPilotUnit, practiceCount } from '../features/full-pilot-ui.mjs';
+import { vowelPairs } from '../features/pilot-vowel-repair.mjs';
 import { newTaskId, twDayEndMs, dailyWords } from '../features/contract/tasks.mjs';
 
 const status = r => r.status==='done' ? (r.passed===false?'已作答／未達標':'已完成') : ({needsCorrection:'待訂正',overdue:'逾期未完成',inProgress:'進行中',notStarted:'尚未開始'}[r.status] || r.status);
@@ -33,7 +34,7 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
     <div class="grid g2"><label>開始日<input id="assign-start" type="date" value="${esc(date)}" required></label><label>截止日<input id="assign-due" type="date" value="${esc(date)}" required></label></div>
     <div class="grid g2"><label>每日字數（1–16）<input id="assign-count" type="number" min="1" max="16" value="8" required></label><label>首次答對率門檻 %<input id="assign-pass" type="number" min="0" max="100" value="80" required></label></div>
     <label>重複方式<select id="assign-repeat"><option value="once">單次任務</option><option value="daily">每天一份</option></select></label>
-    <fieldset class="pilot-activity-set"><legend>必做活動與題數</legend>${available.map((a,i)=>`<div class="pilot-activity"><label><input type="checkbox" data-activity="${a.id}" ${i<3?'checked':''}>${esc(a.name)}</label><input aria-label="${esc(a.name)}題數" data-count-for="${a.id}" type="number" min="1" max="50" value="8"><p class="dim">${esc(a.description)}</p></div>`).join('')}</fieldset>
+    <fieldset class="pilot-activity-set"><legend>必做活動與題數</legend>${available.map((a,i)=>`<div class="pilot-activity"><label><input type="checkbox" data-activity="${a.id}" ${i<3?'checked':''}>${esc(a.name)}</label><input aria-label="${esc(a.name)}題數" data-count-for="${a.id}" type="number" min="${a.id==='vowel-repair'?2:1}" max="${a.id==='vowel-repair'?practiceCount(unit,a.id):50}" step="${a.id==='vowel-repair'?2:1}" value="${a.id==='vowel-repair'?practiceCount(unit,a.id):8}"><p class="dim">${esc(a.description)}</p></div>`).join('')}</fieldset>
     <label><input id="assign-correction" type="checkbox" checked> 要完成錯題訂正</label>
     <p id="assign-preview" class="dim">依原書順序派字；每天取指定字數。</p>
     <p role="status" id="assign-notice"></p><button class="btn" type="submit" id="assign-submit">確認指派</button></form>
@@ -62,6 +63,12 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
       const nDays=$('assign-repeat').value==='daily'?Math.round((Date.parse(dueDate)-Date.parse(startDate))/86400000)+1:1;
       const noPair=Array.from({length:nDays},(_,i)=>i).find(i=>!changePairs(dailyWords(ids,count,i)).length);
       if(noPair!==undefined){notice.textContent='第 '+(noPair+1)+' 天的字表沒有相差一個音的字組，請增加每日字數或取消換音列車。';return;}
+    }
+    const repair=activities.find(a=>a.id==='vowel-repair');
+    if(repair){
+      const nDays=$('assign-repeat').value==='daily'?Math.round((Date.parse(dueDate)-Date.parse(startDate))/86400000)+1:1;
+      const bad=Array.from({length:nDays},(_,i)=>vowelPairs(unit.id,dailyWords(ids,count,i)).length).findIndex(n=>repair.count<2||repair.count%2||repair.count>2*n);
+      if(bad>=0){notice.textContent='第 '+(bad+1)+' 天的原書字表沒有足夠短長母音配對（每組2題），請增加字數或減少對照題數。';return;}
     }
     saving=true; $('assign-submit').disabled=true; notice.textContent='正在儲存…'; taskId ||= newTaskId();
     try {
