@@ -43,6 +43,7 @@ jobs:
       - run: node test/platform-phonics-letter-shapes.e2e.cjs
       - run: node test/platform-phonics-sentences.e2e.cjs
       - run: node test/platform-phonics-sound-cards.e2e.cjs
+      - run: node test/platform-phonics-transfer.e2e.cjs
       - run: node test/platform-full-pilot-rewards.e2e.cjs
       - run: node test/platform-pilot-rewards.e2e.cjs
         env:
@@ -84,6 +85,9 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-phonics-sound-cards.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-transfer.e2e.cjs
         env:
           PLATFORM_SINGLE: dist/platform-single.html
       - run: node test/platform-pilot-self-practice.e2e.cjs
