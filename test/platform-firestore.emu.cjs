@@ -602,6 +602,13 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       const a={studentId:'bhcs00001',classId:A,courseId:'cA',unitIds:['uA'],lessonId:aKey,activityId:'meaning',questionCount:3,firstTryRate:67,wrongIds:['w_cA_rat']};
       await rejects(S1.recordPracticeAttempt(a),/bad-evidence/,'錯字不是該單元');
       await rejects(S1.recordPracticeAttempt({...a,lessonId:bKey,wrongIds:['w_cA_cat']}),/bad-evidence/,'課鍵不符');
+      const valid={...a,activityId:'unit-meaning',wrongIds:['w_cA_cat']};
+      await rejects(S1.recordPracticeAttempt({...valid,firstTryRate:100}),/bad-evidence/,'明細與首次達標率不一致');
+      await rejects(S1.recordPracticeAttempt({...valid,questionCount:2}),/bad-evidence/,'未做完整一課');
+      await rejects(S1.recordPracticeAttempt({...valid,activityId:'fake-activity'}),/bad-evidence/,'未知活動');
+      const good=(await S1.recordPracticeAttempt(valid)).id;
+      assert.ok((await T1.listPracticeAttempts(A,{lessonId:aKey})).some(x=>x.id===good));
+      assert.ok(!(await T1.listPracticeAttempts(A,{lessonId:bKey})).some(x=>x.id===good));
       const saved=await T1.saveTask({...sample,lessonId:aFirst,scope:{type:'unit',courseId:'cA',unitIds:['u1']}});
       const run=await peek('vm_task_runs',saved.runs[0]);
       assert.deepEqual(run.spec.wordIds,['w_cRef_ship'],'允許明確借入且有效的單字');

@@ -14,7 +14,8 @@ const people=[
  {id:'bhcs61002',name:'合成乙',classes:[B],role:'student'},
  {id:'bhcs61003',name:'合成待改密碼',classes:[A],role:'student',mustChangePassword:true},
  {id:'bhcs61004',name:'合成尚未分班',classes:[],role:'student'},
- {id:'bhcst0610',name:'合成老師',assignedClasses:[A],role:'teacher'}
+ {id:'bhcst0610',name:'合成老師',assignedClasses:[A],role:'teacher'},
+ {id:'bhcs61005',name:'合成獎勵生',classes:[A],role:'student'}
 ];
 async function run(){
  const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
@@ -154,7 +155,62 @@ async function run(){
    await q.evaluate(()=>location.hash='#staff-assign');await wait(q,'#assign-runs');await q.selectOption('#assign-runs',rid);await q.click('#assign-report');
    await has(q,'#assign-report-out','首次答對 50%');await has(q,'#assign-report-out','訂正 1/1');
    await has(q,'#assign-report-out','未達標');assert.equal(await q.locator('[data-result-student]').count(),1);
-   await logout(q);await wait(p,'#firebase-login-form');
+   // The same unit is a single reward qualification per student/class. Use a
+   // different synthetic student for the second viewport, not a data reset.
+   const learner=width===390?people[0]:people[5];
+   const lesson=await (await import(pathToFileURL(path.join(root,'platform/features/contract/lesson-identity.mjs')).href)).unitLessonId('uiA','u1');
+   const ledgerId=learner.id+'_'+A+'_'+lesson+'_unit-complete';
+   const flag=async enabled=>env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'vm_settings','class_progress_rollout'),{rewardConfirm:enabled},{merge:true});});
+   await flag(false);
+   await q.evaluate(()=>location.hash='#staff-rewards');await wait(q,'#reward-setting-form');
+   await q.check('#reward-enabled');await q.fill('#reward-cap','30');await q.fill('#reward-points','30');await q.fill('#reward-rate','100');await q.click('#reward-save');await has(q,'#reward-version','設定版本');
+   await logout(q);await login(p,learner);await has(p,'#who',learner.name);
+   if(!(await p.locator('#who').textContent()).includes(A)){await p.locator('[data-class="'+A+'"]').click();await has(p,'#who',A);}
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+     await setDoc(doc(db,'vm_users',learner.id),{score:200},{merge:true});
+     await setDoc(doc(db,'vm_rank',learner.id),{name:'合○生',score:200,classes:learner.classes,learned:0,done:0,updatedAt:1});
+   });
+   await p.reload();await has(p,'#home-points','200');await p.click('#home-practice');
+   await p.locator('[data-pilot-unit="'+lesson+'"]').click();
+   await p.locator('a[href="#assigned-practice-'+lesson+'-unit-meaning"]').click();
+   const completePractice=async()=>{
+     await wait(p,'#assigned-start');await p.click('#assigned-start');
+     for(let j=0;j<3;j++){await wait(p,'.qbox .opts');const word=await p.locator('.qbox .prompt').textContent();await p.locator('.qbox .opt[data-v="'+ids[word]+'"]').click();await p.click('#g-next');}
+     await has(p,'#practice-result','100%');await wait(p,'#practice-claim');await p.click('#practice-claim');await has(p,'#practice-reward-status','等待老師確認');
+   };
+   await completePractice();
+   const inspectReward=async(status,total)=>{
+     await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+       const entry=(await getDoc(doc(db,'vm_reward_ledger',ledgerId))).data();
+       assert.equal(entry.status,status);assert.equal(entry.amount,30);
+       const overview=(await getDoc(doc(db,'vm_reward_totals',learner.id))).data();
+       const classTotal=(await getDoc(doc(db,'vm_reward_totals',learner.id+'_'+A))).data();
+       assert.equal(overview?.total||0,total);assert.equal(classTotal?.total||0,total);
+       assert.equal((await getDoc(doc(db,'vm_users',learner.id))).data().score,200);
+       const rank=(await getDoc(doc(db,'vm_rank',learner.id))).data();
+       assert.equal(rank.score,200);assert.equal(rank.rewardTotal||0,total);assert.equal(rank.totalPoints||rank.score,200+total);
+     });
+   };
+   await inspectReward('pending',0);
+   await p.reload();await has(p,'#practice-reward-status','等待老師確認');assert.equal(await p.locator('#practice-claim').count(),0);
+   await logout(p);await login(q,people[4]);await has(q,'#who','合成老師');await q.evaluate(()=>location.hash='#staff-rewards');await wait(q,'#reward-review');
+   const entry=q.locator('[data-ledger-id="'+ledgerId+'"]');
+   assert.equal(await entry.locator('[data-confirm-reward]').isDisabled(),true);
+   await entry.locator('textarea').fill('請再練習一次');await entry.locator('[data-reject-reward]').click();
+   await entry.filter({hasText:'已駁回'}).waitFor();await inspectReward('rejected',0);
+   await logout(q);await login(p,learner);await has(p,'#who',learner.name);
+   await p.evaluate(key=>location.hash='#assigned-practice-'+key+'-unit-meaning',lesson);
+   await has(p,'#practice-reward-status','這一輪證據已被駁回');await p.click('#practice-again');await completePractice();await inspectReward('pending',0);
+   await logout(p);await login(q,people[4]);await has(q,'#who','合成老師');await q.evaluate(()=>location.hash='#staff-rewards');await wait(q,'#reward-review');
+   assert.equal(await entry.locator('[data-confirm-reward]').isDisabled(),true);
+   await flag(true);await q.reload();await entry.locator('[data-confirm-reward]:enabled').waitFor();await entry.locator('[data-confirm-reward]').click();
+   await entry.filter({hasText:'已確認'}).waitFor();await inspectReward('confirmed',30);
+   await q.reload();await entry.filter({hasText:'已確認'}).waitFor();assert.equal(await entry.locator('[data-confirm-reward]').count(),0);
+   await logout(q);await login(p,learner);await has(p,'#who',learner.name);await has(p,'#home-points','230');
+   await p.evaluate(key=>location.hash='#assigned-practice-'+key+'-unit-meaning',lesson);await has(p,'#practice-reward-status','不會再重複發放');
+   await inspectReward('confirmed',30);await flag(false);
+   await logout(p);await wait(q,'#firebase-login-form');
+   console.log('  ok real reward setup, 200 → pending 200, flag off, reject, resubmit, approve 230, reload no duplicate @ '+width);
    console.log('  ok real teacher assignment / student resume, 50%, correction, no points, other class denied, teacher result @ '+width);
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
