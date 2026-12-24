@@ -331,6 +331,13 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       const ids = await p.locator('#acc-list [data-acc]').evaluateAll(els => els.map(e => e.dataset.acc).sort());
       assert.deepEqual(ids, ['demo-s1', 'demo-s3', 'demo-s4', 'demo-s6']);
       assert.equal(await p.locator('#acc-staff').count(), 0, '老師看不到老師帳號');
+      await p.fill('#acc-q','demo-s3');
+      assert.deepEqual(await p.locator('#acc-list [data-acc]:visible').evaluateAll(els=>els.map(e=>e.dataset.acc)),['demo-s3']);
+      await p.fill('#acc-q','找不到的合成學生');assert.ok(await p.locator('#acc-empty').isVisible());
+      await p.fill('#acc-q','');assert.equal(await p.locator('#acc-list [data-acc]:visible').count(),4);
+      await p.locator('[data-classes="demo-s3"]').click();
+      await p.locator('[data-pc][value="demo-A"]').uncheck();
+      await p.click('#pc-ok');await p.locator('[data-acc="demo-s3"]').waitFor({state:'detached'});
       await shot('accounts-teacher'); await noScroll();
     });
     await step('沒有頁面錯誤、沒有外部網路請求', async () => { assert.deepEqual(problems, []); assert.deepEqual(external, []); });

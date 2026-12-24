@@ -96,10 +96,15 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           return made;
         },
         // 改學生：姓名只有主管能改（照 editAccountName 在帳號頁）；班級照 studentClassChange。學習紀錄、積分一律不動
-        async updateStudent(id, { name, classes } = {}) {
+        async updateStudent(id, { name, classes, ownClasses, expectedClasses, expectedName } = {}) {
           const a = actor(), cur = account(id);
           if (!cur) throw new AccessError('沒有這個學生', { code: 'not-found', reason: 'no-account' });
           const s = acc(), next = { name: cur.name, classes: cur.classes.slice() };
+          requireStaff(a);
+          const mine=new Set(a.assignedClasses||[]), visible=isAdmin(a)?cur.classes:cur.classes.filter(c=>mine.has(c));
+          if(!isAdmin(a)&&!visible.length)throw new AccessError('這個學生不在你負責的班',{reason:'other-class'});
+          if((expectedClasses!==undefined&&JSON.stringify([...expectedClasses].sort())!==JSON.stringify([...visible].sort()))||(expectedName!==undefined&&expectedName!==cur.name))throw new AccessError('班級名單已變更，請重新整理',{code:'aborted',reason:'stale-roster'});
+          if(ownClasses!==undefined){if(isAdmin(a)||classes!==undefined||!Array.isArray(ownClasses)||ownClasses.some(c=>!mine.has(c)))throw new AccessError('只能改自己負責的班',{reason:'other-class'});classes=[...cur.classes.filter(c=>!mine.has(c)),...ownClasses];}
           if (name !== undefined) { requireAdmin(a, '改姓名'); next.name = cleanName(name, '姓名'); }
           if (classes !== undefined) next.classes = studentClassChange(a, cur.classes, classes, allClassIds);
           s.students[id] = next; put(accountsKey(), s);
