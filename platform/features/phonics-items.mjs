@@ -5,6 +5,7 @@ import { shuffle } from '../core/dom.mjs';
 import { phonicsLesson, phonicsWordId } from '../data/phonics-lessons.mjs';
 import { wordSyllables } from '../../modules/syllables.js';
 import { segments, graphemeSound, letterSound } from './phonics-sounds.mjs';
+import { hasHomophone } from './homophones.mjs';
 
 export const PER_STATION = 4;
 const FILL = 'bdfghjklmnprstvwz';
@@ -12,6 +13,14 @@ const VOW = 'aeiou';
 
 // lesson：{ n, words:[這一堂字卡的單字], extra:{ swap:[{en,zh}], rescue:[{en,zh}] }, data?:phonicsLesson(n) }
 const extra = lesson => lesson.extra || {};
+// 同音字（P1 複驗）：聽了再拼、聽了再選的題目，這個字有同音字時帶中文語境 context＝{zh}（畫面在作答前顯示，只收原本的拼法）；
+//   沒有中文可以給就 unscored＝'homophone'（只練習、不計分，同音的拼法也算對）。
+const zhOf = (lesson, en) => { const k = String(en).toLowerCase(), w = (lesson.words || []).find(x => String(x.en).toLowerCase() === k) || (extra(lesson).swap || []).find(x => String(x.en).toLowerCase() === k); return (w && w.zh) || ''; };
+function withContext(lesson, en, item) {
+  if (!hasHomophone(en)) return item;
+  const zh = zhOf(lesson, en);
+  return zh ? { ...item, homophone: true, context: { zh } } : { ...item, homophone: true, unscored: 'homophone' };
+}
 const dataOf = lesson => lesson.data || phonicsLesson(lesson.n) || { skills: {} };
 const oneLetterApart = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;
 // 平均挑：一堂有 26 個字母時，四題分散開（a、g、m、s），每次一樣
@@ -53,15 +62,15 @@ const BUILD = {
     if (li.kind !== 'cluster') for (const c of FILL) if (pool.length < 8 && !pool.includes(c)) pool.push(c);
     return li.items.slice(0, PER_STATION).map(([en, g, pos]) => {
       const others = shuffle(pool.filter(x => x !== g), rand).slice(0, 2), options = shuffle([g, ...others], rand);
-      return { key: phonicsWordId(en), wid: phonicsWordId(en), pos, answer: g, options, sounds: options.map(o => (li.kind === 'letter' && VOW.includes(o) ? letterSound(o) : graphemeSound(o))) };
+      return withContext(L, en, { key: phonicsWordId(en), wid: phonicsWordId(en), pos, answer: g, options, sounds: options.map(o => (li.kind === 'letter' && VOW.includes(o) ? letterSound(o) : graphemeSound(o))) });
     });
   },
   blend: (L, sk) => (sk.blend || []).filter(en => segments(en) && en.length <= 7).slice(0, PER_STATION)
-    .map(en => ({ key: phonicsWordId(en), wid: phonicsWordId(en), len: en.length, sounds: segments(en).map(s => s.id) })),
+    .map(en => withContext(L, en, { key: phonicsWordId(en), wid: phonicsWordId(en), len: en.length, sounds: segments(en).map(s => s.id) })),
   swap: L => {
     const chain = (extra(L).swap || []).map(x => x.en.toLowerCase()), out = [];
     for (let i = 1; i < chain.length && out.length < PER_STATION; i++) {
-      if (oneLetterApart(chain[i - 1], chain[i])) out.push({ key: 's' + i, from: chain[i - 1], to: chain[i], sounds: [] });
+      if (oneLetterApart(chain[i - 1], chain[i])) out.push(withContext(L, chain[i], { key: 's' + i, from: chain[i - 1], to: chain[i], sounds: [] }));
       else break;
     }
     return out;
@@ -78,9 +87,13 @@ const BUILD = {
     return out;
   },
   syll: (L, sk) => (sk.syll || []).slice(0, PER_STATION).map(([en, parts]) => ({ key: 'y-' + phonicsWordId(en), wid: phonicsWordId(en), len: en.length, answers: syllableAnswers(en, parts), sounds: [] })),
-  dict: (L, sk) => (sk.dict || []).slice(0, PER_STATION).map(en => ({ key: 'd-' + phonicsWordId(en), wid: phonicsWordId(en), sounds: [] })),
-  check: L => (extra(L).rescue || []).map((x, i) => ({ i, seg: segments(x.en), len: x.en.length }))
-    .filter(x => x.seg).slice(0, PER_STATION).map(x => ({ key: 'r' + x.i, len: x.len })),
+  dict: (L, sk) => (sk.dict || []).slice(0, PER_STATION).map(en => withContext(L, en, { key: 'd-' + phonicsWordId(en), wid: phonicsWordId(en), sounds: [] })),
+  // 陌生字救援答完才給中文，有同音字的陌生字沒有語境可以分：沒有同音字的先出，不夠才出有同音字的（不計分，同音的拼法也算對）
+  check: L => {
+    const all = (extra(L).rescue || []).map((x, i) => ({ i, seg: segments(x.en), len: x.en.length, homo: hasHomophone(x.en) })).filter(x => x.seg);
+    const pick = new Set([...all.filter(x => !x.homo), ...all.filter(x => x.homo)].slice(0, PER_STATION).map(x => x.i));
+    return all.filter(x => pick.has(x.i)).map(x => (x.homo ? { key: 'r' + x.i, len: x.len, unscored: 'homophone' } : { key: 'r' + x.i, len: x.len }));
+  },
 };
 
 export function buildItems(skill, lesson, rand = Math.random) {

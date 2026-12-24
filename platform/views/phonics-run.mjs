@@ -16,6 +16,7 @@ import { SYNTHETIC_PLACEHOLDERS } from '../ui/audio.mjs';
 import { RENDER } from '../ui/phonics-render.mjs';
 import { phonicsLesson } from '../data/phonics-lessons.mjs';
 import { postCue } from './tools.mjs';
+import { homophonesOf, HOMOPHONE_NOTE } from '../features/homophones.mjs';
 
 const STAND_IN = Object.fromEntries(SYNTHETIC_PLACEHOLDERS.map(p => [p.kind, p.id]));
 
@@ -43,8 +44,9 @@ export function createPhonicsRunner(ctx) {
     const list = P.buildItems(skill, L).filter(x => !x.wid || have.has(x.wid));
     return run?.opts ? list.map(x => (run.opts[x.key] ? { ...x, options: run.opts[x.key] } : x)) : list;
   };
-  const isScored = (L, skill, item) => scorable(P.itemSounds(skill, L, item), { canScore: id => audio.canScore(id), teacher: audio.teacher });
-  const noteFor = (L, skill, item) => (isScored(L, skill, item) ? '' : audio.teacher ? TEACHER_NOTE : UNSCORED_NOTE);
+  // 有同音字、又沒有語境可以分的題目（item.unscored＝'homophone'）一律不計分（features/phonics-items.mjs）
+  const isScored = (L, skill, item) => !item.unscored && scorable(P.itemSounds(skill, L, item), { canScore: id => audio.canScore(id), teacher: audio.teacher });
+  const noteFor = (L, skill, item) => (item.unscored === 'homophone' ? HOMOPHONE_NOTE : isScored(L, skill, item) ? '' : audio.teacher ? TEACHER_NOTE : UNSCORED_NOTE);
   // 這一站現在能不能計分（給這一堂的頁面標示）
   const stationScorable = (L, skill) => { const it = items(L, skill); return it.length ? it.some(x => isScored(L, skill, x)) : null; };
 
@@ -104,7 +106,9 @@ export function createPhonicsRunner(ctx) {
     };
     if (secret) {
       env.sounds = () => secret.sounds;
-      env.check = g => String(g).toLowerCase() === secret.en.toLowerCase();
+      // 有同音字的陌生字（不計分）：同音、一樣長的拼法也算對
+      const okSpell = new Set([secret.en, ...(item.unscored === 'homophone' ? homophonesOf(secret.en).filter(h => h.length === secret.en.length) : [])].map(x => x.toLowerCase()));
+      env.check = g => okSpell.has(String(g).toLowerCase());
       env.reveal = () => ({ en: secret.en, zh: secret.zh });
     }
     RENDER[run.skill](env);
@@ -135,6 +139,8 @@ export function createPhonicsRunner(ctx) {
 
   async function result(L, run) {
     const S = skillOf(run.skill), sum = P.runSummary(run), epoch = ctx.state.epoch;
+    const unscoredKeys = new Set(items(L, run.skill, run).filter(x => x.unscored === 'homophone').map(x => x.key));
+    const homoN = run.att.filter((a, j) => a.scored === false && unscoredKeys.has(run.keys[j])).length;
     const ok = await flush(L, run);
     if (ctx.state.epoch !== epoch) return;
     // 拼讀技能的「第一次」紀錄：第一次做這一站時記下的，之後再做（就算全對）也不會改
@@ -145,7 +151,8 @@ export function createPhonicsRunner(ctx) {
     parts.box.innerHTML = `<div id="ph-result"><div class="big" aria-hidden="true">🚂</div><h1>${esc(S.name)} 完成</h1>
       ${sum.scoredN ? `<p id="ph-first">這一輪第一次就答對 ${sum.firstOk} / ${sum.scoredN}${run.skill === 'check' ? '。這是本輪練習觀察，不是正式成績。' : ''}</p>` : ''}
       ${rec && rec.firstN ? `<p class="dim" id="ph-record">拼讀技能紀錄（第一次做這一站）：第一次就答對 ${rec.firstOk} / ${rec.firstN}，之後再做不會改。</p>` : ''}
-      ${sum.unscored ? `<p class="notice warn" id="ph-unscored-sum">有 ${sum.unscored} 題用到還沒確認的字母音，只算練習，不計成績，也不記進拼讀技能。</p>` : ''}
+      ${sum.unscored - homoN ? `<p class="notice warn" id="ph-unscored-sum">有 ${sum.unscored - homoN} 題用到還沒確認的字母音，只算練習，不計成績，也不記進拼讀技能。</p>` : ''}
+      ${homoN ? `<p class="notice warn" id="ph-homophone-sum">有 ${homoN} 題是有同音字、又沒有語境可以分辨的字，只算練習，不計成績，也不記進拼讀技能。</p>` : ''}
       <p class="dim" id="ph-saved">${!sum.scoredN ? '這一站的題目都還不計成績，拼讀技能沒有記錄。' : ok ? '拼讀技能已記下，不加積分。' : '拼讀技能還沒存起來，按「再存一次」。'}</p>
       <ul class="list" id="ph-items">${run.att.map((a, j) => `<li><span>第 ${j + 1} 題</span><span class="spacer"></span><span class="pill ${a.scored === false ? '' : a.first ? 'ok' : 'bad'}">${a.scored === false ? '練習（不計分）' : a.first ? '第一次就對' : a.revealed ? '看了答案' : `再試 ${a.tries - 1} 次才對`}</span></li>`).join('')}</ul></div>`;
     parts.actions.innerHTML = `${ok ? '' : '<button class="gpill sun" id="ph-retry" type="button">再存一次</button>'}<button class="gpill" id="ph-again" type="button">再做一次</button><button class="gpill ${ok ? 'sun' : ''}" id="menu" type="button">回這一堂</button>`;

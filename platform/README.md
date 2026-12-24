@@ -93,5 +93,9 @@
   - 誰看得到：分派給這一班的課程裡，有一個單元（或課程本身）有這個字（`features/course-words.mjs`）。資料層 `getWords` 只給這些字，學生、老師要沒分派給自己班的課程一律拒絕（`requireReadCourses`）；不放寬班級權限。
   - 一個字不算兩次：今日任務、逾期複習用 `placeWords`（每個字只放一次）；課程完成、報表進度用 `courseWordIds`（含引用的字、不重複）；課程練習選字、全選這冊、單元闖關、自由測驗的字都不重複；選第 9 堂的字只算 1 課（`chosenUnits`）。
   - 課程編輯：引用的字列在「單元引用的字」，不能在引用它的課程改、刪（要到它的家那門課程改）。
+- **聽寫同音字誤判**（第 24 堂播 one、打 won 被判錯）：同音字表 `data/homophones.mjs` 由 `node tools/find-homophones.mjs <cmu-pronouncing-dictionary/index.js>` 產生——CMU Pronouncing Dictionary（公有領域，北美發音）找出發音完全一樣的字，再人工核對（只收字庫裡的字和一般英文字；人名、縮寫、字母名、外文、弱讀不算，見工具裡的 KEEP、DROP_PAIRS）。字庫 1323 字裡 168 字有同音字。規則（`features/homophones.mjs`）：
+  - 聽了再拼、聽了再選的題目（聽寫、拼讀列車、換音列車、字母音辨識、課程練習的打字拼字）：這個字有同音字，作答前就顯示中文語境（「中文意思 一（有同音字，照這個意思拼）」；打字拼字不管「中文意思何時出現」一定顯示），只收原本的拼法，照常計分。
+  - 沒有語境可以分：陌生字救援答完才給中文，所以有同音字的陌生字先不出（沒有同音字的先出），不夠才出，出了就不計分、同音而且一樣長的拼法也算對；字沒有中文的聽寫也一樣。結果頁另外寫「有 n 題是有同音字…不計成績」。
+  - 聽音選意思、聽音選圖、看英文選中文、看中文選字：選項裡不會有兩個同音字（`meaningChoices`）。同一個字的美式、英式拼法（ax／axe、gray／grey、cozy／cosy）兩種都算對，不算同音字。
 
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。

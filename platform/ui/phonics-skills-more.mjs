@@ -2,7 +2,8 @@
 //   字母名還是字母音：字母名用瀏覽器語音唸大寫字母（百宏課程原本的做法），字母音只走授權錄音；沒確認的字母音這一題只能練習。
 //   拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。
 import { esc } from '../core/dom.mjs';
-import { spellingKey } from '../core/words.mjs';
+import { spellingKey, spellingVariants } from '../core/words.mjs';
+import { homophonesOf } from '../features/homophones.mjs';
 import { frame, settle, gate, wordLine, SOUND_FAIL } from './phonics-skills.mjs';
 
 // ── 字母名還是字母音：聽 ①② 兩個聲音，哪一個是這個字母的字母音 ──
@@ -71,7 +72,9 @@ export function renderDict(env) {
     if (env.box.dataset.done === '1' || inp.disabled) return;
     const v = inp.value.trim();
     if (!v) return;
-    const ok = spellingKey(v) === spellingKey(word.en);
+    // 有語境（中文）：只收原本的拼法（美式、英式拼法都算）；有同音字又沒有語境（不計分）：同音的拼法也算對
+    const keys = new Set([...spellingVariants(word.en), ...(env.item.unscored === 'homophone' ? homophonesOf(word.en) : [])]);
+    const ok = keys.has(spellingKey(v));
     if (!ok) inp.value = '';
     settle(env, ph, ok, v, () => wordLine(word));
   };

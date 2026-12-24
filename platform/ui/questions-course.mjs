@@ -9,6 +9,7 @@ import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { renderMC, renderSpell, renderBlocks, renderQuestion, finishCommon, zhBox, zhAns, markOk, syllableLine } from './questions.mjs';
 import { picSpan } from './picture.mjs';
 import { hasPic, listenPool, zhVisible } from './prompt.mjs';
+import { hasHomophone, homophonesOf, CONTEXT_NOTE } from '../features/homophones.mjs';
 
 const answerLine = (env, w) => `答案：<b lang="en">${esc(w.en)}</b>${syllableLine(w.en).includes('・') ? `（${esc(syllableLine(w.en))}）` : ''} ${zhAns(env, w)}`;
 
@@ -104,11 +105,13 @@ export function renderScramble(env) {
 }
 
 // 打字拼字：看中文、聽音（聽完才解鎖），把字打出來。練習可以「看答案」（算錯）；考試沒有看答案。
+//   有同音字的字（P1 複驗）：不管「中文意思何時出現」，作答前一定顯示中文（語境），只收原本的拼法；這個字沒有中文時，同音的拼法也算對。
 export function renderType(env) {
   const { box, actions, word, batch, audio, token, postCue, root, doc } = env;
   box.dataset.done = '';
-  const keys = spellingOptions(word, batch || []);
-  box.innerHTML = `<div class="qbox">${zhBox(word, env.zhMode)}${speakBtnHtml()}
+  const homo = hasHomophone(word.en), keys = spellingOptions(word, batch || []);
+  if (homo && !word.zh) homophonesOf(word.en).forEach(h => keys.add(spellingKey(h)));
+  box.innerHTML = `<div class="qbox">${zhBox(word, homo ? '一直顯示' : env.zhMode)}${homo && word.zh ? `<p class="dim" id="ty-context">（${esc(CONTEXT_NOTE)}）</p>` : ''}${speakBtnHtml()}
     <input class="spell-in" id="ty" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="打出單字" placeholder="在這裡打單字" data-answer lang="en">
     <div class="feedback" aria-live="polite"></div></div>`;
   actions.innerHTML = `${env.exam ? '' : '<button class="gpill" id="ty-ans" type="button" data-answer>看答案</button>'}<button class="gpill" id="ty-clr" type="button" data-answer>清除</button><button class="gpill sun" id="ty-ok" type="button" data-answer>檢查</button>`;

@@ -5,14 +5,18 @@
 import { esc } from '../core/dom.mjs';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
+import { CONTEXT_NOTE } from '../features/homophones.mjs';
 
 export const SOUND_FAIL = '字母音沒有播完，這題先不能作答，也不算錯。可以再聽一次，或請老師切到「老師朗讀」示範。';
+
+// 同音字的中文語境（P1 複驗）：作答前就顯示，只收原本的拼法（item.context，features/phonics-items.mjs）
+const contextHtml = env => (env.item && env.item.context && env.item.context.zh ? `<p class="ph-context" id="ph-context"><span class="ptag">中文意思</span> <b>${esc(env.item.context.zh)}</b> <span class="dim">（${esc(CONTEXT_NOTE)}）</span></p>` : '');
 
 export function frame(env, prompt, label, body) {
   const { box } = env;
   box.dataset.done = '';
   box.innerHTML = `<div id="ph" data-skill="${esc(env.skill)}">${env.note ? `<p class="notice warn unscored" id="ph-unscored">${esc(env.note)}</p>` : ''}
-    <p class="dim">${prompt}</p>${speakBtnHtml(label)}${body}<div class="feedback" aria-live="polite"></div></div>`;
+    <p class="dim">${prompt}</p>${contextHtml(env)}${speakBtnHtml(label)}${body}<div class="feedback" aria-live="polite"></div></div>`;
   env.actions.innerHTML = '';
   return box.querySelector('#ph');
 }

@@ -8,6 +8,7 @@ const runOf = (t, uid, cid, n, sk) => H.J(t.storage, M.store.phonicsRunKey(uid, 
 
 (async () => {
   await H.load();
+  H.M.homo = await import(require('url').pathToFileURL(require('path').join(__dirname, '..', 'platform', 'features', 'homophones.mjs')).href);
   let t = await tab();
   await login(t, 'demo-s1');
 
@@ -26,6 +27,30 @@ const runOf = (t, uid, cid, n, sk) => H.J(t.storage, M.store.phonicsRunKey(uid, 
   const r2 = runOf(t, 'demo-s1', 'demo-A', 24, 'dict');
   ok(r2.att[0].scored === true && r2.att[0].first === false && r2.att[0].done, '第一次（won）算錯、照常計分，再打 one 完成');
   await click($(t, '#g-back'), 30);
+
+  console.log('A：陌生字救援有同音字（第 20 堂）：沒有語境可以分，不計分；同音、一樣長的拼法也算對');
+  await go(t, '#phonics-20-check', 80);
+  { const L = t.app.ctx.phonicsRun.lesson(20), r = runOf(t, 'demo-s1', 'demo-A', 20, 'check'), en = L.extra.rescue[+r.keys[0].slice(1)].en;
+    ok(['vain', 'wail', 'raid'].includes(en) && /同音/.test(txt(t, '#ph-unscored')) && !$(t, '#ph-context'), `第 1 題 ${en}：寫明有同音字、不計成績，畫面沒有中文（陌生字答完才給）`);
+    await click($(t, '#q [data-speak]'), 5); await waitFor(() => !$(t, '#q .tile').disabled, 4000);
+    const tiles = () => $$(t, '#q .tile');
+    const alt = H.M.homo.homophonesOf(en).find(h => h.length === en.length && [...h].every(l => tiles().some(b => b.dataset.l === l))) || 'vane';
+    if (alt !== 'vane' || [...'vane'].every(l => tiles().some(b => b.dataset.l === l))) {
+      for (const l of alt) await click(tiles().find(b => b.dataset.l === l), 2);
+      await click($(t, '#q [data-act=check]'));
+      ok(/ok/.test($(t, '#q .feedback').className), `拼成 ${alt}（和 ${en} 同音、一樣長）：也算對`);
+    } else ok(true, `（${en}：同音拼法 ${alt} 的字母不在字母盤，略過）`);
+    ok(runOf(t, 'demo-s1', 'demo-A', 20, 'check').att[0].scored !== true, '這題不計分（不記進拼讀技能）'); }
+  await click($(t, '#g-back'), 30);
+
+  console.log('A：課程練習打字拼字，有同音字的字（jam／jamb）：「中文不顯示」也一定先給中文');
+  t.app.ctx.courseRun.start({ key: 'p:type', course: { id: 'ph2' }, ids: ['w-ph-jam'], pool: ['w-ph-jam', 'w-ph-cat', 'w-ph-hat', 'w-ph-bag'], chip: ['第 9 堂', 'L9'], range: '同音字測試', zh: '不顯示', backHash: '#course-ph2' });
+  await sleep(40);
+  ok(gameOn(t) && /果醬/.test(txt(t, '#q')) && /同音/.test(txt(t, '#ty-context')), '作答前就有中文「果醬」和同音字的說明');
+  await click($(t, '#q [data-speak]'), 5); await waitFor(() => !$(t, '#ty').disabled);
+  $(t, '#ty').value = 'jamb'; await click($(t, '#ty-ok'));
+  ok(/no/.test($(t, '#ty').className) || /答案/.test(txt(t, '#q .feedback')), '打 jamb：有中文，算錯');
+  t.app.ctx.courseRun.clear('practice'); await click($(t, '#g-back'), 30);
 
   H.summary();
 })().catch(e => { console.error(e); process.exitCode = 1; });
