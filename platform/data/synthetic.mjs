@@ -126,7 +126,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     // 別的分頁寫了這個學生的學習紀錄就通知（瀏覽器的 storage 事件；正式版用 onSnapshot 聽自己那一份）。回傳取消的函式。
     watchUser(uid, cb) {
       if (!win || !win.addEventListener) return () => {};
-      const k = userDocKey(uid), h = e => { if (e.key === k && e.newValue) { try { cb(JSON.parse(e.newValue)); } catch {} } };
+      const k = storage.eventKey?.(userDocKey(uid)) || userDocKey(uid), h = e => { if (e.key === k && e.newValue) { try { cb(JSON.parse(e.newValue)); } catch {} } };
       win.addEventListener('storage', h);
       return () => win.removeEventListener('storage', h);
     },

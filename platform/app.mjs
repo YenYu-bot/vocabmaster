@@ -2,7 +2,7 @@
 // 所有會變的狀態都在 createApp 裡面（不放在模組層），換帳號、換班或重新整理都從乾淨的狀態開始。
 import { todayStr } from '../modules/daily-task.js';
 import { createAdapter, visibleCourses, lockedCourses } from './data/adapter.mjs';
-import { SESSION_KEY, CUE_KEY, tabClassKey, readJSON, writeJSON, removeKey } from './data/store.mjs';
+import { SESSION_KEY, CUE_KEY, tabClassKey, scopedStorage, readJSON, writeJSON, removeKey } from './data/store.mjs';
 import { parseHash } from './core/router.mjs';
 import { esc, toast } from './core/dom.mjs';
 import { createAudio, createRecordingRegistry, LICENSED_RECORDINGS, SYNTHETIC_PLACEHOLDERS } from './ui/audio.mjs';
@@ -36,7 +36,8 @@ function tabStorage(win) {
 
 // recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
 export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {}, now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
-  const doc = win.document, storage = win.localStorage, tab = tabStorage(win);
+  const pilotFull = adapterKind==='synthetic' && adapterOptions.pilotFastPhonics==='full';
+  const doc = win.document, storage = pilotFull ? scopedStorage(win.localStorage,'fp12.') : win.localStorage, rawTab = tabStorage(win), tab = pilotFull ? scopedStorage(rawTab,'fp12.') : rawTab;
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
   // adapterOptions：只有選用正式資料層才用（{ firestore: createFirestoreAdapter(…) }，data/vocabmaster.mjs）；預設合成資料
@@ -47,7 +48,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   const registry = createRecordingRegistry([...real, ...(synthetic ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic });
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
-  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotFastPhonics: synthetic && adapterOptions.pilotFastPhonics === true, state: { epoch: 0 } };
+  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotFull, pilotFastPhonics: synthetic && (adapterOptions.pilotFastPhonics === true || pilotFull), state: { epoch: 0 } };
   // 本機的作答進度（接續狀態、待送清單）：存不進去（儲存空間滿了、瀏覽器不給存）要說一次，不能默默丟掉
   let localWarned = false;
   ctx.saveLocal = (key, value) => {
@@ -212,8 +213,8 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   };
   // 老師朗讀畫面開在另一個分頁：學生分頁出新題時跟著更新（照原型）
   const onStorage = e => {
-    if (e.key === SESSION_KEY || e.key === null) { syncAccount(); return; }
-    if (e.key === CUE_KEY && /^#teacher/.test(win.location.hash)) viewTeacher(ctx);
+    if (e.key === (storage.eventKey?.(SESSION_KEY)||SESSION_KEY) || e.key === null) { syncAccount(); return; }
+    if (e.key === (storage.eventKey?.(CUE_KEY)||CUE_KEY) && /^#teacher/.test(win.location.hash)) viewTeacher(ctx);
   };
   return {
     ctx,
