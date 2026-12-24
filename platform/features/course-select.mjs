@@ -15,13 +15,15 @@ export function courseUnits(course, words) {
   const byId = new Map(out.map(u => [u.id, u]));
   const placed = new Set();
   declared.forEach((d, k) => (Array.isArray(d.groups) ? d.groups : []).forEach(g => {
-    const ids = (g.wordIds || []).filter(id => have.has(id) && !out[k].groups.some(x => x.ids.includes(id)));
+    // 未見挑戰的字（platform-12 資料契約 roles＝challenge）不列在字表、不能選：拼法要等答完才看得到
+    const ids = (g.wordIds || []).filter(id => have.has(id) && d.roles?.[id] !== 'challenge' && !out[k].groups.some(x => x.ids.includes(id)));
     if (!ids.length) return;
     let grp = out[k].groups.find(x => x.rule === (g.rule || DEFAULT_RULE));
     if (!grp) { grp = { rule: g.rule || DEFAULT_RULE, ids: [] }; out[k].groups.push(grp); }
     ids.forEach(id => { grp.ids.push(id); placed.add(id); });
   }));
-  const mine = words.filter(w => w.cid === course.id && !placed.has(w.id));
+  const hidden = new Set(declared.flatMap(d => Object.entries(d.roles || {}).filter(([, r]) => r === 'challenge').map(([id]) => id)));
+  const mine = words.filter(w => w.cid === course.id && !placed.has(w.id) && !hidden.has(w.id));
   for (const w of mine) {
     const uid = w.unit && byId.has(w.unit) ? w.unit : DEFAULT_UNIT;
     if (!byId.has(uid)) { const u = { id: uid, name: declared.length ? '其他單字' : '全部單字', lesson: null, groups: [] }; out.push(u); byId.set(uid, u); }

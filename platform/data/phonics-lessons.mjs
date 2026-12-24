@@ -38,13 +38,26 @@ export function spellingChunksOf(en) {
 const SEG_NAMES = ['字母大小寫與常見發音', '短母音 CVC', '長母音、字尾 e、CVVC、CVCV', '混合子音、字尾整塊、CVC 翻回', '總複習、長字聽寫'];
 export function phonicsCourses(classIdsBySeg, sortBase = 10) {
   return SEG_NAMES.map((name, seg) => ({ id: phonicsCourseId(seg), name: `百宏自然拼讀 第 ${seg + 1} 段`, desc: name, classIds: (classIdsBySeg[seg] || []).slice(), sortOrder: sortBase + seg,
-    units: PHONICS_DATA.filter(L => L.seg === seg).map(L => ({ id: phonicsUnitId(L.n), name: `第 ${L.n} 堂 ${L.title}`, lesson: L.n, groups: unitGroups(L) })) }));
+    units: PHONICS_DATA.filter(L => L.seg === seg).map(lessonUnit) }));
 }
-// 這一堂單元的拼法組：[{rule, wordIds}]，照 L.unitWords 的順序（同一個規則放在一起）
+// 這一堂單元的拼法組：[{rule, wordIds, sounds}]，照 L.unitWords 的順序（同一個規則放在一起）；sounds＝這一組的目標聲音（L.groupSounds，匯入工具從字算的）
 export function unitGroups(L) {
   const out = [];
-  for (const [en, rule] of L.unitWords || []) { let g = out.find(x => x.rule === rule); if (!g) out.push(g = { rule, wordIds: [] }); g.wordIds.push(phonicsWordId(en)); }
+  for (const [en, rule] of L.unitWords || []) { let g = out.find(x => x.rule === rule); if (!g) out.push(g = { rule, wordIds: [], sounds: (L.groupSounds?.[rule] || []).slice() }); g.wordIds.push(phonicsWordId(en)); }
   return out;
+}
+// platform-12 資料契約（features/contract/lesson.mjs）：這一堂的單元定義——每個字的角色、目標、聲音、規則、活動、通關條件、未見挑戰字。
+//   活動＝這一堂開的挑戰站（順序照 features/phonics-route.mjs SKILLS）；通關＝這些站都做完（照原本「每一站做完算完成」），只算必學字；
+//   minRate（必學字第一次答對率門檻）原課程沒有寫，先是 null，等老師設定。
+export const STATION_ORDER = Object.freeze(['name', 'listen', 'blend', 'swap', 'sort', 'syll', 'cut', 'dict', 'check']);
+export function lessonUnit(L) {
+  const groups = unitGroups(L), roles = {};
+  for (const [en, , role] of L.unitWords || []) roles[phonicsWordId(en)] = role || 'core';
+  const coreRules = [...new Set((L.unitWords || []).filter(x => (x[2] || 'core') === 'core').map(x => x[1]))];
+  const activities = STATION_ORDER.filter(id => L.skills[id]);
+  return { id: phonicsUnitId(L.n), name: `第 ${L.n} 堂 ${L.title}`, lesson: L.n, groups, roles,
+    goal: L.goal || '', sounds: [...new Set(groups.filter(g => coreRules.includes(g.rule)).flatMap(g => g.sounds))], rules: coreRules,
+    activities, pass: { stations: activities.slice(), words: 'core', minRate: null }, challenge: (L.skills.check || []).map(x => x[0]) };
 }
 export function phonicsWords() {
   return PHONICS_DATA.flatMap(L => L.words.map(([en, zh, rule]) => ({ id: phonicsWordId(en), cid: phonicsCourseId(L.seg), en, zh, unit: phonicsUnitId(L.n), rule })));

@@ -72,15 +72,55 @@ const ownWords = L => [...RULE.entries()].filter(([k]) => OWNER.get(k) === L.n).
 //   單元引用單字 ID（多對多），所以複習堂、字母堂的字卡、前幾堂已經有的拼法組字，都照樣在這一堂的單元裡，不複製單字。
 //   順序：拼法組（fam）→ 字母圖卡字（第 1～8 堂）→ 對比組 → 高頻字 → 字卡裡還沒放進來的字（複習堂照它原本那一堂分組）→ 這一堂的換音、拼法分類用到的字。
 //   只收字庫裡有的字（有中文、有一筆紀錄）；這一堂的陌生字（新字遷移）不收，答完以前不能先看到。
+//   platform-12：每個字在這一堂的角色（五選一，platform/features/contract/lesson.mjs ROLES），照原課程的標記換算（roleOf 下面），不刪字。
 function unitWordsOf(L, deck, rescue) {
   const out = [], seen = new Set(), secret = new Set((rescue || []).map(([en]) => en.toLowerCase()));
-  const add = (en, rule) => { const k = String(en).toLowerCase(); if (seen.has(k) || secret.has(k) || !OWNER.has(k)) return; seen.add(k); out.push([RULE.get(k)[0], rule]); };
+  const add = (en, rule) => { const k = String(en).toLowerCase(); if (seen.has(k) || secret.has(k) || !OWNER.has(k)) return; seen.add(k); const w = RULE.get(k)[0]; out.push([w, rule, roleOf(L, w, rule)]); };
   for (const [rule, ws] of L.fam || []) for (const en of ws) add(en, rule);
   if (L.n <= 7) for (const c of L.letters || '') for (const [en] of P12.B1W[c] || []) add(en, `字母 ${c}`);
   if (L.n === 8) for (const en of deck) add(en, '字母圖卡複習');
   for (const en of (L.sets || []).flat()) add(en, '對比');
   for (const en of L.sight || (L.n === 16 ? P12.SIGHT : [])) add(en, '高頻字');
   for (const en of deck) { const o = OWNER.get(en.toLowerCase()); add(en, o && o !== L.n ? `複習第 ${Math.floor((o - 1) / 8) + 1} 段` : RULE.get(en.toLowerCase())?.[2] || '字卡'); }
+  return out;
+}
+// ── 角色（YenYu 12/24：必學、對比、複習、例外、未見挑戰五類，分類、不刪字）──
+//   必學 core：這一堂規則組（fam）的字、第 1～7 堂的字母圖卡字、這一堂新教的高頻字；複習課（第 8、24、38、39、40 堂）的複習字也是必學（這幾堂的規則就是複習，通關只算必學字）。
+//     第 14 堂「五個短母音對比」：原課程的對比組就是這一堂要學的（目標：五個短母音混在一起唸得對），算必學。
+//   對比 contrast：原課程標「對比」的字（和本堂規則對照的字）；本堂活動（換音、拼法分類）用到、後面才教的字。
+//   複習 review：本堂活動用到、前面教過的字（例：第 13 堂短 u 的換音梯有 fan、fat、hat）；前面教過、這一堂又出現的高頻字。
+//   例外 exception、個別調整：ROLE_FIX（YenYu 12/24 指定的幾個字，見 docs/platform-data-contract.md）。
+//   未見挑戰 challenge：陌生字救援的字（新字遷移），不放進單元的字表，放在 challenge。
+const REVIEW_LESSONS = new Set([8, 24, 38, 39, 40]);
+const ROLE_FIX = {
+  26: { help: 'contrast', milk: 'contrast', dance: 'exception' },   // 字尾 -lp、-lk 不在本課的字尾組合裡（對比）；dance 的 -nce 是軟 c（例外）
+  29: { most: 'exception', post: 'exception', host: 'exception' },  // -ost 唸長 o，不在本課 -all、-ild、-ind、-old 的規則裡
+  35: { blanket: 'contrast' },                                      // 前一個音節是 nk，不是 ck、tch
+};
+function roleOf(L, en, rule) {
+  const fix = ROLE_FIX[L.n]?.[en.toLowerCase()]; if (fix) return fix;
+  const own = OWNER.get(en.toLowerCase());
+  if ((L.fam || []).some(f => f[0] === rule)) return 'core';
+  if (/^字母 /.test(rule) || rule === '字母圖卡複習') return 'core';
+  if (rule === '對比') return L.n === 14 ? 'core' : 'contrast';
+  if (rule === '高頻字') return own === L.n ? 'core' : 'review';
+  if (rule === '本堂活動字') return own < L.n ? 'review' : 'contrast';
+  if (/^複習第/.test(rule)) return REVIEW_LESSONS.has(L.n) ? 'core' : 'review';
+  return own === L.n || REVIEW_LESSONS.has(L.n) ? 'core' : own < L.n ? 'review' : 'contrast';
+}
+// 每一組的目標聲音（拼字切塊的聲音 ID，從字算出來、不是原課程寫的）：這一組六成以上的字都有的母音、母音拼法、子音組合
+//   （letter-a-short、pattern-a_e、blend-sh…）；子音字母只在規則本身就是那個子音時才算（-ll、-ck、軟 c、軟 g、-dge）。算不出來就是空的（例：高頻字、多音節長字）。
+const CONS_RULE = { '-ll': 'letter-l', '-ss': 'letter-s', '-ff': 'letter-f', '-ck': 'letter-k', '軟 c 唸 /s/': 'letter-s', '軟 g 唸 /dʒ/': 'letter-j', '-dge': 'letter-j' };
+const TARGET = id => /^(pattern|blend)-/.test(id) || /^letter-[aeiou]-short$/.test(id);
+function groupSoundsOf(L, unitWords) {
+  const out = {};
+  for (const rule of [...new Set(unitWords.filter(x => x[2] === 'core').map(x => x[1]))]) {
+    const ws = unitWords.filter(x => x[1] === rule && x[2] === 'core').map(x => x[0]);
+    if (/^字母 /.test(rule)) { out[rule] = [`letter-${rule.slice(3).toLowerCase()}`]; continue; }
+    const cnt = new Map(); let n = 0;
+    for (const w of ws) { const c = chunksOf(L.n, w); if (!c) continue; n++; for (const id of new Set(c.map(x => x[1]))) cnt.set(id, (cnt.get(id) || 0) + 1); }
+    out[rule] = n ? [...cnt].filter(([id, k]) => k / n >= 0.6 && (TARGET(id) || CONS_RULE[rule] === id)).map(([id]) => id) : [];
+  }
   return out;
 }
 const activityWords = sk => [...(sk.swap || []).map(x => x[0]), ...((sk.sort && sk.sort.cats) || []).flatMap(c => c[1])];
@@ -214,11 +254,12 @@ function build(L) {
   const spellingChunks = {};
   if (L.n >= 17) for (const w of [...deck, ...(sk.blend || []), ...(sk.check || []).map(x => x[0]), ...(sk.swap || []).map(x => x[0])]) { const s = chunksOf35(w); if (s) spellingChunks[w] = encode(s); }
   const unitWords = unitWordsOf(L, deck, sk.check);
-  for (const en of activityWords(sk)) { const k = en.toLowerCase(); if (!unitWords.some(x => x[0].toLowerCase() === k) && OWNER.has(k) && !(sk.check || []).some(x => x[0].toLowerCase() === k)) unitWords.push([RULE.get(k)[0], '本堂活動字']); }
+  for (const en of activityWords(sk)) { const k = en.toLowerCase(); if (!unitWords.some(x => x[0].toLowerCase() === k) && OWNER.has(k) && !(sk.check || []).some(x => x[0].toLowerCase() === k)) unitWords.push([RULE.get(k)[0], '本堂活動字', roleOf(L, RULE.get(k)[0], '本堂活動字')]); }
+  const groupSounds = groupSoundsOf(L, unitWords);
   const notMigrated = (L.acts || []).filter(a => NOT_MIGRATED[a]).map(a => NOT_MIGRATED[a]);
   if (L.transS && L.transS.length && !notMigrated.some(x => x[0] === NOT_MIGRATED.transS[0])) notMigrated.push(NOT_MIGRATED.transS);
   const mapped = (L.acts || []).filter(a => MAP[a]).map(a => MAP[a]);
-  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, unitWords, deck, skills: sk, off, spellingChunks, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
+  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, unitWords, groupSounds, deck, skills: sk, off, spellingChunks, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
 }
 
 const built = ALL.map(build);
@@ -234,7 +275,8 @@ const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭
 const rows = built.map(x => {
   const on = Object.keys(x.skills).map(k => SK[k]).join('、');
   const offs = Object.entries(x.off).filter(([k]) => !(x.n >= 9 && k === 'name')).map(([k, v]) => `${SK[k]}：${v}`).join('；');
-  return `| ${x.n} | ${x.title} | ${x.goal.replace(/\|/g, '／')} | ${x.words.length} | ${x.unitWords.length} | ${x.deck.length} | ${on} | ${offs || '—'} | ${x.notMigrated.map(([a, b]) => `${a}（${b}）`).join('；') || '—'} |`;
+  const rc = r => x.unitWords.filter(w => w[2] === r).length, roles = `${rc('core')}／${rc('contrast')}／${rc('review')}／${rc('exception')}／${(x.skills.check || []).length}`;
+  return `| ${x.n} | ${x.title} | ${x.goal.replace(/\|/g, '／')} | ${x.words.length} | ${x.unitWords.length} | ${roles} | ${x.deck.length} | ${on} | ${offs || '—'} | ${x.notMigrated.map(([a, b]) => `${a}（${b}）`).join('；') || '—'} |`;
 });
 const total = built.reduce((a, x) => a + x.words.length, 0);
 fs.writeFileSync(DOC, `# 百宏自然拼讀 40 堂：新平台盤點表
@@ -246,10 +288,11 @@ fs.writeFileSync(DOC, `# 百宏自然拼讀 40 堂：新平台盤點表
 - 「家在這一堂的字」：紀錄放在這一堂的字（舊版單元只有這些，所以第 1～8、24、38～40 堂的字卡有字不在課程練習裡）；「單元字數」：課程練習這一堂看得到的字。
 - 字卡：每堂的「必教字」照原課程 \`src/shared/quest.js\` 的 coreOf（每組輪流挑、有圖的先挑、最多 8 個）；第 1～8 堂是字母圖卡字，第 16、24、32、33 堂加上高頻字，複習堂（24、38、39、40）從複習的那幾堂輪流挑（第 40 堂原課程是老師過關測驗，抽字規則是百宏自編）。
 - 活動：照每堂目的選，不是每堂一樣。字母音、子音組合、母音拼法的聲音只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績；拼法分類、拆音節（只考聽到幾拍）、拼字切塊（照拼讀規則切）、聽寫、換音列車只用整個字（瀏覽器語音）或不用聲音，可以計分。拆音節的口語音節照原課程的聽音拍節（\`src/shared/beats.json\`，和 VocabMaster 的唸音切法一樣）；原課程的拼讀規則切法（\`SYL3\`／\`SPLIT\`，ba｜nan｜a）另外一站，標拼字切塊，不叫音節。
+- 角色（platform-12 資料契約，\`docs/platform-data-contract.md\`）：單元裡每個字恰好一個角色，只有必學字算本課通關；照原課程的標記換算（規則組的字＝必學、「對比」＝對比、前面教過又用在本堂活動的字＝複習、YenYu 指定的字＝例外或對比），不刪字。未見挑戰＝陌生字救援的字，不在字表裡（答完才看得到拼法）。
 - 老師投影、老師過關紀錄、過關測驗留在原課程頁（bhcs-phonics），不搬。
 
-| 堂 | 堂名 | 教學目標 | 家在這一堂的字 | 單元字數 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |
-|---|---|---|---|---|---|---|---|---|
+| 堂 | 堂名 | 教學目標 | 家在這一堂的字 | 單元字數 | 角色：必學／對比／複習／例外／未見挑戰 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |
+|---|---|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 `);
 console.log(`40 堂，字庫 ${total} 字 → ${path.relative(REPO, OUT)}/seg1～5.mjs、${path.relative(REPO, DOC)}`);
