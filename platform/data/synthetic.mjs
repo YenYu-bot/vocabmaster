@@ -8,8 +8,8 @@ import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey,
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError } from '../features/access.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
-import { normalizeLog } from '../features/practice-log.mjs';
-import { normalizeProgress } from '../features/phonics-skills.mjs';
+import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
+import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -45,6 +45,14 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     const next = { ...latest, ...clone(r.patch) };
     writeUser(uid, next, Object.keys(r.patch));
     return { ...r, user: clone(next) };
+  };
+  // 錯題紀錄、拼讀技能也一樣：讀最新的 → 併進這一次的變更 → 寫回，在同一個同步步驟裡做完；寫不進去就丟錯
+  const failed = () => Object.assign(new Error('synthetic storage write failed'), { code: 'unavailable' });
+  const put = (key, value) => { if (!writeJSON(storage, key, value)) throw failed(); };
+  const commitDoc = (key, normalize, merge, field) => {
+    const r = merge(normalize(readJSON(storage, key)));
+    if (r.applied) put(key, r[field]);
+    return r;
   };
   const notInClass = what => new AccessError(what + ' refused: student is not in this class', { reason: 'other-class' });
   const exams = () => allExamRecords(storage, seedExams, now());
@@ -109,7 +117,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const doc = Object.fromEntries(CLIENT_FIELDS.map(k => [k, clone(rec[k])]));
       doc.completedAt = now();   // 正式版是 serverTimestamp()
       all[examId] = doc;
-      writeJSON(storage, examsKey(rec.studentId), all);
+      put(examsKey(rec.studentId), all);   // 寫不進去要讓畫面知道（畫面會顯示「再存一次」，同一個考試 ID）
       return clone(doc);
     },
     async getExamRecord(examId) {
@@ -126,10 +134,20 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     },
     // ── 錯題紀錄、待訂正：每個帳號、每個班一份 ──
     async getPracticeLog(uid, classId) { self(uid); return normalizeLog(readJSON(storage, practiceLogKey(uid, classId))); },
+    // 整份寫入：只給測試放種子資料用。畫面不用（會蓋掉別的分頁剛記的錯字），一律用 commitPracticeLog。
     async savePracticeLog(uid, classId, log) {
       self(uid);
       if (!inClass(uid, classId)) throw notInClass('practice log');
-      writeJSON(storage, practiceLogKey(uid, classId), normalizeLog(log));
+      put(practiceLogKey(uid, classId), normalizeLog(log));
+    },
+    // 原子提交：op＝{opId, add?:{ids,from,at,courseId,pend}, fixed?:[單字ID]}；同一個 opId 第二次就不動（applied＝false）
+    async commitPracticeLog(uid, classId, op) {
+      self(uid);
+      const problem = practiceOpProblem(op);
+      if (problem) throw new Error('practice log refused: ' + problem);
+      if (!inClass(uid, classId)) throw notInClass('practice log');
+      const r = commitDoc(practiceLogKey(uid, classId), normalizeLog, l => mergePracticeLog(l, op), 'log');
+      return { applied: r.applied, log: clone(r.log) };
     },
     // ── 自然拼讀：每一堂另外的內容（換音、陌生字）；拼讀技能進度每個帳號、每個班一份，不在這班就拒絕讀寫 ──
     async getPhonicsLessons() { return clone(PHONICS_LESSONS); },
@@ -138,10 +156,20 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       if (!inClass(uid, classId)) throw notInClass('skill progress');
       return normalizeProgress(readJSON(storage, skillKey(uid, classId)));
     },
+    // 整份寫入：只給測試放種子資料用。畫面一律用 commitSkillRun。
     async saveSkillProgress(uid, classId, prog) {
       self(uid);
       if (!inClass(uid, classId)) throw notInClass('skill progress');
-      writeJSON(storage, skillKey(uid, classId), normalizeProgress(prog));
+      put(skillKey(uid, classId), normalizeProgress(prog));
+    },
+    // 原子提交：delta＝runDelta(這一輪)；同一輪（runId）第二次就不動；第一次的結果只記一次（features/phonics-skills.mjs）
+    async commitSkillRun(uid, classId, delta) {
+      self(uid);
+      const problem = skillDeltaProblem(delta);
+      if (problem) throw new Error('skill progress refused: ' + problem);
+      if (!inClass(uid, classId)) throw notInClass('skill progress');
+      const r = commitDoc(skillKey(uid, classId), normalizeProgress, p => mergeSkillRun(p, delta), 'progress');
+      return { applied: r.applied, progress: clone(r.progress) };
     },
     // ── 老師朗讀（練習用）：學生送這一題要唸的字，只有這班的老師、主管讀得到。考試不送（views/course-run.mjs）。──
     //   合成版放在這台瀏覽器的共用儲存，學生自己也讀得到，所以絕不能放考試的字。正式版還沒有安全的跨裝置做法（vocabmaster.mjs 是空殼）。
@@ -149,7 +177,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const me = actor;
       if (!me || me.role !== 'student') throw new AccessError('read-aloud refused: only a student posts the word', { reason: 'not-self' });
       if (!inClass(me.id, classId)) throw notInClass('read-aloud');
-      writeJSON(storage, CUE_KEY, { word: String(word || '').slice(0, 60), classId, studentId: me.id, at: now() });
+      put(CUE_KEY, { word: String(word || '').slice(0, 60), classId, studentId: me.id, at: now() });
     },
     clearReadAloudCue() {
       const c = readJSON(storage, CUE_KEY);

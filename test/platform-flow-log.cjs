@@ -33,7 +33,7 @@ function sharedStorage() {
     wins.add(w);
     return {
       getItem: area.getItem,
-      setItem(k, v) { k = String(k); v = String(v); if (area.failNext && area.failNext(k)) { area.failNext = null; throw new Error('QuotaExceededError (simulated)'); } const o = area.getItem(k); m.set(k, v); notify(w, k, o, v); },
+      setItem(k, v) { k = String(k); v = String(v); if (area.failNext && area.failNext(k)) { area.failNext = null; throw new Error('QuotaExceededError (simulated)'); } if (area.failAlways && area.failAlways(k)) throw new Error('QuotaExceededError (simulated)'); const o = area.getItem(k); m.set(k, v); notify(w, k, o, v); },
       removeItem(k) { k = String(k); const o = area.getItem(k); m.delete(k); notify(w, k, o, null); },
       key: i => [...m.keys()][i] ?? null, clear: () => m.clear(), get length() { return m.size; },
     };
@@ -187,14 +187,16 @@ async function stationToLast(t, n, sk) {
     const before = logOf(S, 'demo-s1', 'demo-A');
     ok(Object.keys(before.pending).length === 2, '（準備）兩個字待訂正');
     await click($(t, '#fix'), 30);
-    S.failNext = k => k === M.store.practiceLogKey('demo-s1', 'demo-A');
+    S.failAlways = k => k === M.store.practiceLogKey('demo-s1', 'demo-A');   // 一直存不進去，直到重新整理前
     const f1 = await answerFix(t, false);
     await sleep(40);
     ok(logOf(S, 'demo-s1', 'demo-A').pending[f1.id], `（準備）${f1.en} 訂正對了但存不進去：還在待訂正`);
     ok($(t, '#fix-unsaved') || /訂正還沒存起來/.test(toasts(t)), `畫面說訂正還沒存起來（${txt(t, '#fix-unsaved') || toasts(t) || '沒有提示'}）`);
     await click($(t, '#g-next'), 30);
-    ok(/還沒存起來/.test(txt(t, '#fix-unsaved')), `下一題上方還寫著有字沒存起來（${txt(t, '#fix-unsaved') || '沒有'}）`);
-    // 重新整理也不會把沒存的訂正弄丟
+    await sleep(40);
+    ok(/1 個字的訂正還沒存起來/.test(txt(t, '#fix-unsaved')), `下一題上方還寫著有字沒存起來（${txt(t, '#fix-unsaved') || '沒有'}）`);
+    // 重新整理也不會把沒存的訂正弄丟（這時候又存得進去了）
+    S.failAlways = null;
     t = await reload(t);
     await go(t, '#course-cA1');
     if ($(t, '[data-resume="practice"]')) await click($(t, '[data-resume="practice"]'), 60);
@@ -218,9 +220,10 @@ async function stationToLast(t, n, sk) {
     startPractice(t, ['sun', 'hat']); await sleep(20);
     await answerMC(t, false); await answerMC(t, true); await sleep(40);
     await click($(t, '#fix'), 30);
-    S.failNext = k => k === M.store.practiceLogKey('demo-s1', 'demo-A');
+    S.failAlways = k => k === M.store.practiceLogKey('demo-s1', 'demo-A');
     const f = await answerFix(t, true);
     await sleep(60);
+    S.failAlways = null;
     ok(gameOn(t) && $(t, '#fix-save-failed') && logOf(S, 'demo-s1', 'demo-A').pending[f.id], `存不進去：停在「訂正還沒存起來」，${f.en} 還在待訂正（${$(t, '#fix-save-failed') ? '有' : '沒有'}畫面）`);
     if ($(t, '#fix-retry')) await click($(t, '#fix-retry'), 60);
     ok(!logOf(S, 'demo-s1', 'demo-A').pending[f.id] && !gameOn(t), '再存一次：移出待訂正、回課本');
@@ -266,6 +269,17 @@ async function stationToLast(t, n, sk) {
     ok(d?.runs === 1 && Object.values(d.retries).every(v => v === 0), `再存一次：聽寫只記一次（runs ${d?.runs}）`);
     s = progOf(S, 'demo-s1', 'demo-A').lessons['9']?.swap;
     ok(s?.runs === 1, '換音列車的紀錄沒被蓋掉');
+    close(t);
+  }
+
+  console.log('本機存不了作答進度（儲存空間滿了）：畫面說一次，不默默丟掉');
+  {
+    const S = sharedStorage();
+    const t = await tab({ storage: S }); await login(t, 'demo-s2');
+    S.failAlways = k => k.startsWith('bhcsPlatform.v1.task.');
+    await go(t, '#today'); await click($(t, '#go'), 25); await click($(t, '#know'), 25); await click($(t, '#know'), 25);
+    ok(/存不了作答進度/.test(toasts(t)) && $$(t, '.toast').filter(e => /存不了作答進度/.test(e.textContent)).length === 1, `今日任務的接續狀態存不進去：說一次（${toasts(t)}）`);
+    S.failAlways = null;
     close(t);
   }
 

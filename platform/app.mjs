@@ -43,6 +43,13 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
   const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, state: { epoch: 0 } };
+  // 本機的作答進度（接續狀態、待送清單）：存不進去（儲存空間滿了、瀏覽器不給存）要說一次，不能默默丟掉
+  let localWarned = false;
+  ctx.saveLocal = (key, value) => {
+    const ok = writeJSON(storage, key, value);
+    if (!ok && !localWarned) { localWarned = true; toast(doc, '這台裝置存不了作答進度（儲存空間可能滿了）：重新整理可能要從頭開始，請先做完這一場', 5000); }
+    return ok;
+  };
   ctx.frame = createGameFrame({ doc, token, onTools: () => ctx.tools.open() });
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);

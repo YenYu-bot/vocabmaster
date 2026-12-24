@@ -4,7 +4,7 @@
 //   不用這個分頁記憶體裡的舊快照算整份 score、sr、daily_progress（兩個分頁、兩個班不會互相蓋掉）；
 //   「這一天這一班已經完成」也由資料層判斷，重送、重新整理、同班另一個分頁先存好，都不會再加分。
 import { esc, toast } from '../core/dom.mjs';
-import { taskKey, readJSON, writeJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
+import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
 import { renderQuestion, syllableLine } from '../ui/questions.mjs';
@@ -16,7 +16,7 @@ export function createTodayRunner(ctx) {
   const { doc } = ctx;
   let st = null, saving = false, studyWrite = Promise.resolve();
   const key = () => taskKey(ctx.state.account.id, ctx.state.classInfo.id, ctx.today());
-  const save = () => writeJSON(ctx.storage, key(), st);
+  const save = () => ctx.saveLocal(key(), st);
   const plan = () => ctx.state.todayPlan;
   const wordById = id => ctx.state.words.find(w => w.id === id);
   const back = () => ctx.go('#today', true);
@@ -86,7 +86,9 @@ export function createTodayRunner(ctx) {
     // 背完寫一次：老師看得到「背完、還沒測驗」（只動這一天這一班的 daily_progress；已經完成就不動）
     const epoch = ctx.state.epoch;
     studyWrite = ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: p.key, wordIds: p.words.map(w => w.id), forgot })
-      .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); }).catch(() => {});
+      .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); })
+      // 「背完」這一筆只是讓老師先看到進度；存不進去要說，完成時那一次寫入會把 daily_progress 整筆補上（commitDailyTask），不會少記
+      .catch(() => { if (ctx.state.epoch === epoch) toast(doc, '「背完」的紀錄還沒存起來，老師暫時看不到；做完測驗存成績時會一起補上', 4000); });
     quiz();
   }
 

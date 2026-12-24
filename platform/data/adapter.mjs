@@ -59,11 +59,12 @@
  * @typedef {Object} PracticeLog  錯題紀錄和待訂正（每個帳號、每個班一份；正式版存哪裡另案決定，不放進 quiz_stats、notebook、sr）
  * @property {{id:string,from:string,at:string,courseId:string}[]} mistakes  答錯就記，訂正後保留，最多 50 筆
  * @property {Object<string,{n:number,from:string}>} pending                 還沒訂正的字；訂正答對就移出
+ * @property {string[]} [ops]                                                已經記過的變更 ID（最近 200 個；commitPracticeLog 重送不再記）
  *
  * @typedef {Object} SkillProgress  拼讀技能（每個帳號、每個班一份；正式版存哪裡另案決定，不放進 score、sr、daily_progress、quiz_stats、notebook）
  * @property {1} v
  * @property {Object<string,Object<string,{first:Object<string,boolean>,retries:Object<string,number>,runs:number,done:boolean,at:string}>>} lessons
- *   lessons[堂次][技能]：first＝每題第一次作答對不對（只記第一次）；retries＝之後又試了幾次。只記「計分」的題目：
+ *   lessons[堂次][技能]：first＝每題第一次作答對不對（只記第一次）；retries＝之後又試了幾次；ids＝已經記過的那幾輪（runId，重送不再記）。只記「計分」的題目：
  *   用到還沒確認的字母音（授權錄音沒有 verified）的題目只能練習，不寫進這裡（features/phonics-skills.mjs）。
  *
  * @typedef {Object} PhonicsLessonExtra  自然拼讀每一堂另外的內容：{swap:[{en,zh}], rescue:[{en,zh}]}（換字梯、新字遷移，來自百宏自然拼讀課程）
@@ -96,10 +97,16 @@
  * @property {(examId:string) => Promise<ExamRecord|null>} getExamRecord
  * @property {(uid:string, classId?:string) => Promise<ExamRecord[]>} listExamRecords
  * @property {(uid:string, classId:string) => Promise<PracticeLog>} getPracticeLog
- * @property {(uid:string, classId:string, log:PracticeLog) => Promise<void>} savePracticeLog
+ * @property {(uid:string, classId:string, log:PracticeLog) => Promise<void>} savePracticeLog  整份寫入：只給測試放種子資料，畫面不用
+ * @property {(uid:string, classId:string, op:{opId:string,add?:{ids:string[],from:string,at:string,courseId:string,pend:boolean},fixed?:string[]}) => Promise<{applied:boolean,log:PracticeLog}>} commitPracticeLog
+ *   platform-7-tab 原子提交：提交那一刻讀最新的一份，只併進這一次的錯字、訂正（features/practice-log.mjs mergePracticeLog）；
+ *   同一個 opId 第二次就不動（重送、存進去了但回應掉了、重新整理後補存都只記一次）。寫不進去就丟錯。正式版用 runTransaction。
  * @property {() => Promise<Object<string,PhonicsLessonExtra>>} getPhonicsLessons
  * @property {(uid:string, classId:string) => Promise<SkillProgress>} getSkillProgress   學生不在這班就拒絕（正式版要由規則擋）
- * @property {(uid:string, classId:string, p:SkillProgress) => Promise<void>} saveSkillProgress
+ * @property {(uid:string, classId:string, p:SkillProgress) => Promise<void>} saveSkillProgress  整份寫入：只給測試放種子資料，畫面不用
+ * @property {(uid:string, classId:string, delta:Object) => Promise<{applied:boolean,progress:SkillProgress}>} commitSkillRun
+ *   platform-7-tab 原子提交：delta＝features/phonics-skills.mjs runDelta(這一輪)（runId、堂次、技能、每題第一次對不對和再試次數）；
+ *   在最新的一份上併進去，first 只記第一次（別的分頁先做完的那一輪也不會被蓋掉）；同一個 runId 第二次就不動。寫不進去就丟錯。
  *
  * 第 4 批（我的學習、老師端）：
  * @property {(id:string) => Object|null} signIn            現在登入的人（學生或老師、主管）。之後每一次讀寫都檢查這個人能不能讀寫。
@@ -117,6 +124,7 @@
  *   這些檢查只是新平台資料層自己的；正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR），畫面上的隱藏更不算。
  *
  * 課程練習、遊戲、單元闖關、考試、自然拼讀都不呼叫 updateUser：不加分，不改 score、sr、daily_progress、quiz_stats、notebook。
+ * 錯題紀錄、待訂正、拼讀技能（不是學習紀錄 vm_users）只走 commitPracticeLog、commitSkillRun。
  * 寫學習紀錄的只有：今日任務（commitStudyDone 背完一次、commitDailyTask 完成一次；成就併在完成那一次）和我的學習的複習本（commitNotebook，加入、移出，一次改一次寫）。
  */
 import { createSyntheticAdapter } from './synthetic.mjs';

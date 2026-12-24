@@ -97,15 +97,18 @@ export function createQuest(R) {
   async function result(st) {
     const n = st.quiz.length, okN = firstTryCorrect(st), wrong = wrongList(st), stars = allStars(st.ans, n), got = stars.reduce((a, b) => a + b, 0);
     const epoch = ctx.state.epoch;
-    await R.logMistakes(st, wrong.map(x => x.id), '單元闖關', false);
+    const logged = await R.logMistakes(st, wrong.map(x => x.id), '單元闖關', false);
     if (ctx.state.epoch !== epoch) return;
     const parts = ctx.frame.show({ title: '單元闖關結果', chip: st.chip, back: () => leave(st) });
     parts.box.innerHTML = `<div id="quest-result"><div class="big" aria-hidden="true">🏆</div><h2>單元闖關完成</h2>
       <div class="gm-result-stars">${starsHtml(Math.round(got / stars.length))}<span>${okN === n ? '完美通關！' : '通關！'}・共 ${got} / ${stars.length * 3} 顆星</span></div>
       <div class="big-score" id="qr-score">${okN} / ${n}</div><p>第一次就答對 ${okN} 題，魔王關訂正後 ${n} / ${n}。本次練習不計入正式積分。</p>
+      ${wrong.length && !logged ? `<p class="notice warn" id="log-unsaved" role="alert">錯題紀錄還沒存起來：答錯過的 ${wrong.length} 個字還沒記進錯題紀錄。請按「再存一次」；先離開也可以，下次打開課本會再存一次（只會記一次）。</p>` : ''}
       <ul class="list" style="text-align:left" id="quest-items">${st.quiz.map((q, i) => { const w = R.word(q[0]), a = st.ans[i];
         return `<li data-word="${esc(w.en)}"><span class="w" lang="en">${esc(w.en)}</span><span>${esc(w.zh)}</span><span class="spacer"></span><span class="pill ${a?.ok ? 'ok' : 'bad'}">${a?.ok ? '第一次就對' : '答錯・魔王關已訂正'}</span></li>`; }).join('')}</ul></div>`;
-    parts.actions.innerHTML = '<button class="gpill" id="again" type="button">再玩一次這個單元</button><button class="gpill sun" id="menu" type="button">回選單</button>';
+    parts.actions.innerHTML = `${wrong.length && !logged ? '<button class="gpill sun" id="log-retry" type="button">再存一次</button>' : ''}<button class="gpill" id="again" type="button">再玩一次這個單元</button><button class="gpill ${wrong.length && !logged ? '' : 'sun'}" id="menu" type="button">回選單</button>`;
+    const lr = parts.actions.querySelector('#log-retry');
+    if (lr) lr.onclick = () => result(st);
     parts.actions.querySelector('#menu').onclick = () => leave(st);
     parts.actions.querySelector('#again').onclick = () => { R.clear('quest'); start({ v: 1, slot: 'quest', courseId: st.courseId, chip: st.chip, range: st.range, pool: st.pool, zh: st.zh, ...(st.backHash ? { backHash: st.backHash } : {}) }, [...new Set(st.quiz.map(q => q[0]))]); };
   }

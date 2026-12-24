@@ -50,7 +50,7 @@ export function staffMethods(h) {
       const next = courseClassChange(a, c, classIds, allClassIds);
       const over = readJSON(h.storage, courseClassesKey(), {});
       over[courseId] = next;
-      writeJSON(h.storage, courseClassesKey(), over);
+      if (!writeJSON(h.storage, courseClassesKey(), over)) throw Object.assign(new Error('synthetic storage write failed'), { code: 'unavailable' });
       return next.slice();
     },
     // 排名摘要（形狀照 vm_rank）：學生只能看自己班的班級排名、本週排名，或全校前 30；名字都遮過

@@ -9,6 +9,8 @@ export const skillKey = (uid, classId) => `${PREFIX}.synthetic.skills.${uid}.${c
 export const phonicsRunKey = (uid, classId, n, skill) => `${PREFIX}.phonics.${uid}.${classId}.L${n}.${skill}`;
 // 課程練習的接續狀態：每個帳號、每個班，練習、考試、闖關各一格
 export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${classId}.${slot}`;
+// 錯題紀錄、訂正還沒存進資料層的變更（每個帳號、每個班一格）：每一筆帶自己的 opId，存好才拿掉，重送只記一次
+export const outboxKey = (uid, classId) => `${PREFIX}.outbox.${uid}.${classId}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
 // 登入的人：整個瀏覽器共用一份（正式版是 Firebase Auth，所有分頁同一個登入）。classId 是最後一次自己選的班（新分頁沒選過就用它）。
 export const SESSION_KEY = `${PREFIX}.session`;
