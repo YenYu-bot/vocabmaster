@@ -245,10 +245,10 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const p = attemptProblems(attempt);
       if (p) throw bad(p, 'bad-attempt');
       if(!await validateNewUnitAttempt(attempt))throw bad('自主練習範圍與課程不符','bad-evidence');
-      if(practiceValidator&&!await practiceValidator(attempt))throw bad('自主練習範圍或成績與合成課程不符','bad-evidence');
       if(attemptId!==null && (typeof attemptId!=='string'||!/^a[a-z0-9]{15,31}$/.test(attemptId)))throw bad('作答識別碼不正確','bad-attempt-id');
       const id=attemptDocId(attempt.studentId,attemptId||newAttemptId()),doc=attemptDoc(attempt);
       return store.tx(async t=>{
+        if(practiceValidator&&!await practiceValidator(attempt,t))throw bad('自主練習範圍或成績與課程不符','bad-evidence');
         const prior=await t.get('vm_practice_attempts',id);
         if(prior){
           const fields=Object.keys(doc).filter(k=>k!=='submittedAt');
@@ -261,11 +261,11 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       });
     },
     // 老師、主管核對證據（這一班；可以只看一個學生）；學生只看自己的
-    async listPracticeAttempts(classId, { studentId = null } = {}) {
+    async listPracticeAttempts(classId, { studentId = null, lessonId = null } = {}) {
       const a = actor(), who = memberOf(a, classId);
       if (who === 'student' && studentId && studentId !== a.id) throw new AccessError('只能看自己的作答', { reason: 'not-self' });
-      const xs = who === 'staff' ? await store.query('vm_practice_attempts', [['classId', '==', classId]]) : await store.query('vm_practice_attempts', [['studentId', '==', a.id]]);
-      return xs.filter(x => x.classId === classId && (!studentId || x.studentId === studentId)).sort((x, y) => (x.submittedAt || 0) - (y.submittedAt || 0));
+      const xs = who === 'staff' ? await store.query('vm_practice_attempts', [['classId', '==', classId], ...(lessonId ? [['lessonId', '==', lessonId]] : [])]) : await store.query('vm_practice_attempts', [['studentId', '==', a.id]]);
+      return xs.filter(x => x.classId === classId && (!studentId || x.studentId === studentId) && (!lessonId || x.lessonId === lessonId)).sort((x, y) => (x.submittedAt || 0) - (y.submittedAt || 0));
     },
     // 學生領：第一次達成建一筆待確認（同一個鍵只能一筆、加起來不超過上限）；被駁回的用新證據重送。
     //   claim＝{studentId, classId, lessonId, conditionId, source:'practice', attemptId} 或 {…, source:'task', runId}
@@ -283,7 +283,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
           if(materialReader&&run&&!isMaterialStamp(run.spec?.materialStamp))return {ok:false,reason:'task-not-qualified'};
         } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
           attempt = await t.get('vm_practice_attempts', claim.attemptId);
-          if(attempt&&(!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt))))return {ok:false,reason:'bad-evidence'};
+          if(attempt&&(!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt,t))))return {ok:false,reason:'bad-evidence'};
         }
         const version = run?.spec?.rewardVersion;
         const setting = claim.source === 'task'
@@ -315,7 +315,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (e.status !== 'pending') return decideConfirm(e, {});
         if((practiceValidator||e.lessonId.startsWith('unit-'))&&e.source==='practice'){
           const attempt=await t.get('vm_practice_attempts',e.sourceRef);
-          if(!attempt||attempt.studentId!==e.studentId||attempt.classId!==e.classId||attempt.lessonId!==e.lessonId||!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt)))return {ok:false,reason:'bad-evidence'};
+          if(!attempt||attempt.studentId!==e.studentId||attempt.classId!==e.classId||attempt.lessonId!==e.lessonId||!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt,t)))return {ok:false,reason:'bad-evidence'};
         }
         const flag = await t.get('vm_settings', 'class_progress_rollout');
         if (flag?.rewardConfirm !== true) return { ok: false, reason: 'confirm-off' };
