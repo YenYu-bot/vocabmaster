@@ -88,7 +88,9 @@ const CUE = 'bhcsPlatform.v1.cue';
       return { ...c, w };
     }
     const study = async p => {
-      await hashTo(p, '#today'); await p.locator('#today-card').waitFor(); await p.click('#go'); await p.locator('#flash').waitFor();
+      await hashTo(p, '#today'); await p.locator('#today-card').waitFor(); await p.click('#go');
+      // 同班的另一個分頁已經背完時，這裡直接接著測驗（今日任務的接續狀態是帳號＋班級＋日期一格）
+      await p.locator('#flash, #q').first().waitFor();
       while (await p.locator('#know').count()) await p.click('#know');
       await p.locator('.g-title', { hasText: '測驗' }).waitFor();
     };
@@ -142,7 +144,7 @@ const CUE = 'bhcsPlatform.v1.cue';
       const ans = byId(ex.qs[1][0]).en;
       await answer(p, true);
       await p.locator('#q #ty').waitFor();
-      await p.click('#tools-btn');
+      await p.click('#g-tools');   // 遊戲中用上方列的「工具」
       assert.equal(await p.locator('#teacher-mode').isDisabled(), true, '考試中老師朗讀的開關按不了');
       assert.match(await p.locator('#tools-panel').innerText(), /考試中不能用老師朗讀/);
       await shot(p, 'exam-tools');
