@@ -70,3 +70,7 @@
  .game:has(.sound-card) .g-actions{position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#2563c9;box-shadow:0 -4px 10px #163f8433;z-index:1}
  .sound-rule{padding:9px}.sound-details>div{padding:9px}.sound-card .notice{font-size:.86rem}
 }
+
+/* 新句練習與常規朗讀分開：翻卡前沒有句子，在單張卡內自己讀。 */
+.transfer-page{max-width:750px;margin:auto}.transfer-cover{width:100%;min-height:220px;border:3px dashed #8eb2e4;border-radius:20px;background:linear-gradient(145deg,#edf6ff,#fff3c5);cursor:pointer;color:#25457a;display:grid;align-content:center;justify-items:center;gap:12px;padding:24px;margin:12px 0}
+.transfer-cover>span{font-size:2.7rem}.transfer-cover>b{font-size:1.5rem}.transfer-cover>small{font-weight:700;font-size:1rem}.transfer-cover[hidden]{display:none}.transfer-page .sentence-text[hidden]{display:none}
