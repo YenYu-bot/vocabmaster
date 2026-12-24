@@ -138,7 +138,9 @@ const CUE = 'bhcsPlatform.v1.cue';
 
     await step('P0-2 考試中：老師朗讀按不了、共用儲存沒有答案、#teacher 都看不到', async () => {
       const p = await open(); await hashTo(p, '#login'); await p.click('[data-login="demo-s1"]'); await p.locator('#home-points').waitFor();
-      await hashTo(p, '#course-cA1'); await p.locator('#all-on').click(); await p.locator('[data-mode="考試"]').click(); await p.locator('#sb-go').click();
+      await hashTo(p, '#course-cA1'); await p.locator('#all-on').click(); await p.locator('[data-mode="考試"]').click();
+      const go = width < 1100 ? '#sb-go' : '#p-go';   // 手機用底部的開始列，桌機用右邊面板的按鈕
+      await p.locator(go, { hasText: '開始考試' }).waitFor(); await p.click(go);
       await p.locator('#game:not([hidden]) #q').waitFor();
       const ex = await p.evaluate(() => JSON.parse(localStorage.getItem('bhcsPlatform.v1.course.demo-s1.demo-A.exam')));
       const ans = byId(ex.qs[1][0]).en;
