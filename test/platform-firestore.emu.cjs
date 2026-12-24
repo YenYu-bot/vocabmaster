@@ -1017,6 +1017,50 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(await peek('vm_users','bhcs00001'),beforeUser);
     });
 
+    await step('舊版排名 transaction：不啟用保留舊欄位；新規則保留確認獎勵、總分與週起點，不覆寫學習積分', async () => {
+      const {commitRankCompat,rankPoints,validatedSchoolRows}=await import('../modules/rank-compat.js');
+      const uid='bhcs00009',u=await authUser(uid+'@stu.bhcs.local');
+      const account={role:'student',name:'合成生九',classes:[A],uid:u,authEmail:uid+'@stu.bhcs.local'};
+      await seed(async db=>{
+        await setDoc(doc(db,'vm_accounts',uid),account);
+        await setDoc(doc(db,'vm_uids',u),{accountId:uid,role:'student'});
+        await setDoc(doc(db,'logins',uid),{uid:u,authEmail:account.authEmail});
+        await setDoc(doc(db,'vm_users',uid),{score:200,known:{},sr:{},completed_courses:[],daily_progress:{},quiz_stats:{},achievements:[],joinDate:YESTERDAY});
+      });
+      const student=client('legacy-rank-s9');await login(student,uid,account.authEmail);
+      const db=student._db,rank=doc(db,'vm_rank',uid),rolloutRef=doc(db,'vm_settings','class_progress_rollout'),reward=doc(db,'vm_reward_totals',uid);
+      const write=(score,fs=firestore)=>commitRankCompat({fs,db,rank,rollout:rolloutRef,reward,data:{name:'合○九',score,classes:[A],learned:0,done:0,updatedAt:Date.now()}});
+      await rollout({});await write(200);
+      let r=await peek('vm_rank',uid);assert.equal(r.score,200);assert.equal(r.weekBase,200);assert.ok(!('rewardTotal' in r)&&!('totalPoints' in r));
+      // 遷移準備：沒有總覽時是零，仍不改 vm_users.score。
+      await rollout({rankTotalsWrite:true});await write(200);r=await peek('vm_rank',uid);assert.equal(r.rewardTotal,0);assert.equal(r.totalPoints,200);
+      // 模擬老師在同一交易確認的兩份摘要（教師確認流程已在 P0-3 實測）。
+      await seed(async db=>{const b=firestore.writeBatch(db);b.set(doc(db,'vm_reward_totals',uid),{studentId:uid,total:30});b.update(doc(db,'vm_rank',uid),{rewardTotal:30,totalPoints:230});await b.commit();});
+      await updateDoc(doc(db,'vm_users',uid),{score:210});await write(210);
+      r=await peek('vm_rank',uid);assert.equal(r.score,210);assert.equal(r.rewardTotal,30);assert.equal(r.totalPoints,240);assert.equal(r.weekBase,200);assert.equal(rankPoints(r),240);
+      assert.equal((await peek('vm_users',uid)).score,210);
+      // 真實 transaction 先讀 30 點，另一份已確認獎勵摘要在送出之前更新成 45 點；必須重讀而非覆蓋。
+      let injected=false,tries=0;
+      const racing={...firestore,runTransaction:(d,fn)=>firestore.runTransaction(d,tx=>{
+        tries++;return fn({get:async ref=>{const read=await tx.get(ref);if(!injected&&ref.path===rank.path){injected=true;await seed(async d2=>{const b=firestore.writeBatch(d2);b.update(doc(d2,'vm_reward_totals',uid),{total:45});b.update(doc(d2,'vm_rank',uid),{rewardTotal:45,totalPoints:255});await b.commit();});}return read;},set:(...a)=>tx.set(...a),update:(...a)=>tx.update(...a)});
+      })};
+      await write(210,racing);assert.ok(injected&&tries>=2);assert.equal((await peek('vm_rank',uid)).totalPoints,255);
+      // 若排名還未建立，總覽有值也不會被重設成零。
+      await seed(db=>deleteDoc(doc(db,'vm_rank',uid)));await write(210);r=await peek('vm_rank',uid);assert.equal(r.rewardTotal,45);assert.equal(r.totalPoints,255);
+      // 已經有資料就算暫時關掉 flag，也必須保留，不能還原成舊整份覆寫。
+      await rollout({});await write(210);assert.equal((await peek('vm_rank',uid)).rewardTotal,45);
+      await rollout({schoolRankSnapshotOnly:true});await write(210);assert.equal((await peek('vm_rank',uid)).totalPoints,255);
+      const snap=await getDoc(doc(db,'vm_school_rank','current'));const rows=validatedSchoolRows(snap.data());assert.equal(rows.length,30);assert.equal(rows[0].id,'qa-winner');
+      await rejects(getDocs(query(collection(db,'vm_rank'),firestore.orderBy('score','desc'),firestore.limit(30))),/permission/i,'隔離後不得退回全校舊查詢');
+      await rollout({});
+      // 可選：本機用已核對的目前 main 舊規則複驗同一個 app helper。CI 固定用草稿規則，不拉遠端。
+      if(process.env.VM_LEGACY_RULES_FILE){
+        const oldEnv=await initializeTestEnvironment({projectId:PROJECT,firestore:{rules:fs.readFileSync(process.env.VM_LEGACY_RULES_FILE,'utf8')}});
+        try {await seed(db=>deleteDoc(doc(db,'vm_rank',uid)));await write(210);const old=await peek('vm_rank',uid);assert.equal(old.score,210);assert.ok(!('rewardTotal' in old)&&!('totalPoints' in old));}
+        finally {await oldEnv.cleanup();}
+      }
+    });
+
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
