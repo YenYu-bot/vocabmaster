@@ -102,6 +102,8 @@ export const FAST_PHONICS_PILOT_ACTIVITY_PLAN = Object.freeze({
   change: '換音列車（只用真正單音差的字對）',
   'pattern-sort': '拼法分類（不限於相同讀音）；音素分類須另設題型',
   'vowel-repair': '修補長母音拼法（依語音或詞義找正確拼字，非只按 e）',
+  'context-cloze': '情境填字（有明確詞義，不靠未確認讀音）',
+  'spelling-repair': '修正目標字草稿（依語境辨認、修正實際拼寫）',
 });
 // catalog 僅供下一批接課，不改現有 synthetic seed 或 Unit1 試跑。
 // ID 已存在就借用；未存在先列缺口，不以英文當中文、也不自動造一個正式 ID。
@@ -126,7 +128,7 @@ export function fastPhonicsCatalog(existingWords = phonicsWords()) {
     });
     if (membership.size !== words.length) throw new Error('Fast Phonics group contains non-source words: ' + (i + 1));
     return { id: 'FP' + (i + 1), sourcePage: i + 1, name: 'Unit ' + (i + 1) + ' · ' + title, goal, words,
-      plannedActivities: ['meaning', 'listen', 'build', 'dictation', lastActivity],
+      plannedActivities: words.some(w=>w.sound) ? ['meaning','context-cloze','build','spelling-repair',lastActivity] : ['meaning', 'listen', 'build', 'dictation', lastActivity],
       soundScoring: 'not-enabled', meaningSource: 'word list contains English only' };
   });
 }
