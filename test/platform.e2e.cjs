@@ -286,6 +286,11 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await page.locator('#ph-result').waitFor();
       assert.match(await text('#ph-first'), /第一次就答對 3 \/ 4/);
       await noSideScroll(); await shot('phonics-result');
+      // P1：做完以後真正重新整理，還是同一個結果畫面（以前會回到第 1 題）；只有「再做一次」才開新的一輪
+      await page.reload();
+      await page.locator('#game:not([hidden]) #ph-result').waitFor();
+      assert.match(await text('#ph-first'), /第一次就答對 3 \/ 4/);
+      assert.equal((await phRun('swap')).phase, 'result');
       const p = await kv('bhcsPlatform.v1.synthetic.skills.demo-s1.demo-A');
       assert.deepEqual(p.lessons['9'].swap.first, { s1: false, s2: true, s3: true, s4: true });
       // 站上的畫面下面原本就有這一堂的頁面（重新整理時先畫的），回這一堂會重新讀拼讀技能再畫一次：等新的畫面

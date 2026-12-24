@@ -153,8 +153,9 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   { const s = prog(t, 'demo-s1', 'demo-A').lessons['9'].swap;
     ok(JSON.stringify(s.first) === JSON.stringify({ s1: false, s2: true, s3: true, s4: true }) && s.retries.s1 === 1 && s.done && s.runs === 1, '拼讀技能：每題第一次的結果、再試次數分開記'); }
   await click($(t, '#menu'), 40);
-  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '[data-status="swap"]')) && /1 \/ 4 項/.test(txt(t, '#ph-skills')) && !runOf(t, 'demo-s1', 'demo-A', 9, 'swap'), '回這一堂：換音列車完成 ✓，技能 1 / 4，接續清掉');
-  await go(t, '#phonics-9-swap'); await play(t, 'demo-s1', 'demo-A', 9, 'swap', { right: false });
+  ok(/完成・第一次就答對 3 \/ 4/.test(txt(t, '[data-status="swap"]')) && /1 \/ 4 項/.test(txt(t, '#ph-skills')) && runOf(t, 'demo-s1', 'demo-A', 9, 'swap').phase === 'result', '回這一堂：換音列車完成 ✓，技能 1 / 4，做完的結果留著（P1：只有「再做一次」才清掉）');
+  await go(t, '#phonics-9-swap'); ok($(t, '#ph-result'), '再點換音列車：還是結果畫面'); await click($(t, '#ph-again'), 40);
+  await play(t, 'demo-s1', 'demo-A', 9, 'swap', { right: false });
   for (let k = 0; k < 3; k++) await play(t, 'demo-s1', 'demo-A', 9, 'swap');
   await sleep(30); await click($(t, '#menu'), 40);
   { const s = prog(t, 'demo-s1', 'demo-A').lessons['9'].swap;

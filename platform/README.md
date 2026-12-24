@@ -55,4 +55,8 @@
 - **考試答案從老師朗讀外洩**：考試題目不走老師朗讀（`ui/audio-gate.mjs` 的 `examAudio`：老師朗讀永遠關、一定用裝置語音），不送朗讀字，開考時清掉之前練習留下的字；還沒交卷時工具裡的開關按不了。`#teacher` 要老師或主管帳號，而且朗讀字只給這班的老師、主管（資料層 `readAloudCue` 檢查），學生、沒登入、別班老師一律拒絕。考試中語音失敗：提示「考試中不能用老師朗讀」，作答繼續鎖住。練習的老師朗讀照舊（合成版的朗讀字放在這台瀏覽器的共用儲存，學生讀得到，所以只能放練習的字）。
 - 單一 HTML：`node tools/build-platform-single.cjs [輸出]`（先 `npm install --no-save esbuild`）把 `platform/` 打包成一個檔案，下載後直接開（file://）也能用。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。
+## P1 修正（platform-6-p1，ChatGPT 獨立驗收的教學完整性項目）
+
+- **拼讀技能做完、重新整理回到第 1 題**：以前這一堂的頁面在畫站名的時候（`phonicsRun.load`）會把「做完、已記好」的那一輪刪掉，回這一堂（`#menu`）也會刪；重新整理 `#phonics-9-swap` 時路由先畫這一堂的頁面，就把結果刪了，接著開站就變成新的一輪。現在做完的那一輪一直留在本機（帳號＋班級＋堂次＋技能），重新整理、回這一堂再點進來都是同一個結果畫面；只有學生按「再做一次」才清掉、開新的一輪。四個技能共用同一段流程。結果畫面分開寫「這一輪第一次就答對」和「拼讀技能紀錄（第一次做這一站）」——後者是 `applyRun` 只記一次的 `first`，之後再做、就算全對也不會改。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。

@@ -68,7 +68,9 @@ function lessonPage(ctx, n, prog) {
     const sum = skillSummary(prog, n, s.id), run = ctx.phonicsRun.load(n, s.id), can = ctx.phonicsRun.stationScorable(L, s.id);
     const status = can === null ? '這一堂沒有這一站的題目'
       : run && run.phase !== 'result' ? `上次做到第 ${current(run) + 1} / ${run.keys.length} 題，點一下接著做`
-      : sum?.done ? `完成・第一次就答對 ${sum.firstOk} / ${sum.firstN}` : can ? s.desc : `${s.desc}（字母音還沒確認，只能練習、不計成績）`;
+      : sum?.done ? `完成・第一次就答對 ${sum.firstOk} / ${sum.firstN}${run ? '・點一下看結果或再做一次' : ''}`
+      : run ? '這一輪做完了（只算練習），點一下看結果或再做一次'
+      : can ? s.desc : `${s.desc}（字母音還沒確認，只能練習、不計成績）`;
     return `<a class="station ${sum?.done ? 'done' : ''} ${can === null ? 'off' : ''}" href="#phonics-${n}-${s.id}" data-st="${s.id}" ${can === null ? 'aria-disabled="true"' : ''}><span class="n" aria-hidden="true">${sum?.done ? '✓' : s.icon}</span><span><b>${esc(s.name)}</b><br><span class="dim" data-status="${s.id}">${esc(status)}</span></span></a>`;
   };
   const btn = ([id, t, d, ic], kind) => `<button class="gbtn" type="button" data-game="${kind}:${id}"><span class="gic" aria-hidden="true">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`;
