@@ -2,7 +2,7 @@
 // 所有會變的狀態都在 createApp 裡面（不放在模組層），換帳號、換班或重新整理都從乾淨的狀態開始。
 import { todayStr } from '../modules/daily-task.js';
 import { createAdapter, visibleCourses, lockedCourses } from './data/adapter.mjs';
-import { SESSION_KEY, CUE_KEY, readJSON, writeJSON, removeKey } from './data/store.mjs';
+import { SESSION_KEY, CUE_KEY, tabClassKey, readJSON, writeJSON, removeKey } from './data/store.mjs';
 import { parseHash } from './core/router.mjs';
 import { esc, toast } from './core/dom.mjs';
 import { createAudio, createRecordingRegistry, LICENSED_RECORDINGS, SYNTHETIC_PLACEHOLDERS } from './ui/audio.mjs';
@@ -24,9 +24,15 @@ import { createPhonicsRunner } from './views/phonics-run.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
+// 這個分頁自己的儲存（sessionStorage）：重新整理同一個分頁還在，別的分頁看不到。瀏覽器不給用（隱私模式、file:// 的限制）就只放記憶體。
+function tabStorage(win) {
+  try { const s = win.sessionStorage, k = 'bhcsPlatform.v1.probe'; s.setItem(k, '1'); s.removeItem(k); return s; }
+  catch { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); } }; }
+}
+
 // recordings、audioOptions 只給測試用（例如放一個假的「已確認」錄音測計分）；正式入口 main.mjs 不傳。
 export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
-  const doc = win.document, storage = win.localStorage;
+  const doc = win.document, storage = win.localStorage, tab = tabStorage(win);
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
   const adapter = createAdapter(adapterKind, { storage, today, now, strict: true, win });
@@ -37,6 +43,13 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
   const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, state: { epoch: 0 } };
+  // 本機的作答進度（接續狀態、待送清單）：存不進去（儲存空間滿了、瀏覽器不給存）要說一次，不能默默丟掉
+  let localWarned = false;
+  ctx.saveLocal = (key, value) => {
+    const ok = writeJSON(storage, key, value);
+    if (!ok && !localWarned) { localWarned = true; toast(doc, '這台裝置存不了作答進度（儲存空間可能滿了）：重新整理可能要從頭開始，請先做完這一場', 5000); }
+    return ok;
+  };
   ctx.frame = createGameFrame({ doc, token, onTools: () => ctx.tools.open() });
   ctx.shell = createShell(ctx);
   ctx.runner = createTodayRunner(ctx);
@@ -58,7 +71,7 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     // 沒分派給這班的課本只留名字（灰色書背），不載入單字
     ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user, phonics };
     ctx.state.todayPlan = plan();
-    writeJSON(storage, SESSION_KEY, { uid, classId: classInfo.id });
+    tabClass.set(uid, classInfo.id);
     // 別的分頁（例如同一個學生的另一個班）存了學習紀錄：換成最新的那一份；沒在作答就重畫（分數、今日任務馬上對）
     unwatch(); unwatch = adapter.watchUser ? adapter.watchUser(uid, u => {
       if (ctx.state.epoch !== epoch) return;
@@ -77,9 +90,60 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     const mine = new Set(classes.map(c => c.id));
     const words = await adapter.getWords(allCourses.filter(c => (c.classIds || []).some(id => mine.has(id))).map(c => c.id));
     ctx.state = { epoch: ctx.state.epoch + 1, staff, classes, classInfo, allCourses, words };
-    writeJSON(storage, SESSION_KEY, { staffId, classId: classInfo?.id || '' });
+    if (classInfo) tabClass.set(staffId, classInfo.id);
     return true;
   }
+
+  // ── 班級是每個分頁自己的；帳號是整個瀏覽器共用的 ──
+  // 班級：這個分頁選的班記在 sessionStorage（每個帳號一格），重新整理回到這個分頁的班；接續狀態（今日任務、課程練習、自然拼讀）的 key
+  //   都帶帳號＋班級，所以也接回這個分頁那一班的進度。新分頁沒選過，就用最後一次自己選的班（SESSION_KEY 的 classId），再沒有就用第一個班。
+  //   別的分頁切班只改「最後一次選的班」，不影響已經開著的分頁。
+  // 帳號：照正式版的 Firebase Auth，整個瀏覽器只有一個登入。別的分頁換了帳號（或登出），這個分頁馬上關掉作答畫面、清掉記憶體，
+  //   換成那個帳號（用這個分頁替那個帳號選過的班），畫面上說明；重新整理也一樣。前一個人的作答、答案、班級不會出現在別的帳號底下：
+  //   接續狀態的 key 都帶帳號 ID，資料層每一次讀寫也檢查登入的人（features/access.mjs）。
+  const tabClass = {
+    get: id => { try { return tab.getItem(tabClassKey(id)) || ''; } catch { return ''; } },
+    set: (id, cid) => { try { tab.setItem(tabClassKey(id), cid); } catch {} },   // 存不進去只是重新整理時回到最後用的班，不影響資料
+  };
+  const signedId = () => ctx.state.account?.id || ctx.state.staff?.id || null;
+  const readSession = () => readJSON(storage, SESSION_KEY);
+  // 這個分頁最後看到（或寫）的登入資料原文；變了才比對帳號
+  let seenSession = null;
+  const rawSession = () => { try { return storage.getItem(SESSION_KEY); } catch { return null; } };
+  // 自己選帳號、選班：記成整個瀏覽器的登入和最後用的班
+  const remember = () => {
+    const s = ctx.state, v = s.account ? { uid: s.account.id, classId: s.classInfo.id } : s.staff ? { staffId: s.staff.id, classId: s.classInfo?.id || '' } : null;
+    if (v) writeJSON(storage, SESSION_KEY, v);
+    seenSession = rawSession();
+  };
+  const classFor = (id, s) => tabClass.get(id) || (s && (s.uid || s.staffId) === id ? s.classId : '') || undefined;
+  const loadFromSession = s => (s?.uid ? loadContext(s.uid, classFor(s.uid, s)) : s?.staffId ? loadStaff(s.staffId, classFor(s.staffId, s)) : Promise.resolve(false)).catch(() => false);
+  // 別的分頁換了帳號或登出：跟著換。只有帳號變了才動（別的分頁只切班就不理）
+  let syncing = null;
+  function syncAccount() {
+    const raw = rawSession();
+    if (raw === seenSession) return null;
+    seenSession = raw;
+    const s = readSession(), want = s?.uid || s?.staffId || null;
+    if (want === signedId()) return null;
+    const had = !!signedId();
+    syncing = (async () => {
+      resetMemory();
+      ctx.tools && ctx.tools.close();
+      ready = loadFromSession(s);
+      const okLoad = await ready;
+      const name = ctx.state.account?.name || ctx.state.staff?.name || '';
+      if (had || okLoad) ctx.flash = okLoad
+        ? `<div class="card notice warn" id="account-changed" role="status">這個瀏覽器在另一個分頁換成「${esc(name)}」登入了，這個分頁也跟著換。上一個帳號沒做完的進度留在那個帳號，換回來就能接著做。</div>`
+        : '<div class="card notice warn" id="account-changed" role="status">這個瀏覽器在另一個分頁登出了，請重新選帳號。</div>';
+      const target = ctx.state.staff ? '#staff' : ctx.state.account ? '#home' : '#login';
+      if (win.location.hash !== target) win.history.replaceState(null, '', target);
+      syncing = null;
+      await route();
+    })();
+    return syncing;
+  }
+
   ctx.reloadStaff = async () => { const s = ctx.state.staff, c = ctx.state.classInfo?.id; if (s) { ready = loadStaff(s.id, c); await ready; } };
   const plan = () => planToday({ user: ctx.state.user, classInfo: ctx.state.classInfo, settings: ctx.state.settings, courses: ctx.state.courses, words: ctx.state.words, today: today() });
   ctx.applyPatch = patch => { Object.assign(ctx.state.user, clone(patch)); ctx.state.todayPlan = plan(); };
@@ -96,16 +160,21 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     ctx.staffUI = null;
     adapter.signOut && adapter.signOut();
   }
-  ctx.switchAccount = async uid => { resetMemory(); ready = loadContext(uid); await ready; ctx.go('#home', true); };
-  ctx.switchClass = async cid => { const uid = ctx.state.account.id; resetMemory(); ready = loadContext(uid, cid); await ready; ctx.go('#home', true); };
-  ctx.switchStaff = async id => { resetMemory(); ready = loadStaff(id); await ready; ctx.go('#staff', true); };
-  ctx.switchStaffClass = async cid => { const id = ctx.state.staff.id, hash = ctx.win.location.hash; resetMemory(); ready = loadStaff(id, cid); await ready; ctx.go(hash.startsWith('#staff') ? hash : '#staff', true); };
-  ctx.restart = () => { resetMemory(); removeKey(storage, SESSION_KEY); ready = Promise.resolve(false); ctx.go('#login', true); };
+  // 自己選的（不是跟著別的分頁）：載入成功才記成整個瀏覽器的登入、最後用的班
+  const chosen = p => p.then(ok => { if (ok) remember(); return ok; });
+  ctx.switchAccount = async uid => { resetMemory(); ready = chosen(loadContext(uid, tabClass.get(uid) || undefined)); await ready; ctx.go('#home', true); };
+  ctx.switchClass = async cid => { const uid = ctx.state.account.id; resetMemory(); ready = chosen(loadContext(uid, cid)); await ready; ctx.go('#home', true); };
+  ctx.switchStaff = async id => { resetMemory(); ready = chosen(loadStaff(id, tabClass.get(id) || undefined)); await ready; ctx.go('#staff', true); };
+  ctx.switchStaffClass = async cid => { const id = ctx.state.staff.id, hash = ctx.win.location.hash; resetMemory(); ready = chosen(loadStaff(id, cid)); await ready; ctx.go(hash.startsWith('#staff') ? hash : '#staff', true); };
+  ctx.restart = () => { resetMemory(); removeKey(storage, SESSION_KEY); seenSession = rawSession(); ready = Promise.resolve(false); ctx.go('#login', true); };
   ctx.go = (hash, force) => { if (win.location.hash === hash) { if (force) route(); } else win.location.hash = hash; };
 
   let ready = Promise.resolve(false);
   async function route() {
     await ready;
+    if (syncing) return;   // 正在跟著別的分頁換帳號：換好會再畫一次
+    // 保險：沒收到 storage 事件（例如分頁被凍結過）也要發現帳號換了，絕不在別的帳號底下畫前一個人的畫面
+    if (syncAccount()) return;
     const { page, rest } = parseHash(win.location.hash);
     try {
       if (page === 'teacher') return viewTeacher(ctx);
@@ -133,7 +202,10 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
     audio.speakWord(b.dataset.say).then(ok => { if (!ok && !audio.teacher) toast(doc, '這台裝置沒有播出英文語音，請老師示範'); });
   };
   // 老師朗讀畫面開在另一個分頁：學生分頁出新題時跟著更新（照原型）
-  const onStorage = e => { if (e.key === CUE_KEY && /^#teacher/.test(win.location.hash)) viewTeacher(ctx); };
+  const onStorage = e => {
+    if (e.key === SESSION_KEY || e.key === null) { syncAccount(); return; }
+    if (e.key === CUE_KEY && /^#teacher/.test(win.location.hash)) viewTeacher(ctx);
+  };
   return {
     ctx,
     async start() {
@@ -141,8 +213,9 @@ export function createApp(win, { adapterKind = 'synthetic', now = () => Date.now
       doc.addEventListener('click', onSay);
       win.addEventListener('hashchange', route);
       win.addEventListener('storage', onStorage);
-      const s = readJSON(storage, SESSION_KEY);
-      ready = s?.uid ? loadContext(s.uid, s.classId).catch(() => false) : s?.staffId ? loadStaff(s.staffId, s.classId).catch(() => false) : Promise.resolve(false);
+      // 重新整理、新分頁：登入的人照整個瀏覽器那一份，班級先用這個分頁自己選的
+      seenSession = rawSession();
+      ready = loadFromSession(readSession());
       await route();
     },
     stop() { doc.removeEventListener('click', onSay); win.removeEventListener('hashchange', route); win.removeEventListener('storage', onStorage); resetMemory(); },

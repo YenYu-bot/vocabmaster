@@ -11,13 +11,16 @@
 //        })
 //   不可以用畫面記憶體裡的舊快照算好整份 score、sr、daily_progress、notebook 再 updateDoc（兩個分頁、兩個班會互相蓋掉）。
 //   「這一天這一班已經完成」的判斷（daily_progress[班級ID_日期].quizDone）也要在 transaction 裡做，重送、重試才不會重複加分。
-//   錯題紀錄（savePracticeLog）、拼讀技能（saveSkillProgress）畫面是「剛讀完就寫」，沒有長時間的舊快照，但正式版一樣要用 transaction 讀最新再合併。
+//   錯題紀錄、待訂正（commitPracticeLog）、拼讀技能（commitSkillRun）也一樣（platform-7-tab）：
+//     runTransaction → tx.get(那一份) → mergePracticeLog(…, op)／mergeSkillRun(…, delta)（同一套純函式）→ applied 才 tx.set。
+//     每一次變更帶自己的 ID（opId、runId），記在文件的 ops／ids 裡，同一個 ID 重送不會再記；first 只記第一次。
+//     savePracticeLog、saveSkillProgress（整份寫入）只給測試放種子資料，畫面不用。
 //   Firestore 規則另外要擋：score 只能增加這次第一次答對的分數、daily_progress 只能新增或完成自己班今天的 key（bhcs-system 規則 PR）。
 // watchUser：onSnapshot(doc(db,'vm_users',uid))，別的分頁、裝置寫了就更新畫面上的分數。
 // 老師朗讀（postReadAloudCue / readAloudCue / clearReadAloudCue）：正式版還沒有安全的跨裝置做法；考試一律不送朗讀字（views/course-run.mjs）。
 const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getCourses', 'getWords', 'getUser', 'updateUser',
   'commitStudyDone', 'commitDailyTask', 'commitNotebook', 'watchUser', 'clearReadAloudCue', 'postReadAloudCue', 'readAloudCue',
-  'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress',
+  'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
   'setCourseClasses', 'listRank'];
 export function createVocabmasterAdapter() {

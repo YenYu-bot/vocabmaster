@@ -4,7 +4,12 @@ import { esc, modal, toast } from '../core/dom.mjs';
 // 老師朗讀的字一律透過資料層送、讀：送的人要是這班的學生，讀的人要是這班的老師或主管（features/access.mjs）。
 // 考試不送（views/course-run.mjs 的考試題目 postCue＝null），開考時還會清掉之前練習留下的字。
 // 合成版存在這台瀏覽器的共用儲存，學生讀得到——所以只能放練習的字；正式版還沒有安全的跨裝置做法。
-export const postCue = (ctx, word) => { const c = ctx.state.account && ctx.state.classInfo?.id; if (!c || !ctx.adapter.postReadAloudCue) return; try { Promise.resolve(ctx.adapter.postReadAloudCue(c, word)).catch(() => {}); } catch {} };
+// 送不出去要說（老師畫面會停在上一題的字）；學生畫面照舊不顯示要唸的字
+export const postCue = (ctx, word) => {
+  const c = ctx.state.account && ctx.state.classInfo?.id; if (!c || !ctx.adapter.postReadAloudCue) return;
+  const failed = () => toast(ctx.doc, '這一題沒有送到老師朗讀畫面，請再按一次播放，或改用裝置語音', 4000);
+  try { Promise.resolve(ctx.adapter.postReadAloudCue(c, word)).catch(failed); } catch { failed(); }
+};
 export const clearCue = ctx => { try { ctx.adapter.clearReadAloudCue && ctx.adapter.clearReadAloudCue(); } catch {} };
 const examOpen = ctx => !!(ctx.state.account && ctx.courseRun?.examOpen?.());
 

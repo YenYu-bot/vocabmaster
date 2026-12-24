@@ -45,6 +45,8 @@ export async function viewCourse(ctx, rest = []) {
   if (!courses.length) return ctx.shell.show(`<div class="card" id="course-none"><h1>課程練習</h1><p>這個班還沒有分派課本。</p></div>`, 'course', spinesOf(ctx, null, 0));
   const book = courses.find(c => c.id === want) || courses[0];
   const units = courseUnits(book, words);
+  await ctx.courseRun.flushPending();   // 之前沒存起來的錯字、訂正先補送（存不進去會說）
+  if (ctx.state.epoch !== epoch) return;
   const [log, exams] = await Promise.all([ctx.adapter.getPracticeLog(account.id, classInfo.id), ctx.adapter.listExamRecords(account.id, classInfo.id)]);
   if (ctx.state.epoch !== epoch) return;
   if (!ui.sel[book.id]) ui.sel[book.id] = units.length ? unitIds(units[0]) : [];

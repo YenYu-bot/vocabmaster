@@ -2,9 +2,13 @@
 // 每作答一次就存本機（帳號＋班級＋堂次＋技能一格），重新整理後從中斷處接著做，第一次作答的結果不能重來。
 // 做完的那一輪（phase＝result）也留在本機：重新整理、回這一堂再點進來都還是同一個結果畫面；只有學生按「再做一次」才清掉、開新的一輪。
 // 字母音只走授權錄音清單（ctx.audio.playSound）；合成資料下沒有錄音的音用替代音（短提示音）練習，永遠不計分。
-// 這一站做完才把「計分」的題目寫進拼讀技能（資料層 saveSkillProgress，一站一次）。完全不呼叫 updateUser：不加分、不改複習排程。
+// 這一站做完才把「計分」的題目寫進拼讀技能（資料層的原子提交 commitSkillRun，一站一次）。完全不呼叫 updateUser：不加分、不改複習排程。
+// platform-7-tab：每一輪有自己的 ID（run.id），只送這一輪的結果（runDelta），資料層在最新的一份上併進去：
+//   兩個分頁同時做完同一堂的兩站都記得到；存進去了但回應掉了再存一次，不會多算一輪、多算再試次數；first 只記第一次。
+//   存不進去：結果頁寫「還沒存起來」＋再存一次；這一輪留在本機，「再做一次」、回這一堂、中途重來都要先存好才清掉。
 import { esc, toast } from '../core/dom.mjs';
-import { phonicsRunKey, readJSON, writeJSON, removeKey } from '../data/store.mjs';
+import { phonicsRunKey, readJSON, removeKey } from '../data/store.mjs';
+import { newOpId } from '../features/practice-log.mjs';
 import { lessonOf, lessonSet, skillOf } from '../features/phonics-route.mjs';
 import * as P from '../features/phonics-skills.mjs';
 import { scorable, soundKind, UNSCORED_NOTE, TEACHER_NOTE } from '../features/phonics-sounds.mjs';
@@ -19,7 +23,7 @@ export function createPhonicsRunner(ctx) {
   const { doc, audio, token } = ctx;
   const uid = () => ctx.state.account.id, cid = () => ctx.state.classInfo.id;
   const key = (n, skill) => phonicsRunKey(uid(), cid(), n, skill);
-  let flushing = false;
+  let inflight = null;
 
   // 這一堂：教的字一律是課程單元接過來的同一批單字（同一個 ID、同一筆資料）
   function lesson(n) {
@@ -50,7 +54,7 @@ export function createPhonicsRunner(ctx) {
     if (!run && raw) removeKey(ctx.storage, key(L.n, skill));
     return run;
   };
-  const save = run => writeJSON(ctx.storage, key(run.n, run.skill), run);
+  const save = run => ctx.saveLocal(key(run.n, run.skill), run);
 
   // 一個一個播字母音：只用錄音清單；合成資料下沒有錄音就用替代音。換題、關掉畫面以後就停。
   async function speakSounds(ids, onStep) {
@@ -73,7 +77,7 @@ export function createPhonicsRunner(ctx) {
     const list = items(L, skill);
     if (!list.length) { toast(doc, '這一堂沒有這一站的題目'); return false; }
     let run = load(L, skill);
-    if (!run) { run = P.newRun(n, skill, list); save(run); }
+    if (!run) { run = { ...P.newRun(n, skill, list), id: newOpId('r') }; save(run); }
     if (run.phase === 'result') return result(L, run);
     ask(L, run);
     return true;
@@ -111,18 +115,22 @@ export function createPhonicsRunner(ctx) {
     if (run.phase !== 'result') { run = { ...run, phase: 'result' }; save(run); }
     return result(L, run);
   }
-  async function flush(L, run) {
-    if (run.flushed || flushing) return true;
-    flushing = true;
+  // 正在存的時候又按（例如結果頁剛出來就按「再做一次」）：等同一次存檔的結果，不能當作已經存好
+  function flush(L, run) {
+    if (run.flushed) return Promise.resolve(true);
+    if (inflight) return inflight;
     const epoch = ctx.state.epoch;
-    try {
-      const prog = await ctx.adapter.getSkillProgress(uid(), cid());
-      const next = P.applyRun(prog, run, ctx.today());
-      if (next) await ctx.adapter.saveSkillProgress(uid(), cid(), next);
-      if (ctx.state.epoch !== epoch) return false;
-      run.flushed = true; save(run);
-      return true;
-    } catch { return false; } finally { flushing = false; }
+    inflight = (async () => {
+      try {
+        if (!run.id) { run.id = newOpId('r'); save(run); }   // 舊的接續狀態沒有 ID：先補上存好，重送才認得是同一輪
+        const d = P.runDelta(run, ctx.today());
+        if (d) await ctx.adapter.commitSkillRun(uid(), cid(), d);
+        if (ctx.state.epoch !== epoch) return false;
+        run.flushed = true; save(run);
+        return true;
+      } catch { return false; }
+    })();
+    return inflight.finally(() => { inflight = null; });
   }
 
   async function result(L, run) {
@@ -148,7 +156,7 @@ export function createPhonicsRunner(ctx) {
   }
   // 回這一堂：做完的結果留著（重新整理、再點進來都看得到），只有「再做一次」才清掉
   async function leave(L, run) {
-    await flush(L, run);
+    if (!(await flush(L, run))) toast(doc, '拼讀技能還沒存起來：這一輪留在這台裝置，下次打開這一站會再存一次（只記一次）', 4000);
     ctx.frame.close(); back(L.n)();
   }
 
@@ -162,5 +170,5 @@ export function createPhonicsRunner(ctx) {
 
   // 這一堂的頁面用：只讀，不清掉任何東西（以前這裡會把做完的那一輪刪掉，重新整理就回到第 1 題）
   const peek = (n, skill) => { const L = lesson(n); return L && L.set ? load(L, skill) : null; };
-  return { lesson, open, load: peek, drop, stationScorable, reset() { flushing = false; } };
+  return { lesson, open, load: peek, drop, stationScorable, reset() { inflight = null; } };
 }

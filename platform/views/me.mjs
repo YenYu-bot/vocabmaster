@@ -114,12 +114,15 @@ const notebook = {
 const wrong = {
   async html(ctx) {
     const { account, classInfo, words, user, settings } = ctx.state;
+    await ctx.courseRun.flushPending();   // 之前沒存起來的錯字、訂正先補送（存不進去會說）
     const log = await ctx.adapter.getPracticeLog(account.id, classInfo.id).catch(() => null);
+    const unsaved = ctx.courseRun.unsaved();
     const pend = pendingRows(log, words), mis = mistakeRows(log, user, classInfo.id, words, ctx.today()), b = reviewBuckets(user, classInfo, settings, words, ctx.today());
     const byId = new Map(words.map(w => [w.id, w])), misWords = [...new Set(mis.map(m => m.id))].map(id => byId.get(id));
     meUI(ctx).pend = pend;
     const cell = (label, n, id) => `<div class="stat"><div class="k">${label}</div><div class="v" data-bucket="${id}">${n}</div></div>`;
     return `<h2 id="pend-title">待訂正 ${pend.length} 字</h2><p class="dim">課程練習、考試答錯還沒訂正對的字。訂正答對就移出這裡；訂正不加分、不改複習排程。</p>
+      ${unsaved ? `<p class="notice warn" id="me-unsaved" role="alert">有 ${unsaved} 筆錯題紀錄或訂正還沒存起來，所以這裡還沒更新。會再存一次（只會記一次）。</p>` : ''}
       ${pend.length ? `<ul class="list" id="pending">${pend.map(p => `<li data-word="${esc(p.w.en)}"><span class="w" lang="en">${esc(p.w.en)}</span><span>${esc(p.w.zh)}</span><span class="spacer"></span><span class="pill bad">${esc(p.from)}・錯 ${p.n} 次</span></li>`).join('')}</ul>
         <button class="btn" type="button" id="fix-all" style="margin-top:12px">訂正全部</button>` : '<p id="pending-empty">目前沒有待訂正的字 👍</p>'}
       <h2 style="margin-top:18px">複習排程</h2><p class="dim">照 VocabMaster 原本的排程：由今日任務第一次作答決定（答對升一格；新字答錯明天再來；複習字答錯回到 1～2 天），訂正不改排程。課程練習、考試、自然拼讀只記錯題，不動排程。</p>

@@ -2,7 +2,7 @@
 //   老師只能勾、取消自己負責的班；別班的指派原樣保留；至少留一個班；未分派或只在別班的課程只有主管能改。主管任何班都可以。
 // 勾選只存在這台瀏覽器的草稿（重新整理還在），按「儲存」才寫一次資料層（一門課一次）；資料層會再檢查一次，不行就拒絕。
 import { esc, toast } from '../core/dom.mjs';
-import { assignDraftKey, readJSON, writeJSON, removeKey } from '../data/store.mjs';
+import { assignDraftKey, readJSON, removeKey } from '../data/store.mjs';
 import { canEditCourse, courseClasses, isAdmin } from '../features/access.mjs';
 import { staffPage } from './staff.mjs';
 
@@ -41,7 +41,7 @@ function bind(ctx, courses) {
     const pickedIds = boxes(c.id).filter(x => x.checked).map(x => x.value), shown = boxes(c.id).map(x => x.value);
     const want = [...now.filter(id => !shown.includes(id)), ...pickedIds];
     if ([...want].sort().join() === [...now].sort().join()) removeKey(storage, assignDraftKey(staff.id, c.id));
-    else writeJSON(storage, assignDraftKey(staff.id, c.id), { classIds: want });
+    else ctx.saveLocal(assignDraftKey(staff.id, c.id), { classIds: want });   // 存不進去會說一次（重新整理草稿就不見）
     viewStaffCourses(ctx);
   });
   doc.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { removeKey(storage, assignDraftKey(staff.id, b.dataset.undo)); viewStaffCourses(ctx); });
@@ -57,7 +57,7 @@ function bind(ctx, courses) {
       await ctx.reloadStaff(); ctx.route();
     } catch (e) {
       if (ctx.state.epoch !== epoch) return;
-      b.disabled = false; msg.textContent = (e && e.message) || '沒有存起來，請再按一次'; msg.setAttribute('role', 'alert'); msg.className = 'bad-text';
+      b.disabled = false; msg.textContent = (e && e.code !== 'unavailable' && e.message) || '沒有存起來，請再按一次'; msg.setAttribute('role', 'alert'); msg.className = 'bad-text';
     }
   });
 }

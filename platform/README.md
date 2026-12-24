@@ -66,4 +66,16 @@
   - 切音：第 17～40 堂的字用原課程的切音表（長母音、母音組合、字尾 e 不發音、多音節都切好了）；聲音 ID 分三種——`letter-`、`blend-`（sh、bl、nd…）、`pattern-`（a_e、ee、ar、-ed…），三種都只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績。換音列車、拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。字母名用瀏覽器語音唸大寫字母（照原課程）。
   - 我的學習的拼讀技能只列做過的堂；每堂的「n / N 項」只算那一堂有的站。老師投影、老師過關紀錄仍在原課程頁。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。
+## 分頁與帳號（platform-7-tab，ChatGPT 複驗 P0 後找到的 P1 問題）
+
+- **班級選擇每個分頁一份**：以前選的班只存在整個瀏覽器共用的 `SESSION_KEY`（localStorage），丙在分頁 1 A 班背誦做到 2/7、分頁 2 切到 B 班，重新整理分頁 1 就讀到 B 班。現在這個分頁選的班存在 sessionStorage（`tabClassKey(帳號)`，每個帳號一格）：重新整理同一個分頁還在、別的分頁看不到。重新整理回到這個分頁的班，今日任務、課程練習、自然拼讀的接續狀態本來就是「帳號＋班級」一格，所以接回的是這個分頁那一班的進度（同一批字、同一題）。新分頁沒選過，就用最後一次自己選的班（`SESSION_KEY` 的 classId），再沒有就用第一個班。重新整理、跟著別的分頁換帳號都不改「最後一次選的班」，只有自己按切班、選帳號才改。老師、主管的班（老師端切班）一樣。
+- **帳號整個瀏覽器共用**（選這個的原因：正式版 VocabMaster 用 Firebase Auth，所有分頁同一個登入，Firestore 規則看的是 `request.auth.uid`；分頁各自登入會讓畫面上的人和真正登入的人不一樣，教室共用的裝置上也會讓下一個學生用到上一個學生的分頁）。別的分頁換了帳號（或登出、重設）：這個分頁收到 storage 事件馬上關掉作答畫面、清掉記憶體、作廢舊題目，換成那個帳號（用這個分頁替那個帳號選過的班），畫面上寫「這個瀏覽器在另一個分頁換成…登入了」；每次換畫面前也再比對一次（分頁被凍結過、沒收到事件也一樣）。重新整理照整個瀏覽器的登入。前一個人的作答、答案、班級不會出現在別的帳號底下：接續狀態的 key 都帶帳號 ID，資料層每一次讀寫也檢查登入的人。換回原來的帳號，這個分頁回到它替那個帳號選過的班，接著做。
+  - 因此同一個瀏覽器不能一個分頁當學生、另一個分頁當老師同時用（另一個分頁登入老師，學生分頁會跟著變成老師）。合成版的老師朗讀字只存在這個瀏覽器，所以在合成版裡沒辦法再用「同一個瀏覽器兩個分頁」示範練習的老師朗讀（以前可以，因為切帳號要重新整理才生效）；老師在自己的裝置看朗讀字，要等正式資料層安全的跨裝置做法（見 P0）。
+  - 同一班兩個分頁仍然共用同一格接續狀態（今日任務、課程練習的練習／考試／闖關、自然拼讀每一站），照 P0 的設計：同一個人同一班同一天只有一份今日任務、一場考試。
+- **錯題紀錄、待訂正、拼讀技能也走原子提交**：以前 `savePracticeLog`、`saveSkillProgress` 是畫面「先讀整份 → 改 → 整份寫回」，兩個分頁同時做完練習（或同一堂兩站），後寫的蓋掉先寫的；拼讀技能存進去了但回應掉了，再存一次就多算一輪、多算再試次數；錯題訂正存不進去被空的 `catch` 吞掉，字還在待訂正、畫面什麼都沒說；合成資料層寫不進去也不報錯。現在：
+  - 資料層 `commitPracticeLog(帳號, 班, {opId, add?, fixed?})`、`commitSkillRun(帳號, 班, runDelta(這一輪))`：提交那一刻讀最新的一份，只併進這一次的變更（純函式 `features/practice-log.mjs` mergePracticeLog、`features/phonics-skills.mjs` mergeSkillRun），每一次變更帶自己的 ID（記在 `ops`／`ids`），同一個 ID 重送不再記；`first` 只記第一次（別的分頁先做完的那一輪也不會被蓋掉）。寫不進去一律丟錯。正式資料層要用 runTransaction（`data/vocabmaster.mjs`）。`savePracticeLog`、`saveSkillProgress` 只留給測試放種子資料。
+  - 錯字、訂正一筆一筆先放進本機的待送清單（`views/practice-outbox.mjs`，帳號＋班級一格），存好才拿掉：開新的一場練習也不會蓋掉還沒存的紀錄。結果頁存不進去寫「錯題紀錄還沒存起來」＋再存一次；訂正時題目上方寫「有 n 個字的訂正還沒存起來」，最後一個字也存不進去就停在「訂正還沒存起來」＋再存一次，不假裝訂正完成；打開課本頁、錯字本會補送（存不進去會說，錯字本也寫明還沒更新）。
+  - 拼讀技能每一輪開站時就有 ID（舊的接續狀態補上）；正在存的時候按「再做一次」會等同一次存檔的結果，不會當作已經存好；回這一堂時存不進去會說，這一輪留在本機下次再存。
+  - 其他吞掉的寫入：今日任務「背完」那一筆存不進去會說（完成時 `commitDailyTask` 會補上整筆 daily_progress）；老師朗讀的字送不出去會說；考試紀錄、老師朗讀字、課程指派在合成資料層寫不進去都會丟錯（畫面原本就有再存一次）；本機的接續狀態、待送清單、課程指派草稿存不進去（儲存空間滿了）會說一次（`ctx.saveLocal`）。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`（Playwright，CI 會跑；後兩個先建單一 HTML）。

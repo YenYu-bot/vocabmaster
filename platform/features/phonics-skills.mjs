@@ -55,24 +55,48 @@ export function normalizeProgress(p) {
     if (!/^\d{1,2}$/.test(n) || !skills || typeof skills !== 'object') continue;
     for (const [k, s] of Object.entries(skills)) {
       if (!SKILL_IDS.includes(k) || !s || typeof s !== 'object') continue;
-      (out.lessons[n] ||= {})[k] = { first: { ...(s.first || {}) }, retries: { ...(s.retries || {}) }, runs: s.runs | 0, done: !!s.done, at: String(s.at || '') };
+      const S = (out.lessons[n] ||= {})[k] = { first: { ...(s.first || {}) }, retries: { ...(s.retries || {}) }, runs: s.runs | 0, done: !!s.done, at: String(s.at || '') };
+      const ids = Array.isArray(s.ids) ? s.ids.filter(x => typeof x === 'string').slice(-MAX_RUN_IDS) : [];
+      if (ids.length) S.ids = ids;
     }
   }
   return out;
 }
 
-// 一站做完（或中途放棄）把計分的題目併進進度；沒有計分的題目就什麼都不改（回傳 null＝不用寫）
-export function applyRun(progress, run, today) {
+// 寫入一律走資料層的原子提交 commitSkillRun（platform-7-tab）：畫面只送這一輪的結果（runDelta），資料層在提交那一刻讀最新的一份再併進去。
+//   每一輪有自己的 ID（run.id，存在接續狀態裡），記在 ids；同一輪重送（存進去了但回應掉了）不會再加次數。
+//   first 只記第一次：最新的那一份已經有這一題，就不改（另一個分頁先做完的那一輪也一樣）。
+export const MAX_RUN_IDS = 50;
+
+// 這一輪要併進去的：[題目key, 第一次對不對, 第一次以後又試了幾次]；沒有計分的題目就是 null（不用寫）
+export function runDelta(run, today) {
   const scored = run.keys.map((k, i) => [k, run.att[i]]).filter(([, a]) => a.scored && a.first !== null);
   if (!scored.length) return null;
-  const p = normalizeProgress(progress), L = (p.lessons[String(run.n)] ||= {});
-  const S = (L[run.skill] ||= { first: {}, retries: {}, runs: 0, done: false, at: '' });
-  for (const [k, a] of scored) {
-    if (!(k in S.first)) S.first[k] = !!a.first;
-    S.retries[k] = (S.retries[k] || 0) + Math.max(0, a.tries - 1) + (a.revealed ? 1 : 0);
+  return { runId: run.id || '', n: run.n, skill: run.skill, today, done: finished(run), items: scored.map(([k, a]) => [k, !!a.first, Math.max(0, a.tries - 1) + (a.revealed ? 1 : 0)]) };
+}
+export function skillDeltaProblem(d) {
+  if (!d || typeof d !== 'object') return 'no delta';
+  if (typeof d.runId !== 'string' || !/^[\w-]{1,64}$/.test(d.runId)) return 'no run id';
+  if (!Number.isInteger(d.n) || d.n < 1 || d.n > 40 || !SKILL_IDS.includes(d.skill)) return 'bad station';
+  if (!Array.isArray(d.items) || !d.items.length || !d.items.every(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'boolean' && Number.isInteger(x[2]) && x[2] >= 0 && x[2] < 100)) return 'bad items';
+  return '';
+}
+export function mergeSkillRun(progress, d) {
+  const p = normalizeProgress(progress), L = (p.lessons[String(d.n)] ||= {});
+  const S = (L[d.skill] ||= { first: {}, retries: {}, runs: 0, done: false, at: '' });
+  if (d.runId && (S.ids || []).includes(d.runId)) return { applied: false, progress: p };
+  for (const [k, first, extra] of d.items) {
+    if (!(k in S.first)) S.first[k] = first;
+    S.retries[k] = (S.retries[k] || 0) + extra;
   }
-  S.runs += 1; S.at = today; S.done = S.done || finished(run);
-  return p;
+  S.runs += 1; S.at = String(d.today || ''); S.done = S.done || !!d.done;
+  if (d.runId) S.ids = [...(S.ids || []), d.runId].slice(-MAX_RUN_IDS);
+  return { applied: true, progress: p };
+}
+// 一站做完（或中途放棄）把計分的題目併進進度；沒有計分的題目就什麼都不改（回傳 null＝不用寫）
+export function applyRun(progress, run, today) {
+  const d = runDelta(run, today);
+  return d ? mergeSkillRun(progress, d).progress : null;
 }
 
 export function skillSummary(progress, n, skill) {
