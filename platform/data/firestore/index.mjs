@@ -1,3 +1,4 @@
+import {formalClassSettingsMethods} from './class-settings.mjs';
 // 新平台的正式資料層（VocabMaster 的 Firestore）。介面和合成資料層一樣（data/adapter.mjs），畫面不用改。
 // 只有明確選用才會用到：
 //   const real = createFirestoreAdapter({ sdk, db, auth, emulator: true });   // sdk＝Firebase JS SDK 10.12.0（和 app.js 同一版，見 sdk.mjs）
@@ -31,6 +32,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     kind: 'vocabmaster',
     ...sessionMethods(c),
     ...contentApi,
+    ...formalClassSettingsMethods(c),
     ...studentMethods(c),
     ...recordMethods(c),
     ...staffMethods(c, content),
