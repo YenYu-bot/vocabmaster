@@ -96,7 +96,8 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     });
 
     await step('換帳號：分頁 2 換成甲 → 分頁 1 換成甲、不顯示丙；換回丙 → 分頁 1 回到它的 B 班', async () => {
-      const p1 = await open(); await login(p1, 'demo-s3');
+      // 上一步留下的合成資料（丙 B 班背誦 1/5）先清掉，從頭開始
+      const p1 = await open(); await p1.evaluate(() => localStorage.clear()); await reload(p1); await login(p1, 'demo-s3');
       await p1.locator('#class-switch [data-class="demo-B"]').click();
       await p1.waitForFunction(() => /合成 B 班/.test(document.querySelector('#who')?.textContent || ''));
       await studyN(p1, 2);
