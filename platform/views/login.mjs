@@ -7,13 +7,26 @@ function formalLogin(ctx){
   // Multiple routes for the same signed-out state must not clear an in-progress form.
   const existing=ctx.doc.getElementById('firebase-login-form');
   if(!signed&&existing&&(ctx.doc.getElementById('login-issue')?.textContent||'')===(ctx.loginIssue||''))return;
+  const force=signed?.role==='student'&&signed.mustChangePassword;
+  const passwordForm=force?'<form id="change-password-form" class="stack"><label>目前密碼 <input id="current-password" type="password" autocomplete="current-password" required></label><label>新密碼（8～128 字元） <input id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label>再輸入一次新密碼 <input id="confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><p role="alert" id="password-issue" class="dim"></p><button class="btn" id="change-password-submit" type="submit">設定新密碼</button></form>':'';
   ctx.shell.show(`<div class="card" id="firebase-login"><h1>百宏英文學習平台</h1>
     <p class="dim">使用 VocabMaster 的學生學號或老師帳號登入。</p>
     ${ctx.loginIssue?`<p class="notice warn" role="alert" id="login-issue">${esc(ctx.loginIssue)}</p>`:''}
-    ${signed?`<p>目前登入：${esc(signed.name)}</p>${ctx.state.account||ctx.state.staff?`<a class="btn" href="${signed.role==='student'?'#home':'#staff'}">繼續學習／管理</a>`:''}<button class="btn ghost" id="firebase-logout" type="button">登出</button>`:
+    ${signed?`<p>目前登入：${esc(signed.name)}</p>${passwordForm}${ctx.state.account||ctx.state.staff?`<a class="btn" href="${signed.role==='student'?'#home':'#staff'}">繼續學習／管理</a>`:''}<button class="btn ghost" id="firebase-logout" type="button">登出</button>`:
       '<form id="firebase-login-form" class="stack"><label>帳號 <input id="firebase-id" autocomplete="username" required></label><label>密碼 <input id="firebase-password" type="password" autocomplete="current-password" required></label><button class="btn" type="submit" id="firebase-submit">登入</button></form>'}
   </div>`,'');
   ctx.doc.getElementById('firebase-logout')?.addEventListener('click',()=>ctx.logout());
+  const change=ctx.doc.getElementById('change-password-form');
+  if(change)change.onsubmit=e=>{
+    e.preventDefault();
+    const fields=['current-password','new-password','confirm-password'].map(id=>ctx.doc.getElementById(id));
+    const [current,next,confirm]=fields.map(f=>f.value);
+    if(next!==confirm||current===next){
+      ctx.doc.getElementById('password-issue').textContent=next!==confirm?'兩次新密碼不一致。':'新密碼不可和目前密碼相同。';return;
+    }
+    fields.forEach(f=>f.value='');ctx.doc.getElementById('change-password-submit').disabled=true;
+    ctx.changeOwnPassword(current,next);
+  };
   const form=ctx.doc.getElementById('firebase-login-form');
   if(form)form.onsubmit=e=>{e.preventDefault();const login=ctx.doc.getElementById('firebase-id').value,pw=ctx.doc.getElementById('firebase-password');const password=pw.value;pw.value='';ctx.doc.getElementById('firebase-submit').disabled=true;ctx.loginWithPassword(login,password);};
 }

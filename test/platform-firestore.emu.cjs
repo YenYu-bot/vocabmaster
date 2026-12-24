@@ -1308,6 +1308,37 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal(t.whoami().id,tid);
       await rollout({});
     });
+    await step('首次密碼變更：自己的 Auth 與旗標；錯誤、存檔中斷、重新登入及重試',async()=>{
+      const id='bhcs00004',email=id+'@stu.bhcs.local',old=secrets.get(email);
+      const next=crypto.randomBytes(18).toString('base64url'),last=crypto.randomBytes(18).toString('base64url');
+      await seed(db=>updateDoc(doc(db,'vm_accounts',id),{mustChangePassword:true}));
+      const faults=[],a=client('password-change',{faults}),b=client('password-other-tab');
+      await a.signInWithPassword(id,old);await b.signInWithPassword(id,old);
+      const before=await peek('vm_users',id);
+      assert.equal(a.whoami().mustChangePassword,true);
+      await rejects(a.changeOwnPassword(old,old),/invalid-argument/,'same password');
+      await rejects(a.changeOwnPassword(old,'short'),/invalid-argument/,'short password');
+      await rejects(a.changeOwnPassword('wrong-test-password',next),/auth\//,'wrong current password');
+      assert.equal((await peek('vm_accounts',id)).mustChangePassword,true);
+      faults.push('before');
+      await rejects(a.changeOwnPassword(old,next),/password-change-unconfirmed/,'Auth changed but flag failed');
+      assert.equal(a.whoami().mustChangePassword,true);
+      assert.equal((await peek('vm_accounts',id)).mustChangePassword,true);
+      await a.signOutAsync();
+      await rejects(a.signInWithPassword(id,old),/auth\//,'old credential revoked');
+      await a.signInWithPassword(id,next);
+      assert.equal(a.whoami().mustChangePassword,true);
+      await a.changeOwnPassword(next,last);
+      assert.equal(a.whoami().mustChangePassword,false);
+      assert.equal((await peek('vm_accounts',id)).mustChangePassword,false);
+      await rejects(b.changeOwnPassword(old,next),/session-changed/,'stale tab');
+      await a.signOutAsync();await rejects(a.signInWithPassword(id,next),/auth\//,'previous credential revoked');
+      await a.signInWithPassword(id,last);assert.equal(a.whoami().mustChangePassword,false);
+      assert.deepEqual(await peek('vm_users',id),before);
+      await rejects(a.changeOwnPassword(last,next),/password-change-unavailable/,'not first change');
+      const teacher=client('password-teacher');await login(teacher,'bhcst0002','bhcst0002@bhcs.local');
+      await rejects(teacher.changeOwnPassword(old,next),/password-change-unavailable/,'shared teacher excluded');
+    });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);

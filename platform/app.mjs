@@ -207,7 +207,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
         const who=await adapter.restoreSession();
         if(serial!==authEpoch)return false;
         if(!who){ctx.loginIssue=authObserved?'這個登入無法使用英文平台，請聯絡老師。':'';return false;}
-        if(who.mustChangePassword){ctx.loginIssue='請先由原 VocabMaster 完成首次密碼變更，再回到這裡登入。';return false;}
+        if(who.mustChangePassword){ctx.loginIssue=who.role==='student'?'首次密碼變更：設定自己的新密碼後才能開始學習。':'請先由原系統完成首次密碼變更，再回到這裡登入。';return false;}
         if(who.role==='student'&&!who.classes?.length){ctx.loginIssue='尚未指派班級，請聯絡老師。';return false;}
         const ok=who.role==='student'?await loadContext(who.id,tabClass.get(who.id)||undefined):await loadStaff(who.id,tabClass.get(who.id)||undefined);
         if(serial===authEpoch&&!ok)ctx.loginIssue='無法載入班級，請重新登入或聯絡老師。';
@@ -229,6 +229,19 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     catch{ctx.loginIssue='帳號或密碼錯誤，或目前無法登入。請再試一次。';await adapter.signOutAsync().catch(()=>{});handledAuthUid=adapter.currentAuthUid();authBusy=false;ready=Promise.resolve(false);win.history.replaceState(null,'','#login');await route();return false;}
     authBusy=false;
     return changeFormalSession();
+  };
+  ctx.changeOwnPassword=async(currentPassword,newPassword)=>{
+    if(synthetic||authBusy)return false;
+    authBusy=true;authEpoch++;clearFormalView();
+    try{await adapter.changeOwnPassword(currentPassword,newPassword);}
+    catch(e){
+      const retry=e?.code==='password-change-unconfirmed'||e?.code==='session-changed';
+      if(retry)await adapter.signOutAsync().catch(()=>{});
+      handledAuthUid=adapter.currentAuthUid();authBusy=false;ready=Promise.resolve(false);
+      ctx.loginIssue=retry?'密碼可能已變更或帳號狀態已更新。請先用新密碼重新登入，若仍要求首次改密碼，再設定另一個新密碼；新密碼無法登入時試原密碼或請老師協助。':e?.code==='invalid-argument'?'新密碼須不同且為 8～128 字元。':'無法確認目前密碼或連線，請再試一次。';
+      win.history.replaceState(null,'','#login');await route();return false;
+    }
+    authBusy=false;return changeFormalSession();
   };
   ctx.logout=async()=>{
     if(synthetic||authBusy)return;
