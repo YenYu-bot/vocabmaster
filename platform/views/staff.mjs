@@ -7,6 +7,9 @@ import { studyPlan } from '../../modules/daily-task.js';
 import { BADGES, todayRows, todayCounts, lastDays } from '../features/teacher-data.mjs';
 import { STAFF_PAGES } from './staff-pages.mjs';
 import { viewStaffCourses } from './staff-courses.mjs';
+import { viewStaffAccounts } from './staff-accounts.mjs';
+import { viewStaffEdit } from './staff-edit.mjs';
+import { viewStaffReports } from './staff-reports.mjs';
 
 const BHCS_PHONICS = 'https://yenyu-bot.github.io/bhcs-phonics/';
 export const staffUI = ctx => (ctx.staffUI ||= { filter: 'todo', wrongDays: 1 });
@@ -29,11 +32,14 @@ export function staffPage(ctx, nav, title, html) {
   ctx.shell.show(`<div class="stack" id="staff" data-page="${nav}"><div class="head-row"><h1>${title}</h1><span class="dim">${esc(staff.name)}・${staff.isSuper ? '主管（全部的班）' : '老師（只看自己負責的班）'}</span></div>
     ${html}</div>`, nav);
 }
-const noClass = ctx => staffPage(ctx, 'staff', '老師端', '<div class="card" id="staff-no-class"><h2>還沒有分派給你的班級</h2><p>請主管到 VocabMaster 的「設定 → 帳號」分派負責的班級。</p></div>');
+const noClass = ctx => staffPage(ctx, 'staff', '老師端', '<div class="card" id="staff-no-class"><h2>還沒有分派給你的班級</h2><p>請主管到「帳號」分派負責的班級。</p></div>');
 
 export async function viewStaff(ctx, rest = []) {
   if (!ctx.state.classInfo) return noClass(ctx);
   if (rest[0] === 'courses') return viewStaffCourses(ctx);
+  if (rest[0] === 'accounts') return viewStaffAccounts(ctx);
+  if (rest[0] === 'edit') return viewStaffEdit(ctx, rest.slice(1));
+  if (rest[0] === 'reports') return viewStaffReports(ctx, rest.slice(1));
   if (STAFF_PAGES[rest[0]]) return STAFF_PAGES[rest[0]](ctx, rest.slice(1));
   return viewProgress(ctx);
 }

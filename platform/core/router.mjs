@@ -14,6 +14,10 @@ export const STAFF_NAV = Object.freeze([
   ['staff-exams', '📝', '考試紀錄'],
   ['staff-courses', '📚', '課程指派'],
   ['staff-skills', '🚂', '拼讀技能'],
+  // P2：報表、課程編輯（含文法題庫）、帳號（照 VocabMaster 管理端的學生、內容、管理三組）
+  ['staff-reports', '📊', '報表'],
+  ['staff-edit', '✏️', '課程編輯'],
+  ['staff-accounts', '👥', '帳號'],
 ]);
 
 export function parseHash(hash) {

@@ -2,8 +2,11 @@
 // 每個方法先用 features/access.mjs 檢查「現在登入的人」（actor）能不能讀寫，不行就丟 AccessError（code＝permission-denied 等）。
 // 這只是資料層自己的檢查；正式版真正的班級隔離要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
 import { ACCOUNTS, CLASSES, RANK_WEEK_BASE, seedUser } from './synthetic-seed.mjs';
-import { readJSON, writeJSON, courseClassesKey, examsKey, skillKey } from './store.mjs';
-import { AccessError, isStaff, isAdmin, requireClass, staffClassIds, canReadExam, courseClassChange } from '../features/access.mjs';
+import { readJSON, writeJSON, courseClassesKey, examsKey, skillKey, practiceLogKey } from './store.mjs';
+import { normalizeLog } from '../features/practice-log.mjs';
+import { pointsHistory } from '../features/points.mjs';
+import { courseProgress } from '../features/report.mjs';
+import { AccessError, isStaff, isAdmin, requireClass, requireAdmin, staffClassIds, canReadExam, courseClassChange } from '../features/access.mjs';
 import { normalizeProgress } from '../features/phonics-skills.mjs';
 import { rankSummary, rankWeek } from '../features/rank.mjs';
 
@@ -52,6 +55,34 @@ export function staffMethods(h) {
       over[courseId] = next;
       if (!writeJSON(h.storage, courseClassesKey(), over)) throw Object.assign(new Error('synthetic storage write failed'), { code: 'unavailable' });
       return next.slice();
+    },
+    // ── P2 報表 ──
+    // 一個學生在這一班的報表（老師只看自己負責的班、學生要在這班；主管都可以）：每日任務摘要、這一班的積分紀錄、錯題紀錄、考試、拼讀技能。
+    //   老師看不到整份學習紀錄（排程、別班的紀錄、複習本）；積分是整個帳號一起算的，照 listClassProgress 原本就給老師看。
+    async studentReport(uid, classId, dates) {
+      requireClass(staffActor(), classId);
+      const a = roster(classId).find(x => x.id === uid);
+      if (!a) throw new AccessError('這個學生不在這班', { reason: 'other-class' });
+      const u = h.loadUser(uid), dp = u.daily_progress || {};
+      const log = normalizeLog(readJSON(h.storage, practiceLogKey(uid, classId)));
+      return { id: a.id, name: a.name, score: u.score || 0,
+        days: Object.fromEntries(dates.map(d => [d, dpSummary(dp[classId + '_' + d])])),
+        points: pointsHistory(u, { classId, limit: 60 }),
+        mistakes: clone(log.mistakes), pending: clone(log.pending),
+        exams: h.allExams().filter(r => r.studentId === uid && r.classId === classId).sort((x, y) => y.completedAt - x.completedAt),
+        skills: normalizeProgress(readJSON(h.storage, skillKey(uid, classId))) };
+    },
+    // 主管的成績匯出（照 buildAdminGradeExport）：帳號積分、已學單字、每天的每日任務（整筆）、每門課程進度%。只有主管。
+    async listClassReport(classId, dates) {
+      requireAdmin(staffActor(), '完整成績匯出');
+      if (!CLASSES[classId]) throw new AccessError('沒有這個班', { code: 'not-found', reason: 'no-class' });
+      const courses = h.courses().filter(c => (c.classIds || []).includes(classId)), words = await h.wordsOf(courses.map(c => c.id));
+      return roster(classId).map(a => {
+        const u = h.loadUser(a.id), dp = u.daily_progress || {}, known = u.known || {};
+        return { id: a.id, name: a.name, score: u.score || 0, learned: Object.keys(known).length,
+          courses: Object.fromEntries(courses.map(c => [c.id, courseProgress(known, words.filter(w => w.cid === c.id).map(w => w.id))])),
+          days: Object.fromEntries(dates.map(d => [d, clone(dp[classId + '_' + d] || null)])), legacy: Object.fromEntries(dates.map(d => [d, clone(dp[d] || null)])) };
+      });
     },
     // 排名摘要（形狀照 vm_rank）：學生只能看自己班的班級排名、本週排名，或全校前 30；名字都遮過
     async listRank(mode, classId) {

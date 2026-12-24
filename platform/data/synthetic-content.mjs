@@ -80,7 +80,8 @@ export function createContent({ storage, now, getActor }) {
         },
         // 新增學生：一位或多位（貼姓名），放進一個班；學號照順序編。沒有密碼（正式版由 Firebase Auth 建立，密碼只在 Auth）
         async createStudents({ names, classId }) {
-          const a = actor(), list = (Array.isArray(names) ? names : []).map(n => cleanName(n, '姓名'));
+          const a = actor(); requireStaff(a);
+          const list = (Array.isArray(names) ? names : []).map(n => cleanName(n, '姓名'));
           if (!list.length) throw bad('請輸入至少一個姓名', 'empty');
           if (list.length > 50) throw bad('一次最多 50 位', 'too-many');
           const classes = studentClassChange(a, [], [classId], allClassIds, { isNew: true });

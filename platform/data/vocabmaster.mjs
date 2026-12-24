@@ -19,6 +19,10 @@
 // P2：commitOverdueReview / commitQuizAnswer / commitGrammarSet(uid, …) 也一樣：runTransaction → tx.get(vm_users/{學號})
 //   → features/points.mjs 的 mergeOverdueReview / mergeQuizAnswer / mergeGrammarSet → applied 才 tx.update。opId 記在 point_ops（積分紀錄），
 //   同一個 opId 重送不再加分；Firestore 規則要允許 point_ops、practice 欄位，並限制 score 只能加這一次算出的分數（bhcs-system 規則 PR）。
+// P2 帳號管理：正式版建立、重設帳號和密碼都在 Firebase Auth（照 VocabMaster provisionStudent：Auth → vm_accounts → vm_uids → logins），
+//   改班級用 runTransaction 一起改 vm_accounts.classes 和 vm_rank.classes（照 saveStudentClassChange）；畫面不顯示、不存明文密碼。
+//   課程編輯寫 vm_courses、vm_words；文法題庫寫 vm_grammar_sets、vm_grammar_questions。誰能寫由 Firestore 規則決定（bhcs-system 另開 PR）。
+//   報表：老師只讀每日任務摘要（class_progress）；studentReport、listClassReport 的正式讀法要和規則一起定（主管讀整份 vm_users）。
 // watchUser：onSnapshot(doc(db,'vm_users',uid))，別的分頁、裝置寫了就更新畫面上的分數。
 // 老師朗讀（postReadAloudCue / readAloudCue / clearReadAloudCue）：正式版還沒有安全的跨裝置做法；考試一律不送朗讀字（views/course-run.mjs）。
 const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getCourses', 'getWords', 'getUser', 'updateUser',
@@ -26,7 +30,8 @@ const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',
   'setCourseClasses', 'listRank',
-  'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet'];
+  'commitOverdueReview', 'commitQuizAnswer', 'commitGrammarSet', 'getGrammarSets', 'createGrammarSet', 'importGrammarQuestions', 'deleteGrammarQuestion', 'deleteGrammarSet',
+  'listManagedAccounts', 'createStudents', 'updateStudent', 'createStaff', 'updateStaff', 'createCourse', 'updateCourse', 'saveWord', 'deleteWord', 'importWords', 'studentReport', 'listClassReport'];
 export function createVocabmasterAdapter() {
   const no = () => { throw new Error('VocabMaster 資料層還沒接上（not connected yet）'); };
   return { kind: 'vocabmaster', ...Object.fromEntries(METHODS.map(m => [m, no])) };
