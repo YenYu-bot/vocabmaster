@@ -2,7 +2,20 @@
 // 正式版走 VocabMaster 原本的登入，這個畫面不會出現在正式資料層。
 import { esc } from '../core/dom.mjs';
 
+function formalLogin(ctx){
+  const signed=ctx.adapter.whoami();
+  ctx.shell.show(`<div class="card" id="firebase-login"><h1>百宏英文學習平台</h1>
+    <p class="dim">使用 VocabMaster 的學生學號或老師帳號登入。</p>
+    ${ctx.loginIssue?`<p class="notice warn" role="alert" id="login-issue">${esc(ctx.loginIssue)}</p>`:''}
+    ${signed?`<p>目前登入：${esc(signed.name)}</p>${ctx.state.account||ctx.state.staff?`<a class="btn" href="${signed.role==='student'?'#home':'#staff'}">繼續學習／管理</a>`:''}<button class="btn ghost" id="firebase-logout" type="button">登出</button>`:
+      '<form id="firebase-login-form" class="stack"><label>帳號 <input id="firebase-id" autocomplete="username" required></label><label>密碼 <input id="firebase-password" type="password" autocomplete="current-password" required></label><button class="btn" type="submit" id="firebase-submit">登入</button></form>'}
+  </div>`,'');
+  ctx.doc.getElementById('firebase-logout')?.addEventListener('click',()=>ctx.logout());
+  const form=ctx.doc.getElementById('firebase-login-form');
+  if(form)form.onsubmit=e=>{e.preventDefault();const login=ctx.doc.getElementById('firebase-id').value,pw=ctx.doc.getElementById('firebase-password');const password=pw.value;pw.value='';ctx.doc.getElementById('firebase-submit').disabled=true;ctx.loginWithPassword(login,password);};
+}
 export async function viewLogin(ctx) {
+  if(!ctx.synthetic)return formalLogin(ctx);
   const accounts = await ctx.adapter.listAccounts(), staff = ctx.adapter.listStaff ? await ctx.adapter.listStaff() : [];
   const classes = await ctx.adapter.getClasses([...new Set([...accounts.flatMap(a => a.classes), ...staff.flatMap(s => s.assignedClasses || [])])]);
   const cname = id => classes.find(c => c.id === id)?.name || id;

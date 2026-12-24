@@ -45,7 +45,7 @@ export async function viewStaffAccounts(ctx) {
 }
 
 function bind(ctx, data, allClasses, pickable, cname) {
-  const { doc } = ctx, $ = id => doc.getElementById(id), again = () => viewStaffAccounts(ctx);
+  const { doc } = ctx, $ = id => doc.getElementById(id), epoch=ctx.state.epoch, active=()=>ctx.state.epoch===epoch, again = () => active()&&viewStaffAccounts(ctx);
   const qi = $('acc-q');
   // 搜尋只過濾這次已載入的名單，不為每個字元重新查 Firestore。
   const searchable=new Map(data.students.map(s=>[s.id,[s.id,s.name,...s.classes.map(cname)].join(' ').toLowerCase()]));
@@ -66,14 +66,14 @@ function bind(ctx, data, allClasses, pickable, cname) {
   const rename = async (id, cur, save) => {
     const m = modal(doc, `<h2>改姓名</h2><p class="dim">${esc(id)}</p><input id="rn-v" value="${esc(cur)}" aria-label="新的姓名"><p class="bad-text" id="rn-msg" role="alert"></p>
       <div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="rn-ok">儲存</button></div>`);
-    m.el.querySelector('#rn-ok').onclick = async () => { try { await save(m.el.querySelector('#rn-v').value); m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#rn-msg').textContent = refused(e); } };
+    m.el.querySelector('#rn-ok').onclick = async () => { try { await save(m.el.querySelector('#rn-v').value); if(!active())return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#rn-msg').textContent = refused(e); } };
   };
   const pickClasses = (title, list, cur, save, note = '') => {
     const m = modal(doc, `<h2>${esc(title)}</h2>${note ? `<p class="dim">${note}</p>` : ''}<div class="stack" id="pc-list">${list.map(c => `<label><input type="checkbox" data-pc value="${esc(c.id)}" ${cur.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
       <p class="bad-text" id="pc-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="pc-ok">儲存</button></div>`);
     m.el.querySelector('#pc-ok').onclick = async () => {
       const picked = [...m.el.querySelectorAll('[data-pc]')].filter(x => x.checked).map(x => x.value);
-      try { await save(picked); m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#pc-msg').textContent = refused(e); }
+      try { await save(picked); if(!active())return;m.close(); toast(doc, '已儲存'); again(); } catch (e) { m.el.querySelector('#pc-msg').textContent = refused(e); }
     };
   };
   doc.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => { const s = data.students.find(x => x.id === b.dataset.rename); rename(s.id, s.name, v => ctx.adapter.updateStudent(s.id, { name: v, expectedName: s.name })); });

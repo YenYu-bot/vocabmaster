@@ -142,6 +142,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm install --no-save --no-audit --no-fund firebase-tools@14 firebase@10.12.0 @firebase/rules-unit-testing@3
+      - run: npm install --no-save --no-audit --no-fund firebase-tools@14 firebase@10.12.0 @firebase/rules-unit-testing@3 playwright@1 esbuild@0
+      - run: npx playwright install --with-deps chromium
       - name: Data layer on the emulator with the real rules (P0 concurrency, idempotent commits, exams, cross-class refusals, tasks, rewards, borrowed words r_, list denials, read counts)
-        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs"
+        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs && node test/platform-firestore-ui.emu.cjs"

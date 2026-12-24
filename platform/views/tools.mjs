@@ -19,6 +19,10 @@ export function createTools(ctx) {
   const btn = () => doc.getElementById('tools-btn');
   const close = () => { panel().hidden = true; btn().setAttribute('aria-expanded', 'false'); };
   const render = () => {
+    if(!ctx.synthetic){
+      panel().innerHTML='<h3>工具</h3><p class="dim">使用裝置語音；跨裝置老師朗讀尚未開放。</p><div class="row"><a class="btn ghost small" href="#login" id="tools-login">帳號／登出</a><button class="btn small" id="tools-close" type="button">關閉</button></div>';
+      panel().querySelector('#tools-close').onclick=close;panel().querySelector('#tools-login').onclick=close;return;
+    }
     const uid = ctx.state.account?.id;
     const log = uid && ctx.adapter.writeLog ? ctx.adapter.writeLog(uid) : [];
     const exam = examOpen(ctx);

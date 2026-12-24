@@ -38,7 +38,7 @@ function tabStorage(win) {
 export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {}, now = () => Date.now(), recordings = [], audioOptions = {} } = {}) {
   const pilotSecondary = adapterKind==='synthetic' && adapterOptions.pilotSecondary===true;
   const pilotFull = !pilotSecondary && adapterKind==='synthetic' && adapterOptions.pilotFastPhonics==='full';
-  const prefix=pilotSecondary?'secondary.':pilotFull?'fp12.':'';
+  const prefix=adapterKind==='vocabmaster'?'firebase.':pilotSecondary?'secondary.':pilotFull?'fp12.':'';
   const doc = win.document, storage = prefix ? scopedStorage(win.localStorage,prefix) : win.localStorage, rawTab = tabStorage(win), tab = prefix ? scopedStorage(rawTab,prefix) : rawTab;
   const today = () => todayStr(now());
   // strict：資料層每一次讀寫都要先登入，而且只能讀寫自己看得到的（features/access.mjs）
@@ -69,15 +69,18 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
 
   // 帳號、班級、課程、單字、學習紀錄一次載入；畫面只讀 ctx.state。
   async function loadContext(uid, classId) {
+    const at=ctx.state.epoch,valid=()=>ctx.state.epoch===at&&(synthetic||adapter.whoami()?.id===uid);
     const account = await adapter.getAccount(uid);
-    if (!account || !adapter.signIn(uid)) return false;
+    if (!account || !adapter.signIn(uid)||!valid()) return false;
     const classes = await adapter.getClasses(account.classes || []);
     const classInfo = classes.find(c => c.id === classId) || classes[0];
-    if (!classInfo) return false;
+    if (!valid()||!classInfo) return false;
     // 畫面上只列這班的課程；正式版真正的班級隔離由 Firestore 規則保證，不靠這裡
     const allCourses = await adapter.getCourses();
+    if(!valid())return false;
     const courses = visibleCourses(allCourses, classInfo.id);
     const [settings, words, user, phonics] = await Promise.all([adapter.getClassSettings(classInfo.id), adapter.getWords(courses.map(c => c.id)), adapter.getUser(uid), adapter.getPhonicsLessons()]);
+    if(!valid())return false;
     const epoch = ctx.state.epoch + 1;
     // 沒分派給這班的課本只留名字（灰色書背），不載入單字
     ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user, phonics };
@@ -93,13 +96,17 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   }
   // 老師、主管：只載入自己負責的班（主管全部的班），和那些班的課程、單字；不載入任何學生的學習紀錄
   async function loadStaff(staffId, classId) {
+    const at=ctx.state.epoch,valid=()=>ctx.state.epoch===at&&(synthetic||adapter.whoami()?.id===staffId);
     const staff = adapter.signIn(staffId);
-    if (!staff || staff.role === 'student') { adapter.signOut(); return false; }
+    if (!staff || staff.role === 'student'||!valid()) return false;
     const classes = await adapter.staffClasses();
+    if(!valid())return false;
     const classInfo = classes.find(c => c.id === classId) || classes[0] || null;
     const allCourses = await adapter.getCourses();
+    if(!valid())return false;
     const mine = new Set(classes.map(c => c.id));
     const words = await adapter.getWords(allCourses.filter(c => (c.classIds || []).some(id => mine.has(id))).map(c => c.id));
+    if(!valid())return false;
     ctx.state = { epoch: ctx.state.epoch + 1, staff, classes, classInfo, allCourses, words };
     if (classInfo) tabClass.set(staffId, classInfo.id);
     return true;
@@ -124,7 +131,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   // 自己選帳號、選班：記成整個瀏覽器的登入和最後用的班
   const remember = () => {
     const s = ctx.state, v = s.account ? { uid: s.account.id, classId: s.classInfo.id } : s.staff ? { staffId: s.staff.id, classId: s.classInfo?.id || '' } : null;
-    if (v) writeJSON(storage, SESSION_KEY, v);
+    if (v&&synthetic) writeJSON(storage, SESSION_KEY, v);
     seenSession = rawSession();
   };
   const classFor = (id, s) => tabClass.get(id) || (s && (s.uid || s.staffId) === id ? s.classId : '') || undefined;
@@ -132,6 +139,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   // 別的分頁換了帳號或登出：跟著換。只有帳號變了才動（別的分頁只切班就不理）
   let syncing = null;
   function syncAccount() {
+    if(!synthetic)return null;
     const raw = rawSession();
     if (raw === seenSession) return null;
     seenSession = raw;
@@ -170,7 +178,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     ctx.courseUI = null; ctx.phonicsUI = null; ctx.quizUI = null; ctx.accUI = null;   // 課程練習的選取、設定、拼讀看到第幾段也從頭開始
     ctx.state = { epoch: ctx.state.epoch + 1 };
     ctx.staffUI = null; ctx.phAssessmentSelection = null; ctx.phAssessmentFocus = null;
-    adapter.signOut && adapter.signOut();
+    if(synthetic)adapter.signOut && adapter.signOut();
   }
   // 自己選的（不是跟著別的分頁）：載入成功才記成整個瀏覽器的登入、最後用的班
   const chosen = p => p.then(ok => { if (ok) remember(); return ok; });
@@ -178,18 +186,64 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   ctx.switchClass = async cid => { const uid = ctx.state.account.id; resetMemory(); ready = chosen(loadContext(uid, cid)); await ready; ctx.go('#home', true); };
   ctx.switchStaff = async id => { resetMemory(); ready = chosen(loadStaff(id, tabClass.get(id) || undefined)); await ready; ctx.go('#staff', true); };
   ctx.switchStaffClass = async cid => { const id = ctx.state.staff.id, hash = ctx.win.location.hash; resetMemory(); ready = chosen(loadStaff(id, cid)); await ready; ctx.go(hash.startsWith('#staff') ? hash : '#staff', true); };
-  ctx.restart = () => { resetMemory(); removeKey(storage, SESSION_KEY); seenSession = rawSession(); ready = Promise.resolve(false); ctx.go('#login', true); };
+  ctx.restart = () => { if(!synthetic)return ctx.logout(); resetMemory(); removeKey(storage, SESSION_KEY); seenSession = rawSession(); ready = Promise.resolve(false); ctx.go('#login', true); };
   ctx.go = (hash, force) => { if (win.location.hash === hash) { if (force) route(); } else win.location.hash = hash; };
 
   let ready = Promise.resolve(false);
+  // 正式資料層：Auth 決定登入者，永遠不從合成帳號儲存還原身份。
+  let authBusy=false,authEpoch=0,unAuth=()=>{},authObserved=null;
+  function clearFormalView(){
+    resetMemory();ctx.tools?.close();
+    doc.querySelectorAll('.modal-back,.toast').forEach(el=>el.remove());
+    ctx.shell.show('<div class="card" role="status">正在確認登入…</div>','');
+  }
+  function changeFormalSession({keepRoute=false}={}){
+    const serial=++authEpoch;
+    clearFormalView();ctx.loginIssue='';
+    const oldHash=win.location.hash;
+    ready=(async()=>{
+      try{
+        const who=await adapter.restoreSession();
+        if(serial!==authEpoch)return false;
+        if(!who){ctx.loginIssue=authObserved?'這個登入無法使用英文平台，請聯絡老師。':'';return false;}
+        if(who.mustChangePassword){ctx.loginIssue='請先由原 VocabMaster 完成首次密碼變更，再回到這裡登入。';return false;}
+        if(who.role==='student'&&!who.classes?.length){ctx.loginIssue='尚未指派班級，請聯絡老師。';return false;}
+        const ok=who.role==='student'?await loadContext(who.id,tabClass.get(who.id)||undefined):await loadStaff(who.id,tabClass.get(who.id)||undefined);
+        if(serial===authEpoch&&!ok)ctx.loginIssue='無法載入班級，請重新登入或聯絡老師。';
+        return ok;
+      }catch{if(serial===authEpoch)ctx.loginIssue='無法讀取帳號資料，請再試一次。';return false;}
+    })();
+    return ready.then(ok=>{
+      if(serial!==authEpoch)return false;
+      const target=ok?(ctx.state.staff?'#staff':'#home'):'#login';
+      const allowed=keepRoute&&ok&&oldHash&&oldHash!=='#login'&&(ctx.state.staff?oldHash.startsWith('#staff'):!oldHash.startsWith('#staff')&&!oldHash.startsWith('#teacher'));
+      win.history.replaceState(null,'',allowed?oldHash:target);
+      return route().then(()=>ok);
+    });
+  }
+  ctx.loginWithPassword=async(login,password)=>{
+    if(synthetic||authBusy)return false;
+    authBusy=true;authEpoch++;clearFormalView();
+    try{await adapter.signInWithPassword(login,password);}
+    catch{ctx.loginIssue='帳號或密碼錯誤，或目前無法登入。請再試一次。';await adapter.signOutAsync().catch(()=>{});authBusy=false;ready=Promise.resolve(false);win.history.replaceState(null,'','#login');await route();return false;}
+    authBusy=false;
+    return changeFormalSession();
+  };
+  ctx.logout=async()=>{
+    if(synthetic||authBusy)return;
+    authBusy=true;authEpoch++;clearFormalView();
+    try{await adapter.signOutAsync();}catch{authBusy=false;ctx.loginIssue='登出未完成，請重試。';ready=Promise.resolve(false);win.history.replaceState(null,'','#login');return route();}
+    authBusy=false;return changeFormalSession();
+  };
   async function route() {
     await ready;
     if (syncing) return;   // 正在跟著別的分頁換帳號：換好會再畫一次
     // 保險：沒收到 storage 事件（例如分頁被凍結過）也要發現帳號換了，絕不在別的帳號底下畫前一個人的畫面
     if (syncAccount()) return;
+    const at=ctx.state.epoch;
     const { page, rest } = parseHash(win.location.hash);
     try {
-      if (page === 'teacher') return viewTeacher(ctx);
+      if (page === 'teacher') return synthetic?viewTeacher(ctx):ctx.shell.show('<div class="card notice warn">跨裝置老師朗讀尚未開放。<a href="#home">返回</a></div>','');
       if (page === 'login') return await viewLogin(ctx);
       // 老師端和學生畫面分開：老師帳號只走 #staff，學生帳號打不開 #staff
       if (ctx.state.staff) return page === 'staff' ? await viewStaff(ctx, rest) : ctx.go('#staff', true);
@@ -205,6 +259,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (page === 'me') return await viewMe(ctx, rest);
       return viewHome(ctx);
     } catch (e) {
+      if(ctx.state.epoch!==at)return;
       ctx.shell.show(`<div class="card notice warn" id="app-error"><h1>畫面出了問題</h1><p>${esc(e && e.message)}</p><a class="btn" href="#home">回首頁</a></div>`, '');
       win.console && win.console.error(e);
     }
@@ -220,7 +275,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   // 老師朗讀畫面開在另一個分頁：學生分頁出新題時跟著更新（照原型）
   const onStorage = e => {
     if (e.key === (storage.eventKey?.(SESSION_KEY)||SESSION_KEY) || e.key === null) { syncAccount(); return; }
-    if (e.key === (storage.eventKey?.(CUE_KEY)||CUE_KEY) && /^#teacher/.test(win.location.hash)) viewTeacher(ctx);
+    if (synthetic && e.key === (storage.eventKey?.(CUE_KEY)||CUE_KEY) && /^#teacher/.test(win.location.hash)) viewTeacher(ctx);
   };
   return {
     ctx,
@@ -230,10 +285,20 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       win.addEventListener('hashchange', route);
       win.addEventListener('storage', onStorage);
       // 重新整理、新分頁：登入的人照整個瀏覽器那一份，班級先用這個分頁自己選的
-      seenSession = rawSession();
-      ready = loadFromSession(readSession());
-      await route();
+      if(synthetic){
+        seenSession=rawSession();ready=loadFromSession(readSession());await route();
+      }else{
+        let first=true;
+        await new Promise(resolve=>{
+          unAuth=adapter.watchSession(uid=>{
+            authObserved=uid;
+            if(authBusy)return;
+            const initial=first;first=false;
+            changeFormalSession({keepRoute:initial}).finally(()=>{if(initial)resolve();});
+          });
+        });
+      }
     },
-    stop() { doc.removeEventListener('click', onSay); win.removeEventListener('hashchange', route); win.removeEventListener('storage', onStorage); resetMemory(); },
+    stop() { authEpoch++;unAuth();doc.removeEventListener('click', onSay); win.removeEventListener('hashchange', route); win.removeEventListener('storage', onStorage); resetMemory(); },
   };
 }
