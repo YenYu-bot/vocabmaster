@@ -78,22 +78,24 @@ test('狀態：未開始、進行中、完成、逾期（過了台灣午夜就�
 test('逾期補做歸原日期的實例：late＝true；當天的實例不受影響；完成兩次不重算；寫入的形狀照規則（伺服器時間、只 update 變的欄位）', async () => {
   const { mergeTaskProgress, runsInRange, progressId, progressView, overdueRuns } = await T;
   const { SERVER_TIME } = await import('../platform/features/contract/server-time.mjs');
-  const [r23, r24] = runsInRange(task(), '2026-12-23', '2026-12-24');
+  // platform-14：實例帶著建立那一版的 spec（這一天的字、門檻 80、要訂正）
+  const SPEC = { taskVersion: 1, scope: task().scope, dailyCount: 5, wordIds: ['w-ph-cat', 'w-ph-hat', 'w-ph-bat'], activities: task().activities, pass: { minAccuracy: 80 }, requireCorrection: true, reward: false };
+  const [r23, r24] = runsInRange(task(), '2026-12-23', '2026-12-24').map(r => ({ ...r, spec: SPEC }));
   const late = TW_MIDNIGHT_24 + 3600000;   // 台灣 12/24 01:00 才做 12/23 的
   const a = mergeTaskProgress(null, { type: 'start' }, { run: r23, studentId: 'demo-s1', at: late });
   assert.ok(a.applied && a.progress.status === 'inProgress' && a.progress.startedAt === late);
-  assert.deepEqual(a.write, { op: 'set', data: { runId: r23.id, taskId: r23.taskId, classId: 'demo-A', studentId: 'demo-s1', status: 'inProgress', startedAt: SERVER_TIME, updatedAt: SERVER_TIME } });
+  assert.deepEqual(a.write, { op: 'set', data: { runId: r23.id, taskId: r23.taskId, classId: 'demo-A', studentId: 'demo-s1', taskVersion: 1, status: 'inProgress', startedAt: SERVER_TIME, updatedAt: SERVER_TIME } });
   const b = mergeTaskProgress(a.progress, { type: 'complete', firstTryRate: 75, wrongIds: ['w-ph-cat'] }, { run: r23, studentId: 'demo-s1', at: late + 60000 });
   assert.ok(b.applied);
-  assert.deepEqual(b.write, { op: 'update', data: { status: 'done', completedAt: SERVER_TIME, firstTryRate: 75, wrongIds: ['w-ph-cat'], late: true, updatedAt: SERVER_TIME } }, '開始時間不重寫（規則要和原本的一樣）');
-  assert.deepEqual(progressView(b.progress), { runId: r23.id, taskId: r23.taskId, classId: 'demo-A', studentId: 'demo-s1', status: 'done', startedAt: late, completedAt: late + 60000, late: true, firstTryRate: 75, wrongIds: ['w-ph-cat'], updatedAt: late + 60000, date: '2026-12-23' });
+  assert.deepEqual(b.write, { op: 'update', data: { status: 'done', completedAt: SERVER_TIME, firstTryRate: 75, wrongIds: ['w-ph-cat'], late: true, passed: false, fullyDone: false, updatedAt: SERVER_TIME } }, '開始時間不重寫（規則要和原本的一樣）；75 < 80 沒達標、要訂正');
+  assert.deepEqual(progressView(b.progress), { runId: r23.id, taskId: r23.taskId, classId: 'demo-A', studentId: 'demo-s1', taskVersion: 1, status: 'done', startedAt: late, completedAt: late + 60000, late: true, firstTryRate: 75, wrongIds: ['w-ph-cat'], passed: false, fullyDone: false, updatedAt: late + 60000, date: '2026-12-23' });
   assert.equal(progressId(r23.id, 'demo-s1'), 'tabcdefgh12345678_2026-12-23_demo-s1');
   const again = mergeTaskProgress(b.progress, { type: 'complete', firstTryRate: 100, wrongIds: [] }, { run: r23, studentId: 'demo-s1', at: late + 120000 });
   assert.equal(again.applied, false); assert.equal(again.reason, 'done');
   // 訂正：只能是錯題裡的字，只增不減
   assert.equal(mergeTaskProgress(b.progress, { type: 'correct', ids: ['w-ph-hat'] }, { run: r23, studentId: 'demo-s1', at: late }).reason, 'not-wrong');
   const fix = mergeTaskProgress(b.progress, { type: 'correct', ids: ['w-ph-cat'] }, { run: r23, studentId: 'demo-s1', at: late });
-  assert.deepEqual(fix.write, { op: 'update', data: { corrected: ['w-ph-cat'], updatedAt: SERVER_TIME } });
+  assert.deepEqual(fix.write, { op: 'update', data: { corrected: ['w-ph-cat'], fullyDone: true, fullyDoneAt: SERVER_TIME, updatedAt: SERVER_TIME } }, '錯題都訂正了 → 任務全部完成');
   assert.equal(mergeTaskProgress(fix.progress, { type: 'correct', ids: ['w-ph-cat'] }, { run: r23, studentId: 'demo-s1', at: late }).reason, 'nothing');
   assert.equal(mergeTaskProgress(a.progress, { type: 'correct', ids: ['w-ph-cat'] }, { run: r23, studentId: 'demo-s1', at: late }).reason, 'not-done');
   // 當天（12/24）的實例：一樣從頭開始，準時完成 late＝false；沒有開始就直接完成＝整份 set（開始、完成時間都是伺服器時間）
@@ -103,7 +105,8 @@ test('逾期補做歸原日期的實例：late＝true；當天的實例不受影
   // 第一次完成在截止前最後 1 毫秒：不算逾期
   assert.equal(mergeTaskProgress(null, { type: 'complete', firstTryRate: 100, wrongIds: [] }, { run: r23, studentId: 'demo-s2', at: TW_MIDNIGHT_24 - 1 }).progress.late, false);
   // 還沒開始的日期不能先做
-  assert.equal(mergeTaskProgress(null, { type: 'start' }, { run: runsInRange(task(), '2026-12-25', '2026-12-25')[0], studentId: 'demo-s1', at: late }).reason, 'not-open');
+  assert.equal(mergeTaskProgress(null, { type: 'start' }, { run: { ...runsInRange(task(), '2026-12-25', '2026-12-25')[0], spec: SPEC }, studentId: 'demo-s1', at: late }).reason, 'not-open');
+  assert.equal(mergeTaskProgress(null, { type: 'start' }, { run: { ...r24, cancelled: { reason: 'teacher' } }, studentId: 'demo-s1', at: late }).reason, 'cancelled');
   // 逾期清單：12/22、12/23 沒做完的（12/23 已補完就不列）
   const prog = { [progressId(r23.id, 'demo-s1')]: b.progress };
   assert.deepEqual(overdueRuns([task()], prog, { studentId: 'demo-s1', classId: 'demo-A', now: late }).map(r => r.date), ['2026-12-22']);
@@ -120,5 +123,6 @@ test('任務文件：新任務整份（建立者、伺服器時間，不存 id�
   const u = taskWrite(task({ dueDate: '2026-12-30' }), { old: { ...w.data, createdAt: 5 }, by: 'demo-t1' });
   assert.equal(u.op, 'update'); assert.equal(u.data.classId, undefined); assert.equal(u.data.createdAt, undefined); assert.equal(u.data.createdBy, undefined);
   assert.equal(u.data.lessonId, DELETE_FIELD); assert.equal(u.data.dueDate, '2026-12-30');
-  assert.deepEqual(runDoc(runsInRange(task(), '2026-12-24', '2026-12-24')[0], 'demo-t1'), { taskId: 'tabcdefgh12345678', classId: 'demo-A', date: '2026-12-24', dueDate: '2026-12-24', audience: ['*'], createdBy: 'demo-t1', createdAt: SERVER_TIME });
+  assert.deepEqual([w.data.version, u.data.version], [1, 2], 'platform-14：版本 1、每改一次＋1');
+  assert.deepEqual(runDoc(runsInRange(task(), '2026-12-24', '2026-12-24')[0], 'demo-t1', { taskVersion: 1 }), { taskId: 'tabcdefgh12345678', classId: 'demo-A', date: '2026-12-24', dueDate: '2026-12-24', audience: ['*'], createdBy: 'demo-t1', createdAt: SERVER_TIME, spec: { taskVersion: 1 } });
 });

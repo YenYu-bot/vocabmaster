@@ -8,7 +8,12 @@
 //                                                 source＝practice（自主練習，sourceRef＝'practice'）或 task（sourceRef＝自己完成的任務進度 ID）
 //   vm_reward_totals/{studentId}                  已確認的累計（total、byLesson{班_課}）：只跟著確認一起寫，只增不減。學生的學習紀錄 vm_users 完全不動（不寫 point_ops、score）
 //   沒有扣點、刪帳本的動作（不回扣）。自主練習和任務共用同一個帳本鍵：同一個條件任務領過，自主練習就不能再領，反過來也一樣。
-import { SERVER_TIME } from './server-time.mjs';
+// platform-14（P0-3、P0-4；docs/platform-data-contract.md §10.3、§10.4）：
+//   vm_practice_attempts/{studentId}_{attemptId}  作答證據（學生建一次、不能改）：自主練習領獎勵的 sourceRef＝這一份
+//   帳本多 usedRefs（用過的證據）、rejected（駁回：理由、操作者、時間）、駁回後用新證據重送（history 留被駁回的那一次）；確認過的永遠不能再領
+//   確認同一個 transaction 寫：帳本、這一班的明細 vm_reward_totals/{studentId}_{classId}、總覽 vm_reward_totals/{studentId}、排名摘要的 rewardTotal
+//   總點數＝舊積分 score（不重算）＋總覽的 total
+import { SERVER_TIME, DELETE_FIELD, INCREMENT } from './server-time.mjs';
 import { LESSON_ID_RE, parseRunId, progressId, taskApplies } from './tasks.mjs';
 
 const COND = /^[a-z0-9-]{1,32}$/;
@@ -18,6 +23,28 @@ export const rewardSettingId = (classId, lessonId) => `${classId}_${lessonId}`;
 export const rewardVersionId = (classId, lessonId, version) => `${classId}_${lessonId}_v${version}`;
 export const ledgerId = (studentId, classId, lessonId, conditionId) => `${studentId}_${classId}_${lessonId}_${conditionId}`;
 export const lessonKey = (classId, lessonId) => `${classId}_${lessonId}`;
+export const classTotalsId = (studentId, classId) => `${studentId}_${classId}`;
+export const attemptDocId = (studentId, attemptId) => `${studentId}_${attemptId}`;
+export const newAttemptId = (rand = Math.random) => 'a' + Array.from({ length: 23 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join('');
+const ATTEMPT_DOC = /^[^_/]+_a[a-z0-9]{15,31}$/;
+const SHORTID = max => new RegExp(`^[A-Za-z0-9-]{1,${max}}$`);
+const WORD = /^[A-Za-z0-9_-]{1,128}$/;
+// 作答證據的檢查（形狀和規則一樣）
+export function attemptProblems(a) {
+  if (!a || typeof a !== 'object') return '證據要是物件';
+  if (typeof a.studentId !== 'string' || !CLASS.test(a.studentId) || typeof a.classId !== 'string' || !CLASS.test(a.classId)) return '學號、班級不對';
+  if (typeof a.courseId !== 'string' || !a.courseId) return '要有課程';
+  if (!Array.isArray(a.unitIds) || a.unitIds.length > 20 || !a.unitIds.every(u => typeof u === 'string')) return 'unitIds 要是 0～20 個單元';
+  if (!lessonIdOk(a.lessonId)) return '課 ID 不對';
+  if (!SHORTID(32).test(a.activityId || '')) return '活動 ID 要是 1～32 個英數或 -';
+  if (!Number.isInteger(a.questionCount) || a.questionCount < 1 || a.questionCount > 200) return '題數要是 1～200';
+  if (!Number.isInteger(a.firstTryRate) || a.firstTryRate < 0 || a.firstTryRate > 100) return '首次答對率要是 0～100 的整數';
+  if (!Array.isArray(a.wrongIds) || a.wrongIds.length > 50 || a.wrongIds.length > a.questionCount || !a.wrongIds.every(x => typeof x === 'string' && WORD.test(x)) || new Set(a.wrongIds).size !== a.wrongIds.length) return '錯題要是 0～50 個不重複的單字 ID，不超過題數';
+  if (a.durationSec !== undefined && (!Number.isInteger(a.durationSec) || a.durationSec < 0 || a.durationSec > 86400)) return '作答秒數要是 0～86400';
+  return '';
+}
+export const attemptDoc = a => ({ studentId: a.studentId, classId: a.classId, courseId: a.courseId, unitIds: a.unitIds.slice(), lessonId: a.lessonId, activityId: a.activityId,
+  questionCount: a.questionCount, firstTryRate: a.firstTryRate, wrongIds: a.wrongIds.slice(), ...(a.durationSec !== undefined ? { durationSec: a.durationSec } : {}), submittedAt: SERVER_TIME });
 // 班級 ID 不能有 _ 和 /；課 ID 照規則是 1～64 個英數或 -，而且不能長得像版本號（v1、v2…）
 export const lessonIdOk = id => typeof id === 'string' && LESSON_ID_RE.test(id) && !/^v[0-9]+$/.test(id);
 export const idPartsOk = (studentId, classId, lessonId) => [studentId, classId].every(p => typeof p === 'string' && CLASS.test(p)) && lessonIdOk(lessonId);
@@ -56,15 +83,18 @@ export function rewardClaimProblems(c) {
   if (!['practice', 'task'].includes(c.source)) return 'source 只能是 practice（自主練習）或 task（任務）';
   if (c.source === 'task' && !parseRunId(c.runId)) return '任務的成果要帶 runId（任務實例 ID）';
   if (c.source === 'practice' && c.runId !== undefined) return '';   // decideClaim 回 task-result
-  if (c.source === 'practice' && (!Number.isInteger(c.accuracy) || c.accuracy < 0 || c.accuracy > 100)) return 'accuracy（這一次的首次答對率 %）要是 0～100 的整數';
+  // platform-14：自主練習一定要有作答證據（不再收畫面傳的答對率）
+  if (c.source === 'practice' && !(typeof c.attemptId === 'string' && ATTEMPT_DOC.test(c.attemptId))) return '自主練習要帶作答證據（attemptId：先 recordPracticeAttempt）';
   return '';
 }
 
 const sum = es => es.reduce((a, e) => a + (Number(e.amount) || 0), 0);
-// 學生領獎勵：setting＝這一班這一課的現行設定；entries＝這個學生這一班這一課已經有的帳本（待確認、已確認都算）；
-//   source＝task 時：task＝那個任務、progress＝那一個實例自己的進度（答對率用進度裡存的 firstTryRate，不用畫面傳的）
-// 金額＝這個條件的 points（規則要求一樣）；加上已有的會超過上限就不給（reason＝cap）。
-export function decideClaim({ setting, entries = [], claim, task = null, progress = null }) {
+// 學生領獎勵：setting＝這一班這一課的現行設定；entries＝這個學生這一班這一課已經有的帳本（待確認、已確認、駁回都算）；
+//   source＝practice 時：attempt＝作答證據（答對率用證據裡存的）；source＝task 時：run＝那個實例、progress＝自己那一份進度
+//   （答對率用進度裡存的；獎勵資格看實例的 spec，不看現在的任務）。
+// 金額＝這個條件的 points；加上已有的（待確認＋已確認，駁回的不算）會超過上限就不給（reason＝cap）。
+// 同一個鍵已經有：pending、confirmed → duplicate；rejected → 用新的證據重送（evidence-used＝這份證據用過了），回傳整份新的帳本（op＝resubmit）。
+export function decideClaim({ setting, entries = [], claim, attempt = null, run = null, progress = null }) {
   const problem = rewardClaimProblems(claim);
   if (problem) return { ok: false, reason: 'bad-claim', problem };
   if (claim.source === 'practice' && claim.runId !== undefined) return { ok: false, reason: 'task-result' };
@@ -73,39 +103,64 @@ export function decideClaim({ setting, entries = [], claim, task = null, progres
   if (!setting.enabled) return { ok: false, reason: 'disabled' };
   const cond = setting.conditions[claim.conditionId];
   if (!cond) return { ok: false, reason: 'no-condition' };
-  let accuracy = claim.accuracy, sourceRef = 'practice';
+  const id = ledgerId(claim.studentId, claim.classId, claim.lessonId, claim.conditionId);
+  const prev = entries.find(e => e.id === id) || null;
+  if (prev && prev.status !== 'rejected') return { ok: false, reason: 'duplicate' };
+  let accuracy, sourceRef;
   if (claim.source === 'task') {
-    const run = parseRunId(claim.runId);
-    if (!task || task.id !== run.taskId || task.reward !== true || task.lessonId !== claim.lessonId || !taskApplies(task, claim.studentId, claim.classId)) return { ok: false, reason: 'task-no-reward' };
     sourceRef = progressId(claim.runId, claim.studentId);
+    if (!run || !run.spec || run.spec.reward !== true || run.spec.lessonId !== claim.lessonId || !taskApplies(run, claim.studentId, claim.classId)) return { ok: false, reason: 'task-no-reward' };
     if (!progress || progress.status !== 'done' || progress.studentId !== claim.studentId || progress.classId !== claim.classId || progress.runId !== claim.runId) return { ok: false, reason: 'task-not-done' };
     accuracy = progress.firstTryRate;
+  } else {
+    sourceRef = claim.attemptId;
+    if (!attempt) return { ok: false, reason: 'no-evidence' };
+    if (attempt.studentId !== claim.studentId || attempt.classId !== claim.classId || attempt.lessonId !== claim.lessonId) return { ok: false, reason: 'bad-evidence' };
+    accuracy = attempt.firstTryRate;
   }
-  const id = ledgerId(claim.studentId, claim.classId, claim.lessonId, claim.conditionId);
-  if (entries.some(e => e.id === id)) return { ok: false, reason: 'duplicate' };
+  if (prev && (prev.usedRefs || [prev.sourceRef]).includes(sourceRef)) return { ok: false, reason: 'evidence-used' };
   if (!(accuracy >= cond.minAccuracy)) return { ok: false, reason: 'not-met' };
-  if (sum(entries) + cond.points > setting.cap) return { ok: false, reason: 'cap' };
-  return { ok: true, id, entry: { studentId: claim.studentId, classId: claim.classId, lessonId: claim.lessonId, conditionId: claim.conditionId,
-    source: claim.source, sourceRef, settingsVersion: setting.version, amount: cond.points, status: 'pending', createdAt: SERVER_TIME } };
+  if (sum(entries.filter(e => e.status !== 'rejected' && e.id !== id)) + cond.points > setting.cap) return { ok: false, reason: 'cap' };
+  const body = { studentId: claim.studentId, classId: claim.classId, lessonId: claim.lessonId, conditionId: claim.conditionId,
+    source: claim.source, sourceRef, settingsVersion: setting.version, amount: cond.points, status: 'pending' };
+  if (!prev) return { ok: true, id, op: 'create', entry: { ...body, createdAt: SERVER_TIME, usedRefs: [sourceRef] } };
+  // 重送：update（建立時間不動），被駁回的那一次搬進 history（rejectedAt 存毫秒：陣列裡不能放伺服器時間；讀回來的時間本來就是毫秒），駁回欄位拿掉
+  const history = [...(prev.history || []), { source: prev.source, sourceRef: prev.sourceRef, settingsVersion: prev.settingsVersion, amount: prev.amount,
+    rejectedBy: prev.rejectedBy, rejectedAt: prev.rejectedAt, rejectReason: prev.rejectReason }];
+  if (history.length > 20) return { ok: false, reason: 'too-many-resubmits' };
+  const usedRefs = [...(prev.usedRefs || [prev.sourceRef]), sourceRef];
+  return { ok: true, id, op: 'resubmit', entry: { ...body, createdAt: prev.createdAt, usedRefs, history, resubmittedAt: SERVER_TIME },
+    patch: { source: body.source, sourceRef, settingsVersion: body.settingsVersion, amount: body.amount, status: 'pending', usedRefs, history, resubmittedAt: SERVER_TIME,
+      rejectedBy: DELETE_FIELD, rejectedAt: DELETE_FIELD, rejectReason: DELETE_FIELD } };
 }
 
-// 老師確認：只能一次，金額照帳本（領的時候定的），不重算。versionCap＝那一筆的設定版本的上限；totals＝學生現在的已確認累計
-//   回傳帳本要改的欄位、累計的新文件（同一個 transaction 寫）
-export function decideConfirm(entry, { id, by, versionCap, totals }) {
+// 老師駁回：只有待確認的能駁回；理由 1～200 字
+export function decideReject(entry, { by, reason }) {
+  if (!entry) return { ok: false, reason: 'not-found' };
+  if (entry.status !== 'pending') return { ok: false, reason: 'bad-status' };
+  if (typeof reason !== 'string' || !reason.trim() || reason.length > 200) return { ok: false, reason: 'bad-reason' };
+  return { ok: true, patch: { status: 'rejected', rejectedBy: by, rejectedAt: SERVER_TIME, rejectReason: reason } };
+}
+
+// 老師確認：只能一次，金額照帳本（領的時候定的），不重算。versionCap＝那一筆的設定版本的上限；classTotals＝這一班的明細（{studentId}_{classId}）
+//   回傳帳本要改的欄位、這一班明細的新文件、總覽要合併的欄位（total 用 INCREMENT，老師讀不到總覽）、排名摘要要改的（有的話）
+export function decideConfirm(entry, { id, by, versionCap, classTotals }) {
   if (!entry) return { ok: false, reason: 'not-found' };
   if (entry.status === 'confirmed') return { ok: false, reason: 'already-confirmed' };
   if (entry.status !== 'pending') return { ok: false, reason: 'bad-status' };
-  const key = lessonKey(entry.classId, entry.lessonId), byLesson = { ...(totals?.byLesson || {}) };
-  const next = (byLesson[key] || 0) + entry.amount;
+  const byLesson = { ...(classTotals?.byLesson || {}) };
+  const next = (byLesson[entry.lessonId] || 0) + entry.amount;
   if (!Number.isInteger(versionCap) || next > versionCap) return { ok: false, reason: 'cap' };
-  byLesson[key] = next;
+  byLesson[entry.lessonId] = next;
   return { ok: true, patch: { status: 'confirmed', confirmedBy: by, confirmedAt: SERVER_TIME },
-    totals: { studentId: entry.studentId, total: (Number(totals?.total) || 0) + entry.amount, byLesson, lastLedgerId: id, updatedAt: SERVER_TIME } };
+    classTotals: { studentId: entry.studentId, classId: entry.classId, total: (Number(classTotals?.total) || 0) + entry.amount, byLesson, lastLedgerId: id, updatedAt: SERVER_TIME },
+    overview: { studentId: entry.studentId, total: INCREMENT(entry.amount), lastLedgerId: id, updatedAt: SERVER_TIME },
+    rank: { rewardTotal: INCREMENT(entry.amount) } };
 }
 
 // 畫面用：本課可得（上限）、已得（已確認）、待確認、剩餘
 export function lessonRewardSummary(setting, entries = []) {
   if (!setting) return { enabled: false, cap: 0, earned: 0, pending: 0, remaining: 0 };
-  const earned = sum(entries.filter(e => e.status === 'confirmed')), pending = sum(entries.filter(e => e.status === 'pending'));
+  const earned = sum(entries.filter(e => e.status === 'confirmed')), pending = sum(entries.filter(e => e.status === 'pending'));   // 駁回的不算
   return { enabled: !!setting.enabled, cap: setting.cap, earned, pending, remaining: Math.max(0, setting.cap - earned - pending) };
 }

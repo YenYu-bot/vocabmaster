@@ -5,7 +5,9 @@
 // 平台預設（main.mjs）、驗收用的單一 HTML 都用合成資料層，沒有 import 這個資料夾，所以不會載入 Firebase、不會連到正式專案。
 // 安全閥：沒有寫 emulator: true（連 Firestore Emulator）就要寫 production: true，否則拒絕建立。目前只在 Emulator 上測過；
 //   正式上線（連 bhcs-system 專案）要等 bhcs-system 的班級隔離規則 PR、這個 PR 都驗收過，而且 YenYu 同意。
-import { createIo } from './base.mjs';
+import { createIo, rethrow } from './base.mjs';
+import { scopePool } from '../../features/contract/tasks.mjs';
+import { courseUnits } from '../../features/course-select.mjs';
 import { sessionMethods } from './session.mjs';
 import { contentMethods } from './content.mjs';
 import { studentMethods } from './student.mjs';
@@ -23,7 +25,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
   c.resetCache = () => { c.cache = { idx: null, idxAt: 0, courses: null, coursesVer: null, words: {}, wordVer: {}, classIds: null }; };
   c.resetCache();
   const content = contentMethods(c);
-  const { _index, _courseItems, allClassIds, canSeeCourse, ...contentApi } = content;
+  const { _index, _courseItems, allClassIds, canSeeCourse, ...contentApi } = content;   // staleBorrowed、updateHomeWords、deleteHomeWords 在 contentApi 裡
   const adapter = {
     kind: 'vocabmaster',
     ...sessionMethods(c),
@@ -37,6 +39,9 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     clearCache() { c.resetCache(); },
   };
   // platform-12 資料契約：老師任務、每課獎勵（data/contract-methods.mjs）；老師端看全班進度要用這一班的名單
-  Object.assign(adapter, firestoreContractMethods(c, classId => adapter.listClassStudents(classId)));
+  Object.assign(adapter, firestoreContractMethods(c, classId => adapter.listClassStudents(classId), {
+    wordPool: async scope => { const course = (await adapter.getCourses()).find(x => x.id === scope.courseId); return scopePool(scope, course, course ? await adapter.getWords([course.id]) : [], courseUnits); },
+    legacyScore: async uid => { const s = await io.get(io.ref('vm_users', uid)).catch(e => rethrow(e, 'legacy score')); return s.exists() ? s.data().score || 0 : 0; },
+  }));
   return adapter;
 }

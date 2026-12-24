@@ -93,7 +93,8 @@ export function staffMethods(h) {
       const week = rankWeek(h.now());
       return h.accounts().map(s => {
         const u = h.loadUser(s.id), base = RANK_WEEK_BASE[s.id] ?? seedUser(s.id, '2000-01-01').score;
-        return rankSummary({ id: s.id, name: s.name, score: u.score, classes: s.classes, known: u.known, completed: u.completed_courses, week, weekBase: base, updatedAt: h.now() });
+        return rankSummary({ id: s.id, name: s.name, score: u.score, classes: s.classes, known: u.known, completed: u.completed_courses, week, weekBase: base, updatedAt: h.now(),
+          rewardTotal: h.rewardTotalOf ? h.rewardTotalOf(s.id) : 0 });
       }).filter(r => mode === 'school' || r.classes.includes(classId));
     },
   };

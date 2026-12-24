@@ -27,16 +27,25 @@ export function syntheticStore({ storage, now = () => Date.now() }) {
           async get(col, id) { if (writes.length) throw Object.assign(new Error('transactions require all reads to be executed before all writes'), { code: 'invalid-argument' }); const v = one(col, id); seen.set(col + '/' + id, JSON.stringify(v ?? null)); return clone(v); },
           set(col, id, data) { writes.push(['set', col, id, data]); },
           update(col, id, data) { writes.push(['update', col, id, data]); },
+          // platform-14：set＋merge（沒有就建；有就只改給的欄位，INCREMENT 照原本的值加）
+          merge(col, id, data) { writes.push(['merge', col, id, data]); },
         };
         const r = await fn(t);
         const stale = [...seen].some(([k, v]) => { const i = k.indexOf('/'); return JSON.stringify(one(k.slice(0, i), k.slice(i + 1)) ?? null) !== v; });
         if (stale) { if (attempt >= 4) throw Object.assign(new Error('synthetic transaction: too much contention'), { code: 'aborted' }); continue; }
         const cols = {}, at = now();
         for (const [op, col, id, data] of writes) {
-          const c = (cols[col] ||= read(col)), d = resolveSentinels(clone(data), { time: () => at, del: undefined });
+          const c = (cols[col] ||= read(col));
           if (op === 'update' && !c[id]) throw Object.assign(new Error(`no document ${col}/${id}`), { code: 'not-found' });
-          if (op === 'set') c[id] = d;
-          else { const next = { ...c[id], ...d }; Object.keys(data).filter(k => data[k] && data[k].__vm === 'deleteField').forEach(k => delete next[k]); c[id] = next; }
+          const d = resolveSentinels(clone(data), { time: () => at, del: undefined, prev: c[id] || null });
+          if (op === 'set') { c[id] = d; continue; }
+          // update／merge：「a.b」這種欄位路徑改 map 裡的一個鍵（和 Firestore updateDoc 一樣）；DELETE_FIELD 拿掉
+          const next = { ...(c[id] || {}) };
+          for (const [k, v] of Object.entries(d)) {
+            if (k.includes('.')) { const [a, b] = k.split('.'); next[a] = { ...(next[a] || {}), [b]: v }; } else next[k] = v;
+          }
+          Object.keys(data).filter(k => data[k] && data[k].__vm === 'deleteField').forEach(k => delete next[k]);
+          c[id] = next;
         }
         Object.entries(cols).forEach(([col, v]) => put(col, v));
         return r;

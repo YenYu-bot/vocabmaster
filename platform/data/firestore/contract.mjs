@@ -20,7 +20,7 @@ function plain(d) {
 export function firestoreStore(c) {
   const { io, fs } = c;
   const data = s => (s && s.exists() ? plain(s.data()) : null);
-  const write = d => resolveSentinels(d, { time: () => fs.serverTimestamp(), del: fs.deleteField ? fs.deleteField() : undefined });
+  const write = d => resolveSentinels(d, { time: () => fs.serverTimestamp(), del: fs.deleteField ? fs.deleteField() : undefined, inc: n => fs.increment(n) });
   const what = (col, id) => `${col}/${id}`;
   return {
     async get(col, id) { return data(await io.get(io.ref(col, id)).catch(e => rethrow(e, what(col, id)))); },
@@ -33,7 +33,9 @@ export function firestoreStore(c) {
       get: async (col, id) => data(await w.get(io.ref(col, id))),
       set: (col, id, d) => w.set(io.ref(col, id), write(d)),
       update: (col, id, d) => w.update(io.ref(col, id), write(d)),
+      merge: (col, id, d) => w.set(io.ref(col, id), write(d), { merge: true }),
     })).catch(e => rethrow(e, 'contract write')),
   };
 }
-export const firestoreContractMethods = (c, classStudents) => contractMethods({ store: firestoreStore(c), getActor: () => c.actor, now: c.now, classStudents });
+// platform-14：wordPool(scope)＝範圍的題庫（實例凍結這一天的字）；legacyScore(學號)＝舊積分（學生本人、主管讀得到 vm_users）
+export const firestoreContractMethods = (c, classStudents, { wordPool, legacyScore } = {}) => contractMethods({ store: firestoreStore(c), getActor: () => c.actor, now: c.now, classStudents, wordPool, legacyScore });

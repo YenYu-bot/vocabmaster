@@ -8,16 +8,24 @@
 //   學生查任務一定帶 classId == 班、audience array-contains-any ['*', 學號]；老師查一定帶 classId；學生查進度、帳本一定帶 studentId == 自己。
 //   transaction 會先讀「可能還不存在」的文件（實例、進度、設定、帳本），規則對不存在的文件只回答「沒有」（vmNoDoc）。
 // 每一次讀寫先檢查現在登入的人（features/access.mjs），畫面才有清楚的原因；真正擋住的是規則。規則擋不住的（偽造的答對率）要等伺服器批改。
-import { AccessError, requireClass, isStaff } from '../features/access.mjs';
-import { taskProblems, taskWrite, runsInRange, runDoc, todayRuns, overdueRuns, runStatus, mergeTaskProgress, progressId, progressView, parseRunId, taskApplies, twDate, addDays, newTaskId } from '../features/contract/tasks.mjs';
-import { nextRewardSetting, rewardSettingId, rewardVersionId, decideClaim, decideConfirm, lessonRewardSummary, ledgerId, idPartsOk, lessonIdOk } from '../features/contract/rewards.mjs';
+// platform-14（docs/platform-data-contract.md §10）：
+//   P0-1 實例建立時凍結 spec（wordPool(scope) 算這一天的字）；改任務只修訂明天以後的實例；cancelRuns 明寫取消；myTaskRuns 讀實例本身
+//   P0-2 進度照實例的 spec 批改、訂正只增不減、fullyDone
+//   P0-3 recordPracticeAttempt（作答證據）、claimReward 要證據、rejectReward、駁回後重送、確認要開關、pointsOverview（總點數＝舊積分＋已確認獎勵）
+//   P0-4 getRewardTotals(學號, 班級)＝這一班的明細；總覽只有本人、主管
+import { AccessError, requireClass, isStaff, isAdmin } from '../features/access.mjs';
+import { taskProblems, taskEditProblems, taskWrite, runsInRange, runDoc, runStatus, mergeTaskProgress, progressId, progressView, parseRunId, taskApplies, twDate, addDays, newTaskId,
+  specForDay, revisionPatch, cancelPatch, runEditable, twDayEndMs } from '../features/contract/tasks.mjs';
+import { nextRewardSetting, rewardSettingId, rewardVersionId, decideClaim, decideConfirm, decideReject, lessonRewardSummary, ledgerId, idPartsOk, lessonIdOk,
+  attemptProblems, attemptDoc, attemptDocId, newAttemptId, classTotalsId } from '../features/contract/rewards.mjs';
 
 const bad = (msg, reason) => new AccessError(msg, { code: 'invalid-argument', reason });
 const notFound = (msg, reason) => new AccessError(msg, { code: 'not-found', reason });
 export const INITIAL_RUN_DAYS = 31, MAX_RUN_DAYS = 62;
 const withId = (id, d) => (d ? { id, ...d } : null);
 
-export function contractMethods({ store, getActor, now, classStudents }) {
+// wordPool(scope)＝這個範圍的題庫（照課程順序的單字 ID，features/contract/tasks.mjs scopePool）；legacyScore(學號)＝舊積分 vm_users.score
+export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0 }) {
   const actor = () => { const a = getActor(); if (!a) throw new AccessError('還沒登入', { code: 'unauthenticated', reason: 'signed-out' }); return a; };
   // 學生本人、而且在這一班
   const studentIn = (a, studentId, classId) => {
@@ -35,11 +43,16 @@ export function contractMethods({ store, getActor, now, classStudents }) {
     const have = fresh ? runs.map(() => null) : await Promise.all(runs.map(r => t.get('vm_task_runs', r.id)));
     return runs.filter((_, i) => !have[i]);
   }
-  const writeRuns = (t, runs, by) => runs.map(r => { t.set('vm_task_runs', r.id, runDoc(r, by)); return r.id; });
+  const writeRuns = (t, runs, by, task, pool) => runs.map(r => { t.set('vm_task_runs', r.id, runDoc(r, by, specForDay(task, pool, r.date))); return r.id; });
+  const by = a => (isAdmin(a) ? 'admin' : a.id);
+  // 學生查自己班派給自己的實例（規則：classId＋audience）
+  const runsFor = (classId, studentId) => store.query('vm_task_runs', [['classId', '==', classId], ['audience', 'array-contains-any', ['*', studentId]]]);
 
   return {
     // ── 老師任務 ──
-    // 新增或修改任務設定（該班老師、主管）。新增時同一個 transaction 建開始日起 31 天內的實例；之後用 ensureTaskRuns 補。
+    // 新增或修改任務設定（該班老師、主管）。新增時同一個 transaction 建開始日起 31 天內的實例（每個實例凍結 spec v1）。
+    // platform-14 改任務：version＋1；今天以前的實例一律不動（frozen）；明天以後已經建好的修訂成新版本（revised，留修訂紀錄）、
+    //   不在新日期範圍的取消（cancelled）；新範圍裡還沒有的補建（created，用新版本）。
     async saveTask(input) {
       const a = actor();
       if (!isStaff(a)) throw new AccessError('只有老師和主管能派任務', { reason: 'not-staff' });
@@ -47,14 +60,61 @@ export function contractMethods({ store, getActor, now, classStudents }) {
       const p = taskProblems(task);
       if (p.length) throw bad(p[0], 'bad-task');
       requireClass(a, task.classId);
+      const pool = await wordPool(task.scope);
+      if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
       return store.tx(async t => {
-        const old = await t.get('vm_tasks', task.id);
+        const old = await t.get('vm_tasks', task.id), at = now(), today = twDate(at);
         if (old && old.classId !== task.classId) throw new AccessError('任務不能換班', { reason: 'other-class' });
-        const end = addDays(task.startDate, INITIAL_RUN_DAYS - 1) < task.dueDate ? addDays(task.startDate, INITIAL_RUN_DAYS - 1) : task.dueDate;
-        const todo = await missingRuns(t, task, task.startDate, end, { fresh: !old });
-        const w = taskWrite(task, { old, by: a.id });
-        t[w.op]('vm_tasks', task.id, w.data);
-        return { task: { ...(old || {}), ...task }, runs: writeRuns(t, todo, a.id) };
+        const ep = taskEditProblems(old, task, today);
+        if (ep.length) throw bad(ep[0], 'bad-task');
+        const w = taskWrite(task, { old, by: by(a) }), next = { ...task, version: w.version };
+        const end = d => (addDays(d, INITIAL_RUN_DAYS - 1) < task.dueDate ? addDays(d, INITIAL_RUN_DAYS - 1) : task.dueDate);
+        if (!old) {
+          const todo = await missingRuns(t, task, task.startDate, end(task.startDate), { fresh: true });
+          t.set('vm_tasks', task.id, w.data);
+          return { task: next, version: 1, runs: writeRuns(t, todo, by(a), next, pool), created: todo.map(r => r.id), revised: [], cancelled: [], frozen: [] };
+        }
+        // 改任務：看明天以後（舊範圍、新範圍）的日期
+        const tomorrow = addDays(today, 1), from = task.startDate > tomorrow ? task.startDate : tomorrow;
+        const oldEnd = old.dueDate < addDays(tomorrow, MAX_RUN_DAYS - 1) ? old.dueDate : addDays(tomorrow, MAX_RUN_DAYS - 1);
+        const oldFuture = old.repeat === 'once' ? (old.startDate > today ? [old.startDate] : []) : runsInRange({ ...old, id: task.id }, tomorrow, oldEnd).map(r => r.date);
+        const newRuns = runsInRange(task, task.startDate, end(task.startDate));
+        const dates = [...new Set([...oldFuture, ...newRuns.map(r => r.date)])].sort();
+        const have = Object.fromEntries(await Promise.all(dates.map(async d => [d, withId(`${task.id}_${d}`, await t.get('vm_task_runs', `${task.id}_${d}`))])));
+        t.update('vm_tasks', task.id, w.data);
+        const out = { task: next, version: w.version, runs: [], created: [], revised: [], cancelled: [], frozen: [] };
+        const wanted = new Set(newRuns.map(r => r.date));
+        for (const d of dates) {
+          const run = have[d], rid = `${task.id}_${d}`;
+          if (d <= today) { if (run) out.frozen.push(rid); else if (wanted.has(d)) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool); out.created.push(rid); } continue; }
+          if (!wanted.has(d)) { if (run && !run.cancelled) { t.update('vm_task_runs', rid, cancelPatch(by(a), 'outOfRange')); out.cancelled.push(rid); } continue; }
+          if (!run) { writeRuns(t, newRuns.filter(r => r.date === d), by(a), next, pool); out.created.push(rid); continue; }
+          const nr = newRuns.find(r => r.date === d);
+          t.update('vm_task_runs', rid, { ...revisionPatch(run, specForDay(next, pool, d), by(a)), audience: nr.audience, dueDate: nr.dueDate });
+          out.revised.push(rid);
+        }
+        // 今天以前的（還在舊範圍裡的）實例：不動
+        out.runs = [...out.created, ...out.revised];
+        return out;
+      });
+    },
+    // 明寫取消：只有明天以後（台灣日期）的實例能取消（今天以前的：frozen）
+    async cancelRuns(taskId, dates) {
+      const a = actor();
+      if (!isStaff(a)) throw new AccessError('只有老師和主管能取消任務', { reason: 'not-staff' });
+      return store.tx(async t => {
+        const task = await t.get('vm_tasks', taskId);
+        if (!task) throw notFound('沒有這個任務', 'no-task');
+        requireClass(a, task.classId);
+        const runs = await Promise.all(dates.map(async d => withId(`${taskId}_${d}`, await t.get('vm_task_runs', `${taskId}_${d}`))));
+        const at = now();
+        for (const r of runs) {
+          if (!r) throw notFound('沒有這個實例', 'no-run');
+          if (!runEditable(r, at)) throw new AccessError('今天以前的實例不能取消（已經可以作答）', { code: 'failed-precondition', reason: 'frozen' });
+        }
+        const out = [];
+        for (const r of runs) if (!r.cancelled) { t.update('vm_task_runs', r.id, cancelPatch(by(a), 'teacher')); out.push(r.id); }
+        return out;
       });
     },
     // 補建實例（該班老師、主管；一次最多 62 天；已經有的不動）
@@ -66,7 +126,8 @@ export function contractMethods({ store, getActor, now, classStudents }) {
         const task = withId(taskId, await t.get('vm_tasks', taskId));
         if (!task) throw notFound('沒有這個任務', 'no-task');
         requireClass(a, task.classId);
-        return writeRuns(t, await missingRuns(t, task, from, to), a.id);
+        const pool = await wordPool(task.scope);
+        return writeRuns(t, await missingRuns(t, task, from, to), by(a), task, pool);
       });
     },
     // 這一班的任務：老師、主管看全部；學生只看派給自己的（查詢本身就只拿得到派給自己的）
@@ -76,12 +137,16 @@ export function contractMethods({ store, getActor, now, classStudents }) {
       return who === 'staff' ? ts : ts.filter(t => taskApplies(t, a.id, classId));
     },
     // 學生自己：今天的任務實例（台灣日期）和逾期沒完成的，帶狀態
+    // platform-14：讀實例本身（每個實例帶著建立那一版的 spec），不從任務設定推算；取消的不列
     async myTaskRuns(studentId, classId) {
       const a = actor(); studentIn(a, studentId, classId);
-      const at = now(), ts = (await tasksFor(classId, studentId)).filter(t => taskApplies(t, studentId, classId));
+      const at = now(), today = twDate(at);
+      const runs = (await runsFor(classId, studentId)).filter(r => taskApplies(r, studentId, classId) && !r.cancelled && r.spec);
       const mine = await store.query('vm_task_progress', [['studentId', '==', studentId]]), prog = Object.fromEntries(mine.map(p => [p.id, progressView(p)]));
       const row = r => ({ run: r, progress: prog[progressId(r.id, studentId)] || null, status: runStatus(r, prog[progressId(r.id, studentId)], at) });
-      return { today: twDate(at), runs: todayRuns(ts, { studentId, classId, now: at }).map(row), overdue: overdueRuns(ts, prog, { studentId, classId, now: at }).map(row) };
+      const byDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1);
+      return { today, runs: runs.filter(r => r.date <= today && today <= r.dueDate).sort(byDate).map(row),
+        overdue: runs.filter(r => at >= twDayEndMs(r.dueDate)).sort(byDate).map(row).filter(x => x.status === 'overdue') };
     },
     // 學生提交進度：{type:'start'}、{type:'complete', firstTryRate 0～100, wrongIds}、{type:'correct', ids}；逾期補做記在原日期的實例（late＝true）。已完成就不動。
     async commitTaskProgress(rid, studentId, event) {
@@ -96,6 +161,7 @@ export function contractMethods({ store, getActor, now, classStudents }) {
         const pid = progressId(rid, studentId), prev = await t.get('vm_task_progress', pid);
         const r = mergeTaskProgress(prev, event, { run, studentId, at: now() });
         if (r.reason === 'bad-event') throw bad(r.problem, 'bad-event');
+        if (r.reason === 'cancelled') throw new AccessError('這一天的任務已經取消', { code: 'failed-precondition', reason: 'cancelled' });
         if (r.applied) t[r.write.op]('vm_task_progress', pid, r.write.data);
         return { applied: r.applied, reason: r.reason, progress: progressView(r.progress) };
       });
@@ -110,8 +176,10 @@ export function contractMethods({ store, getActor, now, classStudents }) {
       requireClass(a, run.classId);
       const ps = await store.query('vm_task_progress', [['classId', '==', run.classId], ['runId', '==', rid]]), by = Object.fromEntries(ps.map(p => [p.studentId, p])), at = now();
       const ids = run.audience.includes('*') ? (await classStudents(run.classId)).map(s => s.id) : run.audience;
+      // platform-14：測驗完成（quizDone）和任務全部完成（fullyDone）分開；taskVersion＝照哪一版批改
       return ids.map(id => ({ studentId: id, status: runStatus(run, by[id], at), late: !!by[id]?.late, startedAt: by[id]?.startedAt ?? null, completedAt: by[id]?.completedAt ?? null,
-        firstTryRate: by[id]?.firstTryRate ?? null, wrongIds: by[id]?.wrongIds || [], corrected: by[id]?.corrected || [] }));
+        firstTryRate: by[id]?.firstTryRate ?? null, wrongIds: by[id]?.wrongIds || [], corrected: by[id]?.corrected || [],
+        quizDone: by[id]?.status === 'done', passed: by[id]?.passed ?? null, fullyDone: !!by[id]?.fullyDone, fullyDoneAt: by[id]?.fullyDoneAt ?? null, taskVersion: by[id]?.taskVersion ?? run.spec?.taskVersion ?? null }));
     },
 
     // ── 每課獎勵 ──
@@ -132,8 +200,26 @@ export function contractMethods({ store, getActor, now, classStudents }) {
       if (!lessonIdOk(lessonId)) throw bad('課 ID 不對', 'bad-id');
       return store.get('vm_reward_settings', version ? rewardVersionId(classId, lessonId, version) : rewardSettingId(classId, lessonId));
     },
-    // 學生領：第一次達成建一筆待確認（同一個條件只能一次、加起來不超過上限）。
-    //   claim＝{studentId, classId, lessonId, conditionId, source:'practice', accuracy} 或 {…, source:'task', runId}（答對率用任務進度裡存的）
+    // 作答證據（學生本人、在這一班）：一次符合條件的自主練習存一份（vm_practice_attempts，建一次、不能改）
+    //   attempt＝{studentId, classId, courseId, unitIds, lessonId, activityId, questionCount, firstTryRate, wrongIds, durationSec?}
+    async recordPracticeAttempt(attempt) {
+      const a = actor(); studentIn(a, attempt?.studentId, attempt?.classId);
+      const p = attemptProblems(attempt);
+      if (p) throw bad(p, 'bad-attempt');
+      const id = attemptDocId(attempt.studentId, newAttemptId()), doc = attemptDoc(attempt);
+      await store.tx(async t => { if (await t.get('vm_practice_attempts', id)) throw new AccessError('作答證據重複', { code: 'already-exists', reason: 'exists' }); t.set('vm_practice_attempts', id, doc); });
+      return { id, attempt: { ...doc, submittedAt: now() } };
+    },
+    // 老師、主管核對證據（這一班；可以只看一個學生）；學生只看自己的
+    async listPracticeAttempts(classId, { studentId = null } = {}) {
+      const a = actor(), who = memberOf(a, classId);
+      if (who === 'student' && studentId && studentId !== a.id) throw new AccessError('只能看自己的作答', { reason: 'not-self' });
+      const xs = who === 'staff' ? await store.query('vm_practice_attempts', [['classId', '==', classId]]) : await store.query('vm_practice_attempts', [['studentId', '==', a.id]]);
+      return xs.filter(x => x.classId === classId && (!studentId || x.studentId === studentId)).sort((x, y) => (x.submittedAt || 0) - (y.submittedAt || 0));
+    },
+    // 學生領：第一次達成建一筆待確認（同一個鍵只能一筆、加起來不超過上限）；被駁回的用新證據重送。
+    //   claim＝{studentId, classId, lessonId, conditionId, source:'practice', attemptId} 或 {…, source:'task', runId}
+    //   答對率一律用存起來的（證據、任務進度），不用畫面傳的。
     async claimReward(claim) {
       const a = actor(); studentIn(a, claim?.studentId, claim?.classId);
       // 這一課自己已經有哪些條件的帳本（含舊版本才有的條件）：先查，transaction 裡再逐筆讀最新的
@@ -142,18 +228,22 @@ export function contractMethods({ store, getActor, now, classStudents }) {
         const setting = await t.get('vm_reward_settings', rewardSettingId(claim.classId, claim.lessonId));
         const conds = [...new Set([...known, ...Object.keys(setting?.conditions || {}), claim.conditionId])].filter(c => /^[a-z0-9-]{1,32}$/.test(c));
         const got = await Promise.all(conds.map(async c => withId(ledgerId(claim.studentId, claim.classId, claim.lessonId, c), await t.get('vm_reward_ledger', ledgerId(claim.studentId, claim.classId, claim.lessonId, c)))));
-        let task = null, progress = null;
-        const run = claim.source === 'task' ? parseRunId(claim.runId) : null;
-        if (run) {
+        let run = null, progress = null, attempt = null;
+        const parsed = claim.source === 'task' ? parseRunId(claim.runId) : null;
+        if (parsed) {
           progress = await t.get('vm_task_progress', progressId(claim.runId, claim.studentId));
-          task = progress ? withId(run.taskId, await t.get('vm_tasks', run.taskId)) : null;
+          run = progress ? withId(claim.runId, await t.get('vm_task_runs', claim.runId)) : null;
+        } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
+          attempt = await t.get('vm_practice_attempts', claim.attemptId);
         }
-        const d = decideClaim({ setting, entries: got.filter(Boolean), claim, task, progress });
-        if (d.ok) t.set('vm_reward_ledger', d.id, d.entry);
-        return d.ok ? { ok: true, id: d.id, entry: { id: d.id, ...d.entry, createdAt: now() } } : d;
+        const d = decideClaim({ setting, entries: got.filter(Boolean), claim, attempt, run, progress });
+        if (d.ok && d.op === 'resubmit') t.update('vm_reward_ledger', d.id, d.patch);
+        else if (d.ok) t.set('vm_reward_ledger', d.id, d.entry);
+        return d.ok ? { ok: true, id: d.id, resubmitted: d.op === 'resubmit', entry: { id: d.id, ...d.entry, createdAt: d.op === 'create' ? now() : d.entry.createdAt, ...(d.op === 'resubmit' ? { resubmittedAt: now() } : {}) } } : d;
       });
     },
-    // 老師確認（該班老師、主管）：一筆只能一次；同一個 transaction 加到 vm_reward_totals（不動學習紀錄的 score、point_ops）
+    // 老師確認（該班老師、主管；vm_settings/class_progress_rollout.rewardConfirm＝true 才行，預設關）：一筆只能一次；同一個 transaction 寫
+    //   這一班的明細 vm_reward_totals/{學號}_{班級}、總覽 vm_reward_totals/{學號}（INCREMENT）、排名摘要的 rewardTotal（有的話）。不動 vm_users。
     async confirmReward(id) {
       const a = actor();
       if (!isStaff(a)) throw new AccessError('只有老師和主管能確認獎勵', { reason: 'not-staff' });
@@ -162,13 +252,33 @@ export function contractMethods({ store, getActor, now, classStudents }) {
         if (!e) throw notFound('沒有這一筆', 'no-entry');
         requireClass(a, e.classId);
         if (e.status !== 'pending') return decideConfirm(e, {});
+        const flag = await t.get('vm_settings', 'class_progress_rollout');
+        if (flag?.rewardConfirm !== true) return { ok: false, reason: 'confirm-off' };
         const ver = await t.get('vm_reward_settings', rewardVersionId(e.classId, e.lessonId, e.settingsVersion));
-        const totals = await t.get('vm_reward_totals', e.studentId);
-        const d = decideConfirm(e, { id, by: a.id, versionCap: ver?.cap, totals });
+        const ct = await t.get('vm_reward_totals', classTotalsId(e.studentId, e.classId));
+        const rank = await t.get('vm_rank', e.studentId);
+        const d = decideConfirm(e, { id, by: by(a), versionCap: ver?.cap, classTotals: ct });
         if (!d.ok) return d;
         t.update('vm_reward_ledger', id, d.patch);
-        t.set('vm_reward_totals', e.studentId, d.totals);
-        return { ok: true, entry: { id, ...e, status: 'confirmed', confirmedBy: a.id, confirmedAt: now() }, total: d.totals.total };
+        t.set('vm_reward_totals', classTotalsId(e.studentId, e.classId), d.classTotals);
+        t.merge('vm_reward_totals', e.studentId, d.overview);
+        if (rank) t.update('vm_rank', e.studentId, d.rank);
+        return { ok: true, entry: { id, ...e, status: 'confirmed', confirmedBy: by(a), confirmedAt: now() }, classTotal: d.classTotals.total };
+      });
+    },
+    // 老師駁回（該班老師、主管）：理由 1～200 字；記操作者、伺服器時間。學生可以用新的證據重送（claimReward）
+    async rejectReward(id, reason) {
+      const a = actor();
+      if (!isStaff(a)) throw new AccessError('只有老師和主管能駁回獎勵', { reason: 'not-staff' });
+      return store.tx(async t => {
+        const e = await t.get('vm_reward_ledger', id);
+        if (!e) throw notFound('沒有這一筆', 'no-entry');
+        requireClass(a, e.classId);
+        const d = decideReject(e, { by: by(a), reason });
+        if (!d.ok && d.reason === 'bad-reason') throw bad('駁回要寫理由（1～200 字）', 'bad-reason');
+        if (!d.ok) return d;
+        t.update('vm_reward_ledger', id, d.patch);
+        return { ok: true, entry: { id, ...e, status: 'rejected', rejectedBy: by(a), rejectedAt: now(), rejectReason: reason } };
       });
     },
     // 帳本：老師、主管看這一班（可以只看一課；查詢帶 classId）；學生只看自己的（查詢帶 studentId）
@@ -187,14 +297,24 @@ export function contractMethods({ store, getActor, now, classStudents }) {
       const es = (await store.query('vm_reward_ledger', [['studentId', '==', studentId]])).filter(e => e.classId === classId && e.lessonId === lessonId);
       return lessonRewardSummary(setting, es);
     },
-    // 已確認的累計（學生本人；老師、主管讀自己班的學生，規則另外擋）
-    async getRewardTotals(studentId) {
+    // platform-14（P0-4）：這一班的已確認明細（學生本人、這一班的老師、主管）
+    async getRewardTotals(studentId, classId) {
       const a = actor();
-      if (!isStaff(a) && a.id !== studentId) throw new AccessError('只能看自己的獎勵', { reason: 'not-self' });
-      const d = await store.get('vm_reward_totals', studentId);
-      return d ? { total: d.total || 0, byLesson: { ...(d.byLesson || {}) } } : { total: 0, byLesson: {} };
+      if (isStaff(a)) requireClass(a, classId);
+      else if (a.id !== studentId) throw new AccessError('只能看自己的獎勵', { reason: 'not-self' });
+      const d = await store.get('vm_reward_totals', classTotalsId(studentId, classId));
+      return { classId, total: d?.total || 0, byLesson: { ...(d?.byLesson || {}) } };
+    },
+    // 總點數（只有學生本人、主管）：舊積分 vm_users.score（原樣，不重算）＋已確認獎勵的總覽 vm_reward_totals/{學號}.total
+    async pointsOverview(studentId) {
+      const a = actor();
+      if (!(isAdmin(a) || (a.role === 'student' && a.id === studentId))) throw new AccessError('總點數只有本人和主管看得到', { reason: 'not-self' });
+      const [legacy, ov] = await Promise.all([legacyScore(studentId), store.get('vm_reward_totals', studentId)]);
+      const rewards = Number(ov?.total) || 0;
+      return { legacy: Number(legacy) || 0, rewards, total: (Number(legacy) || 0) + rewards };
     },
   };
 }
-export const CONTRACT_METHODS = Object.freeze(['saveTask', 'ensureTaskRuns', 'listTasks', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
-  'saveRewardSetting', 'getRewardSetting', 'claimReward', 'confirmReward', 'listRewardLedger', 'lessonRewards', 'getRewardTotals']);
+export const CONTRACT_METHODS = Object.freeze(['saveTask', 'cancelRuns', 'ensureTaskRuns', 'listTasks', 'myTaskRuns', 'commitTaskProgress', 'listRunProgress',
+  'saveRewardSetting', 'getRewardSetting', 'recordPracticeAttempt', 'listPracticeAttempts', 'claimReward', 'confirmReward', 'rejectReward', 'listRewardLedger', 'lessonRewards',
+  'getRewardTotals', 'pointsOverview']);

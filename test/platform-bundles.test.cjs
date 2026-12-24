@@ -12,7 +12,7 @@ test('借字投影：只抄用到的字，ID 和家的 cid 不變；登記誰引
   const cHome = { id: 'cHome', classIds: ['C'] };
   assert.deepEqual(Object.keys(borrowedWords(cB, words)), ['w1'], '自己家的 w3、不存在的字不算借');
   assert.deepEqual(borrowRegistry([cB, cHome], words), { cHome: ['cB'] });
-  assert.deepEqual(borrowedBundle(cB, words, 7), { cid: 'cB', ver: 7, words: { w1: { cid: 'cHome', en: 'ship' } } });
+  assert.deepEqual(borrowedBundle(cB, words, 7), { cid: 'cB', ver: 7, src: { cHome: 7 }, words: { w1: { cid: 'cHome', en: 'ship' } } }, 'platform-14：src 記家的版本');
   const b = buildBundles({ courses: [cB, cHome], words, ver: 7 });
   assert.deepEqual(b._index, { c: 7, w: { cB: 7, cHome: 7 }, r: { cB: 7 }, s: { cHome: ['cB'] } });
   assert.deepEqual(Object.keys(b).sort(), ['_index', 'courses', 'r_cB', 'w_cB', 'w_cHome']);

@@ -56,7 +56,7 @@ test('P0-1 純邏輯：每日的字照範圍、照順序取，跨尾端接回開
 test('P0-1 合成資料層（審查的驗收案例）：A 單元做到一半 → 老師改成 B 單元、新題數、新門檻 → 今天續做、隔天補做照 A；明天的實例、新任務才是 B', async () => {
   const { ad, as, setNow } = await synthetic();
   const poolA = await poolOf(as('demo-t1'), taskA().scope), poolB = await poolOf(ad, toB().scope);
-  assert.ok(poolA.length >= 3 && poolB.length >= 2 && !poolA.some(w => poolB.includes(w)), 'L9、L10 各有自己的字');
+  assert.ok(poolA.length >= 3 && poolB.length >= 2 && poolB.some(w => !poolA.includes(w)), 'L10 有 L9 沒有的字');
   const r1 = await ad.saveTask(taskA());
   assert.equal(r1.version, 1); assert.equal(r1.runs.length, 5);
   // 學生今天（12/24）開始、做到一半
@@ -74,7 +74,7 @@ test('P0-1 合成資料層（審查的驗收案例）：A 單元做到一半 →
   const again = (await as('demo-s1').myTaskRuns('demo-s1', 'demo-A')).runs[0].run;
   assert.deepEqual([again.spec.taskVersion, again.spec.scope.unitIds, again.spec.wordIds], [1, ['L9'], today.spec.wordIds], '今天的實例照 A');
   // 續做完成：錯題要在今天實例（A）的字裡，門檻照 A 的 80
-  assert.equal((await ad.commitTaskProgress(RID(24), 'demo-s1', { type: 'complete', firstTryRate: 60, wrongIds: [poolB[0]] })).reason, 'not-in-run', 'B 的字不是今天的題目');
+  assert.equal((await ad.commitTaskProgress(RID(24), 'demo-s1', { type: 'complete', firstTryRate: 60, wrongIds: [poolB.find(w => !today.spec.wordIds.includes(w))] })).reason, 'not-in-run', 'B 的字不是今天的題目');
   const done = await ad.commitTaskProgress(RID(24), 'demo-s1', { type: 'complete', firstTryRate: 60, wrongIds: [today.spec.wordIds[0]] });
   assert.ok(done.applied);
   assert.deepEqual([done.progress.taskVersion, done.progress.passed, done.progress.fullyDone], [1, false, false], '60 < 80 → 沒達標（B 的門檻 50 不算）');

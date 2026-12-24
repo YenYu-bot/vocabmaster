@@ -24,7 +24,7 @@ const results = [];
 // EMU_REPORT_ALL=1：失敗的情境記下來、接著跑下一個（看舊程式、舊規則上哪幾個失敗用）；平常第一個失敗就停
 const failures = [];
 async function step(name, fn) {
-  try { await fn(); } catch (e) { if (!process.env.EMU_REPORT_ALL) throw e; failures.push(name); console.log('  FAIL ' + name + '\n       ' + String(e && e.message).split('\n')[0]); return; }
+  try { await fn(); } catch (e) { if (!process.env.EMU_REPORT_ALL) throw e; failures.push(name); console.log('  FAIL ' + name + '\n       ' + String(e && e.message).split('\n').slice(0, process.env.EMU_VERBOSE ? 14 : 1).join('\n       ') + (process.env.EMU_VERBOSE ? '\n       at ' + String(e && e.stack).split('\n').filter(l => l.includes('emu.cjs')).slice(0, 2).join(' / ') : '')); return; }
   passed++; results.push(name); console.log('  ok  ' + name);
 }
 const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re && !re.test(`${e.code} ${e.name} ${e.reason} ${e.message}`)) throw Error(label + ': wrong error ' + e.code + ' ' + e.message); return e; } throw Error(label + ': expected an error'); };
@@ -385,7 +385,8 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(setDoc(doc(S1._db, 'vm_task_runs', rid(TASK, day(2))), { taskId: TASK, classId: A, date: day(2), dueDate: day(2), audience: ['*'], createdBy: 'bhcs00001', createdAt: serverTimestamp() }), /permission/i, '學生自己建實例（規則）');
       // 改任務（延長截止日）：只 update 會改的欄位，建立者、建立時間不動；新的日期補建實例，已經有的不動
       const r2 = await T1.saveTask(task({ dueDate: day(3) }));
-      assert.deepEqual(r2.runs, [day(2), day(3)].map(d => rid(TASK, d)));
+      assert.deepEqual(r2.created, [day(2), day(3)].map(d => rid(TASK, d)));
+      assert.deepEqual([r2.version, r2.revised, r2.frozen.sort()], [2, [rid(TASK, TOMORROW)], [D2, YESTERDAY, TODAY].map(d => rid(TASK, d))], 'platform-14：明天的實例修訂成 v2，今天以前的不動');
       assert.deepEqual(await T1.ensureTaskRuns(TASK, D2, day(3)), [], '已經有的不再建');
       await rejects(T2.ensureTaskRuns(TASK, D2, day(3)), denied, '別班老師補實例');
       await rejects(T1.saveTask(task({ classId: B, scope: { type: 'course', courseId: 'cB' } })), /other-class/, '任務換班');
@@ -500,7 +501,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rejects(TE.confirmReward(lid('bhcs00001', 'L1', 'first80')), denied, '未分班老師確認');
       await rejects(S1.confirmReward(lid('bhcs00001', 'L1', 'first80')), /not-staff/, '學生確認');
       const c = await T1.confirmReward(lid('bhcs00001', 'L1', 'first80'));
-      assert.ok(c.ok && c.total === 20);
+      assert.ok(c.ok && c.classTotal === 20);
       assert.equal((await T1.confirmReward(lid('bhcs00001', 'L1', 'first80'))).reason, 'already-confirmed');
       const tot = await peek('vm_reward_totals', 'bhcs00001_' + A);   // platform-14：一班一份明細＋只有本人、主管讀得到的總覽
       assert.deepEqual([tot.total, tot.byLesson.L1, tot.lastLedgerId, tot.classId], [20, 20, lid('bhcs00001', 'L1', 'first80'), A]);

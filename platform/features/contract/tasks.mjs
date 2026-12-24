@@ -2,6 +2,8 @@
 // platform-13：欄位照 bhcs-system 的 Firestore 規則（vm_tasks、vm_task_runs、vm_task_progress），規則擋得住的形狀兩邊一樣。
 //   vm_tasks/{taskId}                    任務設定：老師（該班）、主管建、改；學生只讀派給自己的（audience）
 //   vm_task_runs/{taskId}_{YYYY-MM-DD}   任務實例（台灣日期）：每日重複＝每天一個；單次＝一個（日期＝開始日）。老師端和任務同一批建，學生不能建
+//                                        platform-14（P0-1）：spec＝建立那一刻抄任務的那一版（版本、範圍、這一天的字、活動、門檻、訂正、獎勵），
+//                                        作答、批改、領獎勵都照實例的 spec；改任務只修訂明天以後的實例（revisions），取消要明寫（cancelled）
 //   vm_task_progress/{runId}_{studentId} 一位學生一個實例一份：status（notStarted／inProgress／done；逾期是算出來的，不存）、
 //                                        startedAt、completedAt（伺服器時間）、firstTryRate（0～100，第一次完成時寫，之後不能改）、
 //                                        wrongIds、late（截止後才完成＝true，仍記在原日期的實例）、corrected（完成後訂正過的字）
@@ -34,6 +36,14 @@ export const isAll = audience => Array.isArray(audience) && audience.length === 
 //   id、classId、audience（['*']＝全班，或 1～60 個學號）、scope{type, courseId, unitIds?, wordIds?}、lessonId（計獎勵時必填）、
 //   dailyCount 1～30、activities[{id, count 1～50}] 1～10 個、pass{minAccuracy 0～100, needAllRequired?}、
 //   startDate ≤ dueDate（台灣日期，最長一年）、requireCorrection、reward、repeat daily｜once
+// platform-14：改任務時另外的限制（old＝原本的任務，today＝台灣今天）：重複方式不能改；開始日只有原本、新的都還沒到才能改
+export function taskEditProblems(old, t, today) {
+  if (!old) return [];
+  const out = [];
+  if (t.repeat !== old.repeat) out.push('任務的重複方式不能改（另外建一個新任務）');
+  if (t.startDate !== old.startDate && !(old.startDate > today && t.startDate > today)) out.push('已經開始的任務不能改開始日（另外建一個新任務）');
+  return out;
+}
 export function taskProblems(t) {
   const out = [];
   if (!t || typeof t !== 'object') return ['任務要是物件'];
@@ -70,13 +80,49 @@ export function taskProblems(t) {
 }
 export const TASK_FIELDS = Object.freeze(['classId', 'audience', 'scope', 'lessonId', 'dailyCount', 'activities', 'pass', 'startDate', 'dueDate', 'requireCorrection', 'reward', 'repeat']);
 const pickTask = t => Object.fromEntries(TASK_FIELDS.filter(k => t[k] !== undefined).map(k => [k, t[k]]));
-// 要寫的任務文件（不含 id）：新任務 → 整份（createdBy、createdAt、updatedAt）；改任務 → 只寫會改的欄位（建立者、建立時間、班級不動），拿掉的 lessonId 用 DELETE_FIELD
+// 要寫的任務文件（不含 id）：新任務 → 整份（version 1、createdBy、createdAt、updatedAt）；改任務 → 只寫會改的欄位、version＋1
+//   （建立者、建立時間、班級不動），拿掉的 lessonId 用 DELETE_FIELD
 export function taskWrite(task, { old, by }) {
   const body = pickTask(task);
-  if (!old) return { op: 'set', data: { ...body, createdBy: by, createdAt: SERVER_TIME, updatedAt: SERVER_TIME } };
-  const { classId, ...rest } = body;
-  return { op: 'update', data: { ...rest, ...(task.lessonId === undefined && old.lessonId !== undefined ? { lessonId: DELETE_FIELD } : {}), updatedAt: SERVER_TIME } };
+  if (!old) return { op: 'set', version: 1, data: { ...body, version: 1, createdBy: by, createdAt: SERVER_TIME, updatedAt: SERVER_TIME } };
+  const { classId, ...rest } = body, version = (old.version || 0) + 1;
+  return { op: 'update', version, data: { ...rest, ...(task.lessonId === undefined && old.lessonId !== undefined ? { lessonId: DELETE_FIELD } : {}), version, updatedAt: SERVER_TIME } };
 }
+
+// ── platform-14（P0-1）：每日的字、實例的 spec ──
+// 範圍的題庫（照課程順序）：整門課＝每個單元的字表接起來；單元＝unitIds 的順序；部分單字＝scope.wordIds。不含未見挑戰字（courseUnits 已經拿掉）。
+//   courseUnits＝features/course-select.mjs 的 courseUnits（傳進來，這個檔案不 import 畫面用的模組）
+export function scopePool(scope, course, words, courseUnits) {
+  if (scope.type === 'words') return scope.wordIds.slice();
+  const units = courseUnits(course || { id: scope.courseId, units: [] }, words || []);
+  const pick = scope.type === 'unit' ? scope.unitIds.map(id => units.find(u => u.id === id)).filter(Boolean) : units;
+  const out = [];
+  for (const u of pick) for (const g of u.groups) for (const id of g.ids) if (!out.includes(id)) out.push(id);
+  return out;
+}
+// 開始日＝第 0 天
+export const dayIndex = (startDate, date) => Math.round((dayMs(date) - dayMs(startDate)) / DAY);
+// 第 n 天的字：從第 n × dailyCount 個字開始取 dailyCount 個，取到尾端接回開頭；題庫比每日字數少就是全部
+export function dailyWords(pool, dailyCount, n) {
+  if (!pool.length) return [];
+  if (pool.length <= dailyCount) return pool.slice();
+  const start = (n * dailyCount) % pool.length;
+  return Array.from({ length: dailyCount }, (_, i) => pool[(start + i) % pool.length]);
+}
+// 實例的 spec（規則逐欄比對同一批的任務）：task 要有 version
+export function runSpec(task, wordIds) {
+  return { taskVersion: task.version, scope: JSON.parse(JSON.stringify(task.scope)), ...(task.lessonId !== undefined ? { lessonId: task.lessonId } : {}),
+    dailyCount: task.dailyCount, wordIds: wordIds.slice(), activities: task.activities.map(a => ({ id: a.id, count: a.count })), pass: { ...task.pass },
+    requireCorrection: task.requireCorrection, reward: task.reward };
+}
+export const specForDay = (task, pool, date) => runSpec(task, dailyWords(pool, task.dailyCount, task.repeat === 'once' ? 0 : dayIndex(task.startDate, date)));
+// 修訂明天以後的實例：spec 換成新的一版、revisions['v'+舊版本]＝{by, at, wasCancelled}，取消過的恢復
+export function revisionPatch(run, spec, by) {
+  return { spec, [`revisions.v${run.spec.taskVersion}`]: { by, at: SERVER_TIME, wasCancelled: !!run.cancelled }, ...(run.cancelled ? { cancelled: DELETE_FIELD } : {}) };
+}
+export const cancelPatch = (by, reason) => ({ cancelled: { by, at: SERVER_TIME, reason } });
+// 實例還能不能改（台灣日期 > 今天）
+export const runEditable = (run, now) => run.date > twDate(now);
 
 export const runId = (taskId, date) => `${taskId}_${date}`;
 export function parseRunId(id) {
@@ -86,7 +132,7 @@ export function parseRunId(id) {
 export const progressId = (rid, studentId) => `${rid}_${studentId}`;
 const runOf = (t, date, dueDate) => ({ id: runId(t.id, date), taskId: t.id, classId: t.classId, date, dueDate, audience: t.audience.slice() });
 // 實例文件（不含 id）：audience 照任務（規則比對），建立者、伺服器時間
-export const runDoc = (run, by) => ({ taskId: run.taskId, classId: run.classId, date: run.date, dueDate: run.dueDate, audience: run.audience.slice(), createdBy: by, createdAt: SERVER_TIME });
+export const runDoc = (run, by, spec) => ({ taskId: run.taskId, classId: run.classId, date: run.date, dueDate: run.dueDate, audience: run.audience.slice(), createdBy: by, createdAt: SERVER_TIME, spec });
 
 // 這段日期（台灣日期，含頭尾）裡有的實例
 export function runsInRange(t, from, to) {
@@ -105,9 +151,10 @@ export function todayRuns(tasks, { studentId, classId, now }) {
   return tasks.filter(t => taskApplies(t, studentId, classId)).flatMap(t => runsInRange(t, today, today));
 }
 
-// 畫面、老師端看的狀態：done 永遠是 done（逾期補完另外看 late）；沒完成而且過了截止＝overdue
+// 畫面、老師端看的狀態：done＝任務全部完成（不要求訂正，或錯題都訂正了）；測驗完成但還沒訂正完＝needsCorrection（過了截止也是）；
+//   沒完成而且過了截止＝overdue。逾期補完另外看 late。
 export function runStatus(run, progress, now) {
-  if (progress?.status === 'done') return 'done';
+  if (progress?.status === 'done') return progress.fullyDone === false ? 'needsCorrection' : 'done';
   if (now >= twDayEndMs(run.dueDate)) return 'overdue';
   return progress?.status === 'inProgress' ? 'inProgress' : 'notStarted';
 }
@@ -136,18 +183,27 @@ export function taskEventProblems(e) {
 //   correct：完成以後記訂正過的字（只能是錯題裡的字，只增不減）。
 // 回傳 {applied, reason?, progress（畫面用，時間是毫秒）, write?: {op:'set'|'update', data}}——write 的形狀照規則：
 //   沒有紀錄時整份 set；之後只 update 變的欄位（startedAt、completedAt 規則要和原本的一樣，不能重寫）。
+//   platform-14：批改照實例的 spec——taskVersion＝spec.taskVersion；錯題要在 spec.wordIds 裡（not-in-run）；passed＝首次答對率 ≥ spec 的門檻；
+//   fullyDone＝不要求訂正，或錯題都訂正了（「測驗完成」≠「任務全部完成」）；fullyDoneAt 是變成 true 那一次的伺服器時間；
+//   訂正只能是原錯題（not-wrong），只在後面加。取消的實例不能寫（cancelled）。
 export function mergeTaskProgress(prev, event, { run, studentId, at }) {
   const problem = taskEventProblems(event);
   if (problem) return { applied: false, reason: 'bad-event', problem, progress: prev };
+  if (run.cancelled) return { applied: false, reason: 'cancelled', progress: prev };
+  if (!run.spec) return { applied: false, reason: 'no-spec', progress: prev };
   if (twDate(at) < run.date) return { applied: false, reason: 'not-open', progress: prev };
-  const base = { runId: run.id, taskId: run.taskId, classId: run.classId, studentId };
+  const spec = run.spec;
+  const base = { runId: run.id, taskId: run.taskId, classId: run.classId, studentId, taskVersion: spec.taskVersion };
+  const fully = (wrongIds, corrected) => !spec.requireCorrection || wrongIds.every(id => corrected.includes(id));
   if (event.type === 'correct') {
     if (prev?.status !== 'done') return { applied: false, reason: 'not-done', progress: prev };
     const wrong = new Set(prev.wrongIds || []), had = prev.corrected || [];
     if (event.ids.some(id => !wrong.has(id))) return { applied: false, reason: 'not-wrong', progress: prev };
     const corrected = [...had, ...event.ids.filter(id => !had.includes(id))];
     if (corrected.length === had.length) return { applied: false, reason: 'nothing', progress: prev };
-    return { applied: true, progress: { ...prev, corrected, updatedAt: at }, write: { op: 'update', data: { corrected, updatedAt: SERVER_TIME } } };
+    const nowFully = fully(prev.wrongIds || [], corrected), becomes = nowFully && prev.fullyDone !== true;
+    const data = { corrected, ...(becomes ? { fullyDone: true, fullyDoneAt: SERVER_TIME } : {}), updatedAt: SERVER_TIME };
+    return { applied: true, progress: { ...prev, corrected, ...(becomes ? { fullyDone: true, fullyDoneAt: at } : {}), updatedAt: at }, write: { op: 'update', data } };
   }
   if (prev?.status === 'done') return { applied: false, reason: 'done', progress: prev };
   const started = prev?.status === 'inProgress';
@@ -156,10 +212,13 @@ export function mergeTaskProgress(prev, event, { run, studentId, at }) {
     return { applied: true, progress: { ...base, status: 'inProgress', startedAt: at, updatedAt: at },
       write: { op: prev ? 'update' : 'set', data: { ...(prev ? {} : base), status: 'inProgress', startedAt: SERVER_TIME, updatedAt: SERVER_TIME } } };
   }
-  const result = { firstTryRate: event.firstTryRate, wrongIds: event.wrongIds.slice(), late: at >= twDayEndMs(run.dueDate) };
-  const progress = { ...base, status: 'done', startedAt: started ? prev.startedAt : at, completedAt: at, ...result, updatedAt: at };
-  if (started) return { applied: true, progress, write: { op: 'update', data: { status: 'done', completedAt: SERVER_TIME, ...result, updatedAt: SERVER_TIME } } };
-  return { applied: true, progress, write: { op: prev ? 'update' : 'set', data: { ...(prev ? {} : base), status: 'done', startedAt: SERVER_TIME, completedAt: SERVER_TIME, ...result, updatedAt: SERVER_TIME } } };
+  if (event.wrongIds.some(id => !spec.wordIds.includes(id))) return { applied: false, reason: 'not-in-run', progress: prev };
+  const f = fully(event.wrongIds, []);
+  const result = { firstTryRate: event.firstTryRate, wrongIds: event.wrongIds.slice(), late: at >= twDayEndMs(run.dueDate), passed: event.firstTryRate >= spec.pass.minAccuracy, fullyDone: f };
+  const progress = { ...base, status: 'done', startedAt: started ? prev.startedAt : at, completedAt: at, ...result, ...(f ? { fullyDoneAt: at } : {}), updatedAt: at };
+  const doneAt = f ? { fullyDoneAt: SERVER_TIME } : {};
+  if (started) return { applied: true, progress, write: { op: 'update', data: { status: 'done', completedAt: SERVER_TIME, ...result, ...doneAt, updatedAt: SERVER_TIME } } };
+  return { applied: true, progress, write: { op: prev ? 'update' : 'set', data: { ...(prev ? {} : base), status: 'done', startedAt: SERVER_TIME, completedAt: SERVER_TIME, ...result, ...doneAt, updatedAt: SERVER_TIME } } };
 }
 // 讀回來的進度文件 → 畫面用（加上 date：從實例 ID 拆出來，不另外存）
 export const progressView = p => (p ? { ...p, date: parseRunId(p.runId)?.date || null } : null);
