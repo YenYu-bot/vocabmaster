@@ -286,7 +286,7 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 
 - 每日的字：題庫＝範圍的字照課程順序（整門課＝每個單元的字表接起來；單元＝`unitIds` 的順序；部分單字＝`scope.wordIds`；不含未見挑戰字，`features/course-select.mjs courseUnits`），第 n 天（開始日＝第 0 天）從第 `n × dailyCount` 個字開始取 `dailyCount` 個，取到尾端接回開頭（題庫比每日字數少就是全部）。單次任務＝第 0 天。**算好就存進實例**：之後教材改了（加字、刪字、改單元），已經建好的實例的字不變，作答、成績照實例。
 - **作答、批改都用實例的 spec**：完成時規則檢查錯題都在 `spec.wordIds` 裡；是否達標 `passed`＝首次答對率 ≥ `spec.pass.minAccuracy`；要不要訂正看 `spec.requireCorrection`；用任務成果領獎勵看 `spec.reward`、`spec.lessonId`（不看現在的任務）。
-- **改任務只影響明天以後（台灣日期 > 今天）的實例**：今天、以前的實例（不管有沒有人開始、完成、逾期待補）一律不動——規則：實例日期 ≤ 台灣今天就不能改。明天以後的實例（還不可能有人作答：規則要台灣今天 ≥ 實例日期才能寫進度）用**明寫的修訂**換成新的一版：`spec` 換成新版本、`revisions` 加一筆 `{taskVersion: 舊版本, by, at: 伺服器時間, wasCancelled}`（只增不減，規則比對），不會默默改歷史。
+- **改任務只影響明天以後（台灣日期 > 今天）的實例**：今天、以前的實例（不管有沒有人開始、完成、逾期待補）一律不動——規則：實例日期 ≤ 台灣今天就不能改。明天以後的實例（還不可能有人作答：規則要台灣今天 ≥ 實例日期才能寫進度）用**明寫的修訂**換成新的一版：`spec` 換成新版本、`revisions['v'+舊版本]` 加一筆 `{by, at: 伺服器時間, wasCancelled}`（map，只增不減，規則比對；用 map 是因為 Firestore 陣列裡不能放伺服器時間），不會默默改歷史。
 - **取消**：明天以後的實例可以取消——`cancelled: {by, at, reason: 'outOfRange'（改任務以後不在新的日期範圍）| 'teacher'（老師取消這幾天）}`，其他欄位不動。取消過的實例不能寫進度；之後延長日期又用到那一天時，用修訂把它恢復（`wasCancelled: true` 記在修訂紀錄裡）。
 - 資料層：`saveTask` 改任務時同一個 transaction 寫任務（version＋1）、修訂明天以後已經建好的實例、取消不在新範圍的、補建新範圍裡還沒有的（新的實例一律用新版本）；`cancelRuns(taskId, dates)` 取消指定的明天以後的實例。學生的今日任務、逾期待補（`myTaskRuns`）改成**讀實例本身**（查 `vm_task_runs` where classId、audience），不再從任務設定推算；取消的不列。
 - 台灣時間跨午夜、逾期補做：補做寫在原日期的實例（late），用的是那個實例的 spec。
@@ -337,7 +337,7 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 - `source`＋`sourceRef`：`practice`＋**作答證據 ID**（規則：證據是自己的、同一班、同一課、首次答對率 ≥ 條件的 minAccuracy）；`task`＋自己已完成的任務進度 ID（規則：進度的首次答對率 ≥ 條件、**實例的 spec**：reward＝true、lessonId＝這一課）。
 - `usedRefs`：用過的證據（建立時＝[sourceRef]，只增不減）。
 - 狀態：`pending`（學生建）→ `confirmed`（該班老師或主管，一次，之後永遠不能再變）或 `rejected`（該班老師或主管：`rejectReason` 1～200 字、`rejectedBy`、`rejectedAt` 伺服器時間）。
-- **駁回後重送**：學生用**新的證據**（sourceRef 不在 usedRefs 裡）把 `rejected` 改回 `pending`；被駁回的那一次整筆搬進 `history`（`{source, sourceRef, settingsVersion, amount, rejectedBy, rejectedAt, rejectReason}`，最多 20 筆，只增不減，規則逐欄比對），金額、版本照現行設定重算，`resubmittedAt`＝伺服器時間，`createdAt` 不變。**已確認的不能重送**（鍵一樣，狀態不是 rejected）。
+- **駁回後重送**：學生用**新的證據**（sourceRef 不在 usedRefs 裡）把 `rejected` 改回 `pending`（update，`createdAt` 不變、駁回欄位拿掉）；被駁回的那一次整筆搬進 `history`（`{source, sourceRef, settingsVersion, amount, rejectedBy, rejectedAt（毫秒）, rejectReason}`，最多 20 筆，只增不減，規則逐欄比對；陣列裡不能放伺服器時間，所以駁回時間存毫秒），金額、版本照現行設定重算，`resubmittedAt`＝伺服器時間。**已確認的不能重送**（鍵一樣，狀態不是 rejected）。
 - 上限：建立時資料層擋（待確認＋已確認＋這一筆 > 上限就不給，駁回的不算）；確認時規則擋（這一班這一課已確認的 ≤ 那一版的 cap）。
 
 #### 10.3.3 確認＝同一個 transaction
@@ -406,6 +406,7 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 - **家的字刪了**：`deleteHomeWords(家, [單字ID])`——同一個 transaction 從 `w_{家}` 拿掉、從每一門課程的單元（groups.wordIds、roles）拿掉、從每一份借它的 `r_` 拿掉。**老師**只有在借它的課程全都在自己班時才能刪（否則 `shared-in-use` 拒絕，請主管刪）；主管一次全部處理。
 - **讀（不會拿到舊的中文、拼法）**：`getWords` 讀 `r_` 時比對 `src[家]` 和 `_index.w[家]`：家的版本比投影新（或投影沒有 src）＝**過期，整份不用**（那幾個借來的字先不出現，`staleBorrowed()` 回報哪幾門課程），不會拿舊的字給學生。`_index` 60 秒內不重讀（重新整理、`clearCache` 就重讀）：家剛改的 60 秒內，已經開著的畫面可能還是舊的——這是快取的已知限制。
 - **不會整包外洩**：`w_`、`r_` 都只照「這門課程分派給哪一班」放行；`_index.s` 只是登記，不放行讀取。
+- 限制：老師發布借字要讀家的 `w_`；`teacherContentByClass` 開關打開以後，老師讀不到別班課程的 `w_`，借別班的字只能由主管發布（開關現在關著，這一步沒改）。
 - **版本同步**：`w_` 的版本只增不減（`_index.w` 不能拿掉鍵）；`r_` 的 `src` 只記建的時候，所以只要家改過、投影沒重做就一定判成過期。
 
 #### 10.4.4 舊版 VocabMaster（app.js，origin/main）的相容性
@@ -431,3 +432,13 @@ store 介面：`get`、`query(集合, [[欄位, '=='｜'array-contains-any', 值
 | `r_` 的內容和家一致 | **擋不住**（規則不能逐字比對）→ 資料層用 `src` 版本判過期、不用；舊版 app.js 要相容性 PR |
 | 全校前 30 讀得到別班學生的遮名摘要 | 已知限制（照舊，不改產品需求） |
 | 正式專案一次 transaction 最多 20 份規則讀取（Emulator 不擋） | **沒驗證**：存任務一次修訂／建 31 個實例（同一份任務、同一個帳號，應只算一次）、確認一次讀 7～9 份不同的文件 |
+| 一份文件的規則最多算 1000 個運算式 | Emulator 有擋：確認獎勵的規則一開始超過（重送過的帳本確認被拒），已經把金額比對拆給兩份累計自己的規則；Emulator 對**被拒的**任務寫入仍記錄「超過 1000」（產生說明時），允許的路徑都在限度內。正式專案的計法沒驗證 |
+
+### 10.6 驗證（platform-14）
+
+- 先失敗的測試（另外的 commit，在 platform-13 的程式和規則上跑）：
+  - bhcs-system `6592ef0` `test/vocab-p0-contract-rules.cjs`：在 `889dbc9` 的規則上第一個失敗＝`[P0-1 任務實例] expected DENY: 舊形狀：任務沒有 version、實例沒有 spec — Expected request to fail, but it succeeded.`；`REPORT_ALL=1` 列出 79 個和契約不一樣的地方（P0-1 13、P0-2 8、P0-3 34、P0-4 24），例如 `[P0-4 權限] expected DENY: 乙班老師讀跨班生的總覽（含甲班） — … succeeded`。
+  - VocabMaster `635da7b`：`test/platform-contract-p0.test.cjs` 8 項全部失敗（`dailyWords is not a function`、`ad.recordPracticeAttempt is not a function`、排名、借字 src 的比對）；`test/platform-firestore.emu.cjs`（`EMU_REPORT_ALL=1`）10 個情境失敗，其中 P0-2 直接是規則的缺陷：`訂正一個不是錯題的字（規則）: expected an error`。
+- 修好以後：`node --test test/*.test.cjs` 215 項；jsdom 流程 14 個檔＋單一 HTML 10 項；Emulator（真的資料層對真的規則，複本＝bhcs-system `90ecbea`）31 個情境；bhcs-system `test/*-rules.cjs` 22 個檔全部通過（`vocab-p0-contract-rules.cjs` 76 允許／179 拒絕：P0-1 13／49、P0-2 7／26、P0-3 26／65、P0-4 30／39；`vocab-tasks-rewards-rules.cjs` 改成新欄位，63／146）。
+- 沒驗證：正式 Firebase（規則沒發布、沒部署）；正式專案的讀取、運算式上限；畫面（沒有任務、獎勵的畫面）；舊版 app.js 的相容性（要另開 PR，§10.4.4）。
+
