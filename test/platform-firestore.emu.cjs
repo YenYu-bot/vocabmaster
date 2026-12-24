@@ -903,6 +903,16 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       const item=mine.history.find(x=>x.run.id===runId);assert.ok(item && item.progress.firstTryRate===67 && item.progress.late && !item.progress.passed);
     });
 
+    await step('自主練習固定輪次證據：真實規則下重送同一輪不改寫、不同內容拒絕', async () => {
+      const attempt={studentId:'bhcs00001',classId:A,courseId:'cA',unitIds:['uA'],lessonId:'LqaSelf',activityId:'meaning',questionCount:16,firstTryRate:88,wrongIds:['w_cA_cat','w_cA_bat']};
+      const attemptId='a99999999999999999999999';
+      const one=await S1.recordPracticeAttempt(attempt,{attemptId}),two=await S1.recordPracticeAttempt(attempt,{attemptId});
+      assert.equal(one.id,two.id);assert.equal(two.replayed,true);
+      await rejects(S1.recordPracticeAttempt({...attempt,firstTryRate:100,wrongIds:[]},{attemptId}),/attempt-conflict/,'同輪不同成績不可覆寫');
+      const stored=await peek('vm_practice_attempts',one.id);assert.equal(stored.firstTryRate,88);
+      assert.equal((await S1.listPracticeAttempts(A,{studentId:'bhcs00001'})).filter(x=>x.id===one.id).length,1);
+    });
+
     // 嚴格模式關著（現行規則）：一樣的 P0 案例
     await step('嚴格模式關著（現行規則）：P0 一樣 200＋70＋50＝320', async () => {
       await rollout({});
