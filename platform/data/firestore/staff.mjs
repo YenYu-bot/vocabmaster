@@ -122,7 +122,7 @@ export function staffMethods(c, content) {
     listClassReport: unsupported('完整成績匯出'),
     listManagedAccounts: unsupported('帳號管理'), createStudents: unsupported('新增學生帳號'), updateStudent: unsupported('修改學生帳號'),
     createStaff: unsupported('新增老師帳號'), updateStaff: unsupported('修改老師帳號'),
-    ...courseAdminMethods(c), saveWord: unsupported('編輯單字'), deleteWord: unsupported('刪除單字'), importWords: unsupported('匯入單字'),
+    ...courseAdminMethods(c),
     createGrammarSet: unsupported('新增文法題組'), importGrammarQuestions: unsupported('匯入文法題目'), deleteGrammarQuestion: unsupported('刪除文法題目'), deleteGrammarSet: unsupported('刪除文法題組'),
     // 老師朗讀：正式版還沒有安全的跨裝置做法（P0：考試絕不送朗讀字）。練習的老師朗讀在正式資料層一律不送、不讀。
     postReadAloudCue: unsupported('老師朗讀'), readAloudCue: unsupported('老師朗讀'), clearReadAloudCue() {},

@@ -985,6 +985,38 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(latest.w,index0.w);assert.deepEqual(latest.r,index0.r);
     });
 
+    await step('正式單字新增／匯入／修改／刪除：舊ID保存、重複與跨班阻止、字包版本同交易', async () => {
+      const t=client('word-edit-teacher');await login(t,'bhcst0001','bhcst0001@bhcs.local');
+      const student=client('word-edit-student');await login(student,'bhcs00001','bhcs00001@stu.bhcs.local');
+      const course=await t.createCourse({name:'合成單字編輯',classId:A});
+      const updated=await t.updateCourse(course.id,{addUnit:'Unit 1'}),unit=updated.units[0].id;
+      const idx0=await peek('vm_bundles','_index');
+      const beforeUser=await peek('vm_users','bhcs00001');
+      const made=await t.saveWord(course.id,{en:'colour',zh:'顏色',unit,pos:'n.',ex:'The colour is blue.',phonetic:'test',accept:[{en:'color',inSentence:true}]});
+      assert.equal(made.cid,course.id);assert.equal(made.unit,unit);
+      const ix1=await peek('vm_bundles','_index'),w1=await peek('vm_bundles','w_'+course.id);
+      assert.equal(ix1.w[course.id],w1.ver);assert.equal(w1.words[made.id].id,undefined);
+      assert.equal(ix1.c,idx0.c);
+      await rejects(t.saveWord(course.id,{en:'woman / women',zh:'女人',unit}),/bad-word/,'斜線待拆');
+      await rejects(t.saveWord(course.id,{en:'colour',zh:'同一字',unit}),/meaning-conflict/,'重複新增');
+      await rejects(t.importWords(course.id,[{en:'colour',zh:'不同義'},{en:'tree',zh:'樹'}]),/meaning-conflict/,'整批拒絕不同義');
+      assert.equal(Object.keys((await peek('vm_bundles','w_'+course.id)).words).length,1);
+      const batch=await t.importWords(course.id,[{en:'colour',zh:'顏色',unit},{en:'tree',zh:'樹',unit,accept:[]}]);
+      assert.equal(batch.added.length,1);assert.equal(batch.duplicates,1);
+      const edit=await t.saveWord(course.id,{id:made.id,en:'colour',zh:'顏色；色彩',unit:'',ex:'',phonetic:'',accept:[{en:'color',inSentence:false}]});
+      assert.equal(edit.id,made.id);assert.equal(edit.ex,'');assert.equal(edit.unit,'');
+      assert.deepEqual(edit.accept,[{en:'color',inSentence:false}]);
+      const bundle2=await peek('vm_bundles','w_'+course.id);
+      assert.equal(bundle2.words[made.id].zh,'顏色；色彩');assert.equal(bundle2.words[made.id].ex,'');assert.equal(bundle2.words[made.id].unit,'');
+      assert.ok(bundle2.ver>w1.ver);
+      assert.equal((await peek('vm_bundles','_index')).w[course.id],bundle2.ver);
+      await rejects(t.saveWord('cB',{en:'other',zh:'別班'}),/not-your-course/,'別班單字');
+      await rejects(student.saveWord(course.id,{en:'other',zh:'學生改'}),/not-staff/,'學生不能改教材');
+      await t.deleteWord(batch.added[0],course.id);
+      assert.equal((await t.getWords([course.id])).length,1);
+      assert.deepEqual(await peek('vm_users','bhcs00001'),beforeUser);
+    });
+
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);

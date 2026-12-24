@@ -5,6 +5,9 @@
 //   vm_bundles/r_{課程id} = { cid, ver, words: {單字id: 單字（cid＝家）} } ← 這門課程的單元借來的字（features/bundles.mjs）
 // 一門課程看得到的字＝w_{課程} ＋ r_{課程}。不再照 _index.s 去讀別門課程整份的 w_（bhcs-system 規則 12/24 起不放行，以前會整包外洩）。
 // 學生只讀得到分派給自己班的課程的 w_、r_，由 bhcs-system 的 Firestore 規則擋；這裡另外先用 features/access.mjs 檢查一次，畫面才有清楚的原因（AccessError）。
+import { authorOne, planWordImport } from '../../features/formal-word-authoring.mjs';
+import { courseVersion } from './course-admin.mjs';
+import { wordKey } from '../../../modules/vocab-import.js?v=81dec7316b';
 import { clone, rethrow } from './base.mjs';
 import { AccessError, courseClasses, requireReadCourses, isAdmin, isStaff } from '../../features/access.mjs';
 import { borrowedWords } from '../../features/course-words.mjs';
@@ -60,7 +63,7 @@ export function contentMethods(c) {
   const asCourse = (id, x) => ({ ...clone(x), id, classIds: courseClasses(x).slice() });
   const mineCourse = (a, x) => isAdmin(a) || courseClasses(x).some(k => (a.assignedClasses || []).includes(k));
   // updateHomeWords／deleteHomeWords 共用：一個 transaction 讀 courses、_index、w_{家}、借它的每一份 r_，寫回去
-  async function homeWordsTx(home, { patches = null, remove = null }) {
+  async function homeWordsTx(home, { patches = null, remove = null, authored = null }) {
     const a = need();
     if (!isStaff(a)) throw new AccessError('只有老師和主管能改教材', { reason: 'not-staff' });
     const out = await io.tx(async tx => {
@@ -69,13 +72,36 @@ export function contentMethods(c) {
       if (!items[home]) throw new AccessError('沒有這門課程', { code: 'not-found', reason: 'no-course' });
       if (!mineCourse(a, items[home])) throw new AccessError('這門課程不在你負責的班', { reason: 'not-your-course' });
       const ws = await tx.get(io.ref('vm_bundles', 'w_' + home)), words = ws.exists() ? ws.data().words || {} : {};
+      let authorResult=null, creates=new Set();
+      if(authored){
+        const course=asCourse(home,items[home]),existing=Object.entries(words).map(([id,w])=>({...w,id}));
+        // This editor cannot add arbitrary words to a source-pinned lesson plan.
+        const pinned=/^(ph[1-5]|fp-pilot)$/.test(home)||(course.units||[]).some(u=>u.lesson||u.roles&&Object.keys(u.roles).length);
+        if(authored.kind==='import'){
+          if(pinned)throw new AccessError('原始拼讀課程不可由一般匯入添加單字',{code:'failed-precondition',reason:'pinned-lesson'});
+          authorResult=planWordImport(course,authored.rows,existing,authored.ids);
+          patches=authorResult.patches;creates=new Set(authorResult.added);
+          if(!creates.size)return {rebuilt:[],stale:[],authorResult:{added:[],duplicates:authorResult.duplicates}};
+        }else{
+          const id=authored.id,w=authored.word,old=words[id];
+          if(w.id&&!old)throw new AccessError('家裡沒有這個字',{code:'not-found',reason:'no-word'});
+          if(!w.id&&pinned)throw new AccessError('原始拼讀課程不可由一般編輯添加單字',{code:'failed-precondition',reason:'pinned-lesson'});
+          if(!w.id&&old)throw new AccessError('單字ID重複',{code:'already-exists',reason:'word-exists'});
+          const next=authorOne(course,w,old||null);
+          if(existing.some(x=>x.id!==id&&wordKey(x.en)===wordKey(next.en))&&(!old||wordKey(old.en)!==wordKey(next.en)))throw new AccessError('課程已有這個英文，請編輯原字',{code:'invalid-argument',reason:'meaning-conflict'});
+          patches={[id]:next};if(!old)creates.add(id);
+          authorResult={word:{...next,id}};
+        }
+      }
       const ids = remove ? remove.slice() : Object.keys(patches || {});
-      if (!ids.length || ids.some(id => !words[id])) throw new AccessError('家裡沒有這個字', { code: 'not-found', reason: 'no-word' });
-      if (patches && Object.values(patches).some(p => !p || typeof p !== 'object' || 'cid' in p || 'id' in p)) throw new AccessError('不能改字的 cid、id', { code: 'invalid-argument', reason: 'bad-patch' });
+      if([...creates].some(id=>words[id]))throw new AccessError('單字ID重複，請重試',{code:'already-exists',reason:'word-exists'});
+      if (!ids.length || ids.some(id => !words[id]&&!creates.has(id))) throw new AccessError('家裡沒有這個字', { code: 'not-found', reason: 'no-word' });
+      if (!authored&&patches && Object.values(patches).some(p => !p || typeof p !== 'object' || 'cid' in p || 'id' in p)) throw new AccessError('不能改字的 cid、id', { code: 'invalid-argument', reason: 'bad-patch' });
       const refs = ((idx.s || {})[home] || []).filter(r => r !== home && items[r]);
       const writable = refs.filter(r => mineCourse(a, items[r])), others = refs.filter(r => !writable.includes(r));
       // 刪字：別班的課程還在借它 → 老師不能刪（不然別班的單元、r_ 會留著不存在的字）
       if (remove && others.length) throw new AccessError('別班的課程還在用這個字（' + others.join('、') + '），請主管刪', { code: 'failed-precondition', reason: 'shared-in-use' });
+      if(writable.length>10)throw new AccessError('借字課程過多，需由主管分批確認更新',{code:'failed-precondition',reason:'too-many-references'});
       const rdocs = Object.fromEntries(await Promise.all(writable.map(async r => [r, await tx.get(io.ref('vm_bundles', 'r_' + r))])));
       const ver = Math.max(now(), Number(ws.exists() ? ws.data().ver || 0 : 0) + 1, Number((idx.w || {})[home] || 0) + 1);
       const fsx = c.fs;
@@ -114,12 +140,13 @@ export function contentMethods(c) {
           const strip = u => ({ ...u, ...(u.groups ? { groups: u.groups.map(g => ({ ...g, wordIds: (g.wordIds || []).filter(id => !ids.includes(id)) })) } : {}),
             ...(u.roles ? { roles: Object.fromEntries(Object.entries(u.roles).filter(([id]) => !ids.includes(id))) } : {}) });
           const changed = Object.fromEntries(touched.map(x => [x, { ...items[x], units: (items[x].units || []).map(strip) }]));
-          tx.set(io.ref('vm_bundles', 'courses'), { ver, items: changed, ...(isAdmin(a) ? {} : { touched }) }, { merge: true });
-          idxPatch.c = ver;
+          const cver=courseVersion(now,cs.exists()?cs.data():{},idx);
+          tx.set(io.ref('vm_bundles', 'courses'), { ver:cver, items: changed, ...(isAdmin(a) ? {} : { touched }) }, { merge: true });
+          idxPatch.c = cver;
         }
       }
       tx.set(io.ref('vm_bundles', '_index'), idxPatch, { merge: true });
-      return { rebuilt, stale: [...new Set([...others, ...missing])].sort() };
+      return { rebuilt, stale: [...new Set([...others, ...missing])].sort(),...(authorResult?{authorResult}: {}) };
     }).catch(e => rethrow(e, remove ? 'delete home words' : 'update home words'));
     c.cache.idx = null; c.cache.courses = null;
     return out;
@@ -210,6 +237,21 @@ export function contentMethods(c) {
     // platform-14：改家裡的字（正式資料層；主管，或家這門課程在自己班的老師）。同一個 transaction：寫 w_{家}（版本＋1、_index.w），
     //   重做 _index.s[家] 登記的借字課程裡這個人有權寫的 r_（換成新的字、src[家]＝新版本、_index.r 加版本）；別班的 r_ 不動 → 過期（回報 stale），
     //   那一班的老師或主管 publishBorrowedWords 才會恢復。patches＝{單字ID: 要改的欄位}（不能改 cid）。
+    async saveWord(home, word) {
+      const id=word?.id||'w-'+globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24);
+      const result=await homeWordsTx(home,{authored:{kind:'one',id,word}});
+      return result.authorResult.word;
+    },
+    async importWords(home,rows) {
+      if(!Array.isArray(rows)||!rows.length||rows.length>300)throw new AccessError('一次請匯入1～300筆',{code:'invalid-argument',reason:'bad-batch'});
+      const ids=rows.map(()=> 'w-'+globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24));
+      const result=await homeWordsTx(home,{authored:{kind:'import',ids,rows}});
+      return {added:result.authorResult.added,duplicates:result.authorResult.duplicates};
+    },
+    async deleteWord(id,home){
+      if(!home)throw new AccessError('請由該單字所在的課程刪除',{code:'invalid-argument',reason:'no-course'});
+      await homeWordsTx(home,{remove:[id]});return true;
+    },
     async updateHomeWords(home, patches) { return homeWordsTx(home, { patches }); },
     // 刪家裡的字：同一個 transaction 從 w_{家}、每一門課程的單元（groups.wordIds、roles）、每一份借它的 r_ 拿掉。
     //   老師：借它的課程都要在自己班（否則 shared-in-use，請主管刪）；主管一次全部處理。
