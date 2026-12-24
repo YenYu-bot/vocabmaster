@@ -23,7 +23,9 @@ const links = [...html.matchAll(/<link rel="stylesheet" href="\.\/(styles\/[\w-]
 if (!links.length) throw new Error('index.html 找不到 CSS');
 const css = links.map(m => fs.readFileSync(path.join(SRC, m[1]), 'utf8').trim()).join('\n');
 if (/url\(\s*['"]?(?!data:)/.test(css)) throw new Error('CSS 有外部 url()，單一檔案開不到');
-html = html.replace(links[0][0], `<style>\n${css.replace(/<\/(style)/gi, '<\\/$1')}\n</style>\n`);
+// 取代用函式：字串裡的 $`、$'、$& 不會被當成特殊的取代記號（程式碼裡的正規式、範本字串常有）
+const style = `<style>\n${css.replace(/<\/(style)/gi, '<\\/$1')}\n</style>\n`;
+html = html.replace(links[0][0], () => style);
 links.slice(1).forEach(m => { html = html.replace(m[0], ''); });
 // JavaScript：換掉 module 入口，放在 </body> 前（iife 一載入就跑，畫面要先在）
 const entry = '<script type="module" src="./main.mjs"></script>\n';
@@ -33,7 +35,7 @@ html = html.replace(entry, '');
 const rel = html.match(/<(?:link|script|img|source)\b[^>]*(?:src|href)="(?!#|data:|https?:)[^"]+"/g);
 if (rel) throw new Error('還有相對路徑：' + rel.join(', '));
 if (/\bimport\s*\(|^\s*import\s|^\s*export\s/m.test(js)) throw new Error('打包結果還有 import/export');
-html = html.replace('</body>', `<script>\n${js}</script>\n</body>`);
+html = html.replace('</body>', () => `<script>\n${js}</script>\n</body>`);
 
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
