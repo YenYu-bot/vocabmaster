@@ -52,3 +52,11 @@
 .shape-choice.ok{background:var(--ok-l);color:var(--ok);border-color:var(--ok)}.shape-choice.bad{background:var(--bad-l);color:var(--bad);border-color:var(--bad)}.shape-choice:disabled{cursor:default}
 .shape-mark{display:block;font-size:.85rem;font-weight:800}.shape-choice .shape-svg{height:82px}
 @media(max-width:420px){.shape-study-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shape-two{gap:4px}.shape-svg{height:76px;width:38px}.shape-choice .shape-svg{height:74px}.shape-target .shape-svg{height:80px;width:40px}}
+
+/* 原課逐句讀：保留自然句子與標點、點字或整句示範。 */
+.sentence-page{max-width:750px;margin:auto}.sentence-text{background:#fff7d5;border:2px solid #edcf6c;border-radius:20px;padding:24px 12px;font-size:clamp(1.5rem,5.6vw,2.2rem);line-height:1.8;font-weight:700;margin:16px 0;overflow-wrap:anywhere}
+.sentence-word{display:inline-block;font:inherit;padding:0 4px;border:0;background:transparent;color:var(--ink);border-radius:7px;cursor:pointer;min-height:44px}
+.sentence-word.target{color:#204faa;background:#e9f1ff}.sentence-word.sight{text-decoration:underline 3px #25844d;text-underline-offset:5px}
+.sentence-word:disabled{opacity:.66}.sentence-word:hover:not(:disabled){background:#e6eeff}
+.sentence-legend{justify-content:center;margin-bottom:14px}
+.sentence-page #sentence-status{margin-top:10px;min-height:2em}
