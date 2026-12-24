@@ -13,6 +13,7 @@
 //   P0-2 進度照實例的 spec 批改、訂正只增不減、fullyDone
 //   P0-3 recordPracticeAttempt（作答證據）、claimReward 要證據、rejectReward、駁回後重送、確認要開關、pointsOverview（總點數＝舊積分＋已確認獎勵）
 //   P0-4 getRewardTotals(學號, 班級)＝這一班的明細；總覽只有本人、主管
+import { matchesTaskLesson } from '../features/contract/lesson-identity.mjs';
 import { AccessError, requireClass, isStaff, isAdmin } from '../features/access.mjs';
 import { taskProblems, taskEditProblems, taskWrite, runsInRange, runDoc, runStatus, mergeTaskProgress, progressId, progressView, parseRunId, taskApplies, twDate, addDays, newTaskId,
   specForDay, revisionPatch, cancelPatch, runEditable, twDayEndMs } from '../features/contract/tasks.mjs';
@@ -48,6 +49,15 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
   // 學生查自己班派給自己的實例（規則：classId＋audience）
   const runsFor = (classId, studentId) => store.query('vm_task_runs', [['classId', '==', classId], ['audience', 'array-contains-any', ['*', studentId]]]);
 
+  const attemptScope = a => ({type:'unit',courseId:a.courseId,unitIds:a.unitIds});
+  const attemptIdentityMatches = a => matchesTaskLesson({lessonId:a.lessonId,scope:attemptScope(a)});
+  const validateNewUnitAttempt = async a => {
+    if(!a.lessonId.startsWith('unit-'))return true;
+    if(!await attemptIdentityMatches(a))return false;
+    const pool=await wordPool(attemptScope(a),a.classId);
+    return pool.length>0 && a.wrongIds.every(id=>pool.includes(id));
+  };
+
   return {
     // ── 老師任務 ──
     // 新增或修改任務設定（該班老師、主管）。新增時同一個 transaction 建開始日起 31 天內的實例（每個實例凍結 spec v1）。
@@ -60,6 +70,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const p = taskProblems(task);
       if (p.length) throw bad(p[0], 'bad-task');
       requireClass(a, task.classId);
+      if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
       const pool = await wordPool(task.scope, task.classId);
       if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
       return store.tx(async t => {
@@ -130,6 +141,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         requireClass(a, task.classId);
         const missing = await missingRuns(t, task, from, to);
         if (!missing.length) return []; // 已凍結歷史不依賴現在教材是否仍分派。
+        if(!await matchesTaskLesson(task))throw bad('獎勵課程與單元不符','bad-lesson');
         const pool = await wordPool(task.scope, task.classId);
         if (!pool.length) throw bad('這個範圍沒有字', 'bad-task');
         return writeRuns(t, missing, by(a), task, pool);
@@ -217,6 +229,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const a = actor(); studentIn(a, attempt?.studentId, attempt?.classId);
       const p = attemptProblems(attempt);
       if (p) throw bad(p, 'bad-attempt');
+      if(!await validateNewUnitAttempt(attempt))throw bad('自主練習範圍與課程不符','bad-evidence');
       if(practiceValidator&&!await practiceValidator(attempt))throw bad('自主練習範圍或成績與合成課程不符','bad-evidence');
       if(attemptId!==null && (typeof attemptId!=='string'||!/^a[a-z0-9]{15,31}$/.test(attemptId)))throw bad('作答識別碼不正確','bad-attempt-id');
       const id=attemptDocId(attempt.studentId,attemptId||newAttemptId()),doc=attemptDoc(attempt);
@@ -254,7 +267,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
           run = withId(claim.runId, await t.get('vm_task_runs', claim.runId));
         } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
           attempt = await t.get('vm_practice_attempts', claim.attemptId);
-          if(practiceValidator&&attempt&&!await practiceValidator(attempt))return {ok:false,reason:'bad-evidence'};
+          if(attempt&&(!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt))))return {ok:false,reason:'bad-evidence'};
         }
         const version = run?.spec?.rewardVersion;
         const setting = claim.source === 'task'
@@ -284,9 +297,9 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (!e) throw notFound('沒有這一筆', 'no-entry');
         requireClass(a, e.classId);
         if (e.status !== 'pending') return decideConfirm(e, {});
-        if(practiceValidator&&e.source==='practice'){
+        if((practiceValidator||e.lessonId.startsWith('unit-'))&&e.source==='practice'){
           const attempt=await t.get('vm_practice_attempts',e.sourceRef);
-          if(!attempt||attempt.studentId!==e.studentId||attempt.classId!==e.classId||attempt.lessonId!==e.lessonId||!await practiceValidator(attempt))return {ok:false,reason:'bad-evidence'};
+          if(!attempt||attempt.studentId!==e.studentId||attempt.classId!==e.classId||attempt.lessonId!==e.lessonId||!await attemptIdentityMatches(attempt)||(practiceValidator&&!await practiceValidator(attempt)))return {ok:false,reason:'bad-evidence'};
         }
         const flag = await t.get('vm_settings', 'class_progress_rollout');
         if (flag?.rewardConfirm !== true) return { ok: false, reason: 'confirm-off' };
