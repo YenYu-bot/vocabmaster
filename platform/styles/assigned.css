@@ -70,3 +70,6 @@
 /* 教師評量表：不要預填標準或0，每項都須教師實際輸入。 */
 .assessment-part{border:1px solid #dae3f0;border-radius:14px;padding:12px;background:#f7faff}.assessment-part p{margin:4px 0 0}
 @media(max-width:760px){#view:has(#ph-assess-form){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+
+.teacher-prompt-page{max-width:800px;margin:auto}.teacher-prompt-page label{display:flex;justify-content:center;align-items:center;gap:8px;margin:12px}.teacher-prompt-page select{min-height:44px;max-width:75%;border:1px solid #b9c9df;border-radius:9px;padding:6px}
+.teacher-prompt-card{padding:22px 12px;margin:12px 0;border-radius:18px;background:#fff3c5;font-weight:800;font-size:clamp(1.4rem,5vw,2.2rem)}.teacher-prompt-page .btn{margin:4px}.teacher-prompt-page #teacher-prompt-answer{margin:12px 0}
