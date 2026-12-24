@@ -6,6 +6,7 @@ import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStar
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {assertLegacyEditable,assertLegacyReadable,assertNoGroupReferences,legacyWriteProtected,LEGACY_CONTENT_MESSAGE,legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction} from './modules/legacy-content.js?v=ae2f5d2742';
 import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
 import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
 
@@ -74,8 +75,8 @@ function vocabularyImportScope(c, owner, cls) {
   return owner.isSuper&&!classes.length?'prep':'';
 }
 function vocabularyImportCourses(owner=CU,cls=CURRENT_CLASS){
-  const assigned=AC.filter(c=>vocabularyImportScope(c,owner,cls)==='class');
-  const prep=owner?.isSuper?[...(B.courses||[])].filter(([,c])=>vocabularyImportScope(c,owner,cls)==='prep')
+  const assigned=AC.filter(c=>vocabularyImportScope(c,owner,cls)==='class'&&!legacyWriteProtected(c.id,c,B.idx||{}));
+  const prep=owner?.isSuper?[...(B.courses||[])].filter(([id,c])=>vocabularyImportScope(c,owner,cls)==='prep'&&!legacyWriteProtected(id,c,B.idx||{}))
     .map(([id,c])=>({...c,id,unassigned:true})).sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true})):[];
   return [...assigned,...prep];
 }
@@ -96,7 +97,9 @@ async function saveVocabularyImport(cid,rows,{paste=false}={}){
     const cs=await tx.get(cr), ws=await tx.get(wr), ix=await tx.get(ir);
     if(!canWrite()||vocabularyImportScope(cs.data()?.items?.[cid],owner,currentClass)!==mode)
       throw new Error('課程已被移除或變更指派，請重新選擇。');
+    assertLegacyEditable(cid,cs.data()?.items?.[cid],ix.data()||{});
     const existing=ws.data()?.words||{};
+    assertNoGroupReferences(cid,cs.data()?.items,Object.keys(existing));
     let plan;
     if(paste){
       const seen=new Set(Object.values(existing).map(w=>w.en?.trim().toLowerCase()));
@@ -149,7 +152,7 @@ async function bundleIndex() {
   if (B.idx && Date.now() - B.idxAt < 60000) return B.idx;
   if (!B.idxLoading) B.idxLoading = getDoc(bundleRef('_index')).then(snap => {
     const d = snap.exists() ? snap.data() : {};
-    B.idx = { c: d.c || 0, w: d.w || {} }; B.idxAt = Date.now();
+    B.idx = { c: d.c || 0, w: d.w || {}, ...(d.r===undefined?{}:{r:d.r}), ...(d.s===undefined?{}:{s:d.s}) }; B.idxAt = Date.now();
     return B.idx;
   }).finally(() => { B.idxLoading = null; });
   return B.idxLoading;
@@ -192,8 +195,9 @@ async function loadWords() {
   const idx = await bundleIndex(), courses = await loadCourses();
   // 學生只需要自己班級的課程；職員要管理全部
   const wanted = [...courses.entries()]
-    .filter(([, c]) => CU?.role !== 'student' || (CU.classes || []).some(cl => courseInClass(c, cl)))
+    .filter(([, c]) => CU?.role === 'student' ? (CU.classes||[]).some(cl=>courseInClass(c,cl)) : isSuper() || (CU?.assignedClasses||[]).some(cl=>courseInClass(c,cl)))
     .map(([cid]) => cid);
+  if(CU?.role==='student') for(const cid of wanted) assertLegacyReadable(cid,courses.get(cid),idx);
   await Promise.all(wanted.map(cid => loadWordBundle(cid, idx)));
   return wanted;
 }
@@ -217,6 +221,7 @@ async function bundledWords() { return wordsFromBundles(await loadWords()); }
 // 幾十到幾百筆）。data 為 null 表示刪除。回傳的 Promise 在寫入完成、記憶體也更新後才結束。
 async function bundleWrite(col, id, data) {
   if (CU?.role !== 'admin') throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' });
+  const owner=CU;
   const { id: _i, ...clean } = data || {};
   let cid = null;
   if (col === 'words') {
@@ -224,7 +229,9 @@ async function bundleWrite(col, id, data) {
     if (!cid) { await loadWords(); cid = B.wordCid.get(id); }
     if (!cid) throw new Error('找不到這個單字所屬的課程');
   }
-  const q = (B.q ??= { words: {}, courses: {}, dropped: new Set(), waiters: [], timer: null });
+  if(CU!==owner) throw Error('帳號已切換，未儲存。');
+  if(B.q&&B.q.owner!==owner) throw Error('上一個帳號的教材作業尚未結束，請稍後再試。');
+  const q = (B.q ??= { owner, words: {}, courses: {}, dropped: new Set(), waiters: [], timer: null });
   if (col === 'courses') {
     if (data === null) { q.dropped.add(id); delete q.courses[id]; delete q.words[id]; }
     else { q.courses[id] = { ...(q.courses[id] || {}), ...clean }; q.dropped.delete(id); }
@@ -234,54 +241,43 @@ async function bundleWrite(col, id, data) {
   }
   return new Promise((res, rej) => { q.waiters.push([res, rej]); q.timer ??= setTimeout(() => { B.chain = (B.chain || Promise.resolve()).then(flushBundles); }, 40); });
 }
+function applyLegacyCommit(result,owner){
+  if(!result||CU!==owner)return;
+  B.idx={...result.index,c:result.index.c||0,w:result.index.w||{}};B.idxAt=Date.now();
+  B.courses=new Map(Object.entries(result.courses.items||{}));B.coursesVer=result.courses.ver||0;
+  idbSet('courses',{ver:B.coursesVer,items:result.courses.items||{}});
+  for(const cid of result.dropped||[]){for(const id of (B.words[cid]||new Map()).keys())B.wordCid.delete(id);delete B.words[cid];delete B.wordVer[cid];}
+  if(result.words){const {cid,ver,words}=result.words;
+    for(const id of (B.words[cid]||new Map()).keys())B.wordCid.delete(id);
+    B.words[cid]=new Map(Object.entries(words));B.wordVer[cid]=ver;
+    for(const id of B.words[cid].keys())B.wordCid.set(id,cid);
+    idbSet('w_'+cid,{ver,words});
+  }
+}
 async function flushBundles() {
   const q = B.q; B.q = null;
   if (!q) return;
   try {
-    // 先確定手上有這些文件的最新內容，改動才能正確疊上去
-    const idx = await bundleIndex(); await loadCourses();
-    const touched = Object.keys(q.words).filter(cid => !q.dropped.has(cid));
-    await Promise.all(touched.map(cid => loadWordBundle(cid, idx)));
-    const ver = Date.now(), idxPatch = {}, jobs = [];
-    for (const cid of touched) {
-      const m = B.words[cid], words = {};
-      for (const [wid, d] of Object.entries(q.words[cid])) {
-        if (d === null) { words[wid] = deleteField(); m.delete(wid); B.wordCid.delete(wid); }
-        else { words[wid] = d; m.set(wid, { ...(m.get(wid) || {}), ...d }); B.wordCid.set(wid, cid); }
+    const current=()=>CU===q.owner;
+    if(!current())throw Error('帳號已切換，未儲存。');
+    const wordCids=Object.keys(q.words).filter(cid=>!q.dropped.has(cid)), ids=[...new Set([...Object.keys(q.courses),...q.dropped])];
+    // 多個教材操作先核對全部，再逐一以交易重查；任一新版教材一開始就拒絕整批。
+    if(wordCids.length+ids.length>1){
+      const [cs,ix]=await Promise.all([getDocFromServer(bundleRef('courses')),getDocFromServer(bundleRef('_index'))]);
+      for(const cid of new Set([...wordCids,...ids])){
+        const c=cs.data()?.items?.[cid];assertLegacyEditable(cid,c,ix.data()||{});
+        if(q.courses[cid])assertLegacyEditable(cid,{...c,...q.courses[cid]},ix.data()||{});
       }
-      jobs.push(() => setDoc(bundleRef('w_' + cid), { cid, ver, words }, { merge: true }));
-      (idxPatch.w ??= {})[cid] = ver;
     }
-    const items = {}, teacher = !isSuper();
-    for (const [cid, d] of Object.entries(q.courses)) { items[cid] = d; B.courses.set(cid, { ...(B.courses.get(cid) || {}), ...d }); }
-    for (const cid of q.dropped) {
-      items[cid] = deleteField(); B.courses.delete(cid);
-      for (const wid of (B.words[cid] || new Map()).keys()) B.wordCid.delete(wid);
-      delete B.words[cid]; delete B.wordVer[cid];
-      jobs.push(() => deleteDoc(bundleRef('w_' + cid)));
-      // 老師不能從索引拿掉課程（規則擋）；留著舊版本號無妨，課程不在就不會讀
-      if (!teacher) (idxPatch.w ??= {})[cid] = deleteField();
-    }
-    // 課程先寫：規則看「課程現在在哪些班」決定能不能寫單字包，新增或還原的課程要先存在，刪掉的要先消失
-    // 老師寫課程要附 touched（這次改的課程 id），規則一次最多查 10 個，所以分批寫
-    const ids = Object.keys(items);
-    if (ids.length) {
-      const size = teacher ? 10 : ids.length;
-      for (let i = 0; i < ids.length; i += size) {
-        const part = ids.slice(i, i + size);
-        await setDoc(bundleRef('courses'), { ver, items: Object.fromEntries(part.map(id => [id, items[id]])), ...(teacher ? { touched: part } : {}) }, { merge: true });
-      }
-      idxPatch.c = ver;
-    }
-    await Promise.all(jobs.map(j => j()));
-    await setDoc(bundleRef('_index'), idxPatch, { merge: true });
-    // 記憶體裡已經是寫入後的內容：把版本與本機快取對齊，就不用再重抓
-    if (idxPatch.c) { B.idx.c = ver; B.coursesVer = ver; idbSet('courses', { ver, items: Object.fromEntries(B.courses) }); }
-    for (const cid of touched) { B.idx.w[cid] = ver; B.wordVer[cid] = ver; idbSet('w_' + cid, { ver, words: Object.fromEntries(B.words[cid]) }); }
-    for (const cid of q.dropped) delete B.idx.w[cid];
+    const fs={runTransaction,deleteField},teacher=!q.owner.isSuper,size=teacher?10:Math.max(1,ids.length);
+    for(let i=0;i<ids.length;i+=size)applyLegacyCommit(await legacyCoursesTransaction({fs,db,ref:bundleRef,ids:ids.slice(i,i+size),patches:q.courses,dropped:q.dropped,teacher,current,returnSnapshot:true}),q.owner);
+    // 已存在的普通課本單字包和版本索引在同一筆 transaction 寫入。
+    for(const cid of wordCids)applyLegacyCommit(await legacyWordsTransaction({fs,db,ref:bundleRef,cid,ops:q.words[cid],current,returnSnapshot:true}),q.owner);
+    // 本機快取是交易最新快照，不再從舊記憶體推定伺服器寫入結果。
     q.waiters.forEach(([res]) => res());
   } catch (e) {
-    resetBundles();                      // 寫入失敗：丟掉記憶體裡的改動，下次讀取重新對齊
+    if(e.code==='legacy-content'&&CU===q.owner)await uiAlert(LEGACY_CONTENT_MESSAGE);
+    if(CU===q.owner)resetBundles();       // 寫入失敗：丟掉記憶體裡的改動，下次讀取重新對齊
     q.waiters.forEach(([, rej]) => rej(e));
   }
 }
@@ -473,6 +469,7 @@ function authErrMsg(e) {
   if (/too-many-requests/.test(c)) return '嘗試次數過多，請稍後再試';
   if (/network-request-failed/.test(c)) return '連線失敗，請檢查網路';
   if (/requires-recent-login/.test(c)) return '請重新登入後再試';
+  if(c==='legacy-content')return LEGACY_CONTENT_MESSAGE;
   if (/permission-denied/.test(c)) return '沒有權限執行這個動作';
   if (!c) return '系統發生問題，請重新整理頁面後再試一次。如果一直發生，請告訴老師。';
   return '發生錯誤（' + c + '），請稍後再試。';
@@ -770,7 +767,7 @@ async function enterApp(user) {
       await enterStudentView();
     }
   } catch(e) {
-    console.error(e);
+    if(e.code!=='legacy-content')console.error(e);
     // 進不去就整個退回未登入：否則 Firebase 還記著這個人，下一個人登入會卡在「登入中」
     CU = null; CU_DATA = null; CURRENT_CLASS = null;
     await signOut(auth).catch(() => {});
@@ -793,7 +790,7 @@ async function enterStudentView() {
 }
 
 window.selectClassAndEnter = async function(cid) {
-  await selectClass(cid);
+  try{await selectClass(cid);}catch(e){uiAlert(authErrMsg(e));}
 };
 
 async function selectClass(cid) {
@@ -5323,7 +5320,7 @@ window.toggleSelectAll=function(cb){
   else f.forEach(w=>sel.delete(w.id));
   renderWords();
 };
-window.deleteWord=async function(id){if(!staffWordView().some(w=>w.id===id)||!await uiConfirm('確定刪除此單字？')||!staffWordView().some(w=>w.id===id))return;await delOne('words',id);AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
+window.deleteWord=async function(id){if(!staffWordView().some(w=>w.id===id)||!await uiConfirm('確定刪除此單字？')||!staffWordView().some(w=>w.id===id))return;try{await delOne('words',id);}catch(e){if(e.code!=='legacy-content')uiAlert(authErrMsg(e));return;}AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
 
 window.editWord=function(id){
   const w=staffWordView().find(x=>x.id===id); if(!w) return;
@@ -5420,7 +5417,7 @@ window.importWords=async function(){
     if(!current())return;
     if(saved.added.length&&input.value.trim()===text)input.value='';
     msg.textContent='已新增 '+saved.added.length+' 筆，略過重複 '+saved.duplicates+' 筆。';
-  }catch{if(current())msg.textContent='無法確認匯入。請確認課程仍在清單上，再試一次；不會重複新增。';}
+  }catch(e){if(current())msg.textContent=e.code==='legacy-content'?'無法確認匯入：'+LEGACY_CONTENT_MESSAGE:'無法確認匯入。請確認課程仍在清單上，再試一次；不會重複新增。';}
   finally{submit.disabled=false;}
 };
 window.toggleBox=function(id){const b=document.getElementById(id);b.style.display=b.style.display==='none'?'block':'none';};
@@ -6020,16 +6017,20 @@ async function loadCourseTrash(force){
   return COURSE_TRASH;
 }
 window.deleteCourse=async function(id){
-  const c=AC.find(x=>x.id===id)||(await getAll('courses')).find(x=>x.id===id); if(!c) return;
+  const owner=CU;let c,ws,expected;
+  try{
+    const [cs,ix]=await Promise.all([getDocFromServer(bundleRef('courses')),getDocFromServer(bundleRef('_index'))]);
+    const item=cs.data()?.items?.[id];if(!item)return;
+    assertLegacyEditable(id,item,ix.data()||{});c={...item,id};
+    if(CU!==owner)return;
+    if(canDeleteCourse(c)){
+      const source=await getDocFromServer(bundleRef('w_'+id));
+      ws=Object.entries(source.data()?.words||{}).map(([wid,w])=>({...w,id:wid}));
+      assertNoGroupReferences(id,cs.data()?.items,ws.map(w=>w.id));
+      expected={cver:cs.data()?.ver,wver:source.data()?.ver};
+    }
+  }catch(e){uiAlert(authErrMsg(e));return;}
   const used=courseClassIds(c);
-  let ws=AW.filter(w=>w.cid===id);
-  if(isSuper()&&!used.length){
-    // Prep words are deliberately excluded from the class feed. Back up the full course before deleting.
-    try{
-      const snap=await getDocFromServer(bundleRef('w_'+id));
-      ws=Object.entries(snap.data()?.words||{}).map(([wid,w])=>({...w,id:wid}));
-    }catch{uiAlert('讀不到完整課程，沒有刪除。請稍後再試。');return;}
-  }
   if(!canDeleteCourse(c)){
     const mine=used.filter(cid=>(CU.assignedClasses||[]).includes(cid)), others=used.filter(cid=>!mine.includes(cid));
     if(!mine.length){ uiAlert(used.length?`「${c.name}」不在你負責的班，只有主管能處理。`:`「${c.name}」還沒指派給任何班（未分類），只有主管能刪除。`); return; }
@@ -6043,16 +6044,11 @@ window.deleteCourse=async function(id){
   }
   const usedText=used.length?`${used.length} 個班在用：${used.map(classNameOf).join('、')}。`:'目前沒有指派給任何班。';
   if(!await uiConfirm(`要刪除「${c.name}」和裡面 ${ws.length} 個單字嗎？\n${usedText}\n\n刪除前會先備份，之後可以在教材頁最下面「最近刪除的課程」還原。`)) return;
-  // 先備份，備份寫不進去就不刪
-  const {id:_c,...course}=c, now=Date.now();
-  const words=Object.fromEntries(ws.map(({id:wid,...w})=>[wid,w]));
-  const meta={name:c.name||'',n:ws.length,classIds:used,deletedAt:now,by:CU.name||CU.id};
   try{
-    await setDoc(bundleRef('trash_'+id),{course,words,...meta});
-    await setDoc(bundleRef('trash'),{items:{[id]:meta},touched:[id]},{merge:true});
-  }catch(e){ uiAlert('備份失敗，課程沒有刪除：'+authErrMsg(e)); return; }
-  if(COURSE_TRASH) COURSE_TRASH[id]=meta;
-  await Promise.all([delOne('courses',id),...ws.map(w=>delOne('words',w.id))]);
+    const meta=await legacyTrashTransaction({fs:{runTransaction,deleteField},db,ref:bundleRef,cid:id,expected,teacher:!owner.isSuper,by:owner.name||owner.id,current:()=>CU===owner});
+    if(CU!==owner)return;
+    if(COURSE_TRASH)COURSE_TRASH[id]=meta; resetBundles();
+  }catch(e){uiAlert('課程未刪除：'+(e.code?authErrMsg(e):e.message));return;}
   AC=AC.filter(x=>x.id!==id);AW=AW.filter(w=>w.cid!==id);
   CLASS_DATA_CACHE={};
   renderAdminCourses();updateFC();updateIC();window.renderWords();
