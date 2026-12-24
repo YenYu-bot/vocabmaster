@@ -1,12 +1,14 @@
 // 合成試跑的教師原課過關結果記錄。使用既有資料層／交易、非 student skill、非正式雲端。
+import { teacherPromptPlan } from '../features/phonics-teacher-prompt.mjs';
 import { requireClass,requireStaff,AccessError } from '../features/access.mjs';
 import { assignedTeacherStages,assessmentResult } from '../features/phonics-teacher-assessment.mjs';
 import { SERVER_TIME } from '../features/contract/server-time.mjs';
 const COL='vm_phonics_teacher_assessment_pilot';
 const invalid=(msg,reason)=>new AccessError(msg,{code:'invalid-argument',reason});
-export function phonicsTeacherAssessmentMethods({store,getActor,courses,accounts}){
+export function phonicsTeacherAssessmentMethods({store,getActor,courses,accounts,words}){
  const actorFor=classId=>{const a=getActor();requireStaff(a);requireClass(a,classId);return a;};
  return {
+  async buildPhonicsTeacherPreview(classId,stage){actorFor(classId);return teacherPromptPlan(stage,classId,courses(),words());},
   async listPhonicsTeacherAssessments(classId){actorFor(classId);const rows=await store.query(COL,[['classId','==',classId]]);return rows.sort((a,b)=>b.submittedAt-a.submittedAt||b.id.localeCompare(a.id));},
   async savePhonicsTeacherAssessment({id,classId,studentId,stage,counts}){
    const a=actorFor(classId);
