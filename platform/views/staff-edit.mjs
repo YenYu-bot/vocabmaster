@@ -110,7 +110,7 @@ function bindCourse(ctx, cur, words) {
     const w = words.find(x => x.id === b.dataset.ewdel);
     const m = modal(doc, `<h2>刪除「${esc(w.en)}」？</h2><p>這門課程不再有這個字。學生已經有的排程、答題統計、積分都不動。</p><p class="bad-text" id="wd-msg" role="alert"></p>
       <div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="wd-ok">刪除</button></div>`);
-    m.el.querySelector('#wd-ok').onclick = async () => { try { await ctx.adapter.deleteWord(w.id); m.close(); toast(doc, '已刪除'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#wd-msg').textContent = refused(e); } };
+    m.el.querySelector('#wd-ok').onclick = async () => { try { await ctx.adapter.deleteWord(w.id,cur.id); m.close(); toast(doc, '已刪除'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#wd-msg').textContent = refused(e); } };
   });
 }
 
