@@ -323,8 +323,8 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await noSideScroll(); await shot('phonics-rescue');
       await page.click('#g-back'); await page.locator('#ph-lesson').waitFor();
     });
-    await step('P1-3：40 堂的站照每堂目的（第 1 堂字母名還是字母音、第 20 堂拼法分類、第 35 堂拆音節）；沒有的站寫原因', async () => {
-      for (const [n, st, sel, name] of [[1, 'name', '#q .ph-opts', 'phonics-name'], [20, 'sort', '#q .ph-opts', 'phonics-sort'], [35, 'syll', '#syl-board', 'phonics-syll']]) {
+    await step('P1-3：40 堂的站照每堂目的（第 1 堂字母名還是字母音、第 20 堂拼法分類、第 35 堂拆音節（聽到幾拍）、拼字切塊（照拼讀規則切））；沒有的站寫原因', async () => {
+      for (const [n, st, sel, name] of [[1, 'name', '#q .ph-opts', 'phonics-name'], [20, 'sort', '#q .ph-opts', 'phonics-sort'], [35, 'syll', '#beat-opts', 'phonics-syll'], [35, 'cut', '#syl-board', 'phonics-cut']]) {
         await page.evaluate(h => { location.hash = h; }, `#phonics-${n}`); await page.locator(`#ph-lesson [data-st="${st}"]`).waitFor();
         assert.ok(await page.locator('#ph-off li').count() >= 1, `第 ${n} 堂寫了沒有的站`);
         await page.click(`[data-st="${st}"]`); await page.locator(`#game:not([hidden]) ${sel}`).waitFor();

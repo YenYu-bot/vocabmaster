@@ -174,11 +174,12 @@ const wordOf = (t, id) => t.app.ctx.state.words.find(w => w.id === id);
 async function answerStation(t, n, sk) {
   const run = runOf(t, 'demo-s1', 'demo-A', n, sk), i = run.att.findIndex(a => !a.done), key = run.keys[i], D = lessonData(n).skills;
   const fb = () => $(t, '#q .feedback').className;
-  const speak = async () => { const b = $(t, '#q [data-speak]'); if (b && sk !== 'syll') { await click(b, 5); assert.ok(await waitFor(() => unlocked(t)), `${sk} gate`); } };
+  const speak = async () => { const b = $(t, '#q [data-speak]'); if (b && sk !== 'cut') { await click(b, 5); assert.ok(await waitFor(() => unlocked(t)), `${sk} gate`); } };
   if (sk === 'name') { await speak(); await click($(t, `#q .opt[data-k="${run.opts[key].indexOf('sound')}"]`)); }
   else if (sk === 'listen') { await speak(); const g = D.listen.items.find(x => M.ph.phonicsWordId(x[0]) === key)[1]; await click($$(t, '#q .opt').find(b => b.dataset.v === g)); }
   else if (sk === 'sort') { await speak(); const en = wordOf(t, key.slice(2)).en, c = D.sort.cats.findIndex(([, ws]) => ws.includes(en)); await click($(t, `#q .opt[data-k="${c}"]`)); }
-  else if (sk === 'syll') { const w = wordOf(t, key.slice(2)), parts = D.syll.find(x => x.en === w.en).spokenSyllables; let at = 0; for (const p of parts.slice(0, -1)) { at += p.length; await click($(t, `#q [data-gap="${at}"]`), 2); } await click($(t, '#q [data-act=check]')); }
+  else if (sk === 'syll') { if (!$$(t, '#q [data-beats]').some(x => !x.disabled)) await speak(); const w = wordOf(t, key.slice(2)); await click($(t, `#q [data-beats="${D.syll.find(x => x.en === w.en).spokenSyllables.length}"]`)); }
+  else if (sk === 'cut') { const w = wordOf(t, key.slice(2)), parts = D.cut.find(x => x.en === w.en).ruleChunks; let at = 0; for (const p of parts.slice(0, -1)) { at += p.length; await click($(t, `#q [data-gap="${at}"]`), 2); } await click($(t, '#q [data-act=check]')); }
   else if (sk === 'dict') { await speak(); const w = wordOf(t, key.slice(2)); $(t, '#ph-dict').value = w.en; await click($(t, '#q [data-act=check]')); }
   else if (sk === 'swap') {
     await speak(); const ch = t.app.ctx.phonicsRun.lesson(n).extra.swap, j = +key.slice(1), from = ch[j - 1].en, to = ch[j].en, at = [...from].findIndex((c, x) => c !== to[x]);
@@ -218,11 +219,11 @@ async function partC(t) {
   ok(!$(t, '[data-st="blend"]') && /拆音節/.test(txt(t, '#ph-off [data-off="blend"]')) && $(t, '[data-st="syll"]'), '第 35 堂（雙音節長字）沒有拼讀列車，寫原因；有拆音節');
 
   console.log('C：每一種站都在一堂真的做完');
-  const cases = [[1, 'name'], [1, 'listen'], [25, 'listen'], [26, 'listen'], [17, 'blend'], [20, 'sort'], [18, 'sort'], [35, 'syll'], [39, 'dict'], [33, 'check'], [22, 'swap']];
+  const cases = [[1, 'name'], [1, 'listen'], [25, 'listen'], [26, 'listen'], [17, 'blend'], [20, 'sort'], [18, 'sort'], [35, 'syll'], [35, 'cut'], [39, 'dict'], [33, 'check'], [22, 'swap']];
   for (const [n, sk] of cases) {
     const w0 = JSON.stringify(userDoc(t, 'demo-s1'));
     await doStation(t, n, sk);
-    const scoredSkill = ['swap', 'sort', 'syll', 'dict'].includes(sk), p = prog(t, 'demo-s1', 'demo-A')?.lessons?.[String(n)]?.[sk];
+    const scoredSkill = ['swap', 'sort', 'syll', 'cut', 'dict'].includes(sk), p = prog(t, 'demo-s1', 'demo-A')?.lessons?.[String(n)]?.[sk];
     ok($(t, '#ph-result') && (scoredSkill ? !!$(t, '#ph-first') && p && p.done && Object.values(p.first).every(Boolean) : !!$(t, '#ph-unscored-sum') && !p) && JSON.stringify(userDoc(t, 'demo-s1')) === w0,
       `第 ${n} 堂 ${sk}：做完${scoredSkill ? '，只用整個字，計分（拼讀技能記下）' : '，用到還沒確認的字母音／子音組合／母音拼法，只算練習、不記技能'}；不改學生資料`);
     await click($(t, '#menu'), 40);
@@ -246,10 +247,16 @@ async function partC(t) {
     ok(t.spoken.slice(sp).every(x => /^[A-Z]$/.test(x)) && t.spoken.length === sp + 1 && /不計成績/.test(txt(t, '#ph-unscored')), '字母名還是字母音：瀏覽器語音只唸大寫的字母名，字母音走錄音清單（替代音），這一題不計成績'); }
   await click($(t, '#g-back'), 30);
   await go(t, '#phonics-35-syll', 60); await click($(t, '#ph-again'), 40);
+  await click($(t, '#q [data-speak]'), 5); await waitFor(() => unlocked(t));
+  await click($(t, '#q [data-beats="1"]'));
+  ok(/bad/.test($(t, '#q .feedback').className) && runOf(t, 'demo-s1', 'demo-A', 35, 'syll').att[0].first === false, '拆音節（聽到幾拍）選錯：再試，第一次算錯');
+  await answerStation(t, 35, 'syll');
+  ok(runOf(t, 'demo-s1', 'demo-A', 35, 'syll').att[0].done && JSON.stringify(prog(t, 'demo-s1', 'demo-A').lessons['35'].syll.first).includes('true'), '再選對：這題完成；拼讀技能第一次的紀錄（上一輪全對）不變');
+  await go(t, '#phonics-35-cut', 60); await click($(t, '#ph-again'), 40);
   await click($(t, '#q [data-gap="1"]'), 2); await click($(t, '#q [data-act=check]'));
-  ok(/bad/.test($(t, '#q .feedback').className) && runOf(t, 'demo-s1', 'demo-A', 35, 'syll').att[0].first === false, '拆音節切錯：再試，第一次算錯');
-  await sleep(700); await answerStation(t, 35, 'syll');
-  ok(runOf(t, 'demo-s1', 'demo-A', 35, 'syll').att[0].done && JSON.stringify(prog(t, 'demo-s1', 'demo-A').lessons['35'].syll.first).includes('true'), '再切對：這題完成；拼讀技能第一次的紀錄（上一輪全對）不變');
+  ok(/bad/.test($(t, '#q .feedback').className) && runOf(t, 'demo-s1', 'demo-A', 35, 'cut').att[0].first === false, '拼字切塊切錯：再試，第一次算錯');
+  await sleep(700); await answerStation(t, 35, 'cut');
+  ok(runOf(t, 'demo-s1', 'demo-A', 35, 'cut').att[0].done && JSON.stringify(prog(t, 'demo-s1', 'demo-A').lessons['35'].cut.first).includes('true'), '再切對：這題完成；拼讀技能第一次的紀錄（上一輪全對）不變');
   await go(t, '#phonics-39-dict', 60); await click($(t, '#ph-again'), 40);
   await click($(t, '#q [data-speak]'), 5); await waitFor(() => unlocked(t));
   $(t, '#ph-dict').value = 'zzz'; await click($(t, '#q [data-act=check]'));

@@ -103,10 +103,11 @@ function lessonPage(ctx, n, prog) {
   doc.querySelector('[data-learn]').onclick = () => ctx.courseRun.learn(ids, '看答案時才出現', back);
   doc.querySelectorAll('#ph-practice [data-game]').forEach(b => b.onclick = () => {
     const pool = ids.length >= 4 ? ids : courseWordIds(L.set.course, ctx.state.words);
-    ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n });
+    ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n, units: Object.fromEntries(ids.map(id => [id, L.set.unit.id])) });
   });
   doc.getElementById('ph-to-course').onclick = () => {
-    const ui = courseUI(ctx); ui.sel[L.set.course.id] = ids.slice(); ui.opt.mode = '練習';
+    // 來源單元＝這一堂（platform-11：以前沒記，第 40 堂跳過去會連第 38 堂也算選了）
+    const ui = courseUI(ctx); ui.sel[L.set.course.id] = ids.slice(); ui.src[L.set.course.id] = [L.set.unit.id]; ui.opt.mode = '練習';
     ctx.go('#course-' + L.set.course.id);
   };
   doc.querySelectorAll('.station.off').forEach(a => a.onclick = e => e.preventDefault());

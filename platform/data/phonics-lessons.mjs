@@ -25,7 +25,8 @@ export const isPhonicsCourse = c => !!c && new RegExp(`^${PHONICS_COURSE_PREFIX}
 export const deckIds = n => (phonicsLesson(n)?.deck || []).map(phonicsWordId);
 
 // 拼字切塊表（不是音節）：英文 → [{g＝這一塊的拼法, id＝它的聲音}]（第 17～40 堂的字，L.spellingChunks；第 1～16 堂的短母音字用規則切，見 features/phonics-sounds.mjs）。
-// 口語音節（唸音節）是另一回事：拆音節那一站的 skills.syll＝[{en, spokenSyllables}]，字卡上的唸音節用 modules/syllables.js（VocabMaster 的切法）。
+// 口語音節（唸音節，唸的拍子）是另一回事：拆音節那一站的 skills.syll＝[{en, spokenSyllables}]（原課程的聽音拍節，只考聽到幾拍），字卡上的唸音節用 modules/syllables.js（VocabMaster 的切法，兩者一樣）。
+// 原課程的拼讀規則切法（ba|nan|a，判斷母音長短用）放在 skills.cut＝[{en, ruleChunks}]，是「拼字切塊（照拼讀規則切）」那一站，不叫音節。
 const CHUNKS = new Map();
 for (const L of PHONICS_DATA) for (const [en, s] of Object.entries(L.spellingChunks || {})) CHUNKS.set(en.toLowerCase(), s);
 export function spellingChunksOf(en) {

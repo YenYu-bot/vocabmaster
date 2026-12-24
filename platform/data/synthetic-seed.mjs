@@ -61,7 +61,7 @@ export const WORDS = Object.freeze([
 const X = (en, zh) => ({ en, zh });
 export const PHONICS_LESSONS = Object.freeze(Object.fromEntries(PHONICS_DATA.map(L => [L.n, Object.freeze({
   swap: (L.skills.swap || []).map(([en, zh]) => X(en, zh)),
-  // 課程本身沒給中文的陌生字：用 Claude 補的中文（data/phonics/zh-supplement.mjs，等 YenYu 審），zhBy 標出來源
+  // 課程本身沒給中文的陌生字：用補的中文（data/phonics/zh-supplement.mjs，Claude 初稿、YenYu 12/24 審定），zhBy 標出來源
   rescue: (L.skills.check || []).map(([en, zh]) => (zh ? X(en, zh) : ZH_SUPPLEMENT[en] ? { ...X(en, ZH_SUPPLEMENT[en]), zhBy: 'supplement' } : X(en, ''))),
 })])));
 

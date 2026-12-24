@@ -1,6 +1,6 @@
-// 另外四站的題目畫面（P1-3，照每一堂的教學目的開）：字母名還是字母音、拼法分類、拆音節、聽寫。共用 ui/phonics-skills.mjs 的外框和作答規則。
+// 另外五站的題目畫面（P1-3，照每一堂的教學目的開）：字母名還是字母音、拼法分類、拆音節（聽到幾拍）、拼字切塊（照拼讀規則切）、聽寫。共用 ui/phonics-skills.mjs 的外框和作答規則。
 //   字母名還是字母音：字母名用瀏覽器語音唸大寫字母（百宏課程原本的做法），字母音只走授權錄音；沒確認的字母音這一題只能練習。
-//   拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。
+//   拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），拼字切塊不用聲音，都可以計分。
 import { esc } from '../core/dom.mjs';
 import { spellingKey, spellingVariants } from '../core/words.mjs';
 import { homophonesOf } from '../features/homophones.mjs';
@@ -40,25 +40,42 @@ export function renderSort(env) {
   if (spell) gate(env, ph, { word: word.en });
 }
 
-// ── 拆音節（口語音節，不是拼字切塊）：點字母中間的縫切開（再點一下取消），照唸的拍子切成一拍一拍（VocabMaster、百宏課程的唸音切法都算對）──
+// ── 拆音節（口語音節，不是拼字切塊）：只考聽到幾拍。作答前畫面上沒有這個字（只聽），聽完才可以選；答完才顯示字和唸音節（ba・na・na）──
+const dots = s => esc(String(s).split('|').join('・'));
 export function renderSyll(env) {
+  const { item, word } = env;
+  const ph = frame(env, '聽這個字，跟著拍手：一共有幾拍（幾個口語音節）？', '🔊 聽這個字',
+    `<div class="opts ph-opts" id="beat-opts">${item.options.map(k => `<button class="opt" type="button" data-answer data-beats="${k}">${k} 拍</button>`).join('')}</div>`);
+  ph.querySelectorAll('[data-beats]').forEach(b => b.onclick = () => {
+    if (env.box.dataset.done === '1' || b.disabled) return;
+    const ok = +b.dataset.beats === item.beats;
+    b.classList.add(ok ? 'ok' : 'bad'); if (!ok) b.disabled = true;
+    settle(env, ph, ok, b.dataset.beats, () => `${wordLine(word)}：<b lang="en">${dots(item.spoken)}</b>（口語音節，${item.beats} 拍）`);
+  });
+  env.afterAnswer = () => env.audio.speakWord(word.en).catch(() => {});
+  gate(env, ph, { word: word.en });
+}
+
+// ── 拼字切塊（照拼讀規則切，不是口語音節）：點字母中間的縫切開（再點一下取消）。只收拼讀規則的切法（ba｜nan｜a：判斷每一塊的母音唸長還是短）──
+export function renderCut(env) {
   const { item, word } = env, letters = [...word.en], cut = new Set();
-  const ph = frame(env, '看這個字，點字母中間的縫，照唸的拍子切成口語音節（一拍一拍，可以先聽整個字數拍子）。', '🔊 聽這個字',
+  const ph = frame(env, '拼字切塊：看這個字，照拼讀規則點字母中間的縫切開，判斷每一塊的母音唸長還是短（這不是唸的拍子）。', '',
     `<div class="syl-board" lang="en" id="syl-board">${letters.map((c, j) => `${j ? `<button class="syl-gap" type="button" data-answer data-gap="${j}" aria-label="在第 ${j} 個字母後面切開">｜</button>` : ''}<span class="syl-l">${esc(c)}</span>`).join('')}</div>
      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-answer data-act="check">確定</button></div>`);
+  ph.querySelector('[data-speak]')?.remove();
   const paint = () => ph.querySelectorAll('.syl-gap').forEach(g => g.classList.toggle('on', cut.has(+g.dataset.gap)));
   ph.querySelectorAll('.syl-gap').forEach(g => g.onclick = () => { if (env.box.dataset.done === '1') return; const j = +g.dataset.gap; cut.has(j) ? cut.delete(j) : cut.add(j); paint(); });
   const parts = () => { const out = []; let a = 0; [...cut].sort((x, y) => x - y).forEach(j => { out.push(word.en.slice(a, j)); a = j; }); out.push(word.en.slice(a)); return out; };
+  const spokenNote = () => (item.spoken && item.spoken !== item.answers[0] ? `；唸的時候，口語音節是 <b lang="en">${dots(item.spoken)}</b>` : '');
   ph.querySelector('[data-act=check]').onclick = () => {
     if (env.box.dataset.done === '1') return;
     const fb = ph.querySelector('.feedback');
     if (!cut.size) { fb.className = 'feedback bad'; fb.textContent = '還沒有切，點字母中間的縫'; return; }
-    const given = parts().join('|').toLowerCase(), ok = item.spokenSplits.includes(given);
+    const given = parts().join('|').toLowerCase(), ok = item.answers.includes(given);
     if (!ok) { cut.clear(); env.token.later(env.doc.defaultView, paint, 600); }
-    settle(env, ph, ok, given, () => `${wordLine(word)}：<b lang="en">${item.spokenSplits.map(a => esc(a.split('|').join('・'))).join('　或　')}</b>（口語音節）`);
+    settle(env, ph, ok, given, () => `${wordLine(word)}：<b lang="en">${esc(item.answers[0].split('|').join('｜'))}</b>（拼字切塊${spokenNote()}）`);
   };
-  // 聽整個字只是幫忙數拍子，不鎖作答
-  ph.querySelector('[data-speak]').onclick = () => env.audio.speakWord(word.en).catch(() => {});
+  env.afterAnswer = () => env.audio.speakWord(word.en).catch(() => {});
 }
 
 // ── 聽寫：聽整個字（聽完才可以打），自己拼出來 ──
