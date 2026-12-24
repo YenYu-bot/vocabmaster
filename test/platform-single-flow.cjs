@@ -62,7 +62,7 @@ const gameOn = t => $(t, '#game') && !$(t, '#game').hidden;
       for (const p of syl.teachingSpellingBlocks(w.en)) await click([...q.querySelectorAll('#sb-pool .sb-chip')].find(b => b.textContent === p && !b.disabled), 3);
       await click($(t, '#sb-ok'));
     } else if (q.querySelector('#ty')) {
-      const zh = (q.querySelector('.pic-zh b') || q.querySelector('.prompt.zh')).textContent.trim();
+      const zh = (q.querySelector('[data-prompt] b') || q.querySelector('.prompt.zh')).textContent.trim();
       if (q.querySelector('[data-speak]')) await click(q.querySelector('[data-speak]'), 30);
       q.querySelector('#ty').value = byZh(zh).en; await click($(t, '#ty-ok'));
     } else {

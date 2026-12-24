@@ -119,7 +119,7 @@ test('單元和發音規則組：照課程 units 順序；沒標單元、規則�
   const cA1 = COURSES.find(c => c.id === 'cA1');
   const us = courseUnits(cA1, WORDS);
   assert.deepEqual(us.map(u => u.name), ['Unit 1', 'Unit 2']);
-  assert.equal(us[0].lesson, 9);
+  assert.equal(us[0].lesson, null, 'P1-3：合成課本不再接自然拼讀的堂次（堂次只在百宏自然拼讀那 5 本）');
   assert.deepEqual(us[0].groups.map(g => g.rule), ['-at', '-ap', '-ag', '-un']);
   assert.deepEqual(us[0].groups[0].ids, ['w-cA1-cat', 'w-cA1-hat']);
   assert.deepEqual(unitIds(us[1]), ['w-cA1-apple', 'w-cA1-basket', 'w-cA1-rabbit']);
@@ -159,10 +159,11 @@ test('每個班看得到的課本；沒分派的只留名字（鎖住）；兩�
   const all = await ad.getCourses();
   const acc = await ad.getAccount('demo-s3');
   assert.deepEqual(acc.classes, ['demo-A', 'demo-B']);
-  assert.deepEqual(visibleCourses(all, 'demo-A').map(c => c.id), ['cS', 'cA1', 'cA2']);
+  // P1-3：另外有百宏自然拼讀 5 本（ph1～ph5）：第 1～4 段兩班都有，第 5 段只有 A 班
+  assert.deepEqual(visibleCourses(all, 'demo-A').map(c => c.id), ['cS', 'cA1', 'cA2', 'ph1', 'ph2', 'ph3', 'ph4', 'ph5']);
   assert.deepEqual(lockedCourses(all, 'demo-A').map(c => c.id), ['cB1', 'cX']);
-  assert.deepEqual(visibleCourses(all, 'demo-B').map(c => c.id), ['cS', 'cB1']);
-  assert.deepEqual(lockedCourses(all, 'demo-B').map(c => c.id).sort(), ['cA1', 'cA2', 'cX']);
+  assert.deepEqual(visibleCourses(all, 'demo-B').map(c => c.id), ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4']);
+  assert.deepEqual(lockedCourses(all, 'demo-B').map(c => c.id).sort(), ['cA1', 'cA2', 'cX', 'ph5']);
   for (const c of lockedCourses(all, 'demo-A')) assert.deepEqual(Object.keys(c).sort(), ['id', 'locked', 'name', 'sortOrder'], '鎖住的課本不帶分派班級或單字');
 });
 

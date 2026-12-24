@@ -156,12 +156,12 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     const examsOf = () => kv('bhcsPlatform.v1.synthetic.exams.demo-s1').then(v => v || {});
     async function cq() {
       return page.evaluate(() => {
-        const q = document.querySelector('#q'), zh = () => q.querySelector('.pic-zh b').textContent.trim();
+        const q = document.querySelector('#q'), zh = () => q.querySelector('[data-prompt] b').textContent.trim();
         if (q.querySelector('#sb-pool')) return { type: 'blocks', key: q.querySelector('.zh-line').textContent.trim(), by: 'zh' };
-        if (q.querySelector('#ty') && q.querySelector('.pic-zh')) return { type: 'type', key: zh(), by: 'zh' };
+        if (q.querySelector('#ty') && q.querySelector('[data-prompt]')) return { type: 'type', key: zh(), by: 'zh' };
         if (q.querySelector('#ty')) return { type: 'spell', key: q.querySelector('.prompt.zh').textContent.trim(), by: 'zh' };
         if (q.querySelector('.tile.key')) return { type: 'hang', key: zh(), by: 'zh' };
-        if (q.querySelector('.opt') && q.querySelector('.pic-zh')) return { type: 'pic', key: zh(), by: 'zh' };
+        if (q.querySelector('.opt') && q.querySelector('[data-prompt]')) return { type: 'pic', key: zh(), by: 'zh' };
         return { type: 'mc', key: q.querySelector('.prompt').textContent.trim(), by: 'en' };
       });
     }
@@ -205,13 +205,28 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       assert.match(await text('#sel-title'), /已選 1 課、5 個單字/);
       await noSideScroll(); await shot('course');
     });
-    await step('課程練習：看圖選字（中文＋詞性卡）5 題錯 1 題，結果列出每一題', async () => {
+    await step('課程練習：看中文選字（這組字沒有圖卡）5 題錯 1 題，結果列出每一題', async () => {
       await chooseGame('p:pic');
-      await page.locator('#q .pic-zh').waitFor(); await noSideScroll(); await shot('practice');
+      await page.locator('#q [data-prompt="zh"]').waitFor(); await noSideScroll(); await shot('practice');
+      assert.equal((await text('.g-title')).trim(), '看中文選字');
       for (let k = 0; k < 5; k++) await courseAnswer(k !== 2);
       await page.locator('#course-result').waitFor();
       assert.match(await text('#cr-score'), /4 \/ 5/); assert.equal(await page.locator('#course-items li').count(), 5);
       await shot('practice-result'); await page.click('#menu'); await page.locator('#sel-title').waitFor();
+    });
+    await step('P1-5：有圖卡的字是看圖選字，中文看答案時才出現；沒有圖的單元不列中文設定', async () => {
+      await page.evaluate(() => { location.hash = '#course-cS'; }); await page.locator('#sel-title').waitFor();
+      assert.equal(await page.locator('#o-zh').count(), 0); assert.match(await text('#o-zh-note'), /沒有圖卡/);
+      await page.click('#clear'); await page.click('.unit[data-unit="u3"]');
+      await page.locator('#o-zh').waitFor();
+      await chooseGame('p:pic');
+      await page.locator('#q [data-prompt="pic"] .pic-svg').waitFor();
+      assert.equal((await text('.g-title')).trim(), '看圖選字');
+      assert.equal(await page.locator('#q [data-prompt] b').count(), 0, '作答前沒有中文');
+      await noSideScroll(); await shot('picture-question');
+      await page.click('#g-back'); await page.locator('#sel-title').waitFor();
+      await page.click('[data-drop="practice"]'); await page.locator('#sel-title').waitFor();
+      await openCourse();
     });
     await step('課程練習：遊戲（猜字母）5 題全對', async () => {
       await chooseGame('g:hang');
@@ -267,10 +282,10 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
     await step('自然拼讀：40 堂路線和第 9 堂（先學、練習、挑戰）', async () => {
       await page.evaluate(() => { location.hash = '#phonics'; }); await page.locator('#ph-lessons').waitFor();
       assert.equal(await page.locator('#ph-lessons .lesson').count(), 8);
-      assert.equal(await page.locator('#ph-lessons .lesson:not(.locked)').count(), 3);
+      assert.equal(await page.locator('#ph-lessons .lesson:not(.locked)').count(), 8, 'A 班：第 2 段 8 堂都有字（P1-3）');
       await noSideScroll(); await shot('phonics-route');
       await page.evaluate(() => { location.hash = '#phonics-9'; }); await page.locator('#ph-lesson').waitFor();
-      assert.match(await text('#ph-same'), /同一批 5 個字/);
+      assert.match(await text('#ph-same'), /第 9 堂 短 a」/);
       assert.match(await text('[data-status="check"]'), /只能練習/);
       await noSideScroll(); await shot('phonics-lesson');
     });
@@ -286,22 +301,37 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await page.locator('#ph-result').waitFor();
       assert.match(await text('#ph-first'), /第一次就答對 3 \/ 4/);
       await noSideScroll(); await shot('phonics-result');
+      // P1：做完以後真正重新整理，還是同一個結果畫面（以前會回到第 1 題）；只有「再做一次」才開新的一輪
+      await page.reload();
+      await page.locator('#game:not([hidden]) #ph-result').waitFor();
+      assert.match(await text('#ph-first'), /第一次就答對 3 \/ 4/);
+      assert.equal((await phRun('swap')).phase, 'result');
       const p = await kv('bhcsPlatform.v1.synthetic.skills.demo-s1.demo-A');
       assert.deepEqual(p.lessons['9'].swap.first, { s1: false, s2: true, s3: true, s4: true });
       // 站上的畫面下面原本就有這一堂的頁面（重新整理時先畫的），回這一堂會重新讀拼讀技能再畫一次：等新的畫面
       await page.click('#menu'); await page.locator('#game[hidden]').waitFor({ state: 'attached' });
-      await page.waitForFunction(() => /1 \/ 4 項/.test(document.querySelector('#ph-skills')?.textContent || ''));
-      assert.match(await text('#ph-skills'), /1 \/ 4 項/);
+      await page.waitForFunction(() => /1 \/ 5 項/.test(document.querySelector('#ph-skills')?.textContent || ''));
+      assert.match(await text('#ph-skills'), /1 \/ 5 項/);
       assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
     });
     await step('陌生字救援：還沒確認的字母音不計成績；作答前畫面沒有拼法、中文、圖', async () => {
       await page.click('[data-st="check"]'); await page.locator('#game:not([hidden]) #ph').waitFor();
       assert.equal((await text('#ph-unscored')).trim(), '這個音還沒確認，不計成績');
       const leak = await page.evaluate(words => { const g = document.querySelector('#game'); const attrs = [...g.querySelectorAll('*')].flatMap(e => [...e.attributes].map(a => a.value)).join(' ');
-        return words.filter(w => g.innerText.includes(w.zh) || new RegExp('\\b' + w.en + '\\b').test(g.innerText) || attrs.includes(w.en)).map(w => w.en).concat(g.querySelector('svg, img, [data-say]') ? ['media'] : []); }, seed.PHONICS_LESSONS[9].rescue);
+        return words.filter(w => (w.zh && g.innerText.includes(w.zh)) || new RegExp('\\b' + w.en + '\\b').test(g.innerText) || attrs.includes(w.en)).map(w => w.en).concat(g.querySelector('svg, img, [data-say]') ? ['media'] : []); }, seed.PHONICS_LESSONS[9].rescue);
       assert.deepEqual(leak, []);
       await noSideScroll(); await shot('phonics-rescue');
       await page.click('#g-back'); await page.locator('#ph-lesson').waitFor();
+    });
+    await step('P1-3：40 堂的站照每堂目的（第 1 堂字母名還是字母音、第 20 堂拼法分類、第 35 堂拆音節）；沒有的站寫原因', async () => {
+      for (const [n, st, sel, name] of [[1, 'name', '#q .ph-opts', 'phonics-name'], [20, 'sort', '#q .ph-opts', 'phonics-sort'], [35, 'syll', '#syl-board', 'phonics-syll']]) {
+        await page.evaluate(h => { location.hash = h; }, `#phonics-${n}`); await page.locator(`#ph-lesson [data-st="${st}"]`).waitFor();
+        assert.ok(await page.locator('#ph-off li').count() >= 1, `第 ${n} 堂寫了沒有的站`);
+        await page.click(`[data-st="${st}"]`); await page.locator(`#game:not([hidden]) ${sel}`).waitFor();
+        await noSideScroll(); await shot(name);
+        await page.click('#g-back'); await page.locator('#ph-lesson').waitFor();
+      }
+      assert.equal(await score(), before.score); assert.equal(await writes(), before.writes);
     });
     // ── 我的學習（第 4 批）：前面做過的今日任務、考試、換音列車都要出現在對的地方 ──
     const hashTo = h => page.evaluate(x => { location.hash = x; }, h);

@@ -2,19 +2,22 @@
 // 這一堂教的字＝課程單元 unit.lesson 接過來的同一批單字（同一個 ID），所以先學、練習用的是課程練習同一套字卡、練習和遊戲。
 // 這個班看不到的課程不會接進來；沒有接到單元的堂次照樣列出路線，但說明單字還沒載入。
 import { esc } from '../core/dom.mjs';
-import { SEGMENTS, SKILLS, segLessons, lessonOf, lessonSet } from '../features/phonics-route.mjs';
+import { SEGMENTS, segLessons, lessonOf, lessonSet, lessonSkills, lessonOff } from '../features/phonics-route.mjs';
+import { phonicsLesson, phonicsCourseId } from '../data/phonics-lessons.mjs';
 import { skillSummary, current } from '../features/phonics-skills.mjs';
 import { PRACTICE, GAMES } from '../features/course-session.mjs';
 import { picSpan } from '../ui/picture.mjs';
-import { courseUI } from './course.mjs';
+import { courseUI, gameBtn } from './course.mjs';
 
 const COLORS = ['c-blue', 'c-green', 'c-orange', 'c-purple', 'c-ocean'], IMGS = ['🔤', '🐱', '🦁', '🚂', '🦉'];
 const phUI = ctx => (ctx.phonicsUI ||= { seg: 1 });
+// 這一堂為什麼打不開：那一段的課本沒分派給這班，或這班的課程裡沒有這一堂
+const notHere = (ctx, n) => ((ctx.state.lockedCourses || []).some(c => c.id === phonicsCourseId(lessonOf(n).seg)) ? `第 ${lessonOf(n).seg + 1} 段（百宏自然拼讀 第 ${lessonOf(n).seg + 1} 段）還沒分派給這班` : '這一堂的字還沒分派給這班');
 
 async function progressOf(ctx) {
   try { return await ctx.adapter.getSkillProgress(ctx.state.account.id, ctx.state.classInfo.id); } catch { return { v: 1, lessons: {} }; }
 }
-const doneCount = (prog, n) => SKILLS.filter(s => skillSummary(prog, n, s.id)?.done).length;
+const doneCount = (prog, n) => lessonSkills(n).filter(s => skillSummary(prog, n, s.id)?.done).length;
 
 export async function viewPhonics(ctx, rest = []) {
   const epoch = ctx.state.epoch, prog = await progressOf(ctx);
@@ -25,7 +28,7 @@ export async function viewPhonics(ctx, rest = []) {
   if (n && lessonOf(n)) {
     phUI(ctx).seg = lessonOf(n).seg;
     lessonPage(ctx, n, prog);
-    if (rest[1] && SKILLS.some(s => s.id === rest[1]) && !ctx.phonicsRun.open(n, rest[1])) ctx.go('#phonics-' + n, true);
+    if (rest[1] && lessonSkills(n).some(s => s.id === rest[1]) && !ctx.phonicsRun.open(n, rest[1])) ctx.go('#phonics-' + n, true);
     return;
   }
   routePage(ctx, prog);
@@ -41,15 +44,15 @@ function routePage(ctx, prog) {
   const card = l => {
     const set = lessonSet(l.n, courses, words), ws = set ? set.ids.map(id => byId.get(id)) : [];
     return `<a class="unit lesson ${set ? '' : 'locked'}" href="#phonics-${l.n}" data-lesson="${l.n}"><div class="pics" aria-hidden="true">${set ? ws.slice(0, 3).map(w => { const p = picSpan(w.en); return p ? `<span>${p}</span>` : `<span class="pz">${esc(w.zh)}</span>`; }).join('') : '<span>🔒</span>'}</div>
-      <div class="body"><div class="uh"><b>第 ${l.n} 堂</b><small>${set ? `技能 ${doneCount(prog, l.n)}/${SKILLS.length}・＝${esc(set.course.name)} ${esc(set.unit.name)}` : '單字還沒載入'}</small></div>
-      <p class="ws">${esc(l.title)}${set ? `：<span lang="en">${ws.map(w => esc(w.en)).join('、')}</span>` : ''}</p></div></a>`;
+      <div class="body"><div class="uh"><b>第 ${l.n} 堂</b><small>${set ? `技能 ${doneCount(prog, l.n)}/${lessonSkills(l.n).length}・${set.ids.length} 字` : esc(notHere(ctx, l.n))}</small></div>
+      <p class="ws">${esc(l.title)}${set ? `：<span lang="en">${ws.slice(0, 8).map(w => esc(w.en)).join('、')}</span>` : ''}</p></div></a>`;
   };
   ctx.shell.show(`<div class="layout"><section>
     <div class="head-row"><h1 id="ph-seg-title">第 ${seg + 1} 段 ${esc(SEGMENTS[seg])}</h1><span class="dim">第 ${seg * 8 + 1}～${seg * 8 + 8} 堂</span></div>
     <div class="ugrid" id="ph-lessons">${segLessons(seg).map(card).join('')}</div></section>
    <aside class="panel"><h2>每一堂怎麼走</h2><ol class="steps"><li>① 先學單字</li><li>② 練習</li><li>③ 挑戰</li></ol>
-    <p class="dim">先用字卡學這一堂的字，再用課程練習的練習和遊戲練同一批字，最後挑戰四個拼讀技能：字母音辨識、拼讀列車、換音列車、陌生字救援。拼讀只記技能進度，不加正式積分。</p>
-    <p class="dim">字母音只用授權真人錄音，有人聽過確認才計分；還沒確認的音只能練習。測試版只放了第 9～12 堂的合成字。</p>
+    <p class="dim">先用字卡學這一堂的字，再用課程練習的練習和遊戲練同一批字，最後挑戰這一堂的拼讀技能。每一堂的字、規則照百宏自然拼讀課程，挑戰的站照這一堂要練的東西開（字母、短母音、母音拼法、子音組合、音節、聽寫、陌生字），不是每堂都一樣。拼讀只記技能進度，不加正式積分。</p>
+    <p class="dim">字母音、子音組合、母音拼法只用授權真人錄音，有人聽過確認才計分；還沒確認的音只能練習。</p>
     <div class="notice" id="ph-teacher-note">老師上課投影和老師過關紀錄仍在原本的百宏自然拼讀課程頁，不放進學生平台（老師端有連結）。</div></aside></div>`,
   'phonics', spines(ctx, prog));
 }
@@ -57,25 +60,31 @@ function routePage(ctx, prog) {
 function lessonPage(ctx, n, prog) {
   const L = ctx.phonicsRun.lesson(n), doc = ctx.doc;
   const head = `<a href="#phonics-seg${L.seg + 1}" class="dim" id="ph-back">← 40 堂</a><h1 id="ph-title">第 ${n} 堂 ${esc(L.title)}</h1>`;
+  const D = phonicsLesson(n), goal = D?.goal ? `<p class="dim" id="ph-goal">這一堂的目標：${esc(D.goal)}</p>` : '';
   if (!L.set) {
-    return ctx.shell.show(`<div class="stack" id="ph-lesson">${head}
-      <div class="notice warn" id="ph-not-loaded">這一堂的單字還沒載入：${esc(ctx.state.classInfo.name)}的課程裡還沒有單元接到第 ${n} 堂。測試版只放了第 9～12 堂的合成字，正式版接上課程單元以後才會出現。</div>
+    return ctx.shell.show(`<div class="stack" id="ph-lesson">${head}${goal}
+      <div class="notice warn" id="ph-not-loaded">${esc(notHere(ctx, n))}：${esc(ctx.state.classInfo.name)}看不到這一堂的字，所以不能先學、練習或挑戰。</div>
       <div class="grid g3"><div class="card"><h2>① 先學單字</h2><p class="dim">用字卡學這一堂的字。</p></div><div class="card"><h2>② 練習</h2><p class="dim">課程練習的練習和遊戲，用同一批字。</p></div>
-      <div class="card"><h2>③ 挑戰</h2><p class="dim">${SKILLS.map(s => esc(s.name)).join('、')}。</p></div></div></div>`, 'phonics', spines(ctx, prog));
+      <div class="card"><h2>③ 挑戰</h2><p class="dim">${lessonSkills(n).map(s => esc(s.name)).join('、')}。</p></div></div></div>`, 'phonics', spines(ctx, prog));
   }
   const ids = L.words.map(w => w.id), unitName = `${L.set.course.name} ${L.set.unit.name}`;
   const station = s => {
     const sum = skillSummary(prog, n, s.id), run = ctx.phonicsRun.load(n, s.id), can = ctx.phonicsRun.stationScorable(L, s.id);
     const status = can === null ? '這一堂沒有這一站的題目'
       : run && run.phase !== 'result' ? `上次做到第 ${current(run) + 1} / ${run.keys.length} 題，點一下接著做`
-      : sum?.done ? `完成・第一次就答對 ${sum.firstOk} / ${sum.firstN}` : can ? s.desc : `${s.desc}（字母音還沒確認，只能練習、不計成績）`;
+      : sum?.done ? `完成・第一次就答對 ${sum.firstOk} / ${sum.firstN}${run ? '・點一下看結果或再做一次' : ''}`
+      : run ? '這一輪做完了（只算練習），點一下看結果或再做一次'
+      : can ? s.desc : `${s.desc}（字母音還沒確認，只能練習、不計成績）`;
     return `<a class="station ${sum?.done ? 'done' : ''} ${can === null ? 'off' : ''}" href="#phonics-${n}-${s.id}" data-st="${s.id}" ${can === null ? 'aria-disabled="true"' : ''}><span class="n" aria-hidden="true">${sum?.done ? '✓' : s.icon}</span><span><b>${esc(s.name)}</b><br><span class="dim" data-status="${s.id}">${esc(status)}</span></span></a>`;
   };
-  const btn = ([id, t, d, ic], kind) => `<button class="gbtn" type="button" data-game="${kind}:${id}"><span class="gic" aria-hidden="true">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`;
-  const done = SKILLS.filter(s => skillSummary(prog, n, s.id)?.done).length, rescue = skillSummary(prog, n, 'check');
+  const btn = (g, kind) => gameBtn(g, kind, L.words);
+  const SK = lessonSkills(n), off = lessonOff(n).filter(s => n <= 8 || s.id !== 'name');
+  const done = SK.filter(s => skillSummary(prog, n, s.id)?.done).length, rescue = skillSummary(prog, n, 'check');
+  const extraN = Math.max(0, (L.set.all || []).filter(id => !ids.includes(id)).length);
   const practice = ctx.courseRun.load('practice');
   ctx.shell.show(`<div class="stack" id="ph-lesson">${head}
-    <div class="notice" id="ph-same">這一堂和「${esc(unitName)}」是同一批 ${ids.length} 個字，學一次、兩邊都算：字卡、練習、遊戲用的都是同一份單字資料。</div>
+    ${goal}
+    <div class="notice" id="ph-same">這一堂的 ${ids.length} 個字（必教字）在課程練習的「${esc(unitName)}」，是同一批字、同一份單字資料：學一次、兩邊都算。${extraN ? `這一堂另外還有 ${extraN} 個額外練習的字，在課程練習可以選。` : ''}</div>
     <div class="notice warn">整個字用瀏覽器語音唸；單獨的字母音只用授權真人錄音，還沒有人聽過確認的音只能練習，不計成績。</div>
     ${practice && practice.backHash === '#phonics-' + n ? `<div class="notice" id="ph-resume-practice"><b>上次的練習「${esc(practice.title)}」還沒做完</b> <button class="btn small" type="button" id="ph-resume-go">接著做</button></div>` : ''}
     <div class="grid g3">
@@ -84,8 +93,9 @@ function lessonPage(ctx, n, prog) {
      <div class="stack"><h2>② 練習</h2><p class="dim">課程練習的練習和遊戲，用這一堂的 ${ids.length} 個字。不加正式積分，也不改複習排程。</p>
       <div class="glist" id="ph-practice">${PRACTICE.map(g => btn(g, 'p')).join('')}${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <button class="btn ghost small" type="button" id="ph-to-course">到課程練習（同一批字已選好）</button></div>
-     <div class="stack"><h2>③ 挑戰</h2>${SKILLS.map(station).join('')}
-      <div class="card" id="ph-skills"><h3>拼讀技能</h3><p class="dim">每一站做完算完成。只記計分的題目，不加正式積分。</p><div class="bar"><div style="width:${done / SKILLS.length * 100}%"></div></div><p style="margin-top:6px">${done} / ${SKILLS.length} 項</p>
+     <div class="stack"><h2>③ 挑戰</h2>${SK.length ? SK.map(station).join('') : '<p class="dim">這一堂沒有挑戰站。</p>'}
+      ${off.length ? `<details class="card" id="ph-off" open><summary>這一堂沒有的站（為什麼）</summary><ul class="list">${off.map(s => `<li data-off="${s.id}"><b>${esc(s.name)}</b><span class="dim">${esc(s.why)}</span></li>`).join('')}</ul></details>` : ''}
+      <div class="card" id="ph-skills"><h3>拼讀技能</h3><p class="dim">每一站做完算完成。只記計分的題目，不加正式積分。</p><div class="bar"><div style="width:${SK.length ? done / SK.length * 100 : 0}%"></div></div><p style="margin-top:6px">${done} / ${SK.length} 項</p>
        ${rescue ? `<p class="dim" id="ph-rescue-first">陌生字救援第一次就答對 ${rescue.firstOk} / ${rescue.firstN}（練習觀察）</p>` : ''}</div></div>
     </div></div>`, 'phonics', spines(ctx, prog));
   const back = () => ctx.go('#phonics-' + n, true);

@@ -1,0 +1,47 @@
+// 百宏自然拼讀 40 堂的資料（盤點＋字庫）。內容在 data/phonics/seg1～5.mjs，由 tools/import-phonics.cjs 從 YenYu 自己公開的課程
+// YenYu-bot/bhcs-phonics 產生：字表、規則組、教學目標、必教字、每堂適合的活動和沒有的原因、原課程沒搬的活動。沒有任何聲音檔。
+// 字庫：每個字只在第一次出現的那一堂放一次，ID＝phonicsWordId(英文)，分成 5 本課本（每段一本）、每堂一個單元（unit.lesson＝堂次）。
+// 正式版：這 5 本是 VocabMaster 的課程（vm_courses／vm_words），由主管分派給班級；合成資料先用 phonicsCourses()／phonicsWords() 建出來。
+import S1 from './phonics/seg1.mjs';
+import S2 from './phonics/seg2.mjs';
+import S3 from './phonics/seg3.mjs';
+import S4 from './phonics/seg4.mjs';
+import S5 from './phonics/seg5.mjs';
+
+const freeze = x => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(freeze); } return x; };
+export const PHONICS_DATA = freeze([...S1, ...S2, ...S3, ...S4, ...S5]);
+if (PHONICS_DATA.length !== 40 || PHONICS_DATA.some((L, i) => L.n !== i + 1)) throw new Error('phonics data must have lessons 1–40');
+export const phonicsLesson = n => PHONICS_DATA[n - 1] || null;
+
+export const PHONICS_COURSE_PREFIX = 'ph';
+export const phonicsCourseId = seg => `${PHONICS_COURSE_PREFIX}${seg + 1}`;
+export const phonicsUnitId = n => `L${n}`;
+export const phonicsWordId = en => 'w-ph-' + String(en).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const isPhonicsCourse = c => !!c && new RegExp(`^${PHONICS_COURSE_PREFIX}[1-5]$`).test(c.id);
+
+// 這一堂的字卡（必教字）的單字 ID
+export const deckIds = n => (phonicsLesson(n)?.deck || []).map(phonicsWordId);
+
+// 切音表：英文 → [{g, id}]（第 17～40 堂的字；第 1～16 堂的短母音字用規則切，見 features/phonics-sounds.mjs）
+const SOUNDS = new Map();
+for (const L of PHONICS_DATA) for (const [en, s] of Object.entries(L.sounds || {})) SOUNDS.set(en.toLowerCase(), s);
+export function soundsOf(en) {
+  const s = SOUNDS.get(String(en || '').toLowerCase());
+  return s ? s.split('|').map(x => { const k = x.lastIndexOf(':'); return { g: x.slice(0, k), id: x.slice(k + 1) }; }) : null;
+}
+
+// 合成資料用：5 本課本（每段一本），classIds 由呼叫的地方給
+const SEG_NAMES = ['字母大小寫與常見發音', '短母音 CVC', '長母音、字尾 e、CVVC、CVCV', '混合子音、字尾整塊、CVC 翻回', '總複習、長字聽寫'];
+export function phonicsCourses(classIdsBySeg, sortBase = 10) {
+  return SEG_NAMES.map((name, seg) => ({ id: phonicsCourseId(seg), name: `百宏自然拼讀 第 ${seg + 1} 段`, desc: name, classIds: (classIdsBySeg[seg] || []).slice(), sortOrder: sortBase + seg,
+    units: PHONICS_DATA.filter(L => L.seg === seg).map(L => ({ id: phonicsUnitId(L.n), name: `第 ${L.n} 堂 ${L.title}`, lesson: L.n })) }));
+}
+export function phonicsWords() {
+  return PHONICS_DATA.flatMap(L => L.words.map(([en, zh, rule]) => ({ id: phonicsWordId(en), cid: phonicsCourseId(L.seg), en, zh, unit: phonicsUnitId(L.n), rule })));
+}
+
+// 盤點（給測試、畫面、docs/platform-phonics-inventory.md 用）：每一堂的目標、字數、有的活動、沒有的活動和原因、原課程沒搬的部分
+export function inventory() {
+  return PHONICS_DATA.map(L => ({ n: L.n, title: L.title, goal: L.goal, kind: L.kind, words: L.words.length, deck: L.deck.length,
+    skills: Object.keys(L.skills), off: { ...L.off }, notMigrated: L.notMigrated.map(([a, b]) => ({ what: a, why: b })), mapped: L.mapped.slice() }));
+}

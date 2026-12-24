@@ -8,10 +8,25 @@ import { PRACTICE, GAMES, QUEST, gameName, runWhere } from '../features/course-s
 import { pendingIds } from '../features/practice-log.mjs';
 import { SLOTS } from './course-run.mjs';
 import { picSpan } from '../ui/picture.mjs';
+import { PICTURE_TYPES, ZH_MODES, hasPic, listName } from '../ui/prompt.mjs';
 
 const COLORS = ['c-blue', 'c-red', 'c-green', 'c-orange', 'c-purple', 'c-teal', 'c-ocean'], IMGS = ['🐸', '🦁', '🦒', '🦉', '🐳', '🐼', '🦊'];
 export const RATES = Object.freeze({ '慢': 0.65, '中': 0.85, '快': 1 });
 const SLOT_NAME = { practice: '練習', exam: '考試', quest: '單元闖關' };
+
+// 練習按鈕：看圖選字、聽音選圖、圖卡照這一組字有沒有圖改名（全沒圖＝看中文選字、聽音選意思、中文卡；混在一起寫兩個名稱）
+export function gameBtn([id, t, d, ic], kind, ws, dis = '') {
+  const pic = ws.filter(hasPic).length, ln = kind === 'p' && PICTURE_TYPES.includes(id) ? listName(id, pic, ws.length) : null;
+  return `<button class="gbtn" type="button" data-game="${kind}:${id}" ${dis}><span class="gic" aria-hidden="true">${ic}</span><span><b>${ln ? ln.name : t}</b><small>${ln ? ln.desc : d}</small></span></button>`;
+}
+export const gameLabel = (key, ws) => { const [k, id] = String(key).split(':'); return k === 'p' && PICTURE_TYPES.includes(id) ? listName(id, ws.filter(hasPic).length, ws.length).name : gameName(key); };
+// 「中文意思何時出現」：只對有圖卡的字有意義（沒有圖的字中文就是題目，一定顯示）。這組字都沒有圖就不列這個設定，寫清楚為什麼。
+function zhField(opt, ws) {
+  const pic = ws.filter(hasPic).length, no = ws.length - pic;
+  if (!pic) return `<p class="dim" id="o-zh-note">這些字沒有圖卡：題目是看中文作答（看中文選字、聽音選意思、中文卡），中文一定顯示，所以沒有「中文何時出現」可以選。</p>`;
+  return `<div class="field"><label for="o-zh">有圖卡時，中文意思</label><select id="o-zh">${ZH_MODES.map(v => `<option ${opt.zh === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <p class="dim" id="o-zh-note">有圖卡的 ${pic} 個字照這個設定${no ? `；沒有圖的 ${no} 個字看中文作答，中文一定顯示` : ''}。</p>`;
+}
 
 export const courseUI = ctx => (ctx.courseUI ||= { opt: { mode: '練習', count: '全部', shuffle: false, rate: '中', zh: '看答案時才出現', game: 'p:card' }, sel: {} });
 
@@ -41,9 +56,10 @@ export async function viewCourse(ctx, rest = []) {
     const setSel = s => { ui.sel[book.id] = [...s]; render(); };
     const chosen = chosenUnits(units, sel), n = sel.size, exam = opt.mode === '考試';
     const dis = n ? '' : 'disabled';
-    const goLabel = exam ? '開始考試' : `開始：${gameName(opt.game)}`;
+    const selWords = [...sel].map(id => byId.get(id)).filter(Boolean);
+    const goLabel = exam ? '開始考試' : `開始：${gameLabel(opt.game, selWords)}`;
     const total = units.reduce((k, u) => k + unitIds(u).length, 0);
-    const btn = ([id, t, d, ic], kind) => `<button class="gbtn" type="button" data-game="${kind}:${id}" ${dis}><span class="gic" aria-hidden="true">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`;
+    const btn = (g, kind) => gameBtn(g, kind, selWords, dis);
     const gameLists = () => `<h3>練習</h3><div class="glist">${PRACTICE.map(g => btn(g, 'p')).join('')}</div><h3>遊戲</h3><div class="glist">${GAMES.map(g => btn(g, 'g')).join('')}</div>
       <h3>單元闖關</h3><div class="glist">${btn(QUEST, 'q')}</div>`;
     const card = u => {
@@ -74,8 +90,8 @@ export async function viewCourse(ctx, rest = []) {
       <div class="seg" role="tablist" aria-label="模式"><button type="button" role="tab" data-mode="練習" aria-selected="${!exam}" aria-pressed="${!exam}">練習</button><button type="button" role="tab" data-mode="考試" aria-selected="${exam}" aria-pressed="${exam}">考試</button></div>
       <div class="field"><label for="o-count">題數</label><select id="o-count">${['全部', '10', '20', '30'].map(v => `<option ${opt.count === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
        <label><input type="checkbox" id="o-shuffle" ${opt.shuffle ? 'checked' : ''}> 打亂順序</label></div>
-      <div class="field"><label for="o-rate">發音</label><select id="o-rate">${Object.keys(RATES).map(v => `<option ${opt.rate === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
-       <label for="o-zh">中文意思</label><select id="o-zh">${['看答案時才出現', '一直顯示', '不顯示'].map(v => `<option ${opt.zh === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="o-rate">發音</label><select id="o-rate">${Object.keys(RATES).map(v => `<option ${opt.rate === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      ${zhField(opt, selWords)}
       ${!exam ? `${gameLists()}<p class="dim">練習、遊戲和單元闖關的分數只算這次，不加正式積分，也不改複習排程。</p>`
         : `<h3>考試</h3><p class="dim">選意思加打字拼字，作答時不顯示答案，只算第一次作答，考試中沒有訂正。考完寫一次考試紀錄，老師看得到；不加正式積分。最多 ${EXAM_MAX} 題。</p>
        <button class="btn wide" id="exam" type="button" ${dis}>開始考試</button>
@@ -95,7 +111,7 @@ export async function viewCourse(ctx, rest = []) {
     $('o-count').onchange = e => { opt.count = e.target.value; };
     $('o-shuffle').onchange = e => { opt.shuffle = e.target.checked; };
     $('o-rate').onchange = e => { opt.rate = e.target.value; ctx.audio.rate = RATES[opt.rate]; };
-    $('o-zh').onchange = e => { opt.zh = e.target.value; };
+    if ($('o-zh')) $('o-zh').onchange = e => { opt.zh = e.target.value; };
     $('pick').onclick = () => pickWords(ctx, units, byId, sel, setSel);
     $('learn').onclick = () => ctx.courseRun.learn(selectedIds(units, sel), opt.zh, () => render());
     const go = key => {

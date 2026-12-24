@@ -1,4 +1,4 @@
-// 新平台自然拼讀（第 3 批）：40 堂路線、同一個字庫、字母音計分規則、拼讀技能進度、陌生字救援不洩漏答案、共用圖卡。
+// 新平台自然拼讀（第 3 批；P1-3 換成百宏自然拼讀 40 堂的真正字表）：40 堂路線、同一個字庫、字母音計分規則、拼讀技能進度、陌生字救援不洩漏答案、共用圖卡。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const route = import('../platform/features/phonics-route.mjs');
@@ -7,6 +7,7 @@ const skills = import('../platform/features/phonics-skills.mjs');
 const seedP = import('../platform/data/synthetic-seed.mjs');
 const pics = import('../platform/data/pictures.mjs');
 const audioP = import('../platform/ui/audio.mjs');
+const phData = import('../platform/data/phonics-lessons.mjs');
 
 function memStorage() {
   const m = new Map();
@@ -15,7 +16,7 @@ function memStorage() {
 const lessonFor = async (n, classId) => {
   const { lessonSet } = await route, S = await seedP;
   const courses = S.COURSES.filter(c => c.classIds.includes(classId)), set = lessonSet(n, courses, S.WORDS);
-  return { n, set, words: set ? set.ids.map(id => S.WORDS.find(w => w.id === id)) : [], extra: S.PHONICS_LESSONS[n] || {} };
+  return { n, set, words: set ? set.ids.map(id => S.WORDS.find(w => w.id === id)) : [], extra: S.PHONICS_LESSONS[n] || {}, data: (await phData).phonicsLesson(n) };
 };
 
 test('40 堂、5 段、每段 8 堂；堂名照百宏自然拼讀', async () => {
@@ -23,37 +24,44 @@ test('40 堂、5 段、每段 8 堂；堂名照百宏自然拼讀', async () => 
   assert.equal(LESSONS.length, 40); assert.equal(SEGMENTS.length, 5);
   for (let k = 0; k < 5; k++) assert.deepEqual(segLessons(k).map(l => l.n), Array.from({ length: 8 }, (_, j) => k * 8 + j + 1));
   assert.equal(lessonOf(9).title, '短 a'); assert.equal(lessonOf(40).title, '期末過關'); assert.equal(lessonOf(41), null);
-  assert.deepEqual(SKILLS.map(s => s.name), ['字母音辨識', '拼讀列車', '換音列車', '陌生字救援']);
+  assert.deepEqual(SKILLS.map(s => s.name), ['字母名還是字母音', '字母音辨識', '拼讀列車', '換音列車', '拼法分類', '拆音節', '聽寫', '陌生字救援']);
 });
 
-test('同一個字庫：每一堂的字就是 unit.lesson 接到的那個單元的單字 ID；別班的單元不會接進來', async () => {
-  const { lessonSet, loadedLessons } = await route, S = await seedP;
+test('同一個字庫：每一堂的字是百宏自然拼讀那一段課本的同一批單字 ID；沒分派給這班的那一段不會接進來', async () => {
+  const { lessonSet, loadedLessons } = await route, S = await seedP, D = await phData;
   const vis = cid => S.COURSES.filter(c => c.classIds.includes(cid));
-  assert.deepEqual(loadedLessons(vis('demo-A'), S.WORDS), [9, 10, 11]);
-  assert.deepEqual(loadedLessons(vis('demo-B'), S.WORDS), [10, 12]);
+  assert.deepEqual(loadedLessons(vis('demo-A'), S.WORDS), Array.from({ length: 40 }, (_, i) => i + 1), 'A 班：40 堂都有字');
+  assert.deepEqual(loadedLessons(vis('demo-B'), S.WORDS), Array.from({ length: 32 }, (_, i) => i + 1), 'B 班：第 5 段沒分派');
   const l9 = lessonSet(9, vis('demo-A'), S.WORDS);
-  assert.equal(l9.course.id, 'cA1'); assert.equal(l9.unit.id, 'u1');
-  assert.deepEqual(l9.ids, S.WORDS.filter(w => w.cid === 'cA1' && w.unit === 'u1').map(w => w.id));
-  assert.equal(lessonSet(9, vis('demo-B'), S.WORDS), null, 'B 班看不到 A 課本 1，第 9 堂沒有字');
-  // 每個字只有一筆：ID 不重複，同一個英文不會在兩本課本各有一筆不同的中文
+  assert.equal(l9.course.id, 'ph2'); assert.equal(l9.unit.id, 'L9'); assert.equal(l9.unit.lesson, 9);
+  assert.deepEqual(l9.ids, D.phonicsLesson(9).deck.map(D.phonicsWordId), '字卡＝這一堂的必教字');
+  assert.ok(l9.all.length > l9.ids.length && l9.all.every(id => S.WORDS.find(w => w.id === id).unit === 'L9'), '單元裡還有額外練習的字');
+  assert.equal(lessonSet(33, vis('demo-B'), S.WORDS), null, 'B 班看不到第 5 段，第 33 堂沒有字');
+  // 每個字只有一筆：ID 不重複；同一個英文在不同課本中文一樣
   const ids = S.WORDS.map(w => w.id); assert.equal(new Set(ids).size, ids.length);
   const byEn = new Map(); for (const w of S.WORDS) { assert.ok(!byEn.has(w.en) || byEn.get(w.en) === w.zh, w.en); byEn.set(w.en, w.zh); }
+  // 百宏自然拼讀裡同一個英文只有一個 ID（第一次出現的那一堂）；後面的堂（複習堂）用同一個 ID
+  const ph = S.WORDS.filter(w => /^ph\d$/.test(w.cid)); assert.equal(new Set(ph.map(w => w.en.toLowerCase())).size, ph.length);
+  for (const L of D.PHONICS_DATA) for (const en of L.deck) assert.ok(ph.some(w => w.id === D.phonicsWordId(en)), `第 ${L.n} 堂字卡 ${en} 在字庫裡`);
   // 換音列車裡在字庫的字，中文和字庫一樣
   for (const L of Object.values(S.PHONICS_LESSONS)) for (const x of L.swap) if (byEn.has(x.en)) assert.equal(x.zh, byEn.get(x.en), x.en);
-  // 陌生字救援的字都不是那一堂教的字
-  for (const [n, L] of Object.entries(S.PHONICS_LESSONS)) {
-    const taught = new Set([...vis('demo-A'), ...vis('demo-B')].flatMap(c => (c.units || []).filter(u => u.lesson === +n).flatMap(u => S.WORDS.filter(w => w.cid === c.id && w.unit === u.id).map(w => w.en))));
-    for (const x of L.rescue) assert.ok(!taught.has(x.en), `第 ${n} 堂救援 ${x.en} 不能是教過的字`);
+  // 陌生字救援的字都不是那一堂教的字（字庫裡那一堂的單元、這一堂的字卡）
+  for (const L of D.PHONICS_DATA) {
+    const taught = new Set([...L.words.map(w => w[0]), ...L.deck]);
+    for (const x of S.PHONICS_LESSONS[L.n].rescue) assert.ok(!taught.has(x.en), `第 ${L.n} 堂救援 ${x.en} 不能是教過的字`);
   }
 });
 
-test('切音：短母音 CVC、雙寫和 sh 類；長母音這一版不切', async () => {
-  const { segments, firstSound, graphemeSound } = await sounds;
+test('切音：短母音 CVC、雙寫和 sh 類用規則；第 17～40 堂用課程的切音表（長母音、字尾 e 不發音、多音節）', async () => {
+  const { segments, firstSound, graphemeSound, soundKind } = await sounds;
   assert.deepEqual(segments('cat').map(s => s.id), ['letter-c', 'letter-a-short', 'letter-t']);
   assert.deepEqual(segments('doll').map(s => s.g), ['d', 'o', 'll']);
   assert.deepEqual(segments('ship').map(s => s.id), ['blend-sh', 'letter-i-short', 'letter-p']);
-  for (const w of ['cake', 'rain', 'see', 'happy', 'a', 'ice cream']) assert.equal(segments(w), null, w);
-  assert.equal(firstSound('map').g, 'm'); assert.equal(graphemeSound('sh'), 'blend-sh');
+  assert.deepEqual(segments('cake').map(s => [s.g, s.id]), [['c', 'letter-c'], ['a', 'pattern-a_e'], ['k', 'letter-k']], '字尾 e 不發音，不算一格');
+  assert.deepEqual(segments('night').map(s => s.id), ['letter-n', 'pattern-igh', 'letter-t']);
+  for (const w of ['a', 'ice cream', 'zzzzzz']) assert.equal(segments(w), null, w);
+  assert.equal(firstSound('map').g, 'm'); assert.equal(graphemeSound('sh'), 'blend-sh'); assert.equal(graphemeSound('bl'), 'blend-bl'); assert.equal(graphemeSound('tch'), 'blend-ch');
+  assert.equal(soundKind('pattern-a_e'), 'pattern'); assert.equal(soundKind('blend-bl'), 'blend'); assert.equal(soundKind('letter-b'), 'letter');
 });
 
 test('計分規則：用到還沒確認的字母音就不計分；只用整個字的題目照常計分；老師朗讀的字母音也不計分', async () => {
@@ -76,7 +84,7 @@ test('出題：每站最多 4 題；字母音辨識、拼讀列車、救援都�
   const it = k => buildItems(k, L, () => 0.3);
   assert.equal(it('listen').length, 4); assert.equal(it('blend').length, 4); assert.equal(it('swap').length, 4); assert.equal(it('check').length, 4);
   for (const x of it('listen')) { assert.equal(x.options.length, 3); assert.ok(x.options.includes(x.answer)); assert.equal(new Set(x.options).size, 3); assert.ok(itemSounds('listen', L, x).length === 3); }
-  assert.deepEqual(it('swap').map(x => [x.from, x.to]), [['cat', 'hat'], ['hat', 'mat'], ['mat', 'map'], ['map', 'cap']]);
+  assert.deepEqual(it('swap').map(x => [x.from, x.to]), [['cat', 'hat'], ['hat', 'had'], ['had', 'dad'], ['dad', 'mad']], '第 9 堂換字梯（百宏課程）');
   assert.ok(it('swap').every(x => itemSounds('swap', L, x).length === 0));
   assert.ok(it('check').every(x => itemSounds('check', L, x).length === 3));
   assert.deepEqual(buildItems('check', { n: 13, words: [], extra: {} }), []);
@@ -84,12 +92,12 @@ test('出題：每站最多 4 題；字母音辨識、拼讀列車、救援都�
 
 test('陌生字救援的題目物件沒有答案：只有代號和字母數；答案另外用 rescueSecret 拿', async () => {
   const { buildItems, rescueSecret, letterBank, newRun } = await skills, S = await seedP;
-  for (const n of [9, 10, 11, 12]) {
-    const L = await lessonFor(n, n === 12 ? 'demo-B' : 'demo-A'), items = buildItems('check', L);
+  for (const n of [9, 12, 17, 25, 33, 40]) {
+    const L = await lessonFor(n, 'demo-A'), items = buildItems('check', L);
     const blob = JSON.stringify(items) + JSON.stringify(newRun(n, 'check', items));
-    for (const x of S.PHONICS_LESSONS[n].rescue) { assert.ok(!blob.includes(x.en) && !blob.includes(x.zh), `第 ${n} 堂 ${x.en}`); }
+    for (const x of S.PHONICS_LESSONS[n].rescue) { assert.ok(!blob.includes(x.en) && !(x.zh && blob.includes(x.zh)), `第 ${n} 堂 ${x.en}`); }
     assert.ok(items.every(x => /^r\d+$/.test(x.key) && Object.keys(x).sort().join() === 'key,len'));
-    assert.ok(!/letter-|blend-/.test(blob), '題目也沒有字母音 ID（等於拼法）');
+    assert.ok(!/letter-|blend-|pattern-/.test(blob), '題目也沒有字母音 ID（等於拼法）');
     assert.equal(rescueSecret(L, items[0].key).en, S.PHONICS_LESSONS[n].rescue[0].en);
     assert.equal(rescueSecret(L, 'r99'), null);
     // 字母盤是整堂共用、照字母排，看不出是哪個字
@@ -150,7 +158,7 @@ test('資料層：拼讀技能每個帳號、每個班一份；不在這班就�
   assert.notEqual(skillKey('demo-s3', 'demo-A'), skillKey('demo-s3', 'demo-B'));
   assert.deepEqual(await ad.getUser('demo-s3'), before);
   assert.equal(ad.writeLog('demo-s3').length, 0, '沒有呼叫 updateUser');
-  assert.deepEqual(Object.keys(await ad.getPhonicsLessons()).map(Number), [9, 10, 11, 12]);
+  assert.deepEqual(Object.keys(await ad.getPhonicsLessons()).map(Number), Array.from({ length: 40 }, (_, i) => i + 1));
 });
 
 test('共用圖卡：自繪 SVG 用英文查；沒有圖的字回 null（畫面改用中文卡）；圖上沒有寫出那個字', async () => {
@@ -169,10 +177,10 @@ test('共用圖卡：自繪 SVG 用英文查；沒有圖的字回 null（畫面�
   assert.ok(S.WORDS.filter(w => hasPicture(w.en)).length >= 12, '合成字裡有好幾個字有圖');
 });
 
-test('中文＋詞性卡：有圖放圖（中文還在），沒圖就是原本的中文卡', async () => {
+test('提示卡：有圖放圖（中文照設定，一直顯示時還在），沒圖是標明「中文意思」的中文卡（不是圖）', async () => {
   const { zhBox } = await import('../platform/ui/questions.mjs');
   const withPic = zhBox({ en: 'peg', zh: '衣夾', pos: 'n.' }), noPic = zhBox({ en: 'cat', zh: '貓', pos: 'n.' });
-  assert.match(withPic, /class="pic-zh has-pic"/); assert.match(withPic, /<svg/); assert.match(withPic, /<b>衣夾<\/b>/); assert.match(withPic, /aria-hidden="true"/);
+  assert.match(withPic, /class="prompt-card has-pic" data-prompt="pic" role="img"/); assert.match(withPic, /<svg/); assert.match(withPic, /<b>衣夾<\/b>/); assert.match(withPic, /aria-hidden="true"/);
   assert.ok(!/peg/.test(withPic.replace(/<svg[\s\S]*<\/svg>/, '')), '卡上沒有英文');
-  assert.equal(noPic, '<div class="pic-zh" role="img" aria-label="中文意思：貓"><b>貓</b><small>n.</small></div>');
+  assert.equal(noPic, '<div class="prompt-card zh-card" data-prompt="zh"><span class="ptag">中文意思</span><b>貓</b><small>n.</small></div>');
 });

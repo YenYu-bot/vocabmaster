@@ -20,10 +20,13 @@
 @media(max-width:420px){.car{width:52px;height:56px;font-size:1.6rem}.train .eng{font-size:1.8rem}}
 /* 自繪圖卡（data/pictures.mjs）：同一張圖用在今日任務、課程練習、自然拼讀 */
 .pic-svg{display:inline-block;width:96px;height:96px;line-height:0}.pic-svg svg{width:100%;height:100%}
-.pic-zh.has-pic{gap:2px}.pic-zh .pic-svg{width:110px;height:110px}
+.prompt-card.has-pic{gap:2px}.prompt-card .pic-svg{width:110px;height:110px}
 .flash-pic{width:120px;height:120px;margin:0 auto 4px;display:block}
 .q-pic{width:96px;height:96px;margin:0 auto;display:block}
 .opt-pic{width:56px;height:56px;display:block;margin:0 auto 2px}
 .ph-pic{width:48px;height:48px;vertical-align:middle;margin:0 4px}
 .unit .pics .pic-svg{width:52px;height:52px}
 .lesson-link{color:inherit;font-weight:800}
+.syl-board{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;font-size:clamp(1.6rem,7vw,2.4rem);font-weight:800;margin:10px 0}
+.syl-gap{border:0;background:transparent;color:#c8d0dd;font-size:.8em;padding:0 4px;min-width:28px;min-height:44px;cursor:pointer;border-radius:8px}.syl-gap.on{color:var(--red,#d1243f);background:#fff1f3}
+#ph-off .list li{flex-wrap:wrap;gap:6px}#ph-off summary{cursor:pointer;font-weight:700}

@@ -55,4 +55,15 @@
 - **考試答案從老師朗讀外洩**：考試題目不走老師朗讀（`ui/audio-gate.mjs` 的 `examAudio`：老師朗讀永遠關、一定用裝置語音），不送朗讀字，開考時清掉之前練習留下的字；還沒交卷時工具裡的開關按不了。`#teacher` 要老師或主管帳號，而且朗讀字只給這班的老師、主管（資料層 `readAloudCue` 檢查），學生、沒登入、別班老師一律拒絕。考試中語音失敗：提示「考試中不能用老師朗讀」，作答繼續鎖住。練習的老師朗讀照舊（合成版的朗讀字放在這台瀏覽器的共用儲存，學生讀得到，所以只能放練習的字）。
 - 單一 HTML：`node tools/build-platform-single.cjs [輸出]`（先 `npm install --no-save esbuild`）把 `platform/` 打包成一個檔案，下載後直接開（file://）也能用。
 
-測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。
+## P1 修正（platform-6-p1，ChatGPT 獨立驗收的教學完整性項目）
+
+- **拼讀技能做完、重新整理回到第 1 題**：以前這一堂的頁面在畫站名的時候（`phonicsRun.load`）會把「做完、已記好」的那一輪刪掉，回這一堂（`#menu`）也會刪；重新整理 `#phonics-9-swap` 時路由先畫這一堂的頁面，就把結果刪了，接著開站就變成新的一輪。現在做完的那一輪一直留在本機（帳號＋班級＋堂次＋技能），重新整理、回這一堂再點進來都是同一個結果畫面；只有學生按「再做一次」才清掉、開新的一輪。四個技能共用同一段流程。結果畫面分開寫「這一輪第一次就答對」和「拼讀技能紀錄（第一次做這一站）」——後者是 `applyRun` 只記一次的 `first`，之後再做、就算全對也不會改。
+- **圖卡與「中文意思何時出現」**（`ui/prompt.mjs`）：設定保留，但只管有自繪圖卡的字——看答案時才出現（預設：作答、翻面以後才補上中文）／一直顯示／不顯示。沒有圖卡的字中文就是題目，一定顯示：提示卡是標明「中文意思」的中文卡（不是 `role="img"`、沒有「圖」字眼），題名改成看中文選字、聽音選意思、中文卡；聽音題要聽的字有圖、而且湊得到另外 3 個有圖的字，才是四個選項都是圖的聽音選圖。一組字全沒圖時練習設定不列「中文何時出現」（寫明為什麼），有圖、沒圖混在一起時練習列表寫兩個名稱（看圖／看中文選字），一題一題照那個字決定題名。先學字卡也一樣：沒有圖的字中文直接顯示。考試作答後不補中文。40 張自繪圖卡不變（`data/pictures.mjs`）。
+- **自然拼讀 40 堂完整遷移**：以前只有第 9～12 堂接了合成字。現在 40 堂的字表、規則組、教學目標、必教字、換字梯、新字遷移、拼法分類、音節切法都來自百宏自然拼讀課程本身（YenYu-bot/bhcs-phonics 的 `src/p12/d.json`、`src/p35/data3.js`），由 `node tools/import-phonics.cjs <bhcs-phonics 資料夾>` 產生 `data/phonics/seg1～5.mjs`（每段一檔）和盤點表 `docs/platform-phonics-inventory.md`。**沒有搬任何聲音**（Phonicademy 音檔只留在原課程頁）。
+  - 字庫：1169 個字，同一個英文只放在一堂（先放拼讀規則組的字，再放第 1～8 堂的字母圖卡字，最後是對比組、高頻字），ID＝`w-ph-英文`。合成資料把它們放成 5 本課本「百宏自然拼讀 第 N 段」（`ph1`～`ph5`，每堂一個單元 `unit.lesson`，單元裡照原課程的拼法組分組）：第 1～4 段分派給 A、B 班，第 5 段只分派給 A 班。課程練習、今日任務（分派了就會排進新字，排在學校課本後面）、自然拼讀都用同一筆。合成課本（cS、cA1…）不再接自然拼讀的堂次。
+  - 每堂的字卡＝原課程 `quest.js` coreOf 挑的必教字（6～8 個），複習堂（24、38、39、40）從複習的那幾堂輪流挑；單元裡其他的字是額外練習，在課程練習選。
+  - 挑戰的站照每一堂的目的開（`features/phonics-route.mjs` SKILLS、`features/phonics-items.mjs`）：字母名還是字母音（第 1～8 堂）、字母音辨識（第 1～15 堂選開頭字母；第 25～28 堂選開頭或結尾的子音組合）、拼讀列車（短母音、長母音、子音組合的短字）、換音列車（原課程有換字梯的堂）、拼法分類（原課程有分類的堂：聽字選拼法，或看字選唸法）、拆音節（第 23、29～37、39、40 堂；VocabMaster 和百宏課程的切法都算對）、聽寫（第 9～40 堂）、陌生字救援（新字遷移）。沒有的站在這一堂的頁面寫原因（例：第 1 段先認字母和字母音，拼讀列車從第 9 堂開始）。寫字板、讀句子、過關測驗、聲音卡等沒搬，原因寫在盤點表。
+  - 切音：第 17～40 堂的字用原課程的切音表（長母音、母音組合、字尾 e 不發音、多音節都切好了）；聲音 ID 分三種——`letter-`、`blend-`（sh、bl、nd…）、`pattern-`（a_e、ee、ar、-ed…），三種都只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績。換音列車、拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。字母名用瀏覽器語音唸大寫字母（照原課程）。
+  - 我的學習的拼讀技能只列做過的堂；每堂的「n / N 項」只算那一堂有的站。老師投影、老師過關紀錄仍在原課程頁。
+
+測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`（Playwright，CI 會跑；後者先建單一 HTML）。
