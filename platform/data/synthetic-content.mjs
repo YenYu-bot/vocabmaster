@@ -22,7 +22,7 @@ const NAME_MAX = 40;
 const cleanName = (v, what = '名稱') => { const s = String(v ?? '').trim(); if (!s) throw bad(what + '不能是空的', 'empty'); if (s.length > NAME_MAX) throw bad(`${what}最多 ${NAME_MAX} 個字`, 'too-long'); return s; };
 const rand = () => Math.random().toString(36).slice(2, 10);
 
-export function createContent({ storage, now, getActor }) {
+export function createContent({ storage, now, getActor, seedWords = WORDS }) {
   const read = (k, d) => readJSON(storage, k, d);
   const put = (k, v) => { if (!writeJSON(storage, k, v)) throw failed(); };
   const allClassIds = Object.keys(CLASSES);
@@ -56,8 +56,8 @@ export function createContent({ storage, now, getActor }) {
     return [...base, ...added];
   };
   const words = () => {
-    const c = content(), base = WORDS.filter(w => c.words[w.id] !== null).map(w => (c.words[w.id] ? { ...clone(w), ...clone(c.words[w.id]) } : w));
-    return [...base, ...Object.entries(c.words).filter(([id, w]) => w && !WORDS.some(x => x.id === id)).map(([, w]) => clone(w))];
+    const c = content(), base = seedWords.filter(w => c.words[w.id] !== null).map(w => (c.words[w.id] ? { ...clone(w), ...clone(c.words[w.id]) } : w));
+    return [...base, ...Object.entries(c.words).filter(([id, w]) => w && !seedWords.some(x => x.id === id)).map(([, w]) => clone(w))];
   };
 
   // ── 文法 ──

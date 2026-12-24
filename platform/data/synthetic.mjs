@@ -4,6 +4,7 @@
 //   strict＝true（平台畫面用）：沒登入就拒絕；strict＝false（單元測試直接測資料層）：沒登入時不檢查。
 //   這只是資料層自己的檢查，正式版真正的保證是 Firestore 規則（bhcs-system 另開 PR）。
 import { fastPhonicsPilotCourse } from './fast-phonics-pilot.mjs';
+import { buildFastPhonicsFullPilot } from './fast-phonics-full-pilot.mjs';
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
@@ -27,12 +28,13 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   let actor = null;
   const getActor = () => actor;
   // P2：帳號、課程、單字、文法題庫可以被老師、主管改（synthetic-content.mjs），改過的蓋在種子資料上
-  const content = createContent({ storage, now, getActor });
+  const fullPilot = pilotFastPhonics === 'full' ? buildFastPhonicsFullPilot(WORDS) : null;
+  const content = createContent({ storage, now, getActor, ...(fullPilot ? {seedWords:[...WORDS,...fullPilot.newWords]} : {}) });
   const account = uid => content.account(uid);
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...COURSES.map(clone), ...(pilotFastPhonics ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...COURSES.map(clone), ...(fullPilot ? [fullPilot.course] : pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const loadUser = uid => {
     if (!account(uid)) throw new Error('no such account: ' + uid);
     let u = readJSON(storage, userDocKey(uid));
@@ -72,7 +74,15 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
   const cstore = syntheticStore({ storage, now });
   const contract = contractMethods({ store: cstore,
     getActor, now, classStudents: async classId => content.accounts().filter(a => (a.classes || []).includes(classId)).map(a => ({ id: a.id, name: a.name })),
-    wordPool: async scope => { const c = courses().find(x => x.id === scope.courseId); return scopePool(scope, c, c ? wordsInCourses([c], content.words()) : [], courseUnits); },
+    wordPool: async (scope, classId) => {
+      const c = courses().find(x => x.id === scope.courseId);
+      if (!c || !c.classIds.includes(classId)) return [];
+      const words = wordsInCourses([c], content.words());
+      const units = courseUnits(c, words);
+      if (scope.type === 'unit' && scope.unitIds.some(id => !units.some(u => u.id === id))) return [];
+      if (scope.type === 'words') { const allowed = new Set(units.flatMap(u=>u.groups.flatMap(g=>g.ids))); if (scope.wordIds.some(id=>!allowed.has(id))) return []; }
+      return scopePool(scope, c, words, courseUnits);
+    },
     legacyScore: async uid => loadUser(uid).score || 0 });
   return {
     kind: 'synthetic',
