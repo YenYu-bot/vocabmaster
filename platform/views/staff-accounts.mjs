@@ -27,7 +27,7 @@ export async function viewStaffAccounts(ctx) {
   const row = s => `<li data-acc="${esc(s.id)}"${matches(s) ? '' : ' style="display:none"'}><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.classes.map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有班級</span>'}
     ${s.otherClasses ? `<span class="dim">另外在 ${s.otherClasses} 個別的班</span>` : ''}<span class="spacer"></span>${admin ? `<button class="btn ghost small" type="button" data-rename="${esc(s.id)}">改姓名</button>` : ''}<button class="btn ghost small" type="button" data-classes="${esc(s.id)}">班級</button></li>`;
   const staffRow = s => `<li data-staff-acc="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.id)}</span>${s.isSuper ? '<span class="pill ok">主管（全部的班）</span>' : (s.assignedClasses || []).map(c => `<span class="pill">${esc(cname(c))}</span>`).join('') || '<span class="pill warn">沒有負責的班</span>'}
-    <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">改姓名</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
+    <span class="spacer"></span>${s.isSuper ? '' : `<button class="btn ghost small" type="button" data-staff-rename="${esc(s.id)}">英文平台名稱</button><button class="btn ghost small" type="button" data-staff-classes="${esc(s.id)}">負責的班</button>`}</li>`;
   const pickable = admin ? allClasses : classes;
   staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以在自己的班新增學生、把學生移到自己的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
      <p class="dim" id="acc-password-note">合成版沒有密碼欄位。正式版的帳號和密碼由 Firebase Auth 建立、重設，畫面不顯示密碼，也不存明文。改班級、改姓名都不會動學習紀錄和積分。重設密碼、列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
@@ -84,8 +84,8 @@ function bind(ctx, data, allClasses, pickable, cname) {
       return ctx.adapter.updateStudent(s.id, { ...(isAdmin(ctx.state.staff) ? { classes: picked } : { ownClasses: picked }), expectedClasses: s.classes });
     }, s.otherClasses ? '別的班照舊（只有主管能改）。' : '');
   });
-  doc.querySelectorAll('[data-staff-rename]').forEach(b => b.onclick = () => { const s = data.staff.find(x => x.id === b.dataset.staffRename); rename(s.id, s.name, v => ctx.adapter.updateStaff(s.id, { name: v })); });
-  doc.querySelectorAll('[data-staff-classes]').forEach(b => b.onclick = () => { const s = data.staff.find(x => x.id === b.dataset.staffClasses); pickClasses(`${s.name} 負責的班`, allClasses, s.assignedClasses || [], picked => ctx.adapter.updateStaff(s.id, { assignedClasses: picked })); });
+  doc.querySelectorAll('[data-staff-rename]').forEach(b => b.onclick = () => { const s = data.staff.find(x => x.id === b.dataset.staffRename); rename(s.id, s.name, v => ctx.adapter.updateStaff(s.id, { name: v, expectedName: s.name })); });
+  doc.querySelectorAll('[data-staff-classes]').forEach(b => b.onclick = () => { const s = data.staff.find(x => x.id === b.dataset.staffClasses); pickClasses(`${s.name} 負責的班`, allClasses, s.assignedClasses || [], picked => ctx.adapter.updateStaff(s.id, { assignedClasses: picked, expectedClasses: s.assignedClasses || [] })); });
   const sc = $('acc-staff-create');
   if (sc) sc.onclick = async () => {
     const msg = $('acc-staff-msg'), picked = [...doc.querySelectorAll('[data-new-staff-class]')].filter(x => x.checked).map(x => x.value);

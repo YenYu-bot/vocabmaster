@@ -323,6 +323,15 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       await p.locator('.modal-back [data-close]').click();
       assert.equal(await p.locator('[data-acc="demo-s6"]').count(),0);
       await p.click('#acc-create'); await p.click('#roster-review-save'); await p.locator('[data-acc="demo-s6"]').waitFor();
+      await p.locator('[data-staff-rename="demo-t1"]').click();
+      await p.fill('#rn-v','合成英文老師');await p.click('#rn-ok');
+      await p.locator('[data-staff-acc="demo-t1"] b').filter({hasText:'合成英文老師'}).waitFor();
+      await p.locator('[data-staff-classes="demo-t1"]').click();
+      await p.locator('[data-pc][value="demo-C"]').check();await p.click('#pc-ok');
+      await p.locator('[data-staff-acc="demo-t1"] .pill').filter({hasText:'合成 C 班'}).waitFor();
+      await p.locator('[data-staff-classes="demo-t1"]').click();
+      await p.locator('[data-pc][value="demo-C"]').uncheck();await p.click('#pc-ok');
+      await p.locator('[data-staff-acc="demo-t1"] .pill').nth(1).waitFor({state:'detached'});
       await shot('accounts-admin'); await noScroll();
       await hashTo('#login'); await p.locator('[data-login="demo-s6"]').click(); await p.locator('#home-points').waitFor();
       assert.equal(await p.locator('#home-points').innerText(), '0');

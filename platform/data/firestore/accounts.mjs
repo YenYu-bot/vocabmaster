@@ -48,13 +48,43 @@ export function formalAccountMethods(c){
           const t=d.data(),id=t.userId;
           if(typeof id!=='string'||!id||id===a.id||seen.has(id))continue;
           seen.add(id);
-          staff.push({id,name:nameOf(t.name,id),role:'teacher',assignedClasses:(assigned.get(id)?.assignedClasses||[]).slice()});
+          staff.push({id,name:nameOf(assigned.get(id)?.name,nameOf(t.name,id)),role:'teacher',assignedClasses:(assigned.get(id)?.assignedClasses||[]).slice()});
         }
       }else{
         for(const cls of [...new Set(actual.assignedClasses)])await read(fs.query(io.col('vm_accounts'),fs.where('classes','array-contains',cls)));
       }
       current(a);
       return {students:[...rows.values()].sort((x,y)=>x.id.localeCompare(y.id)),staff};
+    },
+    // 沿用共用教師身分，只改英文平台自己的名稱與指派；不改 teachers、Auth、教室日誌。
+    async updateStaff(id,{name,assignedClasses,expectedClasses,expectedName}={}){
+      const a=actor();requireAdmin(a,'改老師帳號');
+      if(typeof id!=='string'||!id||id.includes('/')||id===a.id||id==='admin')fail('不是可管理的老師帳號','admin-account','invalid-argument');
+      for(const v of [assignedClasses,expectedClasses])if(v!==undefined&&(!Array.isArray(v)||v.some(x=>typeof x!=='string'||!x||x.includes('/'))||v.length>50))fail('班級資料不正確','invalid-classes','invalid-argument');
+      // 主管只可指派既有教師，查 userId 而非猜 Auth UID；重複帳號不可任意選一位。
+      const teachers=await io.list(fs.query(io.col('teachers'),fs.where('userId','==',id)),'teachers?userId').catch(e=>rethrow(e,'teacher identity'));
+      current(a);
+      if(teachers.size!==1)fail('找不到唯一的既有老師，請先確認教師帳號','teacher-identity','failed-precondition');
+      const tr=io.ref('teachers',teachers.docs[0].id),ar=io.ref('vm_accounts',id);
+      return io.tx(async tx=>{
+        current(a);
+        const t=await tx.get(tr),s=await tx.get(ar);
+        if(!t.exists()||t.data().userId!==id)fail('教師帳號已變更，請重新整理','stale-roster','aborted');
+        const old=s.exists()?s.data():{};
+        if(s.exists()&&old.role!=='admin')fail('帳號身分不符，不可覆寫','account-role','failed-precondition');
+        const before=Array.isArray(old.assignedClasses)?old.assignedClasses:[];
+        const beforeName=nameOf(old.name,nameOf(t.data().name,id));
+        if(expectedClasses!==undefined&&!same(before,expectedClasses))fail('班級指派已變更，請重新整理','stale-roster','aborted');
+        if(expectedName!==undefined&&expectedName!==beforeName)fail('名稱已變更，請重新整理','stale-roster','aborted');
+        const next=assignedClasses===undefined?before:[...new Set(assignedClasses)];
+        for(const cls of next)if(!before.includes(cls)&&!(await tx.get(io.ref('vm_classes',cls))).exists())fail('有不存在的班級','unknown-class','invalid-argument');
+        const patch={role:'admin'};
+        if(assignedClasses!==undefined||!s.exists())patch.assignedClasses=next;
+        if(name!==undefined)patch.name=cleanName(name);
+        current(a);
+        tx.set(ar,patch,{merge:true});
+        return {id,name:patch.name??beforeName,role:'teacher',assignedClasses:next};
+      }).catch(e=>rethrow(e,'teacher assignment'));
     },
     async updateStudent(id,{name,classes,ownClasses,expectedClasses,expectedName}={}){
       const a=actor();

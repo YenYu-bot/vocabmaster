@@ -1215,6 +1215,39 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rollout({});
     });
 
+    await step('正式教師指派：主管初始化既有老師、改班與英文名稱，未碰共用教師身分', async()=>{
+      const id='bhcst0051',email=id+'@bhcs.local',uid=await authUser(email);
+      const common={userId:id,name:'合成共用老師',role:'teacher',journalOnly:'保留'};
+      await seed(async db=>{
+        await setDoc(doc(db,'teachers',uid),common);
+        await setDoc(doc(db,'logins',id),{authEmail:email,uid});
+      });
+      await rollout({teacherSummariesOnly:true});
+      const admin=client('teacher-manage-admin');await admin.signInWithPassword('admin@bhcs.local',secrets.get('admin@bhcs.local'));
+      const t=client('teacher-manage-session');await login(t,id,email);
+      assert.equal((await t.listManagedAccounts()).students.length,0);
+      const first=await admin.updateStaff(id,{assignedClasses:[A,B],expectedClasses:[],expectedName:common.name});
+      assert.deepEqual(first.assignedClasses,[A,B]);
+      assert.deepEqual(await peek('vm_accounts',id),{role:'admin',assignedClasses:[A,B]});
+      assert.deepEqual(await peek('teachers',uid),common);
+      assert.ok((await t.listManagedAccounts()).students.length>0);
+      await rejects(admin.updateStaff(id,{assignedClasses:[C],expectedClasses:[]}),/stale-roster/,'舊稿拒絕');
+      await rejects(admin.updateStaff(id,{assignedClasses:['不存在']}),/unknown-class/,'錯班');
+      await rejects(t.updateStaff(id,{assignedClasses:[C]}),/admin|permission/i,'老師不能自改');
+      await rejects(admin.updateStaff('bhcs50000',{assignedClasses:[A]}),/teacher-identity/,'不能覆寫學生');
+      await admin.updateStaff(id,{name:'合成英文老師',expectedName:common.name});
+      assert.equal((await peek('vm_accounts',id)).name,'合成英文老師');
+      assert.deepEqual(await peek('teachers',uid),common);
+      assert.equal((await t.restoreSession()).name,'合成英文老師');
+      assert.equal((await admin.listManagedAccounts()).staff.find(x=>x.id===id).name,'合成英文老師');
+      await admin.updateStaff(id,{assignedClasses:[],expectedClasses:[A,B]});
+      assert.equal((await t.listManagedAccounts()).students.length,0);
+      await rejects(getDocs(query(collection(t._db,'vm_accounts'),where('classes','array-contains',A))),/permission/i,'撤權後規則拒讀');
+      await seed(db=>setDoc(doc(db,'teachers','duplicate-teacher-qa'),{userId:id,name:'合成重複'}));
+      await rejects(admin.updateStaff(id,{assignedClasses:[A]}),/teacher-identity/,'重複身分拒絕');
+      await rollout({});
+    });
+
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
