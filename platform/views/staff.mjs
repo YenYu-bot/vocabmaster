@@ -10,6 +10,7 @@ import { viewStaffCourses } from './staff-courses.mjs';
 import { viewStaffAccounts } from './staff-accounts.mjs';
 import { viewStaffEdit } from './staff-edit.mjs';
 import { viewStaffReports } from './staff-reports.mjs';
+import { viewStaffAssign } from './staff-assign.mjs';
 
 const BHCS_PHONICS = 'https://yenyu-bot.github.io/bhcs-phonics/';
 export const staffUI = ctx => (ctx.staffUI ||= { filter: 'todo', wrongDays: 1 });
@@ -36,6 +37,7 @@ const noClass = ctx => staffPage(ctx, 'staff', '老師端', '<div class="card" i
 
 export async function viewStaff(ctx, rest = []) {
   if (!ctx.state.classInfo) return noClass(ctx);
+  if (rest[0] === 'assign' && ctx.pilotFastPhonics) return viewStaffAssign(ctx);
   if (rest[0] === 'courses') return viewStaffCourses(ctx);
   if (rest[0] === 'accounts') return viewStaffAccounts(ctx);
   if (rest[0] === 'edit') return viewStaffEdit(ctx, rest.slice(1));
@@ -58,6 +60,7 @@ async function viewProgress(ctx) {
     <span class="pill ${r.status === 'done' ? 'ok' : r.status === 'waiting' ? '' : 'warn'}">${BADGES[r.status]}</span>${r.status === 'done' && r.d.quizTotal ? `<span class="dim">第一次答對 ${r.d.quizCorrect} / ${r.d.quizTotal}（${r.d.finalPct}%）</span>` : ''}
     <span class="spacer"></span>${strip(r.id)}<span class="dim">積分 ${r.score}</span></li>`;
   staffPage(ctx, 'staff', '學生進度・每日任務', `${classChips(ctx)}
+    ${ctx.pilotFastPhonics ? '<div class="card pilot-callout"><h2>Fast Phonics Unit 1 試跑</h2><p>指派今日或指定日期的學習任務，查看成果。</p><a class="btn" id="staff-assign-link" href="#staff-assign">指派任務</a></div>' : ''}
     <div class="layout"><div class="stack">
      <div class="card" id="staff-today"><p class="dim">${esc(classInfo.name)}・${today}</p><h2>今天，哪些學生需要跟進？</h2>
       <div class="grid g4" id="staff-counts"><div class="stat"><div class="k">已收到完成紀錄</div><div class="v" data-count="done">${n.done}</div></div><div class="stat"><div class="k">已有部分進度</div><div class="v" data-count="doing">${n.doing}</div></div>

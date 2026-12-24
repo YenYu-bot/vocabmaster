@@ -888,6 +888,21 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal((await S3.claimReward(c3)).reason,'task-not-qualified');
     });
 
+    await step('指派任務 UI 資料層：逾期後待訂正仍在原實例、完成歷史、老師只查本班實際生成的實例', async () => {
+      const taskId='tOverdueFix00001', runId=rid(taskId,YESTERDAY);
+      await T1.saveTask(task({id:taskId,startDate:YESTERDAY,dueDate:YESTERDAY,repeat:'once',reward:false,audience:['bhcs00001'],dailyCount:3}));
+      assert.ok((await T1.listClassTaskRuns(A)).some(r=>r.id===runId));
+      await rejects(T2.listClassTaskRuns(A),denied,'別班老師不能讀實例列表');
+      await rejects(S1.listClassTaskRuns(A),denied,'學生不能讀全班實例列表');
+      const word=(await peek('vm_task_runs',runId)).spec.wordIds[0];
+      await S1.commitTaskProgress(runId,'bhcs00001',{type:'complete',firstTryRate:67,wrongIds:[word]});
+      assert.equal((await S1.myTaskRuns('bhcs00001',A)).overdue.find(x=>x.run.id===runId).status,'needsCorrection');
+      await S1.commitTaskProgress(runId,'bhcs00001',{type:'correct',ids:[word]});
+      const mine=await S1.myTaskRuns('bhcs00001',A);
+      assert.ok(!mine.overdue.some(x=>x.run.id===runId));
+      const item=mine.history.find(x=>x.run.id===runId);assert.ok(item && item.progress.firstTryRate===67 && item.progress.late && !item.progress.passed);
+    });
+
     // 嚴格模式關著（現行規則）：一樣的 P0 案例
     await step('嚴格模式關著（現行規則）：P0 一樣 200＋70＋50＝320', async () => {
       await rollout({});

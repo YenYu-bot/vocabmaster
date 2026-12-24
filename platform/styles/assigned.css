@@ -1,0 +1,24 @@
+/* 試跑指派任務：沿用既有卡片及遊戲外框，額外加強教師欄位與學生導引。 */
+.pilot-callout{background:linear-gradient(115deg,#fff4b8,#fffef5);border:2px solid #f1c454}
+.pilot-layout{align-items:start}#assign-existing{scroll-margin-top:120px}.pilot-layout label{display:grid;gap:5px;font-weight:700}
+.pilot-layout label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.pilot-layout input:not([type=checkbox]),.pilot-layout select{min-height:44px;width:100%;box-sizing:border-box;padding:8px;border:1px solid #b9c9df;border-radius:9px;background:#fff;color:#18345b}
+.pilot-activity-set{min-width:0;border:1px solid #d6ddec;border-radius:12px;padding:10px}
+.pilot-activity{display:grid;grid-template-columns:minmax(0,1fr) 72px;align-items:center;gap:5px;border-bottom:1px solid #e5ebf4;padding:8px 0}
+.pilot-activity p{grid-column:1/-1;margin:0}.pilot-activity:last-child{border:0}
+.pilot-study-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px}
+.pilot-word{border:1px solid #d6e5ff;border-radius:14px;padding:10px;background:#f3f8ff;text-align:center}
+.pilot-word .pilot-pic{width:76px;height:76px;display:block;margin:0 auto}.pilot-word .pilot-pic svg{width:100%;height:100%}
+.pilot-word strong{font-size:1.5rem;display:block;color:#184eaf}.pilot-prompt{font-size:clamp(1.2rem,4vw,2rem);font-weight:800;text-align:center}
+.pilot-tiles,.pilot-slots{display:flex;justify-content:center;flex-wrap:wrap;gap:9px;margin:12px 0}
+.pilot-tile{min-width:48px;min-height:48px;font-size:1.5rem;border-radius:12px;border:2px solid #397bd8;background:#eef6ff;color:#123b86;font-weight:800}
+.pilot-slots span{min-width:47px;min-height:48px;border-bottom:3px solid #397bd8;background:#f3f8ff;font-size:1.6rem;text-align:center;padding:4px;box-sizing:border-box}
+.pilot-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.pilot-options button{min-height:52px;padding:8px;overflow-wrap:anywhere;white-space:normal}.pilot-feedback{font-size:1.15rem;text-align:center}
+@media(max-width:500px){.pilot-layout{display:block}.pilot-layout .grid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.pilot-layout input[type=date]{font-size:.84rem;padding:6px;min-width:0}.pilot-layout>section{margin-top:12px}.pilot-options{gap:6px}.pilot-options button{font-size:1rem}.pilot-study-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.pilot-slots{margin-bottom:2px}.pilot-slots span:nth-child(2){background:#fff5c2;border-bottom-color:#e6aa14}
+.pilot-slot-labels{display:flex;justify-content:center;gap:9px;color:var(--dim);font-size:.76rem;margin-bottom:10px}
+.pilot-slot-labels span{width:47px;text-align:center}.pilot-slot-labels span:nth-child(2){color:#875800;font-weight:800}
+#q .pilot-slots~.row{justify-content:center}
+.pilot-tile:hover:not(:disabled){background:#ffdf6a}.pilot-tile:disabled{opacity:.35}

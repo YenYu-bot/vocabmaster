@@ -1,0 +1,165 @@
+// 指派任務：綁定原實例的 spec、實際單字與每站題數。試跑不寫舊積分／今日進度／正式獎勵。
+import { picSpan } from '../ui/picture.mjs';
+import { esc, shuffle, toast } from '../core/dom.mjs';
+import { assignedQuestions, assignedResult, activityName, progressLabel } from '../features/assigned-activities.mjs';
+
+const titleFor = 'Fast Phonics Unit 1・短母音 a';
+const linkFor = run => '#assigned-'+run.id;
+const uniqueOptions = (w,pool,field) => shuffle([w[field],...shuffle([...new Set(pool.map(x=>x[field]).filter(x=>x&&x!==w[field]))]).slice(0,3)]);
+const keyFor = (uid,run) => 'bhcsPlatform.assigned.'+uid+'.'+run.classId+'.'+run.id+'.v'+run.spec.taskVersion;
+function taskDraft(ctx,key,questions) {
+  try {
+    const d=JSON.parse(ctx.taskDraftStorage.getItem(key)||'null');
+    if(d && typeof d.studied==='boolean' && Array.isArray(d.answers) && d.answers.length<=questions.length && d.answers.every((a,i)=>a.wordId===questions[i].wordId&&a.activityId===questions[i].activityId&&typeof a.ok==='boolean'))return d;
+  }catch{}
+  return {studied:false,answers:[]};
+}
+const saveDraft=(ctx,key,value)=>{
+  try{ctx.taskDraftStorage.setItem(key,JSON.stringify(value));return true;}
+  catch{toast(ctx.doc,'本次進度無法保留，請先確認裝置儲存空間再繼續。',5000);return false;}
+};
+const clearDraft=(ctx,key)=>{try{ctx.taskDraftStorage.removeItem(key);}catch{}};
+const normalized=s=>String(s||'').trim().toLowerCase();
+
+export async function viewAssigned(ctx,rid='') {
+  const {account,classInfo,words,epoch}=ctx.state, hash=ctx.win.location.hash;
+  const alive=()=>ctx.state.epoch===epoch && ctx.win.location.hash===hash && ctx.state.account?.id===account.id;
+  const data=await ctx.adapter.myTaskRuns(account.id,classInfo.id);
+  if(!alive())return;
+  const rows=[...data.overdue,...data.runs,...(data.history||[])];
+  const row=rows.find(r=>r.run.id===rid);
+  if(!rid||!row){
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 Unit 1 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
+      <div class="card"><h2>目前與待補任務</h2>${[...data.overdue,...data.runs].length?list([...data.overdue,...data.runs]):'<p class="dim">目前沒有老師指派的任務。</p>'}</div>
+      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div><a class="btn ghost" href="#home">回首頁</a></div>`,'home');
+    return;
+  }
+  function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor)}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}
+
+  const {run,progress}=row, pool=run.spec.wordIds.map(id=>words.find(w=>w.id===id)), key=keyFor(account.id,run);
+  if(pool.some(w=>!w)){
+    ctx.shell.show('<div class="card notice warn"><h1>教材暫不可用</h1><p>老師指派的部分單字已無法讀取。不會偷偷換題、也不會把任務標成完成，請老師確認教材。</p><a class="btn" href="#assigned">回任務列表</a></div>','home');return;
+  }
+  const reload=()=>{if(alive())ctx.go(linkFor(run),true);};
+  const byId=new Map(pool.map(w=>[w.id,w])), chip=['Unit 1','CVC 短 a'];
+  if(progress?.status==='done'){clearDraft(ctx,key);return renderResult();}
+  const questions=assignedQuestions(run.spec);
+  if(!questions.length){ctx.shell.show('<div class="card notice warn">任務沒有題目，請老師確認。<a href="#assigned">回列表</a></div>','home');return;}
+  let draft=taskDraft(ctx,key,questions), submitting=false;
+  const save=(next)=>{if(!saveDraft(ctx,key,next))return false;draft=next;return true;};
+  ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(titleFor)}</h1><p>${esc(run.date)}・${pool.length} 字・首次答對率目標 ${run.spec.pass.minAccuracy}%</p><p>看短母音 a 搭配前後子音；先認識單字，再完成每一站。錯題依老師要求訂正。</p></div>
+    <div class="card"><h2>1 先學單字</h2><div class="pilot-study-grid">${pool.map(w=>`<div class="pilot-word">${picSpan(w.en,'pilot-pic')}<strong lang="en">${esc(w.en)}</strong><span>${esc(w.zh)}</span><p class="dim" lang="en">${esc(w.en.split('').join(' | '))}</p><button class="btn ghost small" type="button" data-say="${esc(w.en)}">聽發音</button></div>`).join('')}</div></div>
+    <div class="card"><h2>2 完成老師指定活動</h2><ul class="list">${run.spec.activities.map(a=>`<li><b>${esc(activityName(a.id))}</b><span class="spacer"></span>${a.count} 題</li>`).join('')}</ul>
+    <p id="assigned-resume">${draft.answers.length?'這次已作答 '+draft.answers.length+' / '+questions.length+' 題，可接續。':'還沒開始作答。'}</p><button class="btn" id="assigned-start" type="button">${draft.answers.length===questions.length?'重新送出結果':draft.studied?'接續闖關':'我已認識單字，開始闖關'}</button><p id="assigned-error" role="status">${ctx.taskDraftStorage.volatile?'此裝置無法保存分頁進度，重新整理可能重頭開始。':''}</p></div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');
+  const startView=ctx.token.capture();
+  ctx.doc.getElementById('assigned-start').onclick=async()=>{
+    const b=ctx.doc.getElementById('assigned-start'),err=ctx.doc.getElementById('assigned-error');b.disabled=true;
+    try {
+      const r=await ctx.adapter.commitTaskProgress(run.id,account.id,{type:'start'});
+      if(!alive()||!startView.alive())return;
+      if(r.reason==='done'){clearDraft(ctx,key);reload();return;}
+      if(!r.applied&&r.reason!=='started')throw new Error('任務尚不能開始：'+r.reason);
+      if(!save({...draft,studied:true})){b.disabled=false;return;}
+      drawQuestion();
+    }catch(e){if(alive()&&startView.alive()){err.textContent='未能開始，請重試：'+e.message;b.disabled=false;}}
+  };
+  function drawQuestion(){
+    if(!alive())return;
+    if(draft.answers.length===questions.length){return submit();}
+    const i=draft.answers.length,q=questions[i],w=byId.get(q.wordId);
+    const part=ctx.frame.show({title:activityName(q.activityId),i,n:questions.length,chip,info:'第一次作答計入老師的成果',back:reload});
+    part.root.querySelector('#g-tools').hidden=true;
+    const call=ctx.token.capture(), active=()=>alive()&&call.alive();
+    let locked=false, ready=!['listen','dictation','change'].includes(q.activityId), playing=false;
+    const action=msg=>{part.actions.innerHTML=msg;};
+    const feedback=ok=>`<div class="pilot-feedback"><b>${ok?'答對了！':'再練習這個字'}</b><p lang="en" class="pilot-prompt">${esc(w.en)}</p><p>${esc(w.zh)}</p><p class="dim">${ok?'第一次作答已記錄。':'第一次答錯已記錄，完成測驗後可以訂正。'}</p></div>`;
+    function finish(given,correct){
+      if(!active()||locked||!ready)return;
+      const ok=normalized(given)===normalized(correct),next={...draft,answers:[...draft.answers,{wordId:w.id,activityId:q.activityId,ok}]};
+      if(!save(next))return;
+      locked=true;part.box.innerHTML=feedback(ok);action(`<button class="gpill sun" id="assigned-next" type="button">${next.answers.length===questions.length?'送出測驗成果':'下一題'}</button>`);part.actions.querySelector('#assigned-next').onclick=drawQuestion;
+    }
+    function form(prompt){
+      part.box.innerHTML=`<div class="pilot-prompt">${esc(prompt)}</div><form id="assigned-answer-form"><label for="assigned-answer">輸入英文單字</label><input class="spell-in" id="assigned-answer" autocomplete="off" autocapitalize="none" spellcheck="false" lang="en" required><button class="btn" type="submit" id="assigned-ok">確認</button></form>`;
+      part.box.querySelector('form').onsubmit=e=>{e.preventDefault();finish(part.box.querySelector('input').value,w.en);};
+    }
+    function options(prompt,field){
+      const opts=uniqueOptions(w,pool,field);
+      if(opts.length<2){form(field==='en'?'聽英文，輸入單字':'單字不足以產生選擇題，請依意思拼字：'+w.zh);return;}
+      part.box.innerHTML=`<div class="pilot-prompt">${esc(prompt)}</div><div class="pilot-options">${opts.map(o=>`<button class="btn ghost assigned-opt" type="button" data-answer="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+      part.box.querySelectorAll('.assigned-opt').forEach(b=>b.onclick=()=>finish(b.dataset.answer,w[field]));
+    }
+    function renderAudio(){
+      // 禁止老師朗讀模式假報播放成功；whole-word audio 真正結束才解鎖。
+      const b=part.actions.querySelector('#assigned-hear'), msg=part.actions.querySelector('#assigned-audio-msg');
+      if(!b||playing||!active())return;
+      if(ctx.audio.teacher){ctx.audio.teacher=false;}
+      b.disabled=true;playing=true;msg.textContent='播放中…';ctx.audio.speakWord(w.en).then(ok=>{
+        if(!active()||locked)return;
+        playing=false;b.disabled=false;
+        if(!ok||ctx.audio.teacher){msg.textContent='沒有成功播放。請重播或請老師檢查裝置。';return;}
+        ready=true;msg.textContent='已播放，可以作答。';
+        part.box.querySelectorAll('button,input').forEach(x=>x.disabled=false);
+      }).catch(()=>{if(active()){playing=false;b.disabled=false;msg.textContent='播放失敗，請再試一次。';}});
+    }
+    if(q.activityId==='meaning'){options(w.en,'zh');}
+    else if(q.activityId==='listen'){options('聽英文，找出正確拼法','en');}
+    else if(q.activityId==='dictation'){form('聽英文，輸入單字');}
+    else if(q.activityId==='change'){form('從 '+byId.get(q.fromId).en+' 出發！聽目標字，只改一個字母。');}
+    else if(q.activityId==='build'){
+      const letters=shuffle([...w.en,...['s','t','n','m','p','r'].filter(x=>!w.en.includes(x)).slice(0,1)]),used=[];
+      part.box.innerHTML=`<div class="pilot-prompt">${esc(w.zh)}</div><p class="dim">排列子音・短母音 a・子音。</p><div class="pilot-slots" aria-label="拼字槽"></div><div class="pilot-slot-labels" aria-hidden="true"><span>首音</span><span>短母音</span><span>尾音</span></div><div class="pilot-tiles">${letters.map((c,k)=>`<button class="pilot-tile" data-tile="${k}" type="button">${esc(c)}</button>`).join('')}</div><div class="row"><button class="btn ghost" id="assigned-reset" type="button">重排</button><button class="btn" id="assigned-build-ok" type="button" disabled>確認</button></div>`;
+      const buttons=[...part.box.querySelectorAll('[data-tile]')],ok=part.box.querySelector('#assigned-build-ok');
+      const draw=()=>{part.box.querySelector('.pilot-slots').innerHTML=Array.from({length:w.en.length},(_,n)=>`<span>${esc(used[n]===undefined?'':letters[used[n]])}</span>`).join('');buttons.forEach((b,n)=>b.disabled=used.includes(n)||used.length===w.en.length);ok.disabled=used.length!==w.en.length;};
+      buttons.forEach((b,n)=>b.onclick=()=>{if(used.length<w.en.length&&!used.includes(n)){used.push(n);draw();}});
+      part.box.querySelector('#assigned-reset').onclick=()=>{used.length=0;draw();};
+      ok.onclick=()=>finish(used.map(n=>letters[n]).join(''),w.en);draw();
+    }
+    if(!ready){
+      part.box.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+      action('<button class="gpill" id="assigned-hear" type="button">播放英文</button><span role="status" id="assigned-audio-msg">先播放完整單字才能作答。</span>');
+      part.actions.querySelector('#assigned-hear').onclick=renderAudio;
+    }else{
+      action(q.activityId==='build'?'<button class="gpill" type="button" id="assigned-build-hear">聽完整單字</button>':'');
+      part.actions.querySelector('#assigned-build-hear')?.addEventListener('click',()=>{if(!ctx.audio.teacher)ctx.audio.speakWord(w.en);});
+    }
+  }
+  async function submit(){
+    if(submitting||!alive())return;
+    const part=ctx.frame.show({title:'送出成果',chip,info:'不增加正式積分',back:reload});
+    part.box.innerHTML='<p class="pilot-prompt">正在儲存第一次作答…</p>';submitting=true;
+    const call=ctx.token.capture(),active=()=>alive()&&call.alive();
+    try{
+      const event=assignedResult(questions,draft.answers,run.spec.activities);
+      const r=await ctx.adapter.commitTaskProgress(run.id,account.id,event);
+      if(!active())return;
+      if(!r.applied&&!(r.reason==='done'&&r.progress?.status==='done'))throw new Error('尚未確認儲存：'+r.reason);
+      clearDraft(ctx,key);ctx.frame.close();reload();
+    }catch(e){if(active()&&ctx.frame.isOpen()){part.box.textContent='結果還沒存好，原作答仍保留。'+e.message;part.actions.innerHTML='<button class="gpill sun" id="assigned-retry-submit" type="button">再送一次</button>';part.actions.querySelector('button').onclick=submit;}}
+    finally{submitting=false;}
+  }
+  function renderResult(){
+    const remaining=(progress.wrongIds||[]).filter(id=>!(progress.corrected||[]).includes(id)),need=run.spec.requireCorrection&&remaining.length>0;
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="assigned-result"><h1>${need?'測驗已完成・待訂正':progress.passed?'任務完成':'已作答・首次答對率未達標'}</h1><p>${esc(run.date)}${progress.late?'・逾期補做':''}・首次答對 ${progress.firstTryRate}%（目標 ${run.spec.pass.minAccuracy}%）</p><p>正式積分不變。訂正不覆蓋第一次成績。</p></div>
+      <div class="card"><h2>錯題訂正</h2>${remaining.length?`<ul class="list">${remaining.map(id=>`<li><span lang="en">${esc(byId.get(id)?.en||id)}</span><span>${esc(byId.get(id)?.zh||'')}</span></li>`).join('')}</ul><button class="btn" id="assigned-correct" type="button">開始訂正</button>`:'<p class="dim">沒有尚待訂正的單字。</p>'}</div>
+      <a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');
+    ctx.doc.getElementById('assigned-correct')?.addEventListener('click',()=>correct(remaining[0]));
+  }
+  function correct(id){
+    const w=byId.get(id),part=ctx.frame.show({title:'錯題訂正',chip,info:'練習後輸入正確單字',back:reload});
+    part.root.querySelector('#g-tools').hidden=true;
+    const call=ctx.token.capture(),active=()=>alive()&&call.alive();
+    part.box.innerHTML=`<p class="pilot-prompt">${esc(w.zh)}</p><p class="dim" id="assigned-correct-hint">想想正確拼法。</p><form><label for="assigned-correct-input">輸入英文單字</label><input class="spell-in" id="assigned-correct-input" autocomplete="off" autocapitalize="none" spellcheck="false" required><button type="submit" class="btn" id="assigned-correct-submit">確認訂正</button></form><p role="status" id="assigned-correct-status"></p>`;
+    part.actions.innerHTML='<button class="gpill" type="button" id="assigned-correct-say">聽發音</button><button class="gpill" type="button" id="assigned-show-hint">看拼法</button>';
+    part.actions.querySelector('#assigned-correct-say').onclick=()=>{if(!ctx.audio.teacher)ctx.audio.speakWord(w.en);};
+    part.actions.querySelector('#assigned-show-hint').onclick=()=>{part.box.querySelector('#assigned-correct-hint').textContent=w.en;};
+    let saving=false;
+    part.box.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();if(saving||!active())return;const msg=part.box.querySelector('#assigned-correct-status'),b=part.box.querySelector('#assigned-correct-submit');
+      if(normalized(part.box.querySelector('input').value)!==normalized(w.en)){msg.textContent='還沒拼對，再試試。';return;}
+      saving=true;b.disabled=true;
+      try{const r=await ctx.adapter.commitTaskProgress(run.id,account.id,{type:'correct',ids:[w.id]});if(!active())return;if(!r.applied&&r.reason!=='nothing')throw new Error(r.reason);ctx.frame.close();reload();}
+      catch(err){if(active()){msg.textContent='訂正尚未存好：'+err.message; b.disabled=false; saving=false;}}
+    };
+  }
+}
