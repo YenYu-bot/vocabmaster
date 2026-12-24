@@ -12,6 +12,11 @@ export const courseRunKey = (uid, classId, slot) => `${PREFIX}.course.${uid}.${c
 // 錯題紀錄、訂正還沒存進資料層的變更（每個帳號、每個班一格）：每一筆帶自己的 opId，存好才拿掉，重送只記一次
 export const outboxKey = (uid, classId) => `${PREFIX}.outbox.${uid}.${classId}`;
 export const taskKey = (uid, classId, date) => `${PREFIX}.task.${uid}.${classId}.${date}`;
+// P2：逾期複習（補複習）這一批的接續狀態（帳號＋班級＋日期；這一批的字和 opId 開始時就固定）
+export const overdueKey = (uid, classId, date) => `${PREFIX}.overdue.${uid}.${classId}.${date}`;
+// P2：自由測驗、文法的接續狀態（帳號＋班級一格）
+export const freeQuizKey = (uid, classId) => `${PREFIX}.quiz.${uid}.${classId}`;
+export const grammarRunKey = (uid, classId) => `${PREFIX}.grammar.${uid}.${classId}`;
 // 登入的人：整個瀏覽器共用一份（正式版是 Firebase Auth，所有分頁同一個登入）。classId 是最後一次自己選的班（新分頁沒選過就用它）。
 export const SESSION_KEY = `${PREFIX}.session`;
 // 這個分頁自己選的班（sessionStorage，每個分頁一份，重新整理同一個分頁還在，別的分頁看不到）：每個帳號一格
@@ -33,8 +38,8 @@ export function keysWithPrefix(storage, prefix) {
 }
 
 // 清掉這個帳號前幾天沒做完的任務暫存（照 VocabMaster taskSweep）
-export function sweepOldTasks(storage, uid, today) {
-  keysWithPrefix(storage, `${PREFIX}.task.${uid}.`).filter(k => !k.endsWith('.' + today)).forEach(k => removeKey(storage, k));
+export function sweepOldTasks(storage, uid, today, kind = 'task') {
+  keysWithPrefix(storage, `${PREFIX}.${kind}.${uid}.`).filter(k => !k.endsWith('.' + today)).forEach(k => removeKey(storage, k));
 }
 // 第 4 批：合成資料的課程分派（老師、主管改過的 classIds 蓋在 COURSES 上）、老師端課程指派還沒存的草稿（每個老師帳號、每門課一格）
 export const courseClassesKey = () => `${PREFIX}.synthetic.courseClasses`;

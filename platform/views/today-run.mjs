@@ -3,6 +3,8 @@
 // P0：兩次寫入都走資料層的原子提交（commitStudyDone、commitDailyTask），在提交那一刻讀最新的學習紀錄再合併，
 //   不用這個分頁記憶體裡的舊快照算整份 score、sr、daily_progress（兩個分頁、兩個班不會互相蓋掉）；
 //   「這一天這一班已經完成」也由資料層判斷，重送、重新整理、同班另一個分頁先存好，都不會再加分。
+// P2：逾期複習（補複習）用同一套流程（照 VocabMaster：startOverdueReview → taskStart kind='overdue'），只換 mode（views/overdue.mjs overdueMode）：
+//   這批字開始時就固定（batch）、帶自己的 opId；不寫「背完」；完成走 commitOverdueReview（第一次答對每題 10 分、只改這批字的排程）。
 import { esc, toast } from '../core/dom.mjs';
 import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
@@ -12,32 +14,77 @@ import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
 import { stepsHtml } from './home.mjs';
 
-export function createTodayRunner(ctx) {
+// 今日任務的 mode：哪一批字、存在哪一格、背完和完成怎麼寫
+export function todayMode(ctx) {
+  const plan = () => ctx.state.todayPlan;
+  return {
+    name: '今日任務', hash: '#today', nav: 'today',
+    key: () => taskKey(ctx.state.account.id, ctx.state.classInfo.id, ctx.today()),
+    sweep: () => sweepOldTasks(ctx.storage, ctx.state.account.id, ctx.today()),
+    words: () => plan().words,
+    isNew: id => plan().newIds.has(id),
+    done: () => !!plan().dp?.quizDone,
+    // 背完還沒測驗就離開（或另一個分頁背完了）：直接接著測驗，用當時存下的「還不熟」
+    fresh(quizOpts) {
+      const p = plan();
+      return p.dp?.studyDone ? { ...R.startQuiz(p.words, ctx.state.user, ctx.state.classInfo.id, p.dp.forgotIds || [], quizOpts), batch: p.words.map(w => w.id) } : R.startStudy(p.words);
+    },
+    // 背完寫一次：老師看得到「背完、還沒測驗」（只動這一天這一班的 daily_progress；已經完成就不動）
+    studyDone(forgot) {
+      const p = plan(), { classInfo, account } = ctx.state, epoch = ctx.state.epoch;
+      return ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: p.key, wordIds: p.words.map(w => w.id), forgot })
+        .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); })
+        // 「背完」這一筆只是讓老師先看到進度；存不進去要說，完成時那一次寫入會把 daily_progress 整筆補上（commitDailyTask），不會少記
+        .catch(() => { if (ctx.state.epoch === epoch) toast(ctx.doc, '「背完」的紀錄還沒存起來，老師暫時看不到；做完測驗存成績時會一起補上', 4000); });
+    },
+    async commit(st) {
+      const p = plan(), { classInfo, courses, words, account } = ctx.state;
+      // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
+      const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
+        st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
+        courseWords: courses.map(c => ({ id: c.id, wordIds: words.filter(w => w.cid === c.id).map(w => w.id) })), courseCount: courses.length };
+      const r = await ctx.adapter.commitDailyTask(account.id, delta);
+      // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
+      const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
+        && (dp.wrongWords || []).join() === R.wrongList(st).map(x => x.id).join());
+      return { r, mine, already: '這一班今天的任務已經完成過了（可能在另一個分頁），這次不重複加分' };
+    },
+    fixNote: '訂正不加分，也不改複習排程。',
+  };
+}
+
+export const createTodayRunner = ctx => createTaskRunner(ctx, todayMode(ctx));
+
+export function createTaskRunner(ctx, mode) {
   const { doc } = ctx;
   let st = null, saving = false, studyWrite = Promise.resolve();
-  const key = () => taskKey(ctx.state.account.id, ctx.state.classInfo.id, ctx.today());
+  const key = () => mode.key();
   const save = () => ctx.saveLocal(key(), st);
-  const plan = () => ctx.state.todayPlan;
   const wordById = id => ctx.state.words.find(w => w.id === id);
-  const back = () => ctx.go('#today', true);
+  const back = () => ctx.go(mode.hash, true);
+  const batchWords = () => (Array.isArray(st?.batch) && st.batch.length ? st.batch.map(wordById).filter(Boolean) : mode.words());
 
   const api = {
     loadState() {
       if (!ctx.state.account) return null;
-      sweepOldTasks(ctx.storage, ctx.state.account.id, ctx.today());
-      const s = R.validResume(readJSON(ctx.storage, key()), plan().words);
+      mode.sweep();
+      const raw = readJSON(ctx.storage, key());
+      // 逾期複習的那一批字開始時就固定（存在 batch）；今日任務照今天這批
+      const ids = raw && Array.isArray(raw.batch) && raw.batch.length && mode.fixedBatch ? raw.batch.map(wordById) : mode.words();
+      const s = ids.every(Boolean) ? R.validResume(raw, ids) : null;
       if (!s) removeKey(ctx.storage, key());
       return s;
     },
+    clear() { removeKey(ctx.storage, key()); st = null; },
     reset() { st = null; saving = false; studyWrite = Promise.resolve(); },
     busy: () => saving,
     resume() {
-      const p = plan();
-      if (p.dp?.quizDone) return ctx.go('#today', true);
+      if (mode.done()) return back();
       st = api.loadState();
-      if (!st) {
-        st = p.dp?.studyDone ? { ...R.startQuiz(p.words, ctx.state.user, ctx.state.classInfo.id, p.dp.forgotIds || [], quizOpts()), batch: p.words.map(w => w.id) }
-          : R.startStudy(p.words);
+      if (!st || st.stage === 'done') {
+        if (st && st.stage === 'done' && !mode.again) return back();
+        st = mode.fresh(quizOpts());
+        if (!st) return back();
         save();
       }
       if (st.stage === 'study') study();
@@ -51,12 +98,12 @@ export function createTodayRunner(ctx) {
 
   // ── 1 背誦 ──
   function study() {
-    const p = plan(), id = st.queue[st.si], w = wordById(id);
+    const id = st.queue[st.si], w = wordById(id);
     const sr = getSR(ctx.state.user, ctx.state.classInfo.id, id);
-    const second = st.si >= p.words.length, isNew = p.newIds.has(id) && !sr;
+    const second = st.si >= batchWords().length, isNew = mode.isNew(id) && !sr;
     const tag = second ? '再看一次' : sr?.grad ? '抽查' : isNew ? '新字' : '複習';
     const open = isNew && !second;
-    const { box, actions } = ctx.frame.show({ title: '今日任務・背誦', i: st.si, n: st.queue.length, chip: ['今日', tag], info: `第 ${st.si + 1} 張・共 ${st.queue.length} 張`, back });
+    const { box, actions } = ctx.frame.show({ title: mode.name + '・背誦', i: st.si, n: st.queue.length, chip: [mode.chip || '今日', tag], info: `第 ${st.si + 1} 張・共 ${st.queue.length} 張`, back });
     const sub = [syllableLine(w.en), w.phonetic ? '[' + w.phonetic + ']' : '', w.pos || ''].filter(Boolean).map(esc).join('　');
     box.innerHTML = `<div class="flash" id="flash"><div>${picSpan(w.en, 'flash-pic')}<div class="en" lang="en">${esc(w.en)}</div><div class="syl">${sub}</div>
       <div id="back" ${open ? '' : 'hidden'}><div class="zh">${esc(w.zh)}</div>${w.ex ? `<div class="ex" lang="en">${esc(w.ex)}</div>` : ''}</div>
@@ -78,21 +125,16 @@ export function createTodayRunner(ctx) {
   }
 
   function studyDone() {
-    const p = plan(), { user, classInfo, account } = ctx.state;
+    const { user, classInfo } = ctx.state, words = batchWords(), extra = mode.fixedBatch ? { opId: st.opId } : {};
     const forgot = st.forgot.slice();
-    // batch：今天這批字（完成時照這批排複習；不受之後別的分頁改了紀錄、重算出另一批字影響）
-    st = { ...R.startQuiz(p.words, user, classInfo.id, forgot, quizOpts()), batch: p.words.map(w => w.id) };
+    // batch：這一批字（完成時照這批排複習；不受之後別的分頁改了紀錄、重算出另一批字影響）
+    st = { ...R.startQuiz(words, user, classInfo.id, forgot, quizOpts()), batch: words.map(w => w.id), ...extra };
     save();
-    // 背完寫一次：老師看得到「背完、還沒測驗」（只動這一天這一班的 daily_progress；已經完成就不動）
-    const epoch = ctx.state.epoch;
-    studyWrite = ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: p.key, wordIds: p.words.map(w => w.id), forgot })
-      .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); })
-      // 「背完」這一筆只是讓老師先看到進度；存不進去要說，完成時那一次寫入會把 daily_progress 整筆補上（commitDailyTask），不會少記
-      .catch(() => { if (ctx.state.epoch === epoch) toast(doc, '「背完」的紀錄還沒存起來，老師暫時看不到；做完測驗存成績時會一起補上', 4000); });
+    studyWrite = mode.studyDone ? mode.studyDone(forgot) : Promise.resolve();
     quiz();
   }
 
-  const qEnv = (parts, w) => ({ ...parts, doc, word: w, pool: ctx.state.words, batch: plan().words, audio: ctx.audio, token: ctx.token, postCue: x => postCue(ctx, x) });
+  const qEnv = (parts, w) => ({ ...parts, doc, word: w, pool: ctx.state.words, batch: batchWords(), audio: ctx.audio, token: ctx.token, postCue: x => postCue(ctx, x) });
 
   // ── 2 測驗 ──
   function quiz() {
@@ -103,7 +145,7 @@ export function createTodayRunner(ctx) {
       return fixIntro();
     }
     const [id, type] = st.quiz[i], w = wordById(id);
-    const parts = ctx.frame.show({ title: '今日任務・測驗', i, n: st.quiz.length, chip: ['今日任務', '測驗'], info: type === 'mc' ? '選意思' : '拼字', back });
+    const parts = ctx.frame.show({ title: mode.name + '・測驗', i, n: st.quiz.length, chip: [mode.name, '測驗'], info: type === 'mc' ? '選意思' : '拼字', back });
     renderQuestion({ ...qEnv(parts, w), onRecord: (ok, given) => { st = R.quizAnswer(st, ok, given); save(); }, onNext: () => quiz() }, type);
   }
 
@@ -112,8 +154,8 @@ export function createTodayRunner(ctx) {
     if (st.started) return fixRound();
     const left = st.fixQ.map(q => wordById(q[0]));
     ctx.shell.show(`<div class="stack"><div class="card" id="fix-card">${stepsHtml(2)}
-      <h1>訂正 ${left.length} 個字</h1><p>第一次答對 ${R.firstTryCorrect(st)} / ${st.quiz.length}。只重考答錯的字，答錯會排到最後再考，全部答對才完成。訂正不加分，也不改複習排程。</p>
-      <p>${left.map(w => `<b lang="en">${esc(w.en)}</b> ${esc(w.zh)}`).join('、')}</p><button class="btn" id="go" type="button">開始訂正</button></div></div>`, 'today');
+      <h1>訂正 ${left.length} 個字</h1><p>第一次答對 ${R.firstTryCorrect(st)} / ${st.quiz.length}。只重考答錯的字，答錯會排到最後再考，全部答對才完成。${mode.fixNote}</p>
+      <p>${left.map(w => `<b lang="en">${esc(w.en)}</b> ${esc(w.zh)}`).join('、')}</p><button class="btn" id="go" type="button">開始訂正</button></div></div>`, mode.nav);
     doc.getElementById('go').onclick = () => { st = { ...st, started: true }; save(); fixRound(); };
   }
 
@@ -121,7 +163,7 @@ export function createTodayRunner(ctx) {
     if (!st.fixQ.length) return finish();
     const [id, type] = st.fixQ[0], w = wordById(id);
     const total = new Set(R.wrongList(st).map(x => x.id)).size;
-    const parts = ctx.frame.show({ title: '今日任務・訂正', i: st.fixed.length, n: total, chip: ['今日任務', '訂正'], info: `還有 ${new Set(st.fixQ.map(q => q[0])).size} 個字`, back });
+    const parts = ctx.frame.show({ title: mode.name + '・訂正', i: st.fixed.length, n: total, chip: [mode.name, '訂正'], info: `還有 ${new Set(st.fixQ.map(q => q[0])).size} 個字`, back });
     renderQuestion({ ...qEnv(parts, w), onRecord: ok => { st = R.fixAnswer(st, ok); save(); }, onNext: ok => { if (!ok) toast(doc, '這個字等一下會再出現一次'); fixRound(); } }, type);
   }
 
@@ -129,33 +171,26 @@ export function createTodayRunner(ctx) {
   async function finish() {
     if (saving) return;
     saving = true;
-    const epoch = ctx.state.epoch, uid = ctx.state.account.id;
+    const epoch = ctx.state.epoch;
     st = { ...st, stage: 'saving' }; save();
     ctx.frame.close();
-    ctx.shell.show('<div class="card" id="saving"><p>存檔中…</p></div>', 'today');
+    ctx.shell.show('<div class="card" id="saving"><p>存檔中…</p></div>', mode.nav);
     try {
       await studyWrite;
       if (ctx.state.epoch !== epoch) return;
-      const p = plan(), { classInfo, courses, words } = ctx.state;
-      // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
-      const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
-        st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
-        courseWords: courses.map(c => ({ id: c.id, wordIds: words.filter(w => w.cid === c.id).map(w => w.id) })), courseCount: courses.length };
-      const r = await ctx.adapter.commitDailyTask(uid, delta);
+      const { r, mine, already } = await mode.commit(st);
       if (ctx.state.epoch !== epoch) return;
       ctx.setUser(r.user);
       if (r.applied && r.fresh?.length) toast(doc, `解鎖 ${r.fresh.length} 個成就：${r.fresh.join('、')}`, 4500);
-      // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
-      const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
-        && (dp.wrongWords || []).join() === R.wrongList(st).map(x => x.id).join());
-      if (!mine) toast(doc, '這一班今天的任務已經完成過了（可能在另一個分頁），這次不重複加分', 4500);
-      st = mine ? { stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [] } : { stage: 'done', quiz: [], ans: [], fixed: [] }; save();
+      if (!mine) toast(doc, already, 4500);
+      st = mine ? { stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [], batch: st.batch, opId: st.opId, gain: r.gain ?? null }
+        : { stage: 'done', quiz: [], ans: [], fixed: [], batch: st.batch, opId: st.opId, gain: 0, skipped: true }; save();
       saving = false;
-      ctx.go('#today', true);
+      ctx.go(mode.hash, true);
     } catch {
       saving = false;
       if (ctx.state.epoch !== epoch) return;
-      ctx.shell.show(`<div class="card" id="save-failed"><h1>成績還沒存起來</h1><p>作答都還在，再按一次就好。</p><button class="btn" id="retry" type="button">再存一次</button></div>`, 'today');
+      ctx.shell.show(`<div class="card" id="save-failed"><h1>成績還沒存起來</h1><p>作答都還在，再按一次就好（重試不會重複加分）。</p><button class="btn" id="retry" type="button">再存一次</button></div>`, mode.nav);
       doc.getElementById('retry').onclick = () => finish();
     }
   }

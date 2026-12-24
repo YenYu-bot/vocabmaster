@@ -11,6 +11,7 @@ import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '.
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
+import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem, mergeGrammarSet, grammarOpProblem } from '../features/points.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
@@ -102,6 +103,28 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     async commitNotebook(uid, { add = [], remove = [] }) {
       self(uid);
       return commitUser(uid, u => mergeNotebook(u, { add, remove }));
+    },
+    // ── P2：逾期複習、自由測驗、文法（照 VocabMaster 原本的加分規則，features/points.mjs）：一樣是提交那一刻讀最新的再合併，帶 opId，重送只加一次 ──
+    async commitOverdueReview(uid, delta) {
+      self(uid);
+      const problem = overdueDeltaProblem(delta);
+      if (problem) throw new Error('overdue review refused: ' + problem);
+      if (!inClass(uid, delta.classId)) throw notInClass('overdue review');
+      return commitUser(uid, u => mergeOverdueReview(u, delta, now()));
+    },
+    async commitQuizAnswer(uid, op) {
+      self(uid);
+      const problem = quizOpProblem(op);
+      if (problem) throw new Error('free quiz refused: ' + problem);
+      if (!inClass(uid, op.classId)) throw notInClass('free quiz');
+      return commitUser(uid, u => mergeQuizAnswer(u, op, now()));
+    },
+    async commitGrammarSet(uid, op) {
+      self(uid);
+      const problem = grammarOpProblem(op);
+      if (problem) throw new Error('grammar refused: ' + problem);
+      if (!inClass(uid, op.classId)) throw notInClass('grammar');
+      return commitUser(uid, u => mergeGrammarSet(u, op, now()));
     },
     // ── 考試紀錄：只能新增，不能改；同一個 ID 第二次寫入就拒絕（照草稿規則 PR）──
     async saveExamRecord(examId, rec) {
