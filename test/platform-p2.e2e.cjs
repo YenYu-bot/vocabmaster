@@ -39,6 +39,14 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       const u = new URL(route.request().url());
       if (u.protocol === 'file:') return route.continue();
       if (u.origin !== 'https://vm.test') { external.push(u.href); return route.fulfill({ status: 404, body: '' }); }
+      if (u.pathname==='/modules/vocab-file-readers.js' && u.search!=='?real') {
+        return route.fulfill({contentType:'application/javascript',body:`import {readVocabularyFile as real} from './vocab-file-readers.js?real';
+          export async function readVocabularyFile(file){
+            if(!file.name.startsWith('synthetic-'))return real(file);
+            return [{title:'合成 Unit 1',rows:[{en:'orchard',zh:'果園',source:'第 1 題'},{en:'',zh:'燈籠',source:'第 2 題',note:'答案有缺漏'}],pdfCoverage:{page:1,unpaired:[{column:1,number:'3'}],numberingGap:true}},
+            {title:'合成 Unit 2',rows:[{en:'harbor',zh:'港口',source:'第 1 題'}]}];
+          }`});
+      }
       let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
       if (rel === 'platform/' || rel === 'platform') rel = 'platform/index.html';
       const file = path.join(REPO, rel);
@@ -102,6 +110,43 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       const saved=Object.values(c.words).filter(w=>w&&['woman','women','color'].includes(w.en));
       assert.equal(saved.length,3); assert.ok(saved.every(w=>w.unit==='u1'&&Array.isArray(w.accept)));
       assert.deepEqual(saved.find(w=>w.en==='color').accept,[{en:'hue',inSentence:false}]);
+      await noScroll();
+    });
+
+    await step('選檔：保留來源、缺漏核對、逐段匯入；離線版不載入解析器', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-edit');
+      await p.locator('[data-ec="cA1"]').click();
+      if(build==='single'){
+        assert.ok(await p.locator('#ec-file').isDisabled());
+        assert.match(await p.locator('#ec-file-help').textContent(),/離線單檔/);
+        return;
+      }
+      const file=p.locator('#ec-file');
+      await file.setInputFiles({name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a pdf')});
+      await p.locator('#ec-file-status').filter({hasText:'無法辨識檔案格式'}).waitFor();
+      for (const ext of ['doc','docx','pdf']){
+        await file.setInputFiles({name:'synthetic-'+ext+'.'+ext,mimeType:'application/octet-stream',buffer:Buffer.from('fixture')});
+        await p.locator('[data-file-group="1"]').waitFor();
+        await p.locator('[data-file-group="0"]').click();
+        assert.match(await p.locator('#ec-preview').innerText(),/尚未配對題號/);
+        assert.match(await p.locator('#ec-preview').innerText(),/第 2 題/);
+        assert.ok(await p.locator('#ec-import').isDisabled());
+      }
+      await p.locator('[data-review-row="1"] [data-review="en"]').fill('lantern');
+      await p.locator('[data-review-confirm="1"]').check();
+      assert.ok(await p.locator('#ec-import').isDisabled());
+      await p.locator('#ec-file-ack').check();
+      await p.selectOption('#ec-import-unit','u1');
+      assert.ok(await p.locator('#ec-import').isEnabled());
+      await p.locator('#ec-import').evaluate(el=>el.scrollIntoView({block:'center'})); await p.click('#ec-import');
+      await p.locator('#ec-words li').filter({hasText:'lantern'}).waitFor();
+      await p.locator('[data-file-group="0"]').filter({hasText:'已處理'}).waitFor();
+      await p.locator('[data-file-group="1"]').click();
+      await p.locator('#ec-file-ack').check();
+      await p.selectOption('#ec-import-unit','u1');
+      await p.locator('#ec-import').evaluate(el=>el.scrollIntoView({block:'center'})); await p.click('#ec-import');
+      await p.locator('#ec-words li').filter({hasText:'harbor'}).waitFor();
       await noScroll();
     });
 
