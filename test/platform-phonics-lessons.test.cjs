@@ -16,7 +16,7 @@ test('40 堂都有：教學目標、字卡、至少一個挑戰站；沒有的�
     assert.ok(x.goal.length > 8, `第 ${x.n} 堂目標`);
     assert.ok(x.deck >= 6, `第 ${x.n} 堂字卡 ${x.deck}`);
     assert.ok(x.skills.length >= 1, `第 ${x.n} 堂挑戰站`);
-    for (const k of ['name', 'listen', 'blend', 'swap', 'sort', 'syll', 'dict', 'check']) assert.ok(x.skills.includes(k) || (x.off[k] && x.off[k].length > 6), `第 ${x.n} 堂 ${k}：有站，或寫原因`);
+    for (const k of ['name', 'listen', 'blend', 'swap', 'sort', 'syll', 'cut', 'dict', 'check']) assert.ok(x.skills.includes(k) || (x.off[k] && x.off[k].length > 6), `第 ${x.n} 堂 ${k}：有站，或寫原因`);
   }
   const words = PHONICS_DATA.reduce((a, L) => a + L.words.length, 0);
   assert.ok(words > 1000, `字庫 ${words} 字（課程目標 1000 字）`);
@@ -43,16 +43,17 @@ test('一個字一個 ID：字庫裡同一個英文只有一筆；每堂字卡�
 test('每一種站都有題目；只用整個字的站沒有字母音，用到字母音的站都有聲音 ID', async () => {
   const { buildItems, itemSounds } = await items, { phonicsLesson } = await D, S = await import('../platform/data/synthetic-seed.mjs');
   const L = n => ({ n, words: phonicsLesson(n).deck.map(en => ({ en })), extra: S.PHONICS_LESSONS[n], data: phonicsLesson(n) });
-  const cases = { name: 1, listen: 25, blend: 17, swap: 9, sort: 20, syll: 35, dict: 39, check: 33 };
+  const cases = { name: 1, listen: 25, blend: 17, swap: 9, sort: 20, syll: 35, cut: 35, dict: 39, check: 33 };
   for (const [k, n] of Object.entries(cases)) {
     const it = buildItems(k, L(n), () => 0.4);
     assert.ok(it.length >= 2 && it.length <= 4, `${k} 第 ${n} 堂 ${it.length} 題`);
     const s = it.flatMap(x => itemSounds(k, L(n), x));
-    if (['swap', 'sort', 'syll', 'dict'].includes(k)) assert.equal(s.length, 0, k); else assert.ok(s.length > 0 && s.every(id => /^(letter|blend|pattern)-/.test(id)), k);
+    if (['swap', 'sort', 'syll', 'cut', 'dict'].includes(k)) assert.equal(s.length, 0, k); else assert.ok(s.length > 0 && s.every(id => /^(letter|blend|pattern)-/.test(id)), k);
   }
   assert.ok(buildItems('blend', L(17)).some(x => x.sounds.some(id => id === 'pattern-a_e' || id === 'pattern-i_e')), '第 17 堂拼讀列車用到 a_e、i_e（字尾 e 不發音）');
   assert.ok(buildItems('listen', L(26)).some(x => x.pos === 'e'), '第 26 堂有字尾組合（-nd…）');
-  const sy = buildItems('syll', L(29)); assert.ok(sy.every(x => x.spokenSplits.length >= 1 && x.spokenSplits.every(a => a.includes('|'))));
+  const sy = buildItems('syll', L(29)); assert.ok(sy.every(x => x.beats >= 2 && x.spoken.split('|').length === x.beats));
+  const cu = buildItems('cut', L(29)); assert.ok(cu.every(x => x.answers.length === 1 && x.answers[0].includes('|')));
 });
 
 test('聲音規則：字母音、子音組合、母音拼法只走授權錄音；清單是空的，替代音永遠不計分；資料檔沒有聲音', async () => {

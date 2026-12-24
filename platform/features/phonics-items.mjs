@@ -3,7 +3,6 @@
 // 出題要「同一堂每次都一樣的題目 key」（接續狀態靠 key 對得上），只有選項順序是亂的（存在接續狀態 opts 裡）。
 import { shuffle } from '../core/dom.mjs';
 import { phonicsLesson, phonicsWordId } from '../data/phonics-lessons.mjs';
-import { wordSyllables } from '../../modules/syllables.js';
 import { spellingChunks, graphemeSound, letterSound } from './phonics-sounds.mjs';
 import { hasHomophone } from './homophones.mjs';
 
@@ -43,14 +42,10 @@ export function rescueSecret(lesson, key) {
   return ch ? { en: x.en, zh: x.zh || '', sounds: ch.map(s => s.id) } : null;
 }
 
-// 拆音節（口語音節，不是拼字切塊）可以接受的切法：百宏自然拼讀課程的唸音切法，和 VocabMaster 的唸音切法（modules/syllables.js）不一樣時兩種都算對
-export function spokenSyllableAnswers(en, parts) {
-  const out = [parts.join('|').toLowerCase()];
-  const vm = wordSyllables(en);
-  if (vm.length >= 2 && vm.join('').toLowerCase() === en.toLowerCase()) out.push(vm.join('|').toLowerCase());
-  return [...new Set(out)];
-}
-
+// 拆音節（口語音節，不是拼字切塊）：只考聽到幾拍。口語音節＝唸的拍子（原課程的聽音拍節，和 VocabMaster、字卡的唸音節一樣：ba・na・na）。
+//   platform-11：以前把拼讀規則的切法（ba|nan|a）和唸音切法都當口語音節的答案；拼讀規則的切法現在是另外一站「拼字切塊」（cut）。
+export const beatOptions = n => Array.from({ length: Math.max(4, n) }, (_, i) => i + 1);
+export const spokenBeatItem = (en, parts) => ({ beats: parts.length, spoken: parts.join('|').toLowerCase(), options: beatOptions(parts.length) });
 const BUILD = {
   // 字母名還是字母音：兩個聲音（字母名用瀏覽器語音唸大寫字母，字母音只走授權錄音），選出字母音
   name: (L, sk, rand) => spread([...(sk.name?.letters || '')], PER_STATION).map(c => ({ key: 'n-' + c, letter: c, options: shuffle(['sound', 'name'], rand), sounds: [letterSound(c)] })),
@@ -87,7 +82,11 @@ const BUILD = {
     }
     return out;
   },
-  syll: (L, sk) => (sk.syll || []).slice(0, PER_STATION).map(({ en, spokenSyllables }) => ({ key: 'y-' + phonicsWordId(en), wid: phonicsWordId(en), len: en.length, spokenSplits: spokenSyllableAnswers(en, spokenSyllables), sounds: [] })),
+  // 拆音節（口語音節）：聽整個字，選幾拍（作答前畫面上沒有這個字）。題目 key 用 b-（以前切字母的 y- 是另一種題目）
+  syll: (L, sk) => (sk.syll || []).slice(0, PER_STATION).map(({ en, spokenSyllables }) => ({ key: 'b-' + phonicsWordId(en), wid: phonicsWordId(en), ...spokenBeatItem(en, spokenSyllables), sounds: [] })),
+  // 拼字切塊（照拼讀規則切，判斷母音唸長還是短）：看字，點字母中間的縫切開；只收拼讀規則的切法（ba|nan|a），不是唸的拍子
+  cut: (L, sk) => (sk.cut || []).slice(0, PER_STATION).map(({ en, ruleChunks }) => ({ key: 'k-' + phonicsWordId(en), wid: phonicsWordId(en), len: en.length, answers: [ruleChunks.join('|').toLowerCase()],
+    spoken: ((sk.syll || []).find(x => x.en === en)?.spokenSyllables || []).join('|').toLowerCase(), sounds: [] })),
   dict: (L, sk) => (sk.dict || []).slice(0, PER_STATION).map(en => withContext(L, en, { key: 'd-' + phonicsWordId(en), wid: phonicsWordId(en), sounds: [] })),
   // 陌生字救援答完才給中文，有同音字的陌生字沒有語境可以分：沒有同音字的先出，不夠才出有同音字的（不計分，同音的拼法也算對）
   check: L => {

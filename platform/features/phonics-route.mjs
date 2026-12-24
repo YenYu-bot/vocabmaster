@@ -17,14 +17,15 @@ export const segLessons = seg => LESSONS.filter(l => l.seg === seg);
 
 // 拼讀技能（站）。每一堂只開適合那一堂教學目的的站（data/phonics-lessons.mjs 的 skills），沒有的站寫原因（off）。
 //   字母名還是字母音、字母音辨識、拼讀列車、陌生字救援用到字母音／子音組合／母音拼法的聲音，只走授權錄音（沒確認就不計分）；
-//   換音列車、拼法分類、拆音節、聽寫只用整個字（瀏覽器語音），可以計分。
+//   換音列車、拼法分類、拆音節（聽到幾拍）、聽寫只用整個字（瀏覽器語音），拼字切塊（照拼讀規則切）不用聲音，可以計分。
 export const SKILLS = Object.freeze([
   Object.freeze({ id: 'name', name: '字母名還是字母音', desc: '聽兩個聲音，選出字母音', icon: '🔤' }),
   Object.freeze({ id: 'listen', name: '字母音辨識', desc: '聽字，選出開頭（或結尾）的音', icon: '👂' }),
   Object.freeze({ id: 'blend', name: '拼讀列車', desc: '聽一塊一塊拼字切塊的音（sh、a_e…），把字母裝進車廂', icon: '🚂' }),
   Object.freeze({ id: 'swap', name: '換音列車', desc: '換一個字母變成新字', icon: '🔁' }),
   Object.freeze({ id: 'sort', name: '拼法分類', desc: '這個字用哪一種拼法、唸哪一種音', icon: '🗂️' }),
-  Object.freeze({ id: 'syll', name: '拆音節', desc: '照唸的拍子切成口語音節（一拍一拍）', icon: '✂️' }),
+  Object.freeze({ id: 'syll', name: '拆音節', desc: '聽整個字，數一數有幾拍（口語音節）', icon: '👏' }),
+  Object.freeze({ id: 'cut', name: '拼字切塊', desc: '照拼讀規則切開，判斷每一塊的母音唸長還是短（不是唸的拍子）', icon: '✂️' }),
   Object.freeze({ id: 'dict', name: '聽寫', desc: '聽整個字，自己拼出來', icon: '✍️' }),
   Object.freeze({ id: 'check', name: '陌生字救援', desc: '沒教過的字，聽一塊一塊拼字切塊的音自己拼', icon: '🛟' }),
 ]);

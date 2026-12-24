@@ -3,7 +3,7 @@
 // 計分：一題用到還沒確認的字母音就不計成績（features/phonics-sounds.mjs scorable）；不計成績的題目不寫進拼讀技能進度。
 // 拼讀技能不加正式積分，也不改 score、sr、daily_progress、quiz_stats、notebook。
 import { SKILL_IDS } from './phonics-route.mjs';
-export { PER_STATION, letterBank, rescueSecret, buildItems, itemSounds, spokenSyllableAnswers, chunkCars } from './phonics-items.mjs';
+export { PER_STATION, letterBank, rescueSecret, buildItems, itemSounds, spokenBeatItem, beatOptions, chunkCars } from './phonics-items.mjs';
 
 // ── 一站的作答狀態（存本機接續）──
 export function newRun(n, skill, items) {

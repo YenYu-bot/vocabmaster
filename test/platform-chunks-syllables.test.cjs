@@ -27,19 +27,21 @@ test('資料欄位：拼字切塊叫 spellingChunks、口語音節叫 spokenSyll
   assert.ok(chunks > 300 && sylls > 40, `拼字切塊 ${chunks} 字、拆音節 ${sylls} 題`);
 });
 
-test('程式名稱：spellingChunks（拼字切塊）和 spokenSyllableAnswers（口語音節）分開', async () => {
+test('程式名稱：spellingChunks（拼字切塊）和 spokenBeatItem（口語音節：聽到幾拍）分開', async () => {
   const S = await SND, It = await I;
   assert.equal(typeof S.spellingChunks, 'function');
   assert.ok(!('segments' in S), '不再用含糊的 segments');
   assert.deepEqual(S.spellingChunks('cake').map(c => c.g), ['c', 'a', 'k']);
-  assert.equal(typeof It.spokenSyllableAnswers, 'function');
-  assert.ok(!('syllableAnswers' in It));
+  assert.equal(typeof It.spokenBeatItem, 'function');
+  assert.deepEqual(It.spokenBeatItem('banana', ['ba', 'na', 'na']), { beats: 3, spoken: 'ba|na|na', options: [1, 2, 3, 4] });
+  assert.ok(!('syllableAnswers' in It) && !('spokenSyllableAnswers' in It), '不再用好幾種切法當口語音節的答案（platform-11）');
 });
 
 test('站名、說明：拼讀列車、陌生字救援講拼字切塊、不提音節；拆音節講口語音節、不提切塊', async () => {
   const { SKILLS } = await R, by = id => SKILLS.find(s => s.id === id);
   for (const id of ['blend', 'check']) { assert.match(by(id).desc, /拼字切塊/, id); assert.doesNotMatch(by(id).name + by(id).desc, /音節/, id); }
   assert.match(by('syll').desc, /口語音節/); assert.doesNotMatch(by('syll').name + by('syll').desc, /切塊/);
+  assert.match(by('cut').name, /拼字切塊/); assert.doesNotMatch(by('cut').name + by('cut').desc, /音節/);
 });
 
 test('畫面用字：沒有一個字串同時把同一個東西叫成拼字切塊和音節', () => {

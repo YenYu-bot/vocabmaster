@@ -24,7 +24,7 @@ test('40 堂、5 段、每段 8 堂；堂名照百宏自然拼讀', async () => 
   assert.equal(LESSONS.length, 40); assert.equal(SEGMENTS.length, 5);
   for (let k = 0; k < 5; k++) assert.deepEqual(segLessons(k).map(l => l.n), Array.from({ length: 8 }, (_, j) => k * 8 + j + 1));
   assert.equal(lessonOf(9).title, '短 a'); assert.equal(lessonOf(40).title, '期末過關'); assert.equal(lessonOf(41), null);
-  assert.deepEqual(SKILLS.map(s => s.name), ['字母名還是字母音', '字母音辨識', '拼讀列車', '換音列車', '拼法分類', '拆音節', '聽寫', '陌生字救援']);
+  assert.deepEqual(SKILLS.map(s => s.name), ['字母名還是字母音', '字母音辨識', '拼讀列車', '換音列車', '拼法分類', '拆音節', '拼字切塊', '聽寫', '陌生字救援']);
 });
 
 test('同一個字庫：每一堂的字是百宏自然拼讀那一段課本的同一批單字 ID；沒分派給這班的那一段不會接進來', async () => {

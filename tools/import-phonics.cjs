@@ -17,6 +17,7 @@ for (const line of fs.readFileSync(path.join(SRC, 'src/p35/data3.js'), 'utf8').s
   const m = /^const (\w+)=(.*);\s*$/.exec(line);
   if (m) P35[m[1]] = JSON.parse(m[2]);
 }
+const BEATS = JSON.parse(fs.readFileSync(path.join(SRC, 'src/shared/beats.json'), 'utf8'));
 const TITLES = JSON.parse(/ALL40=(\[.*\]);/.exec(fs.readFileSync(path.join(SRC, 'shared/lessons.js'), 'utf8'))[1]);
 const ZH = { ...P12.ZH, ...P35.ZH };
 for (const ws of Object.values(P12.B1W)) for (const [en, , zh] of ws) ZH[en] = ZH[en] || zh;
@@ -142,10 +143,14 @@ function sortOf(L) {
   if (!s) return null;
   return { id: s.id, title: s.title, mode: SORT_SPELL.has(s.id) ? 'spell' : 'read', cats: s.cats.map(([lab, ws]) => [lab, ws.filter(w => ZH[w])]) };
 }
-// 口語音節（唸音節，不是拼字切塊）：照原課程的 SYL3、SPLIT（一拍一拍的唸法）。拆音節那一站用，VocabMaster 的唸音切法也算對（phonics-items.mjs）。
-function spokenSyllablesOf(deck) {
+// 口語音節（唸音節，不是拼字切塊）＝唸的拍子：照原課程的聽音拍節 BEATS（src/shared/beats.json，照字典，和 VocabMaster 的唸音切法一樣：ba-na-na、fa-mi-ly）。
+//   拆音節那一站只考聽到幾拍。原課程的 SYL3／SPLIT 是「拼讀規則的切法」（ba|nan|a、fam|i|ly、cam|el：判斷母音唸長還是短用），
+//   不是唸的拍子，所以另外放 ruleChunks，給「拼字切塊（照拼讀規則切）」那一站（platform-11：以前兩種都叫口語音節）。
+const beatsOf = en => { const b = BEATS[en]; const p = b ? b.split('-') : null; return p && p.join('').toLowerCase() === en.toLowerCase() ? p : null; };
+const ruleOf = en => { const y = P35.SYL3[en] || (P35.SPLIT[en] && { p: P35.SPLIT[en].split('|') }); return y && y.p.join('').toLowerCase() === en.toLowerCase() ? y.p : null; };
+function syllWordsOf(deck) {
   const out = [];
-  for (const en of deck) { const y = P35.SYL3[en] || (P35.SPLIT[en] && { p: P35.SPLIT[en].split('|') }); if (y && y.p.length >= 2 && ZH[en]) out.push({ en, spokenSyllables: y.p }); if (out.length >= 8) break; }
+  for (const en of deck) { const sp = beatsOf(en), ru = ruleOf(en); if (sp && ru && sp.length >= 2 && sp.length === ru.length && ZH[en]) out.push(en); if (out.length >= 8) break; }
   return out.length >= 2 ? out : null;
 }
 function rescueOf(L) {
@@ -168,6 +173,7 @@ const WHY = {
   swap: '原課程這一堂沒有換字梯（換一個字母變新字的字串）',
   sort: '原課程這一堂沒有拼法分類',
   syll: '這一堂的字都只唸一拍（一個口語音節）',
+  cut: '這一堂沒有要照拼讀規則切開的長字（拼字切塊從開音節、雙音節的字開始）',
   dict1: '第 1 段還在認字母；默寫 a～z 寫在紙上，原課程頁老師改',
   check1: '第 1 段還沒開始拼字，陌生字救援從第 9 堂開始',
   check16: '這一堂的新字遷移是讀句子，留在原課程頁（老師帶讀）',
@@ -186,7 +192,7 @@ const NOT_MIGRATED = {
   transS: ['句子新字遷移', '讀句子，留在原課程頁'],
 };
 const MAP = { cards: '先學單字', flash: '先學單字／圖卡', letters: '字母名還是字母音', hearL: '字母音辨識', listen: '課程練習：聽音選圖／選意思', hearP: '課程練習：聽音選圖／選意思',
-  spell: '課程練習：打字拼字', blend: '拼讀列車', ladder: '換音列車', dict: '聽寫', transfer: '陌生字救援', sort: '拼法分類', syll: '拆音節', kspell: '拼法分類（c、k、ck）', sight: '先學單字（高頻字）' };
+  spell: '課程練習：打字拼字', blend: '拼讀列車', ladder: '換音列車', dict: '聽寫', transfer: '陌生字救援', sort: '拼法分類', syll: '拆音節（口語音節：聽到幾拍）＋拼字切塊（照拼讀規則切）', kspell: '拼法分類（c、k、ck）', sight: '先學單字（高頻字）' };
 
 function build(L) {
   const words = ownWords(L);
@@ -200,7 +206,8 @@ function build(L) {
   if (bl.length >= 2) sk.blend = bl; else off.blend = L.n <= 8 ? WHY.blend1 : L.n === 16 ? WHY.blendSight : longWords ? WHY.blendLong : WHY.blendSight;
   const ch = L.n >= 9 ? chainOf(L) : null; if (ch) sk.swap = ch.map(w => [w, ZH[w]]); else off.swap = L.n <= 8 ? WHY.swap1 : WHY.swap;
   const so = sortOf(L); if (so) sk.sort = so; else off.sort = WHY.sort;
-  const sy = L.n >= 23 ? spokenSyllablesOf([...deck, ...(L.fam || []).flatMap(f => f[1])].filter((w, i, a) => a.indexOf(w) === i)) : null; if (sy) sk.syll = sy; else off.syll = WHY.syll;
+  const sy = L.n >= 23 ? syllWordsOf([...deck, ...(L.fam || []).flatMap(f => f[1])].filter((w, i, a) => a.indexOf(w) === i)) : null;
+  if (sy) { sk.syll = sy.map(en => ({ en, spokenSyllables: beatsOf(en) })); sk.cut = sy.map(en => ({ en, ruleChunks: ruleOf(en) })); } else { off.syll = WHY.syll; off.cut = WHY.cut; }
   if (L.n >= 9) sk.dict = deck.slice(); else off.dict = WHY.dict1;
   const re = L.n >= 9 ? rescueOf(L) : null; if (re) sk.check = re; else off.check = L.n <= 8 ? WHY.check1 : WHY.check16;
   // 拼字切塊表（第 17～40 堂）：英文 → 「拼法:聲音ID|…」
@@ -223,7 +230,7 @@ for (let s = 0; s < 5; s++) {
   fs.writeFileSync(path.join(OUT, `seg${s + 1}.mjs`), `// 百宏自然拼讀第 ${s * 8 + 1}～${s * 8 + 8} 堂（由 tools/import-phonics.cjs 從 YenYu-bot/bhcs-phonics 產生，不要直接改）。\n// 字表、規則、教學目標是百宏自己的課程；沒有任何聲音檔。\nexport default [\n${body}\n];\n`);
 }
 // 盤點表
-const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭結尾', blend: '拼讀列車（拼字切塊）', swap: '換音列車', sort: '拼法分類', syll: '拆音節（口語音節）', dict: '聽寫', check: '陌生字救援（拼字切塊）' };
+const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭結尾', blend: '拼讀列車（拼字切塊）', swap: '換音列車', sort: '拼法分類', syll: '拆音節（口語音節：聽到幾拍）', cut: '拼字切塊（照拼讀規則切）', dict: '聽寫', check: '陌生字救援（拼字切塊）' };
 const rows = built.map(x => {
   const on = Object.keys(x.skills).map(k => SK[k]).join('、');
   const offs = Object.entries(x.off).filter(([k]) => !(x.n >= 9 && k === 'name')).map(([k, v]) => `${SK[k]}：${v}`).join('；');
@@ -238,7 +245,7 @@ fs.writeFileSync(DOC, `# 百宏自然拼讀 40 堂：新平台盤點表
 - 單元引用單字 ID（多對多，\`unit.groups\`）：一個字可以屬於好幾個單元，所以每一堂的單元都有這一堂全部的字（拼法組、字母圖卡字、對比組、高頻字、字卡、這一堂換音和拼法分類用到的字），不複製單字；這一堂的陌生字（新字遷移）不放進單元。複習堂的字照它原本那一段分組（「複習第 N 段」）。學生看得到的字＝分派給自己班的課程的單元裡有的字。
 - 「家在這一堂的字」：紀錄放在這一堂的字（舊版單元只有這些，所以第 1～8、24、38～40 堂的字卡有字不在課程練習裡）；「單元字數」：課程練習這一堂看得到的字。
 - 字卡：每堂的「必教字」照原課程 \`src/shared/quest.js\` 的 coreOf（每組輪流挑、有圖的先挑、最多 8 個）；第 1～8 堂是字母圖卡字，第 16、24、32、33 堂加上高頻字，複習堂（24、38、39、40）從複習的那幾堂輪流挑（第 40 堂原課程是老師過關測驗，抽字規則是百宏自編）。
-- 活動：照每堂目的選，不是每堂一樣。字母音、子音組合、母音拼法的聲音只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績；拼法分類、拆音節、聽寫、換音列車只用整個字（瀏覽器語音），可以計分。
+- 活動：照每堂目的選，不是每堂一樣。字母音、子音組合、母音拼法的聲音只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績；拼法分類、拆音節（只考聽到幾拍）、拼字切塊（照拼讀規則切）、聽寫、換音列車只用整個字（瀏覽器語音）或不用聲音，可以計分。拆音節的口語音節照原課程的聽音拍節（\`src/shared/beats.json\`，和 VocabMaster 的唸音切法一樣）；原課程的拼讀規則切法（\`SYL3\`／\`SPLIT\`，ba｜nan｜a）另外一站，標拼字切塊，不叫音節。
 - 老師投影、老師過關紀錄、過關測驗留在原課程頁（bhcs-phonics），不搬。
 
 | 堂 | 堂名 | 教學目標 | 家在這一堂的字 | 單元字數 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |

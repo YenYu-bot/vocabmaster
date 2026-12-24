@@ -35,7 +35,7 @@ const unlocked = t => $$(t, '#q [data-answer]').length > 0 && $$(t, '#q [data-an
     if (it.wid === 'w-ph-banana') {
       sawBanana = true;
       ok(/ba・na・na/.test(fb) && /口語音節/.test(fb) && /3 拍/.test(fb), `banana：答完顯示口語音節 ba・na・na、3 拍（${fb}）`);
-      ok(!/nan/.test(fb) && !/或/.test(fb), 'banana：沒有 ba・nan・a，也沒有「或」第二種切法');
+      ok(!/nan・|nan｜|nan\|/.test(fb) && !/或/.test(fb), 'banana：沒有 ba・nan・a，也沒有「或」第二種切法');
     }
     await click($(t, '#g-next'), 30);
   }
