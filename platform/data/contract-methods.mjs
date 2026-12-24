@@ -267,7 +267,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         t.update('vm_reward_ledger', id, d.patch);
         t.set('vm_reward_totals', classTotalsId(e.studentId, e.classId), d.classTotals);
         t.merge('vm_reward_totals', e.studentId, d.overview);
-        if (rank) t.update('vm_rank', e.studentId, d.rank);
+        if (rank) t.update('vm_rank', e.studentId, { ...d.rank, totalPoints: (Number(rank.score) || 0) + (Number(rank.rewardTotal) || 0) + e.amount });
         return { ok: true, entry: { id, ...e, status: 'confirmed', confirmedBy: by(a), confirmedAt: now() }, classTotal: d.classTotals.total };
       });
     },

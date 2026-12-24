@@ -39,12 +39,13 @@ export function historyHtml(user, classId, title = '積分紀錄（這一班）'
 const rank = {
   async html(ctx, rest) {
     const mode = RANK_MODES.some(([m]) => m === rest[0]) ? rest[0] : 'class', { account, classInfo } = ctx.state;
-    const docs = await ctx.adapter.listRank(mode, classInfo.id).catch(() => null);
+    let unavailable = false;
+    const docs = await ctx.adapter.listRank(mode, classInfo.id).catch(e => { unavailable = mode === 'school' && ['school-rank-unpublished','rules'].includes(e?.reason); return null; });
     const rows = docs ? rankRows(docs, mode, { classId: classInfo.id, week: rankWeek(ctx.now()), me: account }) : [];
     const mePos = rows.find(r => r.isMe);
     return `<h2>排名</h2><div class="row" role="group" aria-label="排名">${RANK_MODES.map(([m, t]) => `<a class="btn small ${m === mode ? '' : 'ghost'}" href="#me-rank-${m}" aria-pressed="${m === mode}" data-rank-mode="${m}">${t}</a>`).join('')}</div>
-      <p class="dim" id="rank-scope">${mode === 'school' ? `只顯示前 30 名。${mePos ? '' : '你的名次請看班級排名。'}` : mode === 'week' ? `這週一起，${esc(classInfo.name)}每個人多拿的分數。` : `${esc(classInfo.name)}的同學，照正式積分排。`}別人的名字只留頭尾一個字。</p>
-      ${!docs ? '<p class="notice warn" id="rank-error">暫時無法讀取排名，請再點一次排名分頁。</p>' : rows.length ? `<ol class="list rank-list" id="rank-list" data-mode="${mode}">${rows.map(r => `<li class="${r.isMe ? 'me' : ''}" data-rank-id="${r.isMe ? 'me' : 'other'}">
+      <p class="dim" id="rank-scope">${mode === 'school' ? `只顯示總積分前 30 名。${docs?.[0]?.snapshotAt ? ' 更新於 ' + examTime(docs[0].snapshotAt) + '。' : ''}${mePos ? '' : '你的名次請看班級排名。'}` : mode === 'week' ? `本週原有練習積分，暫不含新獎勵。${esc(classInfo.name)}每個人多拿的分數。` : `${esc(classInfo.name)}的同學，照正式積分排。`}別人的名字只留頭尾一個字。</p>
+      ${!docs ? '<p class="notice warn" id="rank-error">' + (unavailable ? '全校榜尚未開放，請先查看班級排名。' : '暫時無法讀取排名，請再點一次排名分頁。') + '</p>' : rows.length ? `<ol class="list rank-list" id="rank-list" data-mode="${mode}">${rows.map(r => `<li class="${r.isMe ? 'me' : ''}" data-rank-id="${r.isMe ? 'me' : 'other'}">
         <span class="rank-pos">${r.pos <= 3 ? ['🥇', '🥈', '🥉'][r.pos - 1] : '#' + r.pos}</span><b>${esc(r.name)}${r.isMe ? '（我）' : ''}</b><span class="dim">已學 ${r.learned} 個・完成 ${r.done} 課</span><span class="spacer"></span><b>${mode === 'week' ? '+' : ''}${r.pts} 分</b></li>`).join('')}</ol>` : '<p class="dim">暫無排名資料</p>'}`;
   },
 };
