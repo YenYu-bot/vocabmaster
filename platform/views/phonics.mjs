@@ -1,6 +1,8 @@
 // 自然拼讀：書背（5 段）→ 每段 8 堂 → 這一堂（① 先學單字 → ② 練習 → ③ 挑戰四個拼讀技能）。外觀和用字照第 5 版原型 viewPhonics、phonicsLesson。
 // 這一堂教的字＝課程單元 unit.lesson 接過來的同一批單字（同一個 ID），所以先學、練習用的是課程練習同一套字卡、練習和遊戲。
 // 這個班看不到的課程不會接進來；沒有接到單元的堂次照樣列出路線，但說明單字還沒載入。
+import { soundCardsOf } from '../features/phonics-sound-cards.mjs';
+import { openSoundCards } from './phonics-sound-cards.mjs';
 import { lessonSentences } from '../features/phonics-sentences.mjs';
 import { openPhonicsSentences } from './phonics-sentences.mjs';
 import { caseLetters, confusionLetters } from '../features/phonics-letter-shapes.mjs';
@@ -74,6 +76,7 @@ function lessonPage(ctx, n, prog) {
       <div class="grid g3"><div class="card"><h2>① 先學單字</h2><p class="dim">用字卡學這一堂的字。</p></div><div class="card"><h2>② 練習</h2><p class="dim">課程練習的練習和遊戲，用同一批字。</p></div>
       <div class="card"><h2>③ 挑戰</h2><p class="dim">${lessonSkills(n).map(s => esc(s.name)).join('、')}。</p></div></div></div>`, 'phonics', spines(ctx, prog));
   }
+  const soundCards=soundCardsOf(L,ctx.state.words);
   const sentences=lessonSentences(L);
   const cases=caseLetters(L),confusions=confusionLetters(L);
   const writing = writingTargets(L,ctx.state.words);
@@ -102,7 +105,7 @@ function lessonPage(ctx, n, prog) {
       <p class="row" lang="en" id="ph-words">${L.words.map(w => `<span class="pill">${esc(w.en)}</span>`).join(' ')}</p></div>
      <div class="stack"><h2>② 練習</h2><p class="dim">課程練習的練習和遊戲，用這一堂的 ${ids.length} 個字。不加正式積分，也不改複習排程。</p>
       <div class="glist" id="ph-practice">${PRACTICE.map(g => btn(g, 'p')).join('')}${GAMES.map(g => btn(g, 'g')).join('')}</div>
-      ${cases.length>1?`<button class="station" id="ph-case" type="button"><span class="n" aria-hidden="true">Aa</span><span><b>大小寫配對</b><br><span class="dim">${cases.length} 個字母・先觀察再配對</span></span></button>`:''}${confusions.length?`<button class="station" id="ph-confuse" type="button"><span class="n" aria-hidden="true">b d</span><span><b>易混字母偵探</b><br><span class="dim">b/d、p/q、m/n、g/j・找出不同</span></span></button>`:''}${sentences.length?`<button class="station" id="ph-sentences" type="button"><span class="n" aria-hidden="true">📖</span><span><b>原課句子朗讀</b><br><span class="dim">${sentences.length} 句・先讀、再聽示範，不評分</span></span></button>`:''}${writing.length?`<button class="station" id="ph-writing" type="button"><span class="n" aria-hidden="true">✍</span><span><b>四線格寫字板</b><br><span class="dim">${writing.length} 個字形／單字・描寫、自己寫，不計分</span></span></button>`:''}<button class="btn ghost small" type="button" id="ph-to-course">到課程練習（同一批字已選好）</button></div>
+      ${cases.length>1?`<button class="station" id="ph-case" type="button"><span class="n" aria-hidden="true">Aa</span><span><b>大小寫配對</b><br><span class="dim">${cases.length} 個字母・先觀察再配對</span></span></button>`:''}${confusions.length?`<button class="station" id="ph-confuse" type="button"><span class="n" aria-hidden="true">b d</span><span><b>易混字母偵探</b><br><span class="dim">b/d、p/q、m/n、g/j・找出不同</span></span></button>`:''}${soundCards.length?`<button class="station" id="ph-sound-cards" type="button"><span class="n" aria-hidden="true">🗣</span><span><b>拼法與口型提示卡</b><br><span class="dim">${soundCards.length} 張・看規則、聽完整例字，不計分</span></span></button>`:''}${sentences.length?`<button class="station" id="ph-sentences" type="button"><span class="n" aria-hidden="true">📖</span><span><b>原課句子朗讀</b><br><span class="dim">${sentences.length} 句・先讀、再聽示範，不評分</span></span></button>`:''}${writing.length?`<button class="station" id="ph-writing" type="button"><span class="n" aria-hidden="true">✍</span><span><b>四線格寫字板</b><br><span class="dim">${writing.length} 個字形／單字・描寫、自己寫，不計分</span></span></button>`:''}<button class="btn ghost small" type="button" id="ph-to-course">到課程練習（同一批字已選好）</button></div>
      <div class="stack"><h2>③ 挑戰</h2>${SK.length ? SK.map(station).join('') : '<p class="dim">這一堂沒有挑戰站。</p>'}
       ${off.length ? `<details class="card" id="ph-off" open><summary>這一堂沒有的站（為什麼）</summary><ul class="list">${off.map(s => `<li data-off="${s.id}"><b>${esc(s.name)}</b><span class="dim">${esc(s.why)}</span></li>`).join('')}</ul></details>` : ''}
       <div class="card" id="ph-skills"><h3>拼讀技能</h3><p class="dim">每一站做完算完成。只記計分的題目，不加正式積分。</p><div class="bar"><div style="width:${SK.length ? done / SK.length * 100 : 0}%"></div></div><p style="margin-top:6px">${done} / ${SK.length} 項</p>
@@ -114,6 +117,7 @@ function lessonPage(ctx, n, prog) {
     const pool = ids.length >= 4 ? ids : courseWordIds(L.set.course, ctx.state.words);
     ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n, units: Object.fromEntries(ids.map(id => [id, L.set.unit.id])) });
   });
+  doc.getElementById('ph-sound-cards')?.addEventListener('click',()=>openSoundCards(ctx,L,soundCards));
   doc.getElementById('ph-sentences')?.addEventListener('click',()=>openPhonicsSentences(ctx,L,sentences));
   doc.getElementById('ph-case')?.addEventListener('click',()=>openLetterShapes(ctx,L,'case'));
   doc.getElementById('ph-confuse')?.addEventListener('click',()=>openLetterShapes(ctx,L,'confuse'));
