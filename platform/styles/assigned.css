@@ -77,3 +77,5 @@
 @media(max-width:760px){#view:has(#co-save){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#co-save{scroll-margin-block:100px}}
 /* Mobile account actions must be above the fixed staff navigation, even at the end of a long roster. */
 @media(max-width:760px){html:has(#acc-list){scroll-padding-bottom:90px}#view:has(#acc-list){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#acc-list button,#acc-staff-list button{scroll-margin-block:100px}}
+/* 報表很長；手機固定底部導覽不可蓋住下載及學生報表按鈕。 */
+@media(max-width:760px){html:has(#report-class){scroll-padding-bottom:90px}#view:has(#report-class){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#report-class button,#report-admin button,#report-students button{scroll-margin-block:100px}}

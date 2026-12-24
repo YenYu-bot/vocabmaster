@@ -20,7 +20,8 @@ const people=[
  {id:'bhcs61006',name:'合成班籍生',classes:[A,B],role:'student'},
  {id:'bhcst0611',name:'合成乙班老師',assignedClasses:[B],role:'teacher'},
  {id:'ui-admin',name:'合成主管',role:'admin'},
- {id:'bhcs61007',name:'合成學習生',classes:[C,D],role:'student'}
+ {id:'bhcs61007',name:'合成學習生',classes:[C,D],role:'student'},
+ {id:'bhcst0612',name:'合成報表老師',assignedClasses:[C],role:'teacher'}
 ];
 async function run(){
  const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
@@ -75,7 +76,9 @@ async function run(){
    document.querySelector('footer').textContent='本機 Firebase 模擬器｜全部合成資料，非正式網站';
    document.querySelector('.demo-flag').textContent='本機模擬器';
    const now=()=>Date.now()+(new URLSearchParams(location.search).get('readTomorrow')==='1'?86400000:0);
-   createApp(window,{adapterKind:'vocabmaster',now,adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true,now,secondaryAuth:sec})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
+   const adapter=createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true,now,secondaryAuth:sec});
+   if(new URLSearchParams(location.search).get('reportFailure')==='1')adapter.listClassReport=async()=>{throw Error('合成完整報表失敗');};
+   createApp(window,{adapterKind:'vocabmaster',now,adapterOptions:{firestore:adapter}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
   `;
   const bundle=(await esbuild.build({stdin:{contents:src,resolveDir:root},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'error',nodePaths:(process.env.NODE_PATH||'').split(path.delimiter).filter(Boolean)})).outputFiles[0].text;
   server=http.createServer((req,res)=>{
@@ -438,6 +441,40 @@ async function run(){
    await p.reload();await has(p,'#od-gain','+20');assert.equal((await readCore()).u.score,380);
    console.log('  ok real overdue review, resume, +20, no daily rewrite or duplicate @ '+width);
    await logout(p);await wait(q,'#firebase-login-form');
+   const reportTeacher=people[10];
+   await login(p,reportTeacher);await has(p,'#who',reportTeacher.name);await wait(p,'#staff-settings-link');
+   await p.evaluate(()=>location.hash='#staff-reports');await has(p,'#report-table','67%');
+   assert.equal(await p.locator('#report-admin').count(),0);
+   assert.equal(await p.locator('[data-staff-class="'+D+'"]').count(),0);
+   await p.click('[data-rdays="7"]');await has(p,'#report-class','近 7 天');
+   const getCsv=async(x,button)=>{
+     await x.locator(button).evaluate(el=>el.scrollIntoView({block:'center'}));const event=x.waitForEvent('download');await x.click(button);const d=await event,stream=await d.createReadStream(),chunks=[];for await(const chunk of stream)chunks.push(chunk);
+     return {name:d.suggestedFilename(),text:Buffer.concat(chunks).toString('utf8')};
+   };
+   const tcsv=await getCsv(p,'#report-csv');assert.ok(tcsv.name.includes(C));assert.match(tcsv.text,/^\uFEFF"學號"/);assert.ok(tcsv.text.includes('67%')&&tcsv.text.includes(learner.id)&&!tcsv.text.includes(D));
+   await p.locator('[data-rstudent="'+learner.id+'"]').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('[data-rstudent="'+learner.id+'"]');await has(p,'#rs-points-note','僅主管');assert.equal(await p.locator('#rs-points-empty').count(),0);
+   await has(p,'#rs-score','380');await has(p,'#rs-daily-wrong',wordMap.get(wrong));await logout(p);await wait(q,'#firebase-login-form');
+   await login(p,administrator);await has(p,'#who','主管');await wait(p,'#staff-settings-link');
+   await p.locator('[data-staff-class="'+C+'"]').click();await has(p,'#staff-today',C);
+   await p.evaluate(()=>location.hash='#staff-reports');await has(p,'#report-table','67%');
+   assert.equal(await p.locator('#report-admin-table').count(),0);
+   // Simulated full-export failure must not suppress summary, filters or its CSV.
+   await p.goto(url+'?reportFailure=1#staff-reports');await has(p,'#report-table','67%');
+   await p.locator('#report-admin-generate').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('#report-admin-generate');await has(p,'#report-full-error','合成完整報表失敗');
+   assert.equal(await p.locator('#report-admin-csv').count(),0);
+   assert.ok((await getCsv(p,'#report-csv')).text.includes('67%'));
+   await p.goto(url+'#staff-reports');await has(p,'#report-table','67%');
+   await p.locator('#report-admin-generate').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('#report-admin-generate');await has(p,'#report-admin-table','帳號已學單字');
+   const acsv=await getCsv(p,'#report-admin-csv');assert.ok(acsv.name.includes(C));assert.ok(acsv.text.includes('380')&&acsv.text.includes('100%')&&acsv.text.includes('合成丙課本 進度%')&&!acsv.text.includes('合成丁課本'));
+   await p.locator('[data-rstudent="'+learner.id+'"]').evaluate(el=>el.scrollIntoView({block:'center'}));await p.click('[data-rstudent="'+learner.id+'"]');await has(p,'#rs-points','今日任務');await has(p,'#rs-score','380');
+   // Only one class's daily points row appears, despite a dual-class learner.
+   assert.equal(await p.locator('#rs-points [data-src="daily"]').count(),1);
+   await p.click('[data-rdays="7"]');await has(p,'#report-class','近 7 天');assert.equal(await p.locator('#report-admin-csv').count(),0);
+   await p.locator('[data-staff-class="'+D+'"]').click();await has(p,'#report-class',D);await has(p,'#report-table','100%');
+   assert.equal(await p.locator('#report-admin-table').count(),0);
+   await logout(p);await wait(q,'#firebase-login-form');
+   console.log('  ok teacher/admin report and CSV, unavailable full report preserves summary, date/class invalidation @ '+width);
+
    }
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));

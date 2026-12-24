@@ -22,14 +22,14 @@ export function dayStatus(d, legacy = null) {
 // 老師：rows＝listClassProgress(班, dates)
 export function teacherCsv(rows, dates, classLabel) {
   const head = ['學號', '姓名', '班級', '積分', ...dates.flatMap(d => [d + ' 完成狀態', d + ' 答對率'])];
-  const lines = rows.slice().sort((a, b) => a.id.localeCompare(b.id)).map(r => csvLine([r.id, r.name || '', classLabel, r.score || 0, ...dates.flatMap(d => dayStatus(r.days[d]))]));
+  const lines = rows.slice().sort((a, b) => a.id.localeCompare(b.id)).map(r => csvLine([r.id, r.name || '', classLabel, r.score ?? '未記錄', ...dates.flatMap(d => dayStatus(r.days[d]))]));
   return [csvLine(head), ...lines];
 }
 
 // 主管：rows＝listClassReport(班, dates)：{id,name,score,learned,courses:{課程ID:進度%或''},days:{日期:整筆},legacy:{日期:整筆}}
 export function adminCsv(rows, dates, { classId, classLabel, courses }) {
   const head = ['學號', '姓名', '班級', '班級代碼', '帳號積分（跨班勿加總）', '帳號已學單字（跨班勿加總）', ...dates.flatMap(d => [d + ' 完成狀態', d + ' 答對率']), ...courses.map(c => c.name + ' 進度%')];
-  const lines = rows.slice().sort((a, b) => a.id.localeCompare(b.id)).map(r => csvLine([r.id, r.name || '', classLabel, classId, r.score ?? 0, r.learned ?? 0,
+  const lines = rows.slice().sort((a, b) => a.id.localeCompare(b.id)).map(r => csvLine([r.id, r.name || '', classLabel, classId, r.score ?? '未記錄', r.learned ?? '未記錄',
     ...dates.flatMap(d => dayStatus(r.days[d], r.legacy?.[d])), ...courses.map(c => r.courses?.[c.id] ?? '')]));
   return [csvLine(head), ...lines];
 }

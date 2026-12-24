@@ -1399,6 +1399,58 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.equal((await peek('vm_users',id)).score,0);
       assert.equal((await zero.commitDailyTask(id,delta)).applied,false);assert.deepEqual(await peek('vm_rank',id),rank);
     });
+    await step('25 人班報表：教師摘要不讀 vm_users、主管按需完整記錄、缺值及班級隔離',async()=>{
+      const R='合成-報表班',tid='bhcst0099',email=tid+'@bhcs.local',tuid=await authUser(email);
+      const id='bhcs59000',zero='bhcs59001',none='bhcs59002',old='bhcs59003',missingPct='bhcs59004';
+      await seed(async db=>{
+        const b=firestore.writeBatch(db);
+        b.set(doc(db,'vm_classes',R),{name:R,level:'國小'});
+        b.set(doc(db,'teachers',tuid),{userId:tid,name:'合成報表老師'});
+        b.set(doc(db,'vm_accounts',tid),{role:'admin',assignedClasses:[R]});
+        b.set(doc(db,'logins',tid),{uid:tuid,authEmail:email});
+        for(let i=0;i<25;i++)b.set(doc(db,'vm_accounts','bhcs'+(59000+i)),{role:'student',name:'合成報表'+i,classes:i===0?[R,B]:[R],uid:'report-fixture-'+i,authEmail:'bhcs'+(59000+i)+'@stu.bhcs.local'});
+        const idx=(await getDoc(doc(db,'vm_bundles','_index'))).data(),cs=(await getDoc(doc(db,'vm_bundles','courses'))).data();
+        const version=Math.max(idx.c||0,Date.now())+1;
+        const courses=[{id:'reportC',name:'合成報表課本',classIds:[R],units:[{id:'u1',name:'短母音',groups:[{wordIds:['report-shared']}]}]},{id:'reportHome',name:'合成來源',classIds:[B]}];
+        const bundles=buildBundles({courses,words:[{id:'report-cat',cid:'reportC',unit:'u1',en:'cat',zh:'貓'},{id:'report-shared',cid:'reportHome',en:'dog',zh:'狗'}],ver:version});
+        for(const [k,v] of Object.entries(bundles)){
+          if(k==='courses')b.set(doc(db,'vm_bundles',k),{...cs,ver:version,items:{...cs.items,...v.items}});
+          else if(k==='_index')b.set(doc(db,'vm_bundles',k),{...idx,c:version,w:{...idx.w,...v.w},r:{...idx.r,...v.r},s:{...idx.s,...v.s}});
+          else b.set(doc(db,'vm_bundles',k),v);
+        }
+        b.set(doc(db,'vm_users',id),{score:240,known:{'report-shared':true},daily_progress:{[R+'_'+TODAY]:{quizDone:true,quizCorrect:2,quizTotal:3,finalPct:67,wrongWords:['report-cat']},[B+'_'+TODAY]:{quizDone:true,quizCorrect:4,quizTotal:4,finalPct:100,wrongWords:[]}},point_ops:[{id:'test-report-1',src:'quiz',classId:R,day:TODAY,pts:10},{id:'test-report-2',src:'quiz',classId:B,day:TODAY,pts:10}]});
+        b.set(doc(db,'vm_users',zero),{score:0,known:{},daily_progress:{[R+'_'+TODAY]:{quizDone:true,finalPct:0,quizCorrect:0,quizTotal:1,wrongWords:['report-cat']}}});
+        b.set(doc(db,'vm_users',old),{score:15,known:{},daily_progress:{[YESTERDAY]:{quizDone:true,finalPct:100}}});
+        b.set(doc(db,'vm_rank',id),{score:240,classes:[R,B]});b.set(doc(db,'vm_rank',zero),{score:0,classes:[R]});
+        b.set(doc(db,'vm_class_progress',R,'days',TODAY,'students',id),{status:'completed',accuracy:67,wrongIds:['report-cat'],updatedAt:1});
+        b.set(doc(db,'vm_class_progress',R,'days',TODAY,'students',zero),{status:'completed',accuracy:0,wrongIds:['report-cat'],updatedAt:1});
+        b.set(doc(db,'vm_class_progress',R,'days',TODAY,'students',missingPct),{status:'completed',updatedAt:1});
+        await b.commit();
+      });
+      await rollout(STRICT);
+      const teacher=client('report-teacher');await login(teacher,tid,email);
+      teacher.resetStats();const rows=await teacher.listClassProgress(R,[YESTERDAY,TODAY]),tr=teacher.readStats();
+      assert.equal(rows.length,25);assert.equal(rows.find(x=>x.id===id).score,240);assert.equal(rows.find(x=>x.id===zero).score,0);assert.equal(rows.find(x=>x.id===none).score,null);
+      assert.equal(rows.find(x=>x.id===zero).days[TODAY].finalPct,0);assert.equal(rows.find(x=>x.id===missingPct).days[TODAY].finalPct,undefined);
+      assert.ok(!tr.log.some(x=>x.includes('vm_users')));assert.equal(tr.reads,54);
+      await rejects(teacher.listClassReport(R,[TODAY]),/admin-only/,'teacher no full export');
+      await rejects(teacher.listClassProgress(B,[TODAY]),/other-class/,'teacher no other class');
+      teacher.resetStats();const detail=await teacher.studentReport(id,R,[YESTERDAY,TODAY]);assert.equal(detail.points.length,0);assert.ok(detail.pointsNote.includes('主管'));assert.ok(!teacher.readStats().log.some(x=>x.includes('vm_users')));
+      const ad=client('report-admin');await login(ad,'admin@bhcs.local','admin@bhcs.local');ad.resetStats();
+      const report=await ad.listClassReport(R,[YESTERDAY,TODAY]),ar=ad.readStats();
+      assert.equal(report.length,25);assert.deepEqual(report.reportCourses,[{id:'reportC',name:'合成報表課本'}]);
+      const per=id=>report.find(x=>x.id===id);assert.equal(per(id).courses.reportC,'50%');assert.equal(per(id).days[TODAY].finalPct,67);
+      assert.equal(per(zero).score,0);assert.equal(per(zero).learned,0);assert.equal(per(zero).courses.reportC,'0%');
+      assert.equal(per(none).score,null);assert.equal(per(none).learned,null);assert.equal(per(none).courses.reportC,'');
+      assert.equal(per(old).legacy[YESTERDAY].finalPct,100);assert.equal(per(old).days[YESTERDAY],null);
+      assert.equal(ar.log.filter(x=>x.startsWith('read vm_users/')).length,25);assert.ok(!ar.log.some(x=>x.startsWith('write')));assert.equal(await peek('vm_users',none),null);
+      const full=await ad.studentReport(id,R,[TODAY]);assert.equal(full.score,240);assert.deepEqual(full.points.map(x=>x.classId),[R,R]);assert.equal(full.days[TODAY].finalPct,67);
+      // Force a stale shared projection; the report must not calculate a false 100%.
+      await seed(db=>updateDoc(doc(db,'vm_bundles','_index'),{'w.reportHome':Date.now()+100000}));
+      const ad2=client('report-stale-admin');await login(ad2,'admin@bhcs.local','admin@bhcs.local');
+      const stale=await ad2.listClassReport(R,[TODAY]);assert.equal(stale.find(x=>x.id===id).courses.reportC,'教材待同步');
+      console.log('  report reads (client docs only): teacher 25 pupils x 2 days '+tr.reads+', supervisor full '+ar.reads+'; dependencies not counted');
+    });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
