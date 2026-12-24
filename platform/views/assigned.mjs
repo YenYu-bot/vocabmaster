@@ -3,6 +3,7 @@ import { picSpan } from '../ui/picture.mjs';
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID } from '../data/fast-phonics-pilot.mjs';
 import { newAttemptId } from '../features/contract/rewards.mjs';
+import { fullPilotPracticeEvidence } from '../features/full-pilot-rewards.mjs';
 import { PILOT_REWARD_CONDITION } from '../features/pilot-rewards.mjs';
 import { idsFor, unitTitle, pilotActivities, practiceLink, letterTiles, validPilotUnit, practiceCount } from '../features/full-pilot-ui.mjs';
 import { pilotContext } from '../features/pilot-context.mjs';
@@ -41,8 +42,15 @@ export async function viewAssigned(ctx,rid='') {
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span class="pilot-unit-meta">16 字・${pilotActivities(u,true).length} 個活動</span><span class="pilot-unit-goal">${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
   if(pilotCourse&&((!ctx.pilotFull&&rid==='practice')||(ctx.pilotFull&&unitMatch&&!unitMatch[2]&&practiceUnit))){
+    let summaryHtml='';
+    if(ctx.pilotFull){
+      try{const r=await ctx.adapter.lessonRewards(account.id,classInfo.id,practiceUnit.id);
+        summaryHtml=`<div class="card" id="pilot-reward-summary"><h2>本課自主練習獎勵</h2><p class="dim">${r.enabled?'老師已設定本課獎勵，達標可送交確認。':'老師尚未啟用本課獎勵。'} 待確認不計積分。</p><div class="grid g4"><div class="stat"><div class="k">上限</div><div class="v" id="pilot-reward-cap">${r.cap}</div></div><div class="stat"><div class="k">已得</div><div class="v" id="pilot-reward-earned">${r.earned}</div></div><div class="stat"><div class="k">待確認</div><div class="v" id="pilot-reward-pending">${r.pending}</div></div><div class="stat"><div class="k">剩餘上限</div><div class="v" id="pilot-reward-remaining">${r.remaining}</div></div></div></div>`;
+      }catch{summaryHtml='<p class="notice warn">本課獎勵暫時無法讀取，仍可練習。</p>';}
+      if(!alive())return;
+    }
     const menu=activities.map(a=>`<a class="station" href="${practiceLink(ctx.pilotFull,practiceUnit,a.id)}"><b>${esc(a.name)}</b><span class="dim">${esc(a.description)}</span></a>`).join('');
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.pilotFull?esc(unitTitle(practiceUnit)):'Unit 1'} 自主闖關</h1><p>${ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。此批暫不申領獎勵。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div><div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏或與原書不符，請先由老師確認。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.pilotFull?esc(unitTitle(practiceUnit)):'Unit 1'} 自主闖關</h1><p>${ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。完成一輪活動達標可送交老師確認。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div>${summaryHtml}<div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏或與原書不符，請先由老師確認。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
   }
   const data=practice?{runs:[],overdue:[],history:[]}:await ctx.adapter.myTaskRuns(account.id,classInfo.id);
   if(!alive())return;
@@ -200,18 +208,18 @@ export async function viewAssigned(ctx,rid='') {
   }
   async function renderPracticeResult(){
     const event=assignedResult(questions,draft.answers,run.spec.activities),aid=account.id+'_'+draft.attemptId,lesson=practiceUnit.id;
-    if(ctx.pilotFull){ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="practice-result"><h1>自主練習完成</h1><p>${esc(unitTitle(practiceUnit))}・${esc(name(practiceActivity.id))}・${questions.length} 題・首次答對 ${event.firstTryRate}%</p><p>作答證據已保留，獎勵功能尚未開放。</p></div><div class="card"><h2>本輪需要再練的字</h2><p>${event.wrongIds.map(id=>esc(byId.get(id)?.en||"")).join("、")||"全部一次答對！"}</p></div><button class="btn" id="practice-again">同活動再練一輪</button><a class="btn ghost" href="${practiceLink(true,practiceUnit)}">回本課</a></div>`, "home");ctx.doc.getElementById("practice-again").onclick=()=>{clearDraft(ctx,key);reload();};return; }
     let setting=null, entries=[], available=true;
     try{[setting,entries]=await Promise.all([ctx.adapter.getRewardSetting(classInfo.id,lesson),ctx.adapter.listRewardLedger(classInfo.id,{lessonId:lesson,studentId:account.id})]);}
     catch{available=false;}
     if(!alive())return;
     const cond=setting?.conditions?.[PILOT_REWARD_CONDITION],entry=entries.find(x=>x.conditionId===PILOT_REWARD_CONDITION),previous=entry&&entry.status!=='rejected',used=entry?.usedRefs?.includes(aid);
-    const eligible=available&&setting?.enabled&&cond&&event.firstTryRate>=cond.minAccuracy&&!previous&&!used;
-    const rewardMsg=!available?'暫時讀不到獎勵設定，請重新整理再確認。':previous?(entry.status==='confirmed'?'此課資格已確認，不會再重複發放。':'已有申請等待老師確認，不會重複申請。'):used?'這一輪證據已被駁回，請重新練習一輪。':!setting?.enabled||!cond?'老師尚未啟用本課獎勵。':event.firstTryRate<cond.minAccuracy?'首次答對率未達 '+cond.minAccuracy+'%，可以重新練習。':'已符合申請門檻，請送交老師確認。';
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="practice-result"><h1>自主練習完成</h1><p>${esc(activityName(practiceActivity.id))}・16 題・首次答對 ${event.firstTryRate}%</p><p>作答證據已保留。待確認的獎勵不計入正式積分。</p></div>
+    const evidenceOk=!ctx.pilotFull||fullPilotPracticeEvidence({studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,lessonId:lesson,unitIds:[lesson],activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds},{studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unit:practiceUnit});
+    const eligible=evidenceOk&&available&&setting?.enabled&&cond&&event.firstTryRate>=cond.minAccuracy&&!previous&&!used;
+    const rewardMsg=!evidenceOk?'本輪證據與這課題庫不符，不可申請。':!available?'暫時讀不到獎勵設定，請重新整理再確認。':previous?(entry.status==='confirmed'?'此課資格已確認，不會再重複發放。':'已有申請等待老師確認，不會重複申請。'):used?'這一輪證據已被駁回，請重新練習一輪。':!setting?.enabled||!cond?'老師尚未啟用本課獎勵。':event.firstTryRate<cond.minAccuracy?'首次答對率未達 '+cond.minAccuracy+'%，可以重新練習。':'已符合申請門檻，請送交老師確認。';
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="practice-result"><h1>自主練習完成</h1><p>${ctx.pilotFull?esc(unitTitle(practiceUnit))+'・':''}${esc(name(practiceActivity.id))}・${questions.length} 題・首次答對 ${event.firstTryRate}%</p><p>作答證據已保留。待確認的獎勵不計入正式積分。</p></div>
       <div class="card"><h2>本輪需要再練的字</h2><p lang="en">${event.wrongIds.map(id=>esc(byId.get(id)?.en||'')).join('、')||'全部一次答對！'}</p></div>
       <div class="card"><h2>自主練習獎勵</h2><p id="practice-reward-status" role="status">${esc(rewardMsg)}</p>${eligible?`<button class="btn" id="practice-claim" type="button">送交老師確認 ${cond.points} 點</button>`:''}</div>
-      <div class="row"><button class="btn ghost" id="practice-again" type="button">同活動再練一輪</button><a class="btn ghost" href="#assigned-practice">選另一個活動</a><a class="btn ghost" href="#assigned">回任務與獎勵</a></div></div>`,'home');
+      <div class="row"><button class="btn ghost" id="practice-again" type="button">同活動再練一輪</button><a class="btn ghost" href="${practiceLink(ctx.pilotFull,practiceUnit)}">選另一個活動</a><a class="btn ghost" href="#assigned">回任務與獎勵</a></div></div>`,'home');
     const token=ctx.token.capture(),active=()=>alive()&&token.alive();
     ctx.doc.getElementById('practice-again').onclick=()=>{clearDraft(ctx,key);reload();};
     ctx.doc.getElementById('practice-claim')?.addEventListener('click',async e=>{

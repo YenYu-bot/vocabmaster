@@ -25,7 +25,7 @@ export const INITIAL_RUN_DAYS = 31, MAX_RUN_DAYS = 62;
 const withId = (id, d) => (d ? { id, ...d } : null);
 
 // wordPool(scope)＝這個範圍的題庫（照課程順序的單字 ID，features/contract/tasks.mjs scopePool）；legacyScore(學號)＝舊積分 vm_users.score
-export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0 }) {
+export function contractMethods({ store, getActor, now, classStudents, wordPool = async s => (s.type === 'words' ? s.wordIds.slice() : []), legacyScore = async () => 0, practiceValidator = null }) {
   const actor = () => { const a = getActor(); if (!a) throw new AccessError('還沒登入', { code: 'unauthenticated', reason: 'signed-out' }); return a; };
   // 學生本人、而且在這一班
   const studentIn = (a, studentId, classId) => {
@@ -217,6 +217,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
       const a = actor(); studentIn(a, attempt?.studentId, attempt?.classId);
       const p = attemptProblems(attempt);
       if (p) throw bad(p, 'bad-attempt');
+      if(practiceValidator&&!await practiceValidator(attempt))throw bad('自主練習範圍或成績與合成課程不符','bad-evidence');
       if(attemptId!==null && (typeof attemptId!=='string'||!/^a[a-z0-9]{15,31}$/.test(attemptId)))throw bad('作答識別碼不正確','bad-attempt-id');
       const id=attemptDocId(attempt.studentId,attemptId||newAttemptId()),doc=attemptDoc(attempt);
       return store.tx(async t=>{
@@ -253,6 +254,7 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
           run = withId(claim.runId, await t.get('vm_task_runs', claim.runId));
         } else if (claim.source === 'practice' && typeof claim.attemptId === 'string' && claim.attemptId.startsWith(claim.studentId + '_') && claim.runId === undefined) {
           attempt = await t.get('vm_practice_attempts', claim.attemptId);
+          if(practiceValidator&&attempt&&!await practiceValidator(attempt))return {ok:false,reason:'bad-evidence'};
         }
         const version = run?.spec?.rewardVersion;
         const setting = claim.source === 'task'
@@ -282,6 +284,10 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
         if (!e) throw notFound('沒有這一筆', 'no-entry');
         requireClass(a, e.classId);
         if (e.status !== 'pending') return decideConfirm(e, {});
+        if(practiceValidator&&e.source==='practice'){
+          const attempt=await t.get('vm_practice_attempts',e.sourceRef);
+          if(!attempt||attempt.studentId!==e.studentId||attempt.classId!==e.classId||attempt.lessonId!==e.lessonId||!await practiceValidator(attempt))return {ok:false,reason:'bad-evidence'};
+        }
         const flag = await t.get('vm_settings', 'class_progress_rollout');
         if (flag?.rewardConfirm !== true) return { ok: false, reason: 'confirm-off' };
         const ver = await t.get('vm_reward_settings', rewardVersionId(e.classId, e.lessonId, e.settingsVersion));
