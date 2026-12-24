@@ -57,6 +57,7 @@ async function run(){
    // Tests run after the data layer script in same demo, so combine synthetic bundles without disturbing prior fixture docs.
    for(const [id,d] of Object.entries(bundles))await setDoc(doc(db,'vm_bundles',id),d);
    await setDoc(doc(db,'vm_settings','class_progress_rollout'),{teacherSummariesOnly:true,strictStudentWrites:true,taskMaterialsRequired:true});
+   await setDoc(doc(db,'vm_settings','account_counter'),{studentNext:73001});
   });
   const src=`import {initializeApp} from 'firebase/app';
    import * as firestore from 'firebase/firestore';import * as auth from 'firebase/auth';
@@ -65,10 +66,11 @@ async function run(){
    const app=initializeApp({projectId:'demo-bhcs-platform',apiKey:'demo-key',authDomain:'localhost'},'platform-ui-demo');
    const db=firestore.getFirestore(app), au=auth.getAuth(app);
    firestore.connectFirestoreEmulator(db,'127.0.0.1',8086);auth.connectAuthEmulator(au,'http://127.0.0.1:9099',{disableWarnings:true});
+   const sec=auth.getAuth(initializeApp({projectId:'demo-bhcs-platform',apiKey:'demo-key',authDomain:'localhost'},'platform-ui-secondary'));auth.connectAuthEmulator(sec,'http://127.0.0.1:9099',{disableWarnings:true});
    document.querySelector('footer').textContent='本機 Firebase 模擬器｜全部合成資料，非正式網站';
    document.querySelector('.demo-flag').textContent='本機模擬器';
    const now=()=>Date.now()+(new URLSearchParams(location.search).get('readTomorrow')==='1'?86400000:0);
-   createApp(window,{adapterKind:'vocabmaster',now,adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true,now})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
+   createApp(window,{adapterKind:'vocabmaster',now,adapterOptions:{firestore:createFirestoreAdapter({sdk:{firestore,auth},db,auth:au,emulator:true,now,secondaryAuth:sec})}}).start().catch(()=>{document.getElementById('view').textContent='啟動失敗';});
   `;
   const bundle=(await esbuild.build({stdin:{contents:src,resolveDir:root},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'error',nodePaths:(process.env.NODE_PATH||'').split(path.delimiter).filter(Boolean)})).outputFiles[0].text;
   server=http.createServer((req,res)=>{
@@ -268,7 +270,7 @@ async function run(){
     assert.deepEqual(a.classes.slice().sort(),classes.slice().sort());assert.deepEqual(r.classes.slice().sort(),classes.slice().sort());assert.equal(r.score,111);assert.deepEqual((await getDoc(doc(db,'vm_users',moved.id))).data(),oldUser);
    });
    await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');await wait(p,'#staff-settings-link');await wait(q,'#staff-settings-link');
-   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('#acc-create').isDisabled(),true);
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');assert.equal(await p.locator('#acc-create').isDisabled(),false);
    await q.evaluate(()=>location.hash='#staff-accounts');await wait(q,'#acc-list');
    await clickRoster(p,'[data-classes="'+moved.id+'"]');await wait(p,'#pc-list');
    assert.equal(await p.locator('[data-pc]').count(),1);assert.equal(await p.locator('[data-pc][value="'+B+'"]').count(),0);
@@ -292,6 +294,22 @@ async function run(){
    await logout(p);await login(q,otherTeacher);await has(q,'#who',B);await wait(q,'#staff-settings-link');assert.equal(await q.locator('[data-staff-class="'+A+'"]').count(),0);
    await logout(q);await wait(p,'#firebase-login-form');
    console.log('  ok real roster UI: scoped remove retains other class, stale modal denied, supervisor restores/renames, teacher assignment and revoke, shared identity preserved @ '+width);
+   // Local emulator UI: create a genuine Auth user, three linked Firestore
+   // documents and a new login without changing the teacher's active identity.
+   await login(p,people[4]);await has(p,'#who','合成老師');await wait(p,'#staff-settings-link');
+   await p.evaluate(()=>location.hash='#staff-accounts');await wait(p,'#acc-list');
+   const pwd=crypto.randomBytes(18).toString('base64url'),newName='合成UI新增'+width;
+   await p.fill('#acc-names',newName);await p.selectOption('#acc-class',A);await p.click('#acc-create');
+   await wait(p,'#roster-password');await p.fill('#roster-password',pwd);await p.uncheck('#roster-force');await p.click('#roster-review-save');
+   await has(p,'#roster-created-result','已新增 1 位');const newId=await p.locator('[data-provision-id]').getAttribute('data-provision-id');assert.match(newId,/^bhcs7300[12]$/);await has(p,'#who','合成老師');
+   assert.equal(await p.locator('#roster-password').count(),0);
+   await p.click('#roster-created-close');await has(p,'[data-acc="'+newId+'"]',newName);
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),a=(await getDoc(doc(db,'vm_accounts',newId))).data(),l=(await getDoc(doc(db,'logins',newId))).data(),u=(await getDoc(doc(db,'vm_uids',l.uid))).data();
+     assert.equal(a.name,newName);assert.deepEqual(a.classes,[A]);assert.equal(a.uid,l.uid);assert.equal(a.authEmail,l.authEmail);assert.deepEqual(u,{accountId:newId,role:'student'});assert.ok(!('password'in a)&&!('password'in l)&&!('password'in u));
+   });
+   await logout(p);await login(q,{id:newId,password:pwd});await has(q,'#who',newName);await has(q,'#home-points','0');
+   await logout(q);await wait(p,'#firebase-login-form');
+   console.log('  ok real student provisioning UI, secondary Auth keeps teacher, new student 0 points @ '+width);
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);

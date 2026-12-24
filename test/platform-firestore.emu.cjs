@@ -48,21 +48,26 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
   // 一個「分頁／裝置」＝一個 Firebase app（各自的 Firestore 連線、各自的登入）
   const apps = [];
   // faults：模擬存檔失敗。'before'＝送出前就斷線（沒寫進去）；'lost'＝寫進去了但回應掉了。每次用掉一個。
-  function client(name, { now = () => Date.now(), faults = [] } = {}) {
+  function client(name, { now = () => Date.now(), faults = [], provision=false, batchFaults=[] } = {}) {
     const app = initializeApp({ projectId: PROJECT, apiKey: 'demo-key', authDomain: PROJECT + '.firebaseapp.com' }, name);
     const db = firestore.getFirestore(app);
     const [h, p] = FS_HOST.split(':'); firestore.connectFirestoreEmulator(db, h, Number(p));
     const auth = authMod.getAuth(app); authMod.connectAuthEmulator(auth, 'http://' + AUTH_HOST, { disableWarnings: true });
     apps.push(app);
-    const fsx = { ...firestore, async runTransaction(d, fn) {
+    let secondaryAuth=null;
+    if(provision){const second=initializeApp({projectId:PROJECT,apiKey:'demo-key',authDomain:PROJECT+'.firebaseapp.com'},name+'-secondary');apps.push(second);secondaryAuth=authMod.getAuth(second);authMod.connectAuthEmulator(secondaryAuth,'http://'+AUTH_HOST,{disableWarnings:true});}
+    const fsx = { ...firestore, writeBatch(d){
+      const b=firestore.writeBatch(d), original=b.commit.bind(b);
+      b.commit=async()=>{const fault=batchFaults.shift();if(fault==='denied')throw Object.assign(Error('synthetic denial before write'),{code:'permission-denied'});if(fault==='unknown')throw Object.assign(Error('synthetic unconfirmed request'),{code:'unavailable'});const r=await original();if(fault==='lost')throw Object.assign(Error('synthetic lost reply'),{code:'unavailable'});return r;};return b;
+    }, async runTransaction(d, fn) {
       const f = faults.shift();
       if (f === 'before') throw Object.assign(new Error('simulated network failure before commit'), { code: 'unavailable' });
       const r = await firestore.runTransaction(d, fn);
       if (f === 'lost') throw Object.assign(new Error('simulated lost response after commit'), { code: 'unavailable' });
       return r;
     } };
-    const ad = createFirestoreAdapter({ sdk: { firestore: fsx, auth: authMod }, db, auth, emulator: true, now });
-    ad._db = db;   // 測試直接用 SDK 繞過資料層，確認規則本身也擋
+    const ad = createFirestoreAdapter({ sdk: { firestore: fsx, auth: authMod }, db, auth, emulator: true, now,secondaryAuth });
+    ad._auth=auth;ad._db = db;   // 測試直接用 SDK 繞過資料層，確認規則本身也擋
     return ad;
   }
   const login = (ad, id, email) => ad.signInWithPassword(id, secrets.get(email));
@@ -349,7 +354,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.deepEqual(await t.setCourseClasses('cA', [A]), [A]);
       await rejects(t.setCourseClasses('cA', [A, B]), /other-class/, 'teacher adds another class');
       await rejects(t.setCourseClasses('cB', [B, A]), /not-your-course/, 'teacher edits another class course');
-      await rejects(t.createStudents([]), /unimplemented/, 'not in the real layer yet');
+      await rejects(t.createStudents([]), /provisioning-disabled/, 'not enabled without secondary Auth');
     });
 
     await step('排名：依總積分發布固定前 30；拒絕遷移不全、限制跨班任意查詢，只需讀一份', async () => {
@@ -1255,6 +1260,54 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rollout({});
     });
 
+    await step('新增學生 Auth：獨立登入、保留老師身分、三文件原子、領號碰撞／競爭／失敗／重送',async()=>{
+      const {rosterVersion}=await import('../platform/features/roster-review.mjs');
+      const tid='bhcst0091',email=tid+'@bhcs.local',uid=await authUser(email);
+      await seed(async db=>{
+        await setDoc(doc(db,'teachers',uid),{name:'合成新增老師',userId:tid});
+        await setDoc(doc(db,'logins',tid),{uid,authEmail:email});
+        await setDoc(doc(db,'vm_accounts',tid),{role:'admin',assignedClasses:[A]});
+        await setDoc(doc(db,'vm_settings','account_counter'),{studentNext:72001});
+        await setDoc(doc(db,'logins','bhcs72001'),{uid:'collision-seed',authEmail:'bhcs72001@stu.bhcs.local'});
+      });
+      await rollout({...STRICT});
+      const faults=[],t=client('provision-teacher',{provision:true,batchFaults:faults}),t2=client('provision-teacher2',{provision:true});
+      await login(t,tid,email);await login(t2,tid,email);
+      assert.equal(t.canCreateStudents(),true);
+      const version=async ad=>rosterVersion((await ad.listManagedAccounts()).students,A);
+      const password=crypto.randomBytes(18).toString('base64url');
+      const make=async(ad,names,extra={})=>ad.createStudents({names,classId:A,password,force:false,expectedRoster:await version(ad),...extra});
+      await rejects(make(t,['合成錯班'],{classId:B}),/other-class/,'別班');
+      await rejects(make(t,['合成短密碼'],{password:'short'}),/invalid-password/,'密碼不足');
+      await rejects(make(t,['合成舊名冊'],{expectedRoster:'old'}),/stale-roster/,'舊名冊');
+      assert.equal((await peek('vm_settings','account_counter')).studentNext,72001);
+      const first=await make(t,['合成碰撞','合成新生']);
+      assert.deepEqual(first.results.map(x=>[x.id,x.status]),[['bhcs72001','skipped'],['bhcs72002','created']]);
+      assert.equal((await peek('logins','bhcs72001')).uid,'collision-seed');
+      const a=await peek('vm_accounts','bhcs72002'),l=await peek('logins','bhcs72002');
+      assert.deepEqual([a.uid,a.authEmail,a.classes],[l.uid,l.authEmail,[A]]);
+      assert.deepEqual(await peek('vm_uids',l.uid),{accountId:'bhcs72002',role:'student'});
+      assert.equal(t.whoami().id,tid);
+      const s=client('provision-new-student');await s.signInWithPassword('bhcs72002',password);assert.equal(s.whoami().id,'bhcs72002');assert.equal((await s.getUser('bhcs72002')).score,0);
+      const common=await version(t);
+      const parallel=await Promise.all([make(t,['合成同時甲'],{expectedRoster:common}),make(t2,['合成同時乙'],{expectedRoster:common})]);
+      assert.equal(parallel.flatMap(r=>r.created).length,2);assert.equal(new Set(parallel.flatMap(r=>r.created.map(x=>x.id))).size,2);
+      faults.push('denied');const denied=await make(t,['合成失敗']);assert.equal(denied.results[0].status,'failed');assert.equal(await peek('vm_accounts',denied.results[0].id),null);assert.equal(await peek('logins',denied.results[0].id),null);
+      const probe=client('provision-auth-probe');
+      await rejects(authMod.signInWithEmailAndPassword(probe._auth,denied.results[0].id+'@stu.bhcs.local',password),/auth\//,'確定拒寫，清理暫存 Auth');
+      faults.push('unknown');const unknown=await make(t,['合成未知']);assert.equal(unknown.results[0].status,'needs-review');assert.equal(await peek('logins',unknown.results[0].id),null);
+      // Ambiguous response must preserve Auth for reconciliation, but cannot access the platform.
+      await authMod.signInWithEmailAndPassword(probe._auth,unknown.results[0].id+'@stu.bhcs.local',password);await authMod.signOut(probe._auth);
+      await rejects(probe.signInWithPassword(unknown.results[0].id,password),/invalid-credential/,'沒有登入對照，不可進入平台');
+      faults.push('lost');const lost=await make(t,['合成失回應']);assert.equal(lost.results[0].status,'created');assert.ok(await peek('logins',lost.results[0].id));
+      const admin=client('provision-admin',{provision:true});await admin.signInWithPassword('admin@bhcs.local',secrets.get('admin@bhcs.local'));
+      const byAdmin=await make(admin,['合成主管新增'],{force:true});
+      assert.equal(byAdmin.created.length,1);assert.equal((await peek('vm_accounts',byAdmin.created[0].id)).mustChangePassword,true);
+      await seed(db=>updateDoc(doc(db,'vm_accounts',tid),{assignedClasses:[]}));
+      await rejects(make(t,['合成撤權']),/other-class|permission/i,'撤權');
+      assert.equal(t.whoami().id,tid);
+      await rollout({});
+    });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
