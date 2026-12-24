@@ -14,14 +14,18 @@ const refused = e => (e && e.code !== 'unavailable' && e.message) || '沒有存�
 
 export async function viewStaffAccounts(ctx) {
   const { staff, classes } = ctx.state, epoch = ctx.state.epoch, admin = isAdmin(staff);
-  const front=()=>ctx.state.epoch===epoch&&ctx.win.location.hash==='#staff-accounts';
+  const front=()=>ctx.state.epoch===epoch&&ctx.win.location.hash==='#staff-accounts'&&(ctx.synthetic||ctx.adapter.whoami()?.id===staff.id);
   let data;
   try { data = await ctx.adapter.listManagedAccounts(); } catch (e) {
     if (!front()) return;
     return staffPage(ctx, 'staff-accounts', '帳號', `<div class="notice warn" id="acc-denied" role="alert">${esc(refused(e))}</div>`);
   }
   if (!front()) return;
-  const allClasses = await ctx.adapter.getClasses([...new Set([...classes.map(c => c.id), ...data.students.flatMap(s => s.classes), ...data.staff.flatMap(s => s.assignedClasses || [])])]);
+  let allClasses;
+  try { allClasses = await ctx.adapter.getClasses([...new Set([...classes.map(c => c.id), ...data.students.flatMap(s => s.classes), ...data.staff.flatMap(s => s.assignedClasses || [])])]); } catch (e) {
+    if (!front()) return;
+    return staffPage(ctx, 'staff-accounts', '帳號', `<div class="notice warn" id="acc-denied" role="alert">${esc(refused(e))}</div>`);
+  }
   if (!front()) return;
   const cname = id => allClasses.find(c => c.id === id)?.name || id, q = ui(ctx).q.trim().toLowerCase();
   const matches = s => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.classes.some(c => cname(c).toLowerCase().includes(q));
@@ -46,7 +50,7 @@ export async function viewStaffAccounts(ctx) {
 }
 
 function bind(ctx, data, allClasses, pickable, cname) {
-  const { doc,win } = ctx, $ = id => doc.getElementById(id), epoch=ctx.state.epoch, token=ctx.token.capture(), active=()=>ctx.state.epoch===epoch&&token.alive()&&win.location.hash==='#staff-accounts', again = () => active()&&viewStaffAccounts(ctx);
+  const { doc,win } = ctx, $ = id => doc.getElementById(id), epoch=ctx.state.epoch, token=ctx.token.capture(), active=()=>ctx.state.epoch===epoch&&token.alive()&&win.location.hash==='#staff-accounts', again = () => active()&&ctx.route();
   function open(html){
     ctx.closeAccountModal?.();
     const leave=()=>{if(win.location.hash!=='#staff-accounts')m.close();};

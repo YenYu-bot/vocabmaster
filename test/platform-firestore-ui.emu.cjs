@@ -117,7 +117,21 @@ async function run(){
    await logout(q);await wait(p,'#firebase-login-form');assert.equal(await p.locator('#home-points').count(),0);
    await login(q,people[1]);await has(p,'#who','合成乙');await has(q,'#who','合成乙');assert.equal(await p.locator('[data-class="'+A+'"]').count(),0);
    await logout(p);await wait(q,'#firebase-login-form');
-   await login(p,people[2]);await has(p,'#login-issue','首次密碼變更');assert.equal(await p.locator('#home-points').count(),0);await p.click('#firebase-logout');
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'vm_accounts',people[2].id),{mustChangePassword:true},{merge:true});});
+   await login(p,people[2]);await has(p,'#login-issue','首次密碼變更');assert.equal(await p.locator('#home-points').count(),0);
+   await wait(q,'#change-password-form');await p.reload();await wait(p,'#change-password-form');
+   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();if(width===390)assert.ok(!(await getDoc(doc(db,'vm_users',people[2].id))).exists(),'forced change must not initialize progress');});
+   const newPassword=crypto.randomBytes(18).toString('base64url');
+   const change=async(current,next,confirm=next)=>{await p.fill('#current-password',current);await p.fill('#new-password',next);await p.fill('#confirm-password',confirm);await p.click('#change-password-submit');};
+   await change(people[2].password,newPassword,'mismatch-password');await has(p,'#password-issue','不一致');
+   await change('wrong-current-password',newPassword);await has(p,'#login-issue','無法確認目前密碼');assert.equal(await p.locator('#home-points').count(),0);
+   await change(people[2].password,newPassword);await has(p,'#who','合成待改密碼');await has(p,'#home-points','0');
+   const prevPassword=people[2].password;people[2].password=newPassword;
+   await q.reload();await has(q,'#who','合成待改密碼');assert.equal(await q.locator('#change-password-form').count(),0);
+   await logout(p);await wait(q,'#firebase-login-form');
+   await login(p,people[2],prevPassword);await has(p,'#login-issue','帳號或密碼錯誤');
+   await login(p,people[2]);await has(p,'#who','合成待改密碼');await logout(p);
+   console.log('  ok first password change, mismatch/wrong current, refresh, previous password rejected @ '+width);
    await wait(q,'#firebase-login-form');await login(q,people[3]);await has(q,'#login-issue','尚未指派班級');assert.equal(await q.locator('#home-points').count(),0);await q.click('#firebase-logout');
    await wait(p,'#firebase-login-form');await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
    // Same class settings opened twice: only the current revision may save.
@@ -317,7 +331,7 @@ async function run(){
    console.log('  ok real browser / emulator login, reload, class switch, cross-tab sign-out and switch, role guard, blocked records, scoped teacher roster @ '+width);
    await context.close();
   }
-  await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();for(const p of people.slice(2,4))assert.ok(!(await getDoc(doc(db,'vm_users',p.id))).exists(),'blocked login must not initialize progress');});
+  await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();for(const p of people.slice(3,4))assert.ok(!(await getDoc(doc(db,'vm_users',p.id))).exists(),'blocked login must not initialize progress');});
   console.log('PASS real Firebase UI, 390/1280, localhost only.');
  }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await env.cleanup();}
 }
