@@ -7,7 +7,7 @@ export const homeSpines = ctx => {
   return [
     { s1: '每天', s2: '今日任務', img: '📅', color: 'c-blue', href: '#today', badge: done || !p ? '' : String(p.words.length) },
     { s1: '課本', s2: '課程練習', img: '📚', color: 'c-red', href: '#course' },
-    { s1: '40 堂', s2: '自然拼讀', img: '🚂', color: 'c-green', href: '#phonics' },
+    ...(ctx.pilotSecondary?[]:[{ s1: '40 堂', s2: '自然拼讀', img: '🚂', color: 'c-green', href: '#phonics' }]),
     { s1: '紀錄', s2: '我的學習', img: '⭐', color: 'c-purple', href: '#me' },
   ];
 };
@@ -38,22 +38,23 @@ export async function viewHome(ctx) {
   ctx.shell.show(`<div class="layout"><div class="stack">
     <div class="head-row"><h1>你好，${esc(account.name)}</h1><span class="dim">${esc(classInfo.name)}・學號 ${esc(account.id)}</span></div>
     ${multi ? `<div class="row" id="class-switch" role="group" aria-label="切換班級">${account.classes.map(c => `<button class="btn small ${c === classInfo.id ? '' : 'ghost'}" type="button" data-class="${esc(c)}" ${c === classInfo.id ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(ctx.state.classes.find(x => x.id === c)?.name || c)}</button>`).join('')}</div>` : ''}
+    ${ctx.pilotSecondary?'<div class="card pilot-callout"><h2>課本單元練習</h2><p>先看本課單字和例句，再練習或闖關。這裡是自編的國高中合成試跑，只有本機紀錄。</p><a class="btn" id="secondary-course" href="#course">選課本・開始學習</a></div>':''}
     ${assigned}
     <div class="hero"><h2>${done ? '今日任務完成 ✓' : state === 'none' ? '今天沒有任務' : '今天的任務'}</h2>
      <p>${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 <a href="#today-overdue" id="home-overdue">${p.overdue.length} 個待補複習</a>` : ''}。</p>
      ${stepsHtml(k)}
      <a class="btn" href="#today" id="home-go">${done ? '看今日結果' : state === 'none' ? '看今日任務' : '開始今日任務'}</a></div>
     <div class="grid g4">
-     <div class="stat"><div class="k">${points?'總積分':'正式積分'}</div><div class="v" id="home-points">${points?points.total:user.score || 0}</div>${points?'<div class="dim">已確認獎勵 +'+points.rewards+'</div>':''}</div>
+     <div class="stat"><div class="k">${ctx.pilotSecondary?'試跑積分':points?'總積分':'正式積分'}</div><div class="v" id="home-points">${points?points.total:user.score || 0}</div>${points?'<div class="dim">已確認獎勵 +'+points.rewards+'</div>':''}</div>
      <div class="stat"><div class="k">連續天數</div><div class="v">${streakDays(user, ctx.today())} 天</div></div>
      <div class="stat"><div class="k">已學單字</div><div class="v">${Object.keys(user.known || {}).length}</div></div>
      <div class="stat"><div class="k">複習本</div><div class="v">${(user.notebook || []).length}</div></div></div>
    </div>
-   <aside class="panel"><h2>四個入口</h2>
+   <aside class="panel"><h2>${ctx.pilotSecondary?'三個入口':'四個入口'}</h2>
     <ul class="list">
      <li><b>今日任務</b><span class="dim">每日新字、到期複習、測驗、錯題訂正。測驗第一次答對每題 10 分，訂正不加分。</span></li>
      <li><b>課程練習</b><span class="dim">選課本和單元，先學單字再練習、遊戲、單元闖關或考試。不加正式積分，也不改複習排程。自由測驗、文法也在這裡，照 VocabMaster 原本的規則加分。</span></li>
-     <li><b>自然拼讀</b><span class="dim">40 堂循序，先學再練再挑戰（字母音辨識、拼讀列車、換音列車、陌生字救援）。只記拼讀技能，不加正式積分。</span></li>
+     ${ctx.pilotSecondary?'':'<li><b>自然拼讀</b><span class="dim">40 堂循序，先學再練再挑戰（字母音辨識、拼讀列車、換音列車、陌生字救援）。只記拼讀技能，不加正式積分。</span></li>'}
      <li><b>我的學習</b><span class="dim">單字本、複習本、錯字本、積分與考試紀錄、排名、成就、拼讀技能。只列這一班的。</span></li></ul></aside></div>`, 'home', homeSpines(ctx));
   ctx.doc.querySelectorAll('[data-class]').forEach(b => b.onclick = () => { if (b.dataset.class !== classInfo.id) ctx.switchClass(b.dataset.class); });
 }
