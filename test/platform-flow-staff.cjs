@@ -16,7 +16,7 @@ const setVal = async (t, sel, v) => { const el = $(t, sel); el.value = v; el.dis
   ok(/沒有密碼欄位/.test(txt(t, '#acc-password-note')) && /Firebase Auth/.test(txt(t, '#acc-password-note')) && !$(t, 'input[type=password]'), '寫明合成版沒有密碼欄位、正式版用 Firebase Auth，畫面沒有密碼欄');
   await setVal(t, '#acc-names', '合成新生一\n合成新生二');
   await setVal(t, '#acc-class', 'demo-B');
-  await click($(t, '#acc-create'), 60);
+  await click($(t, '#acc-create'), 20); await click($(t, '#roster-review-save'), 60);
   ok($(t, '[data-acc="demo-s6"]') && $(t, '[data-acc="demo-s7"]') && /合成 B 班/.test(txt(t, '[data-acc="demo-s6"]')) && /demo-s6/.test(toasts(t)), '新增 2 位學生到 B 班：學號 demo-s6、demo-s7');
   await click($(t, '[data-rename="demo-s6"]'), 20);
   await setVal(t, '#rn-v', '合成新生甲');

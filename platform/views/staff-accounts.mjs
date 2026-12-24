@@ -5,6 +5,7 @@
 //   合成版沒有密碼欄位：正式版的帳號和密碼由 Firebase Auth 建立、重設，畫面不顯示、也不存明文密碼。
 //   改班級、改姓名都不動學習紀錄和積分（換回原來的班，排程、紀錄都還在）。
 import { esc, modal, toast } from '../core/dom.mjs';
+import { openRosterReview } from './staff-roster-review.mjs';
 import { isAdmin } from '../features/access.mjs';
 import { staffPage } from './staff.mjs';
 
@@ -30,10 +31,10 @@ export async function viewStaffAccounts(ctx) {
   staffPage(ctx, 'staff-accounts', '帳號', `<div class="card" id="acc-help"><p>${admin ? '主管：所有學生和老師帳號。' : `老師：只看得到自己負責班（${classes.map(c => esc(c.name)).join('、')}）的學生。可以在自己的班新增學生、把學生移到自己的另一班或移出自己的班；別班的名單只有主管能改。`}</p>
      <p class="dim" id="acc-password-note">合成版沒有密碼欄位。正式版的帳號和密碼由 Firebase Auth 建立、重設，畫面不顯示密碼，也不存明文。改班級、改姓名都不會動學習紀錄和積分。重設密碼、列印登入單、刪除帳號、學期升班還沒搬（見盤點表）。</p></div>
     <div class="grid g3"><div class="stat"><div class="k">學生帳號</div><div class="v" id="acc-n">${data.students.length}</div></div>${admin ? `<div class="stat"><div class="k">老師帳號</div><div class="v" id="acc-staff-n">${data.staff.length}</div></div>` : ''}</div>
-    <div class="card" id="acc-add"><h2>新增學生</h2><p class="dim">一位或一整班都一樣：一行一個姓名，選班級，學號依序編號。</p>
+    <div class="card" id="acc-add"><h2>新增學生</h2><p class="dim">一位或一整班都一樣：一行一個姓名，或從 Excel 貼上座號與姓名，先預覽再新增。</p>
       <textarea id="acc-names" rows="3" aria-label="學生姓名，一行一個" placeholder="王小明&#10;李小華"></textarea>
       <div class="row" style="margin-top:8px"><label>班級 <select id="acc-class">${pickable.map(c => `<option value="${esc(c.id)}" ${c.id === ctx.state.classInfo?.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-       <button class="btn small" type="button" id="acc-create">新增學生</button><span class="dim" id="acc-msg" role="status"></span></div></div>
+       <button class="btn small" type="button" id="acc-create">預覽新增</button><span class="dim" id="acc-msg" role="status"></span></div></div>
     <div class="card"><h2>學生</h2><label class="me-search"><span>搜尋姓名、學號或班級</span><input type="search" id="acc-q" value="${esc(ui(ctx).q)}" autocomplete="off"></label>
       <ul class="list" id="acc-list">${shown.map(row).join('') || '<li class="dim">沒有符合的學生。</li>'}</ul></div>
     ${admin ? `<div class="card" id="acc-staff"><h2>老師帳號</h2><ul class="list" id="acc-staff-list">${data.staff.map(staffRow).join('')}</ul>
@@ -46,12 +47,11 @@ function bind(ctx, data, allClasses, pickable, cname) {
   const { doc } = ctx, $ = id => doc.getElementById(id), again = () => viewStaffAccounts(ctx);
   const qi = $('acc-q'); let t = null;
   qi.oninput = () => { ctx.win.clearTimeout(t); t = ctx.win.setTimeout(() => { ui(ctx).q = qi.value; again().then(() => { const n = doc.getElementById('acc-q'); n.focus(); }); }, 200); };
-  $('acc-create').onclick = async () => {
-    const names = $('acc-names').value.split('\n').map(s => s.trim()).filter(Boolean), msg = $('acc-msg');
-    if (!names.length) { msg.textContent = '請輸入至少一個姓名'; return; }
-    $('acc-create').disabled = true; msg.textContent = '新增中…';
-    try { const made = await ctx.adapter.createStudents({ names, classId: $('acc-class').value }); toast(doc, `已新增 ${made.length} 位：${made.map(m => m.id).join('、')}`, 4000); again(); }
-    catch (e) { $('acc-create').disabled = false; msg.textContent = refused(e); msg.className = 'bad-text'; msg.setAttribute('role', 'alert'); }
+  $('acc-create').onclick = () => {
+    const classId=$('acc-class').value,msg=$('acc-msg');
+    if(!pickable.some(c=>c.id===classId)){msg.textContent='請選班級';return;}
+    const ok=openRosterReview(ctx,{text:$('acc-names').value,classId,className:cname(classId),students:data.students,complete:again});
+    msg.textContent=ok?'':'請輸入至少一個姓名';
   };
   const rename = async (id, cur, save) => {
     const m = modal(doc, `<h2>改姓名</h2><p class="dim">${esc(id)}</p><input id="rn-v" value="${esc(cur)}" aria-label="新的姓名"><p class="bad-text" id="rn-msg" role="alert"></p>

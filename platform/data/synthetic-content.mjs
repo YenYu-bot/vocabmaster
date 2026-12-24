@@ -6,6 +6,7 @@
 // 每個方法先用 features/access.mjs 檢查現在登入的人，不行就丟 AccessError。寫不進去一律丟錯（code＝unavailable），畫面要說。
 // 正式版：帳號走 Firebase Auth（建立帳號、密碼都在 Auth，這裡沒有密碼欄位）＋ vm_accounts；課程 vm_courses、vm_words；文法 vm_grammar_sets／vm_grammar_questions。
 //   真正的權限要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
+import { rosterVersion } from '../features/roster-review.mjs';
 import { meaningConflicts } from '../features/file-review.mjs';
 import { authoredWord } from '../features/word-authoring.mjs';
 import { courseMetaProblems, wordMetaProblems } from '../features/contract/answers.mjs';
@@ -82,12 +83,13 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           return { students, staff: isAdmin(a) ? staffList().map(clone) : [] };
         },
         // 新增學生：一位或多位（貼姓名），放進一個班；學號照順序編。沒有密碼（正式版由 Firebase Auth 建立，密碼只在 Auth）
-        async createStudents({ names, classId }) {
+        async createStudents({ names, classId, expectedRoster }) {
           const a = actor(); requireStaff(a);
           const list = (Array.isArray(names) ? names : []).map(n => cleanName(n, '姓名'));
           if (!list.length) throw bad('請輸入至少一個姓名', 'empty');
           if (list.length > 50) throw bad('一次最多 50 位', 'too-many');
           const classes = studentClassChange(a, [], [classId], allClassIds, { isNew: true });
+          if(expectedRoster!==undefined&&expectedRoster!==rosterVersion(accounts(),classId))throw new AccessError('班級名單已變更，請關閉預覽並重新整理名單',{code:'aborted',reason:'stale-roster'});
           const s = acc(), made = list.map(name => { const id = nextId(s, 's'); s.students[id] = { name, classes: classes.slice() }; return { id, name, classes: classes.slice() }; });
           put(accountsKey(), s);
           return made;

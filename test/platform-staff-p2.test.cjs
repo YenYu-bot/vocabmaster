@@ -208,3 +208,12 @@ test('班級設定：次日生效、隔離、限制、舊設定保留、重複�
   assert.equal((await ad.getClassSettings('demo-A')).planNewMax,1);
   assert.equal((await ad.getClassSettings('demo-A')).planTotal,null);
 });
+
+test('名單預覽後班級名冊變動，拒絕建立；老師不能以預覽繞過班權限',async()=>{
+ const {ad}=await make();const {rosterVersion}=await import('../platform/features/roster-review.mjs');
+ ad.signIn('demo-t1');const roster=await ad.listManagedAccounts(),expectedRoster=rosterVersion(roster.students,'demo-A');
+ await ad.createStudents({names:['合成甲'],classId:'demo-A',expectedRoster});
+ await assert.rejects(ad.createStudents({names:['合成甲'],classId:'demo-A',expectedRoster}),refused('stale-roster'));
+ await assert.rejects(ad.createStudents({names:['別班'],classId:'demo-B',expectedRoster}),refused('other-class'));
+ assert.equal((await ad.listManagedAccounts()).students.filter(s=>s.name==='合成甲').length,1);
+});
