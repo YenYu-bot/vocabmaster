@@ -1,5 +1,7 @@
 // P1 複驗修正（platform-9-p1fix）的回歸流程（jsdom）：
 //   A：聽寫同音字——第 24 堂播 one，畫面有中文語境；打 won 算錯（有語境、只收 one），打 one 才對；這題照常計分。
+//      陌生字救援有同音字：不計分；課程練習打字拼字有同音字：一定先給中文。
+//   B：拼字切塊和口語音節分開：拼讀列車寫拼字切塊、不提音節；拆音節寫口語音節、不提切塊；字卡的音節那一行標「唸音節」。
 //   NODE_PATH=/path/to/node_modules node test/platform-flow-p1fix.cjs        （需要 jsdom）
 const { createHarness } = require('./platform-harness.cjs');
 const H = createHarness();
@@ -51,6 +53,19 @@ const runOf = (t, uid, cid, n, sk) => H.J(t.storage, M.store.phonicsRunKey(uid, 
   $(t, '#ty').value = 'jamb'; await click($(t, '#ty-ok'));
   ok(/no/.test($(t, '#ty').className) || /答案/.test(txt(t, '#q .feedback')), '打 jamb：有中文，算錯');
   t.app.ctx.courseRun.clear('practice'); await click($(t, '#g-back'), 30);
+
+  console.log('B：拼字切塊和口語音節分開（畫面用字）');
+  await go(t, '#phonics-17-blend', 80);
+  { const q = txt(t, '#q'); ok(gameOn(t) && /拼字切塊/.test(q) && !/音節/.test(q), '拼讀列車（第 17 堂）：寫「拼字切塊」，沒有「音節」'); }
+  await click($(t, '#g-back'), 30);
+  await go(t, '#phonics-35-syll', 80);
+  { const q = txt(t, '#q'); ok(gameOn(t) && /口語音節/.test(q) && !/切塊/.test(q), '拆音節（第 35 堂）：寫「口語音節」，沒有「切塊」'); }
+  await click($(t, '#g-back'), 30);
+  await go(t, '#phonics-33', 80);
+  ok(/唸音節/.test(txt(t, '[data-learn]')) && !/切塊/.test(txt(t, '[data-learn]')), '這一堂的字卡說明：英文、唸音節、中文');
+  await click($(t, '[data-learn]'), 40);
+  { const f = txt(t, '#q'); ok(gameOn(t) && /唸音節/.test(f) && !/切塊/.test(f), `先學單字的字卡：音節那一行標「唸音節」（${f.slice(0, 60)}）`); }
+  await click($(t, '#g-back'), 30);
 
   H.summary();
 })().catch(e => { console.error(e); process.exitCode = 1; });
