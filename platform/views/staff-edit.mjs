@@ -9,6 +9,7 @@
 import { esc, modal, toast } from '../core/dom.mjs';
 import { canEditCourse, isAdmin } from '../features/access.mjs';
 import { parseGrammarText } from '../features/old-parsers.mjs';
+import { openStaffWorksheet } from './staff-worksheet.mjs';
 import { bindWordReview } from './word-review.mjs';
 import { authoredWord } from '../features/word-authoring.mjs';
 import { staffPage, staffUI, classChips, bindChips } from './staff.mjs';
@@ -30,10 +31,10 @@ export async function viewStaffEdit(ctx, rest = []) {
   const homeName = cid => (courses.find(c => c.id === cid)?.name) || cid;
   staffPage(ctx, 'staff-edit', '課程編輯', `${tabs('words')}${admin ? '' : classChips(ctx)}
     <div class="card" id="edit-help"><p>${admin ? '主管：所有課程都能改；新增的課程是「未分派」，到「課程指派」再指派給班級。' : `老師：只能編輯指派給自己班的課程；新增的課程放在${esc(classInfo.name)}。`}</p>
-     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。單字排序、課程分類、回收站、列印單字卷還沒搬（見盤點表）。</p>
+     <p class="dim">刪一個字只是課程裡不再有這個字，學生已經有的排程、答題統計、積分都不動。單字排序、課程分類、回收站還沒搬（見盤點表）。</p>
      <div class="row"><input id="ec-new" aria-label="新課程名稱" placeholder="新課程名稱"><button class="btn small" type="button" id="ec-create">新增課程</button><span class="dim" id="ec-msg" role="status"></span></div></div>
     ${courses.length ? `<div class="card"><div class="row" id="ec-courses" role="group" aria-label="選課程">${courses.map(c => `<button class="btn small ${c.id === cur.id ? '' : 'ghost'}" type="button" data-ec="${esc(c.id)}" aria-pressed="${c.id === cur.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button><span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
+    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button>${ctx.synthetic?'<button class="btn ghost small" type="button" id="ec-print">列印字表／小考卷</button>':''}<span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
       <div class="row"><input id="ec-unit" aria-label="新單元名稱" placeholder="新單元名稱（例：Unit 4）"><button class="btn ghost small" type="button" id="ec-unit-add">新增單元</button></div>
       <h3 style="margin-top:12px">新增一個字</h3><div class="row" id="ec-add"><input id="ew-en" aria-label="英文" placeholder="英文" lang="en"><input id="ew-zh" aria-label="中文" placeholder="中文"><input id="ew-pos" aria-label="詞性" placeholder="詞性（n.）" size="6">
        <select id="ew-unit" aria-label="單元"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button class="btn small" type="button" id="ew-save">新增</button><span class="dim" id="ew-msg" role="status"></span></div>
@@ -59,7 +60,8 @@ function bindCourse(ctx, cur, words) {
     catch (e) { fail($('ec-msg'), e); }
   };
   if (!cur) return;
-  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { ui.editCourse = b.dataset.ec; again(); });
+  if ($('ec-print')) $('ec-print').onclick = () => openStaffWorksheet(ctx, cur, words);
+  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { ctx.closeWorksheet?.(); if ($('ec-print')) $('ec-print').disabled = true; ui.editCourse = b.dataset.ec; again(); });
   $('ec-rename').onclick = () => {
     const m = modal(doc, `<h2>改課程名稱</h2><input id="cr-v" value="${esc(cur.name)}" aria-label="課程名稱"><p class="bad-text" id="cr-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="cr-ok">儲存</button></div>`);
     m.el.querySelector('#cr-ok').onclick = async () => { try { await ctx.adapter.updateCourse(cur.id, { name: m.el.querySelector('#cr-v').value }); m.close(); toast(doc, '已儲存'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#cr-msg').textContent = refused(e); } };

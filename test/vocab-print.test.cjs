@@ -36,3 +36,20 @@ test('every sheet escapes words and titles',async()=>{
   assert.match(html,/粗&lt;i&gt;體&lt;\/i&gt;/);
   assert.equal((wordListHtml('T',words).match(/<tr data-item=/g)||[]).length,5,'the word list keeps words without Chinese');
 });
+
+test('新平台列印只用選定單元、共享字去重、未見挑戰排除，卷與答案同一份',async()=>{
+ const {buildWorksheet,worksheetScope}=await import('../platform/features/worksheet.mjs');
+ const source=[{id:'a',cid:'c1',en:'cat',zh:'貓'},{id:'b',cid:'other',en:'map',zh:'地圖'},{id:'secret',cid:'c1',en:'unseen',zh:'不可先看'},{id:'c',cid:'c1',unit:'u2',en:'dog',zh:'狗'}];
+ const course={id:'c1',name:'課本',units:[{id:'u1',name:'Unit 1',groups:[{rule:'a',wordIds:['a','b','secret']}],roles:{secret:'challenge'}},{id:'u2',name:'Unit 2',groups:[{rule:'a',wordIds:['b','c']}]}]};
+ assert.deepEqual(worksheetScope(course,source,['u1']).words.map(w=>w.id),['a','b']);
+ assert.deepEqual(worksheetScope(course,source,['u1','u2']).words.map(w=>w.id),['a','b','c']);
+ const options={picked:['u1','u2'],list:true,quiz:true,answer:true,dir:'mix',count:50,ex:false};
+ const v=buildWorksheet(course,source,options,()=>0.5);
+ assert.equal(v.items.length,3);assert.equal(ids(v.html,'quiz').length,6); // helper includes later answer section; compare separately
+ const [q,a]=v.html.split('<section class="ps-sheet" data-sheet="answer">');
+ assert.deepEqual(ids(q,'quiz'),v.items.map(i=>i.id));
+ assert.deepEqual([...a.matchAll(/<li data-item="([^"]*)"/g)].map(m=>m[1]),v.items.map(i=>i.id));
+ assert.doesNotMatch(v.html,/unseen|不可先看/);assert.match(v.html,/合成資料試跑/);
+ assert.ok(buildWorksheet(course,source,{...options,picked:['not-allowed']}).error);
+ assert.ok(buildWorksheet(course,source,{...options,count:51}).error);
+});

@@ -167,6 +167,33 @@ const TYPES = { '.html': 'text/html', '.mjs': 'application/javascript', '.js': '
       assert.match(await p.locator('#class-settings-active').textContent(),/新字上限 4 字/);await noScroll();
     });
 
+    await step('列印教材：選單元、同卷答案順序、改條件重產與僅印目標', async () => {
+      await p.evaluate(() => localStorage.clear()); await reload();
+      await loginStaff('demo-t1'); await hashTo('#staff-edit');
+      await p.locator('[data-ec="cA1"]').click();
+      await p.locator('#ec-course[data-course="cA1"]').waitFor();await p.click('#ec-print');
+      assert.ok(await p.locator('#wp-print').isDisabled());
+      await p.locator('[data-print-unit][value="u2"]').uncheck();
+      await p.fill('#wp-count','2'); await p.selectOption('#wp-dir','mix');
+      await p.click('#wp-generate');
+      const quiz=await p.locator('#wp-preview [data-sheet="quiz"] [data-item]').evaluateAll(xs=>xs.map(x=>x.dataset.item));
+      const answers=await p.locator('#wp-preview [data-sheet="answer"] [data-item]').evaluateAll(xs=>xs.map(x=>x.dataset.item));
+      assert.equal(quiz.length,2);assert.deepEqual(answers,quiz);
+      assert.ok(!await p.locator('#wp-preview [data-sheet="quiz"]').innerText().then(s=>s.includes('答案卷')));
+      await p.selectOption('#wp-dir','en2zh');
+      assert.ok(await p.locator('#wp-print').isDisabled());assert.equal(await p.locator('#wp-preview [data-sheet]').count(),0);
+      await p.click('#wp-generate');
+      await p.evaluate(()=>{window.print=()=>{window.printCalled=true;};});
+      await p.click('#wp-print');assert.ok(await p.evaluate(()=>window.printCalled));
+      await p.emulateMedia({media:'print'});
+      assert.ok(await p.locator('#platform-print-sheet').isVisible());
+      assert.ok(!await p.locator('#view').isVisible());
+      assert.deepEqual(await p.locator('#platform-print-sheet [data-sheet="quiz"] [data-item]').evaluateAll(xs=>xs.map(x=>x.dataset.item)),await p.locator('#platform-print-sheet [data-sheet="answer"] [data-item]').evaluateAll(xs=>xs.map(x=>x.dataset.item)));
+      await p.emulateMedia({media:'screen'});await p.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+      assert.equal(await p.locator('#platform-print-sheet').count(),0);
+      await p.locator('.modal-back [data-close]').click();assert.equal(await p.locator('#wp-preview').count(),0);await noScroll();
+    });
+
     await step('逾期複習：背誦 → 測驗中途重新整理接著做 → 訂正 → 結果，重新整理不再加分', async () => {
       await p.evaluate(() => localStorage.clear()); await reload();
       await login('demo-s4');
