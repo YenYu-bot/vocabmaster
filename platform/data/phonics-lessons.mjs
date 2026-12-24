@@ -1,6 +1,8 @@
 // 百宏自然拼讀 40 堂的資料（盤點＋字庫）。內容在 data/phonics/seg1～5.mjs，由 tools/import-phonics.cjs 從 YenYu 自己公開的課程
 // YenYu-bot/bhcs-phonics 產生：字表、規則組、教學目標、必教字、每堂適合的活動和沒有的原因、原課程沒搬的活動。沒有任何聲音檔。
-// 字庫：每個字只在第一次出現的那一堂放一次，ID＝phonicsWordId(英文)，分成 5 本課本（每段一本）、每堂一個單元（unit.lesson＝堂次）。
+// 字庫：每個字只有一筆（ID＝phonicsWordId(英文)），紀錄放在第一次出現的那一堂（word.cid、word.unit＝它的「家」），分成 5 本課本（每段一本）、每堂一個單元（unit.lesson＝堂次）。
+// 單元引用單字 ID（多對多，unit.groups＝[{rule, wordIds}]）：一個字可以屬於好幾個單元（例：第 1 堂的 apple 家在第 9 堂、第 38 堂複習前幾段的字），
+//   所以每一堂的單元都有這一堂全部的字（L.unitWords），不複製單字、不改 ID；學生看得到的字＝分派給自己班的課程的單元裡有的字（features/course-words.mjs）。
 // 正式版：這 5 本是 VocabMaster 的課程（vm_courses／vm_words），由主管分派給班級；合成資料先用 phonicsCourses()／phonicsWords() 建出來。
 import S1 from './phonics/seg1.mjs';
 import S2 from './phonics/seg2.mjs';
@@ -34,7 +36,13 @@ export function soundsOf(en) {
 const SEG_NAMES = ['字母大小寫與常見發音', '短母音 CVC', '長母音、字尾 e、CVVC、CVCV', '混合子音、字尾整塊、CVC 翻回', '總複習、長字聽寫'];
 export function phonicsCourses(classIdsBySeg, sortBase = 10) {
   return SEG_NAMES.map((name, seg) => ({ id: phonicsCourseId(seg), name: `百宏自然拼讀 第 ${seg + 1} 段`, desc: name, classIds: (classIdsBySeg[seg] || []).slice(), sortOrder: sortBase + seg,
-    units: PHONICS_DATA.filter(L => L.seg === seg).map(L => ({ id: phonicsUnitId(L.n), name: `第 ${L.n} 堂 ${L.title}`, lesson: L.n })) }));
+    units: PHONICS_DATA.filter(L => L.seg === seg).map(L => ({ id: phonicsUnitId(L.n), name: `第 ${L.n} 堂 ${L.title}`, lesson: L.n, groups: unitGroups(L) })) }));
+}
+// 這一堂單元的拼法組：[{rule, wordIds}]，照 L.unitWords 的順序（同一個規則放在一起）
+export function unitGroups(L) {
+  const out = [];
+  for (const [en, rule] of L.unitWords || []) { let g = out.find(x => x.rule === rule); if (!g) out.push(g = { rule, wordIds: [] }); g.wordIds.push(phonicsWordId(en)); }
+  return out;
 }
 export function phonicsWords() {
   return PHONICS_DATA.flatMap(L => L.words.map(([en, zh, rule]) => ({ id: phonicsWordId(en), cid: phonicsCourseId(L.seg), en, zh, unit: phonicsUnitId(L.n), rule })));
@@ -42,6 +50,6 @@ export function phonicsWords() {
 
 // 盤點（給測試、畫面、docs/platform-phonics-inventory.md 用）：每一堂的目標、字數、有的活動、沒有的活動和原因、原課程沒搬的部分
 export function inventory() {
-  return PHONICS_DATA.map(L => ({ n: L.n, title: L.title, goal: L.goal, kind: L.kind, words: L.words.length, deck: L.deck.length,
+  return PHONICS_DATA.map(L => ({ n: L.n, title: L.title, goal: L.goal, kind: L.kind, words: L.words.length, unitWords: (L.unitWords || []).length, deck: L.deck.length,
     skills: Object.keys(L.skills), off: { ...L.off }, notMigrated: L.notMigrated.map(([a, b]) => ({ what: a, why: b })), mapped: L.mapped.slice() }));
 }

@@ -6,6 +6,7 @@ import { readJSON, writeJSON, courseClassesKey, examsKey, skillKey, practiceLogK
 import { normalizeLog } from '../features/practice-log.mjs';
 import { pointsHistory } from '../features/points.mjs';
 import { courseProgress } from '../features/report.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
 import { AccessError, isStaff, isAdmin, requireClass, requireAdmin, staffClassIds, canReadExam, courseClassChange } from '../features/access.mjs';
 import { normalizeProgress } from '../features/phonics-skills.mjs';
 import { rankSummary, rankWeek } from '../features/rank.mjs';
@@ -80,7 +81,7 @@ export function staffMethods(h) {
       return roster(classId).map(a => {
         const u = h.loadUser(a.id), dp = u.daily_progress || {}, known = u.known || {};
         return { id: a.id, name: a.name, score: u.score || 0, learned: Object.keys(known).length,
-          courses: Object.fromEntries(courses.map(c => [c.id, courseProgress(known, words.filter(w => w.cid === c.id).map(w => w.id))])),
+          courses: Object.fromEntries(courses.map(c => [c.id, courseProgress(known, courseWordIds(c, words))])),
           days: Object.fromEntries(dates.map(d => [d, clone(dp[classId + '_' + d] || null)])), legacy: Object.fromEntries(dates.map(d => [d, clone(dp[d] || null)])) };
       });
     },

@@ -9,6 +9,10 @@ const ROOT = path.join(__dirname, '..', 'platform');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const NOW = Date.parse('2026-12-23T04:00:00Z');
 let pass = 0; const ok = (c, m) => { assert.ok(c, m); pass++; console.log('  ✓ ' + m); };
+
+// platform-9：單元引用單字 ID（多對多）。載入的字＝這班課程的字：家在這班的課程，或被這班課程的單元引用；家在別班課程、又沒被引用的字不能有
+const onlyClassWords = (t, cids) => { const st = t.app.ctx.state, ref = new Set(st.courses.flatMap(c => (c.units || []).flatMap(u => (u.groups || []).flatMap(g => g.wordIds))));
+  return st.words.length > 0 && st.words.every(w => cids.includes(w.cid) || ref.has(w.id)) && st.courses.every(c => cids.includes(c.id)); };
 const jsErrors = [], ALL_SPOKEN = [];   // 每一頁（含重新整理後的新頁）用瀏覽器語音唸過的東西
 process.on('unhandledRejection', e => jsErrors.push('unhandled: ' + (e && e.stack || e)));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -272,7 +276,7 @@ async function play(t, uid, cid, n, sk, { right = true, next = true } = {}) {
   await go(t, '#phonics-seg5');
   ok($$(t, '#ph-lessons .lesson.locked').length === 8 && $$(t, '#ph-lessons .lesson.locked').every(a => /第 5 段.*還沒分派給這班/.test(a.textContent)) && !/技能 [1-9]/.test(txt(t, '#ph-lessons')), '乙（B 班）：第 5 段（只分派給 A 班）8 堂都打不開，寫明還沒分派');
   await go(t, '#phonics-33');
-  ok($(t, '#ph-not-loaded') && /還沒分派/.test(txt(t, '#ph-not-loaded')) && !t.app.ctx.state.words.some(w => w.cid === 'ph5' || w.cid === 'cA1'), '乙開第 33 堂：寫明還沒分派給這班（看不到第 5 段、A 班課本的字）');
+  ok($(t, '#ph-not-loaded') && /還沒分派/.test(txt(t, '#ph-not-loaded')) && onlyClassWords(t, ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4']) && !t.app.ctx.state.words.some(w => w.cid === 'cA1'), '乙開第 33 堂：寫明還沒分派給這班（看不到第 5 段、A 班課本的字；家在第 5 段、被第 1～4 段單元引用的字除外）');
   await go(t, '#phonics-33-dict');
   ok(!gameOn(t) && !runOf(t, 'demo-s2', 'demo-B', 33, 'dict'), '乙直接開第 33 堂聽寫的網址：打不開');
   await assert.rejects(t.app.ctx.adapter.getSkillProgress('demo-s2', 'demo-A'), /not in this class/); pass++; console.log('  ✓ 資料層：B 班學生讀 A 班的拼讀技能被拒絕');

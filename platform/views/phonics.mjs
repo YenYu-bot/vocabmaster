@@ -2,6 +2,7 @@
 // 這一堂教的字＝課程單元 unit.lesson 接過來的同一批單字（同一個 ID），所以先學、練習用的是課程練習同一套字卡、練習和遊戲。
 // 這個班看不到的課程不會接進來；沒有接到單元的堂次照樣列出路線，但說明單字還沒載入。
 import { esc } from '../core/dom.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
 import { SEGMENTS, segLessons, lessonOf, lessonSet, lessonSkills, lessonOff } from '../features/phonics-route.mjs';
 import { phonicsLesson, phonicsCourseId } from '../data/phonics-lessons.mjs';
 import { skillSummary, current } from '../features/phonics-skills.mjs';
@@ -101,7 +102,7 @@ function lessonPage(ctx, n, prog) {
   const back = () => ctx.go('#phonics-' + n, true);
   doc.querySelector('[data-learn]').onclick = () => ctx.courseRun.learn(ids, '看答案時才出現', back);
   doc.querySelectorAll('#ph-practice [data-game]').forEach(b => b.onclick = () => {
-    const pool = ids.length >= 4 ? ids : ctx.state.words.filter(w => w.cid === L.set.course.id).map(w => w.id);
+    const pool = ids.length >= 4 ? ids : courseWordIds(L.set.course, ctx.state.words);
     ctx.courseRun.start({ key: b.dataset.game, course: L.set.course, ids, pool, chip: [`第 ${n} 堂`, L.set.unit.name.replace('Unit ', 'U')], range: `自然拼讀第 ${n} 堂（${unitName}）`, zh: '看答案時才出現', backHash: '#phonics-' + n });
   });
   doc.getElementById('ph-to-course').onclick = () => {

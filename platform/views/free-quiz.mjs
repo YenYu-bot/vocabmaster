@@ -5,6 +5,9 @@
 import { esc, toast } from '../core/dom.mjs';
 import { freeQuizKey, readJSON, removeKey } from '../data/store.mjs';
 import { newOpId } from '../features/practice-log.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
+// 這門課程的字（單元引用的字也算，一個字一次）
+const courseWords = (c, words) => { const ids = new Set(courseWordIds(c, words)); return words.filter(w => ids.has(w.id)); };
 import { QUIZ_COUNTS, QUIZ_MODES, modeName, minWords, buildFreeQuiz, setupNote, validQuizRun, quizOpId } from '../features/free-quiz.mjs';
 import { FREE_QUIZ_DAILY_CAP, POINTS, quizPointsLeft } from '../features/points.mjs';
 import { renderMC, renderSpell, renderBlocks } from '../ui/questions.mjs';
@@ -34,7 +37,7 @@ export function createFreeQuiz(ctx) {
     clear() { removeKey(ctx.storage, key()); st = null; },
     nbWords,
     start({ source, courseId, mode, count }) {
-      const pool = source === 'notebook' ? nbWords() : ctx.state.words.filter(w => w.cid === courseId);
+      const pool = source === 'notebook' ? nbWords() : courseWords(ctx.state.courses.find(c => c.id === courseId), ctx.state.words);
       const m = source === 'notebook' ? 'mixed' : mode;
       if (pool.length < (source === 'notebook' ? 2 : minWords(m))) { toast(doc, source === 'notebook' ? '複習本至少需要 2 個單字才能開始測驗' : setupNote(pool, m, count)); return; }
       st = { runId: newOpId('fq'), source, courseId: source === 'notebook' ? '' : courseId, mode: m, qs: buildFreeQuiz(pool, { mode: m, count: source === 'notebook' ? 0 : count }), ans: [], gain: 0, day: ctx.today() };
@@ -102,7 +105,7 @@ export function viewFreeQuiz(ctx) {
   if (st && st.finished) return result(ctx, st);
   if (o.course !== 'notebook' && !courses.some(c => c.id === o.course)) o.course = courses[0]?.id || '';
   const nb = q.nbWords();
-  const pool = o.course === 'notebook' ? nb : words.filter(w => w.cid === o.course);
+  const pool = o.course === 'notebook' ? nb : courseWords(courses.find(c => c.id === o.course), words);
   const note = o.course === 'notebook' ? (nb.length >= 2 ? `複習本裡這個班看得到的 ${nb.length} 個字全部出，混合題。` : '複習本至少需要 2 個單字才能開始測驗。') : setupNote(pool, o.mode, o.count);
   const can = o.course === 'notebook' ? nb.length >= 2 : courses.length && pool.length >= minWords(o.mode);
   ctx.shell.show(`<div class="stack"><div class="card" id="fq-card"><p class="dim">${esc(classInfo.name)}・練習</p><h1>自由測驗</h1>

@@ -9,6 +9,10 @@ const ROOT = path.join(__dirname, '..', 'platform');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const NOW = Date.parse('2026-12-23T04:00:00Z');
 let pass = 0; const ok = (c, m) => { assert.ok(c, m); pass++; console.log('  ✓ ' + m); };
+
+// platform-9：單元引用單字 ID（多對多）。載入的字＝這班課程的字：家在這班的課程，或被這班課程的單元引用；家在別班課程、又沒被引用的字不能有
+const onlyClassWords = (t, cids) => { const st = t.app.ctx.state, ref = new Set(st.courses.flatMap(c => (c.units || []).flatMap(u => (u.groups || []).flatMap(g => g.wordIds))));
+  return st.words.length > 0 && st.words.every(w => cids.includes(w.cid) || ref.has(w.id)) && st.courses.every(c => cids.includes(c.id)); };
 let jsErrors = [];
 process.on('unhandledRejection', e => jsErrors.push('unhandled: ' + (e && e.stack || e)));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -181,7 +185,7 @@ async function answer(t, right, { next = true } = {}) {
   ok(txt(t, '#home-points') === '80' && /合成同學乙/.test(txt(t, '#view')) && /合成 B 班/.test(txt(t, '#who')), '換成乙：積分 80、B 班');
   await go(t, '#today');
   ok(!$(t, '#today-result') && !$(t, '#resume-note') && /dog|frog/.test(txt(t, '#today-card')) && !/basket|apple|zebra/.test(txt(t, '#today-card')), '乙的今日任務：B 班的字，沒有甲的進度或 A 班的字');
-  ok(t.app.ctx.state.words.every(w => ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4'].includes(w.cid)), '乙只載入 B 班課程的字（C 班專用課程、只分派給 A 班的拼讀第 5 段看不到）');
+  ok(onlyClassWords(t, ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4']), '乙只載入 B 班課程的字（C 班專用課程、只分派給 A 班的拼讀第 5 段看不到；家在第 5 段、被第 1～4 段單元引用的字除外）');
   await click($(t, '#go')); await click($(t, '#again'));
   await go(t, '#login'); await click($(t, '[data-login="demo-s3"]'), 30);
   ok(!gameOn(t) && /合成同學丙/.test(txt(t, '#view')) && t.d.querySelectorAll('#class-switch [data-class]').length === 2, '換成丙：遊戲畫面關掉，首頁可以切換兩個班');

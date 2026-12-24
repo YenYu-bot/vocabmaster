@@ -66,6 +66,22 @@ for (const L of ALL) if (L.n >= 9) for (const [rule, ws] of L.fam || []) for (co
 for (const L of ALL) if (L.n <= 8) for (const c of L.letters || '') for (const [en] of P12.B1W[c] || []) own(en, L.n, `字母 ${c}`);
 for (const L of ALL) if (L.n >= 9) { for (const en of (L.sets || []).flat()) own(en, L.n, '對比'); for (const en of L.sight || (L.n === 16 ? P12.SIGHT : [])) own(en, L.n, '高頻字'); }
 const ownWords = L => [...RULE.entries()].filter(([k]) => OWNER.get(k) === L.n).map(([, v]) => v);
+// 這一堂的單元（課程練習看得到的這一堂全部的字）：一個字只有一筆紀錄（放在上面 OWNER 那一堂＝「家」），但可以屬於好幾個單元——
+//   單元引用單字 ID（多對多），所以複習堂、字母堂的字卡、前幾堂已經有的拼法組字，都照樣在這一堂的單元裡，不複製單字。
+//   順序：拼法組（fam）→ 字母圖卡字（第 1～8 堂）→ 對比組 → 高頻字 → 字卡裡還沒放進來的字（複習堂照它原本那一堂分組）→ 這一堂的換音、拼法分類用到的字。
+//   只收字庫裡有的字（有中文、有一筆紀錄）；這一堂的陌生字（新字遷移）不收，答完以前不能先看到。
+function unitWordsOf(L, deck, rescue) {
+  const out = [], seen = new Set(), secret = new Set((rescue || []).map(([en]) => en.toLowerCase()));
+  const add = (en, rule) => { const k = String(en).toLowerCase(); if (seen.has(k) || secret.has(k) || !OWNER.has(k)) return; seen.add(k); out.push([RULE.get(k)[0], rule]); };
+  for (const [rule, ws] of L.fam || []) for (const en of ws) add(en, rule);
+  if (L.n <= 7) for (const c of L.letters || '') for (const [en] of P12.B1W[c] || []) add(en, `字母 ${c}`);
+  if (L.n === 8) for (const en of deck) add(en, '字母圖卡複習');
+  for (const en of (L.sets || []).flat()) add(en, '對比');
+  for (const en of L.sight || (L.n === 16 ? P12.SIGHT : [])) add(en, '高頻字');
+  for (const en of deck) { const o = OWNER.get(en.toLowerCase()); add(en, o && o !== L.n ? `複習第 ${Math.floor((o - 1) / 8) + 1} 段` : RULE.get(en.toLowerCase())?.[2] || '字卡'); }
+  return out;
+}
+const activityWords = sk => [...(sk.swap || []).map(x => x[0]), ...((sk.sort && sk.sort.cats) || []).flatMap(c => c[1])];
 // 陌生字：還沒在這一堂以前（含這一堂）教過的字
 const taughtBy = (en, n) => { const o = OWNER.get(en.toLowerCase()); return o !== undefined && o <= n; };
 
@@ -187,10 +203,12 @@ function build(L) {
   const re = L.n >= 9 ? rescueOf(L) : null; if (re) sk.check = re; else off.check = L.n <= 8 ? WHY.check1 : WHY.check16;
   const sounds = {};
   if (L.n >= 17) for (const w of [...deck, ...(sk.blend || []), ...(sk.check || []).map(x => x[0]), ...(sk.swap || []).map(x => x[0])]) { const s = segOf35(w); if (s) sounds[w] = encode(s); }
+  const unitWords = unitWordsOf(L, deck, sk.check);
+  for (const en of activityWords(sk)) { const k = en.toLowerCase(); if (!unitWords.some(x => x[0].toLowerCase() === k) && OWNER.has(k) && !(sk.check || []).some(x => x[0].toLowerCase() === k)) unitWords.push([RULE.get(k)[0], '本堂活動字']); }
   const notMigrated = (L.acts || []).filter(a => NOT_MIGRATED[a]).map(a => NOT_MIGRATED[a]);
   if (L.transS && L.transS.length && !notMigrated.some(x => x[0] === NOT_MIGRATED.transS[0])) notMigrated.push(NOT_MIGRATED.transS);
   const mapped = (L.acts || []).filter(a => MAP[a]).map(a => MAP[a]);
-  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, deck, skills: sk, off, sounds, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
+  return { n: L.n, seg: Math.floor((L.n - 1) / 8), title: TITLES[L.n - 1].t, goal: L.goal || '', kind, words, unitWords, deck, skills: sk, off, sounds, acts: L.acts || [], mapped: [...new Set(mapped)], notMigrated };
 }
 
 const built = ALL.map(build);
@@ -206,20 +224,22 @@ const SK = { name: '字母名還是字母音', listen: '字母音辨識／開頭
 const rows = built.map(x => {
   const on = Object.keys(x.skills).map(k => SK[k]).join('、');
   const offs = Object.entries(x.off).filter(([k]) => !(x.n >= 9 && k === 'name')).map(([k, v]) => `${SK[k]}：${v}`).join('；');
-  return `| ${x.n} | ${x.title} | ${x.goal.replace(/\|/g, '／')} | ${x.words.length} | ${x.deck.length} | ${on} | ${offs || '—'} | ${x.notMigrated.map(([a, b]) => `${a}（${b}）`).join('；') || '—'} |`;
+  return `| ${x.n} | ${x.title} | ${x.goal.replace(/\|/g, '／')} | ${x.words.length} | ${x.unitWords.length} | ${x.deck.length} | ${on} | ${offs || '—'} | ${x.notMigrated.map(([a, b]) => `${a}（${b}）`).join('；') || '—'} |`;
 });
 const total = built.reduce((a, x) => a + x.words.length, 0);
 fs.writeFileSync(DOC, `# 百宏自然拼讀 40 堂：新平台盤點表
 
 由 \`node tools/import-phonics.cjs <bhcs-phonics>\` 產生（不要直接改）。來源：YenYu-bot/bhcs-phonics 的 \`src/p12/d.json\`（第 1～16 堂）、\`src/p35/data3.js\`（第 17～40 堂）、\`shared/lessons.js\`（堂名）。只搬字表、規則、教學目標；**沒有搬任何聲音**（Phonicademy 音檔只留在原課程頁）。
 
-- 字庫：${total} 個字，每個字只在第一次出現的那一堂放一次（同一個 ID），分成 5 本課本「百宏自然拼讀 第 N 段」，每堂一個單元，單元裡照原課程的拼法組（rule）分組。課程練習、今日任務、自然拼讀都用同一筆。
+- 字庫：${total} 個字，一個字一筆（同一個 ID），紀錄放在第一次出現的那一堂（「家」），分成 5 本課本「百宏自然拼讀 第 N 段」，每堂一個單元。課程練習、今日任務、自然拼讀都用同一筆。
+- 單元引用單字 ID（多對多，\`unit.groups\`）：一個字可以屬於好幾個單元，所以每一堂的單元都有這一堂全部的字（拼法組、字母圖卡字、對比組、高頻字、字卡、這一堂換音和拼法分類用到的字），不複製單字；這一堂的陌生字（新字遷移）不放進單元。複習堂的字照它原本那一段分組（「複習第 N 段」）。學生看得到的字＝分派給自己班的課程的單元裡有的字。
+- 「家在這一堂的字」：紀錄放在這一堂的字（舊版單元只有這些，所以第 1～8、24、38～40 堂的字卡有字不在課程練習裡）；「單元字數」：課程練習這一堂看得到的字。
 - 字卡：每堂的「必教字」照原課程 \`src/shared/quest.js\` 的 coreOf（每組輪流挑、有圖的先挑、最多 8 個）；第 1～8 堂是字母圖卡字，第 16、24、32、33 堂加上高頻字，複習堂（24、38、39、40）從複習的那幾堂輪流挑（第 40 堂原課程是老師過關測驗，抽字規則是百宏自編）。
 - 活動：照每堂目的選，不是每堂一樣。字母音、子音組合、母音拼法的聲音只走授權錄音清單（目前是空的），用到的題目只能練習、不計成績；拼法分類、拆音節、聽寫、換音列車只用整個字（瀏覽器語音），可以計分。
 - 老師投影、老師過關紀錄、過關測驗留在原課程頁（bhcs-phonics），不搬。
 
-| 堂 | 堂名 | 教學目標 | 字庫字數 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |
-|---|---|---|---|---|---|---|---|
+| 堂 | 堂名 | 教學目標 | 家在這一堂的字 | 單元字數 | 字卡字數 | 有的活動 | 沒有的活動與原因 | 原課程沒搬的活動與原因 |
+|---|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 `);
 console.log(`40 堂，字庫 ${total} 字 → ${path.relative(REPO, OUT)}/seg1～5.mjs、${path.relative(REPO, DOC)}`);

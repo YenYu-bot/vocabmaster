@@ -13,7 +13,10 @@
  * @property {string} name
  * @property {string[]} classIds  分派到哪些班
  * @property {number} [sortOrder]
- * @property {{id:string,name:string,lesson?:number}[]} [units]  選填：這本的單元順序和名稱（lesson＝和自然拼讀第幾堂同一批字）
+ * @property {{id:string,name:string,lesson?:number,groups?:{rule:string,wordIds:string[]}[]}[]} [units]  選填：這本的單元順序和名稱（lesson＝和自然拼讀第幾堂同一批字）
+ *   groups（platform-9，選填）：單元引用單字 ID（多對多）。一個字一筆、家在 word.cid，但可以被好幾個單元（也可以是別門課程的單元）引用；
+ *   學生看得到一個字＝分派給自己班的課程裡有一個單元（或課程本身）有它（features/course-words.mjs）。正式版：vm_courses 的 units[].groups，
+ *   Firestore 規則要照這個判斷讀取（另開 PR），舊版 VocabMaster 畫面只看 word.cid，看不到引用的字。
  *
  * 課程練習的對應方式：一門 VocabMaster 課程＝一本課本（一個書背）。單元、發音規則組是單字和課程上的選填欄位，
  * 舊資料沒有這些欄位也能用：沒標單元的字放在「全部單字」，沒標規則的字放在「單字」組（features/course-select.mjs）。
@@ -79,7 +82,7 @@
  * @property {(ids:string[]) => Promise<ClassInfo[]>} getClasses
  * @property {(classId:string) => Promise<Object>} getClassSettings  vm_class_settings（學習計畫、每日新字數…）
  * @property {() => Promise<Course[]>} getCourses                    畫面只顯示 classIds 有目前班級的課程；真正的隔離要靠 Firestore 規則
- * @property {(courseIds:string[]) => Promise<Word[]>} getWords
+ * @property {(courseIds:string[]) => Promise<Word[]>} getWords  這些課程的字：家在這些課程，或被這些課程的單元引用（一個字一筆）；學生只能要分派給自己班的課程、老師只能要自己班的，不然丟 AccessError
  * @property {(uid:string) => Promise<UserDoc>} getUser
  * @property {(uid:string, patch:Object) => Promise<void>} updateUser  照 Firestore updateDoc：頂層欄位整個換掉。畫面不再用它寫學習紀錄（見下面的原子提交）。
  *

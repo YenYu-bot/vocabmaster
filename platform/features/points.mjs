@@ -15,6 +15,7 @@
 // 正式資料層要在 Firestore runTransaction 裡用同一套函式（data/vocabmaster.mjs），規則要允許 point_ops、practice 欄位（bhcs-system 另開 PR）。
 import { nextSR } from '../../modules/daily-task.js';
 import { srKey } from '../data/adapter.mjs';
+import { memberIds } from './course-words.mjs';
 
 export const POINTS = Object.freeze({ daily: 10, overdue: 10, quiz: 10, grammar: 5 });
 export const FREE_QUIZ_DAILY_CAP = 100;
@@ -34,9 +35,11 @@ const todayPractice = (u, today) => (u?.practice?.d === today ? u.practice : { d
 // 逾期複習：今天排不下、nextDate 已經過了的字（照 getOverdueReviewWords：最早逾期的先，同一天的照 level 小的先；畢業的不算；今天任務裡的字不算）
 export function overdueWords({ user, classId, courses, words, today, exclude = new Set() }) {
   const list = [];
-  const inCourse = new Set(courses.map(c => c.id));
+  // 這些課程（含單元引用）有的字，一個字只算一次
+  const inCourse = memberIds(courses, words), seen = new Set();
   words.forEach(w => {
-    if (!inCourse.has(w.cid) || exclude.has(w.id)) return;
+    if (!inCourse.has(w.id) || exclude.has(w.id) || seen.has(w.id)) return;
+    seen.add(w.id);
     const e = user?.sr?.[srKey(classId, w.id)] || user?.sr?.[w.id];
     if (e && e.nextDate && !e.grad && e.nextDate < today) list.push({ w, nextDate: e.nextDate, level: e.level || 0 });
   });

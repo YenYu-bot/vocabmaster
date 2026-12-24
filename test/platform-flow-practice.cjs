@@ -10,6 +10,10 @@ const ROOT = path.join(__dirname, '..', 'platform');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const NOW = Date.parse('2026-12-23T04:00:00Z');
 let pass = 0; const ok = (c, m) => { assert.ok(c, m); pass++; console.log('  ✓ ' + m); };
+
+// platform-9：單元引用單字 ID（多對多）。載入的字＝這班課程的字：家在這班的課程，或被這班課程的單元引用；家在別班課程、又沒被引用的字不能有
+const onlyClassWords = (t, cids) => { const st = t.app.ctx.state, ref = new Set(st.courses.flatMap(c => (c.units || []).flatMap(u => (u.groups || []).flatMap(g => g.wordIds))));
+  return st.words.length > 0 && st.words.every(w => cids.includes(w.cid) || ref.has(w.id)) && st.courses.every(c => cids.includes(c.id)); };
 const jsErrors = [];
 process.on('unhandledRejection', e => jsErrors.push('unhandled: ' + (e && e.stack || e)));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -316,7 +320,7 @@ async function selectOnly(t, groups) {
   ok($$(t, '#spines .spine:not(.locked)').length === 6 && $$(t, '#spines .spine.locked').length === 4, '乙（B 班）：可以開 2 本合成課本＋拼讀第 1～4 段，A 班的 2 本、C 班的、拼讀第 5 段鎖住');
   ok(!$(t, '[id^="resume-"]') && /待訂正 0 個字/.test(txt(t, '#pending-card')) && /錯題紀錄 0 筆/.test(txt(t, '#pending-card')), '乙看不到甲的接續、錯題紀錄、待訂正');
   await go(t, '#course-cA1');
-  ok($(t, '#course-locked') && t.app.ctx.state.words.every(w => ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4'].includes(w.cid)), '乙開 A 班課本的網址：打不開，也沒載入 A 班的字');
+  ok($(t, '#course-locked') && onlyClassWords(t, ['cS', 'cB1', 'ph1', 'ph2', 'ph3', 'ph4']), '乙開 A 班課本的網址：打不開，也沒載入 A 班的字');
   await go(t, '#course-cB1'); await click($(t, '[data-mode="考試"]'));
   ok(!$(t, '#exam-list'), '乙看不到甲的考試紀錄');
   await click($(t, '[data-mode="練習"]'));

@@ -87,4 +87,11 @@
 - `tools/port-old-parsers.cjs`：只當文字讀 app.js，把文法匯入（parseGrammarText）和貼上匯入單字的解析照原樣搬到 `features/old-parsers.mjs`（`--check` 比對，單元測試會跑）。
 - **班級隔離**：老師只看得到、改得到自己負責的班，學生只看自己，主管全部——資料層每一次讀寫都檢查（`features/access.mjs`：studentClassChange、newCourseClasses、requireEditCourse、requireAdmin），畫面也只列自己的班。**這仍然只是新平台自己的檢查；正式版真正的隔離由 Firestore 規則保證（bhcs-system 另開 PR），要用 Firestore Emulator 驗。**
 
+## P1 複驗修正（platform-9-p1fix）
+
+- **自然拼讀的字沒有全部進課程練習**（第 1 堂 19→6、第 8 堂 26→0、第 24 堂 17→10、第 38 堂 13→0…共 12 堂）：以前一個字只放在它第一次出現那一堂的單元（`word.unit`），第 1～8 堂的字母圖卡字大多先出現在後面的拼法組、複習堂的字都是前幾堂的字，所以那幾堂的單元少字或是空的。現在單元引用單字 ID（多對多，`unit.groups＝[{rule, wordIds}]`，`tools/import-phonics.cjs` 產生 `unitWords`）：每一堂的單元有這一堂全部的字，一個字還是一筆、同一個 ID（複習排程、複習本、錯字、積分都一樣），不複製單字。
+  - 誰看得到：分派給這一班的課程裡，有一個單元（或課程本身）有這個字（`features/course-words.mjs`）。資料層 `getWords` 只給這些字，學生、老師要沒分派給自己班的課程一律拒絕（`requireReadCourses`）；不放寬班級權限。
+  - 一個字不算兩次：今日任務、逾期複習用 `placeWords`（每個字只放一次）；課程完成、報表進度用 `courseWordIds`（含引用的字、不重複）；課程練習選字、全選這冊、單元闖關、自由測驗的字都不重複；選第 9 堂的字只算 1 課（`chosenUnits`）。
+  - 課程編輯：引用的字列在「單元引用的字」，不能在引用它的課程改、刪（要到它的家那門課程改）。
+
 測試：`node --test test/platform-*.test.cjs`（單元）、`node test/platform-flow.cjs`、`node test/platform-flow-practice.cjs`、`node test/platform-flow-phonics.cjs`、`node test/platform-flow-me-teacher.cjs`（jsdom，需要 jsdom）、`node test/platform-flow-p0.cjs`、`node test/platform-flow-p1.cjs`、`node test/platform-flow-tab.cjs`、`node test/platform-flow-log.cjs`、`node test/platform-flow-overdue.cjs`、`node test/platform-flow-quiz.cjs`、`node test/platform-flow-staff.cjs`、`node test/platform-single-flow.cjs dist/platform-single.html`（jsdom），`node test/platform.e2e.cjs`、`node test/platform-p0.e2e.cjs`、`node test/platform-tab.e2e.cjs`、`node test/platform-p2.e2e.cjs`（Playwright，CI 會跑；後三個先建單一 HTML）。

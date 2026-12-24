@@ -9,6 +9,7 @@ import { esc, toast } from '../core/dom.mjs';
 import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
+import { courseWordIds } from '../features/course-words.mjs';
 import { renderQuestion, syllableLine } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
@@ -42,7 +43,7 @@ export function todayMode(ctx) {
       // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
       const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
         st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
-        courseWords: courses.map(c => ({ id: c.id, wordIds: words.filter(w => w.cid === c.id).map(w => w.id) })), courseCount: courses.length };
+        courseWords: courses.map(c => ({ id: c.id, wordIds: courseWordIds(c, words) })), courseCount: courses.length };
       const r = await ctx.adapter.commitDailyTask(account.id, delta);
       // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
       const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
