@@ -1,0 +1,37 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+test('國高中逐課獎勵只認完整有效題數、錯字與首答率，拒部分或他課證據',async()=>{
+ const {unitPracticeActivities,unitPracticeEvidence}=await import('../platform/features/unit-practice-rewards.mjs');
+ const {courseUnits,unitIds}=await import('../platform/features/course-select.mjs'),{unitLessonId}=await import('../platform/features/contract/lesson-identity.mjs');
+ const {SECONDARY_PILOT_WORDS:words,SECONDARY_PILOT_COURSES:courses}=await import('../platform/data/secondary-pilot-seed.mjs');
+ const book=courses[0],unit=courseUnits(book,words)[0],ids=unitIds(unit),key=await unitLessonId(book.id,unit.id);
+ const input={studentId:'demo-s6',classId:'demo-C',courseId:book.id,unitIds:[unit.id],lessonId:key,activityId:'unit-context',questionCount:6,wrongIds:[ids[0]],firstTryRate:83};
+ const scope={studentId:input.studentId,classId:input.classId,courseId:book.id,unit,words};
+ assert.equal(unitPracticeActivities(unit,words).length,5);assert.ok(await unitPracticeEvidence(input,scope));
+ for(const patch of [{questionCount:3},{firstTryRate:84},{wrongIds:[]},{wrongIds:[ids[0],ids[0]]},{wrongIds:['other']},{lessonId:await unitLessonId(courses[1].id,'u1')},{classId:'demo-D'},{unitIds:['u2']},{activityId:'context-cloze'}])assert.equal(await unitPracticeEvidence({...input,...patch},scope),false);
+ const bad=words.map(w=>w.id===ids[0]?{...w,ex:''}:w);
+ assert.equal(unitPracticeActivities(unit,bad).length,4);assert.equal(await unitPracticeEvidence(input,{...scope,words:bad}),false);
+ const long={...unit,groups:[{ids:Array.from({length:51},(_,i)=>'x'+i)}]};assert.deepEqual(unitPracticeActivities(long,words),[]);
+});
+test('同班兩本 u1 自主獎勵獨立、待審不加分、駁回不能用同證據、確認一次',async()=>{
+ const {createAdapter}=await import('../platform/data/adapter.mjs'),{collectionKey}=await import('../platform/data/synthetic-collections.mjs'),{unitLessonId}=await import('../platform/features/contract/lesson-identity.mjs');
+ const m=new Map(),storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+ const ad=createAdapter('synthetic',{storage,strict:true,pilotSecondary:true,today:()=> '2026-12-24',now:()=>Date.UTC(2026,11,24,1)});
+ const k1=await unitLessonId('sec-j1','u1'),k2=await unitLessonId('sec-j2','u1');
+ const setting=points=>({enabled:true,cap:points,conditions:{'unit-complete':{points,minAccuracy:80,rule:'完成本課完整一輪'}}});
+ ad.signIn('demo-t3');await ad.saveRewardSetting('demo-C',k1,setting(10));await ad.saveRewardSetting('demo-C',k2,setting(20));
+ ad.signIn('demo-s6');const old=(await ad.pointsOverview('demo-s6')).total;
+ const evidence={studentId:'demo-s6',classId:'demo-C',courseId:'sec-j1',unitIds:['u1'],lessonId:k1,activityId:'unit-context',questionCount:6,firstTryRate:100,wrongIds:[]};
+ for(const patch of [{questionCount:5},{firstTryRate:99},{wrongIds:['w-sec-j2-forest']},{lessonId:k2},{activityId:'meaning'}])await assert.rejects(ad.recordPracticeAttempt({...evidence,...patch}));
+ const a=await ad.recordPracticeAttempt(evidence),b=await ad.recordPracticeAttempt({...evidence,courseId:'sec-j2',lessonId:k2});
+ const claim=(lessonId,attemptId)=>ad.claimReward({studentId:'demo-s6',classId:'demo-C',lessonId,conditionId:'unit-complete',source:'practice',attemptId});
+ const p1=await claim(k1,a.id),p2=await claim(k2,b.id);assert.ok(p1.ok&&p2.ok);assert.notEqual(p1.id,p2.id);
+ assert.equal((await ad.pointsOverview('demo-s6')).total,old);assert.equal((await claim(k1,a.id)).reason,'duplicate');
+ ad.signIn('demo-t4');await assert.rejects(ad.confirmReward(p1.id));
+ ad.signIn('demo-t3');assert.ok((await ad.rejectReward(p1.id,'請再練習')).ok);
+ ad.signIn('demo-s6');assert.equal((await claim(k1,a.id)).reason,'evidence-used');
+ const a2=await ad.recordPracticeAttempt(evidence);assert.ok((await claim(k1,a2.id)).ok);
+ storage.setItem(collectionKey('vm_settings'),JSON.stringify({class_progress_rollout:{rewardConfirm:true}}));
+ ad.signIn('demo-t3');assert.ok((await ad.confirmReward(p1.id)).ok);assert.ok((await ad.confirmReward(p2.id)).ok);
+ assert.ok(!(await ad.confirmReward(p1.id)).ok);
+ ad.signIn('demo-s6');assert.equal((await ad.pointsOverview('demo-s6')).total,old+30);
+});

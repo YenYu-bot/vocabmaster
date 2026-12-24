@@ -19,6 +19,7 @@ import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from
 import { fullPilotPracticeEvidence } from '../features/full-pilot-rewards.mjs';
 import { validPilotUnit } from '../features/full-pilot-ui.mjs';
 import { contractMethods } from './contract-methods.mjs';
+import { unitPracticeEvidence } from '../features/unit-practice-rewards.mjs';
 import { unitTaskProblems } from '../features/unit-task-activities.mjs';
 import { isUnitLessonId } from '../features/contract/lesson-identity.mjs';
 import { scopePool } from '../features/contract/tasks.mjs';
@@ -95,6 +96,11 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       if(!task.audience.includes('*')&&task.audience.some(id=>!inClass(id,task.classId)))return ['有學生不在這個班'];
       const c=courses().find(x=>x.id===task.scope.courseId);
       return unitTaskProblems(task,pool,wordsInCourses([c],content.words()));
+    },practiceValidator:attempt=>{
+      const course=courses().find(c=>c.id===attempt.courseId&&c.classIds.includes(attempt.classId));
+      if(!course||!inClass(attempt.studentId,attempt.classId))return false;
+      const words=wordsInCourses([course],content.words()),unit=courseUnits(course,words).find(u=>u.id===attempt.unitIds?.[0]);
+      return unitPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit,words});
     }}:{}),
     ...(fullPilot?{practiceValidator:attempt=>{
       if(attempt.courseId!=='fp-pilot'&&!/^FP(?:[1-9]|1[0-2])$/.test(attempt.lessonId||''))return true;

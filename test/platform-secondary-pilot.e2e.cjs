@@ -126,6 +126,42 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
   await page.fill('#assigned-correct-input',targets[0].en);await page.click('#assigned-correct-submit');await wait('#assigned-result');assert.match(await text('#assigned-result'),/任務完成/);
   await go('#login','[data-staff="demo-t3"]');await page.click('[data-staff="demo-t3"]');await wait('#staff-assign-link');await go('#staff-assign-'+k1,'#assign-runs');
   await page.locator('#assign-report').evaluate(el=>el.scrollIntoView({block:'center'}));assert.ok(await page.locator('#assign-report').evaluate(el=>el.getBoundingClientRect().bottom<document.querySelector('#bottomnav').getBoundingClientRect().top||getComputedStyle(document.querySelector('#bottomnav')).display==='none'));await page.click('#assign-report');await wait('[data-result-student="demo-s6"]');assert.match(await text('#assign-report-out'),/90%/);
+  // 老師自訂同名兩課各自的累計獎勵。學生完整一站練習才可申請。
+  await go('#staff-rewards-'+k1,'#reward-setting-form');
+  async function setReward(key,cap){
+   await page.selectOption('#reward-unit',key);
+   await page.waitForFunction(k=>document.querySelector('#reward-setting-form')?.dataset.lessonKey===k,key);
+   await page.check('#reward-enabled');await page.fill('#reward-cap',String(cap));await page.fill('#reward-points',String(cap));await page.fill('#reward-rate','80');await page.click('#reward-save');
+   await page.getByText('設定版本 1',{exact:true}).waitFor();
+  }
+  await setReward(k1,10);await setReward(k2,20);
+  await go('#login','[data-login="demo-s6"]');await page.click('[data-login="demo-s6"]');await wait('#home-practice');
+  const prior=Number(await text('#home-points'));
+  async function practice(key,course,cap){
+   await go('#assigned-practice-'+key,'#pilot-reward-cap');assert.equal(Number(await text('#pilot-reward-cap')),cap);
+   await page.click('a[href="#assigned-practice-'+key+'-unit-context"]');await wait('#assigned-start');await page.click('#assigned-start');
+   for(const w of words.filter(x=>x.cid===course&&x.unit==='u1')){
+    await wait('#context-input');await page.fill('#context-input',w.en);await page.click('#context-check');await page.click('#g-next');
+   }
+   await wait('#practice-result');assert.match(await text('#practice-result'),/100%/);await page.click('#practice-claim');await page.getByText(/已有申請等待老師確認/).waitFor();
+   await page.reload();await page.getByText(/已有申請等待老師確認/).waitFor();assert.equal(await page.locator('#practice-claim').count(),0);
+  }
+  await practice(k1,'sec-j1',10);await practice(k2,'sec-j2',20);
+  await go('#home','#home-points');assert.equal(Number(await text('#home-points')),prior);
+  await go('#login','[data-staff="demo-t3"]');await page.click('[data-staff="demo-t3"]');await wait('#staff-rewards-link');
+  await go('#staff-rewards-'+k1,'[data-confirm-reward]');assert.ok(await page.locator('[data-confirm-reward]').isDisabled());
+  await page.fill('.reward-reject textarea','請再完成一輪');await page.locator('[data-reject-reward]').evaluate(el=>el.scrollIntoView({block:'center'}));await page.click('[data-reject-reward]');await page.getByText('已駁回',{exact:true}).waitFor();
+  await go('#login','[data-login="demo-s6"]');await page.click('[data-login="demo-s6"]');await go('#assigned-practice-'+k1+'-unit-context','#practice-result');
+  assert.match(await text('#practice-reward-status'),/駁回/);assert.equal(await page.locator('#practice-claim').count(),0);await page.click('#practice-again');await wait('#assigned-start');
+  await practice(k1,'sec-j1',10);
+  await go('#login','[data-staff="demo-t3"]');await page.click('[data-staff="demo-t3"]');await wait('#staff-rewards-link');
+  const {collectionKey}=await import('../platform/data/synthetic-collections.mjs');
+  await page.evaluate(k=>localStorage.setItem('secondary.'+k,JSON.stringify({class_progress_rollout:{rewardConfirm:true}})),collectionKey('vm_settings'));
+  for(const k of [k1,k2]){
+   await go('#staff-rewards-'+k,'[data-confirm-reward]');assert.ok(await page.locator('[data-confirm-reward]').isEnabled());await page.locator('[data-confirm-reward]').evaluate(el=>el.scrollIntoView({block:'center'}));await page.click('[data-confirm-reward]');await page.getByText('已確認',{exact:true}).waitFor();
+   assert.equal(await page.locator('[data-confirm-reward]').count(),0);
+  }
+  await go('#login','[data-login="demo-s6"]');await page.click('[data-login="demo-s6"]');await wait('#home-points');assert.equal(Number(await text('#home-points')),prior+30);
   await go('#login','[data-login="demo-s7"]');await page.click('[data-login="demo-s7"]');await wait('#assigned-go');await go('#assigned-'+rid1,'#home-assigned, #staff, a[href="#home"]');
   assert.equal(await page.locator('#assigned-start').count(),0);
   await go('#login','[data-staff="demo-t4"]');await page.click('[data-staff="demo-t4"]');await wait('[data-student="demo-s7"]');

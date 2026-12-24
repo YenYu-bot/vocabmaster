@@ -9,7 +9,8 @@ import { idsFor, unitTitle, pilotActivities, practiceLink, letterTiles, validPil
 import { pilotContext } from '../features/pilot-context.mjs';
 import { vowelPairs } from '../features/pilot-vowel-repair.mjs';
 import { courseUnits, unitIds } from '../features/course-select.mjs';
-import { matchesTaskLesson, isUnitLessonId } from '../features/contract/lesson-identity.mjs';
+import { unitLessonId, matchesTaskLesson, isUnitLessonId } from '../features/contract/lesson-identity.mjs';
+import { unitPracticeActivities,unitPracticeEvidence } from '../features/unit-practice-rewards.mjs';
 import { unitTaskQuestions, unitActivity } from '../features/unit-task-activities.mjs';
 import { renderCourseQuestion } from '../ui/questions-course.mjs';
 import { examAudio } from '../ui/audio-gate.mjs';
@@ -39,31 +40,41 @@ export async function viewAssigned(ctx,rid='') {
   const secondary=ctx.pilotSecondary;
   const courseFor=run=>ctx.state.courses.find(c=>c.id===run.spec.scope?.courseId);
   const unitFor=run=>{const c=courseFor(run);return c?courseUnits(c,words).find(u=>u.id===run.spec.scope?.unitIds?.[0]):null;};
-  const pilotCourse=ctx.state.courses.find(c=>c.id===FAST_PHONICS_PILOT_ID);
+  const secondaryUnits=secondary?await Promise.all(ctx.state.courses.flatMap(c=>courseUnits(c,words).map(async u=>({course:c,unit:u,key:await unitLessonId(c.id,u.id)})))):[];
+  if(!alive())return;
+  const secondaryMatch=secondary?rid.match(/^practice-(unit-[a-z2-7]{52})(?:-(unit-[a-z-]+))?$/):null;
+  const secondarySelected=secondaryUnits.find(x=>x.key===secondaryMatch?.[1]);
+  const pilotCourse=secondary?secondarySelected?.course:ctx.state.courses.find(c=>c.id===FAST_PHONICS_PILOT_ID);
   const unitMatch=ctx.pilotFull?rid.match(/^practice-(FP(?:[1-9]|1[0-2]))(?:-(.+))?$/):null;
-  const practiceUnit=pilotCourse?.units?.find(u=>u.id===(ctx.pilotFull?unitMatch?.[1]:FAST_PHONICS_UNIT1_ID));
-  const activities=ctx.pilotFull&&!validPilotUnit(practiceUnit,words)?[]:pilotActivities(practiceUnit,ctx.pilotFull);
-  const practiceActivity=activities.find(a=>a.id===(ctx.pilotFull?unitMatch?.[2]:(rid.startsWith('practice-')?rid.slice(9):'')));
+  const practiceUnit=secondary?secondarySelected?.unit:pilotCourse?.units?.find(u=>u.id===(ctx.pilotFull?unitMatch?.[1]:FAST_PHONICS_UNIT1_ID));
+  const practiceLesson=secondary?secondarySelected?.key:practiceUnit?.id;
+  const activities=secondary?unitPracticeActivities(practiceUnit,words):ctx.pilotFull&&!validPilotUnit(practiceUnit,words)?[]:pilotActivities(practiceUnit,ctx.pilotFull);
+  const practiceActivity=activities.find(a=>a.id===(secondary?secondaryMatch?.[2]:ctx.pilotFull?unitMatch?.[2]:(rid.startsWith('practice-')?rid.slice(9):'')));
   const practice=!!practiceActivity&&!!practiceUnit;
   const titleFor=run=>secondary?(courseFor(run)?.name||'課本')+'・'+(unitFor(run)?.name||'單元'):ctx.pilotFull?unitTitle(pilotCourse?.units?.find(u=>u.id===run.spec.scope?.unitIds?.[0])):oldTitle;
+  const lessonTitle=secondary?(pilotCourse?.name||'課本')+'・'+(practiceUnit?.name||'單元'):ctx.pilotFull?unitTitle(practiceUnit):'Unit 1';
+  const lessonLink=(activityId)=>secondary?'#assigned-practice-'+practiceLesson+(activityId?'-'+activityId:''):practiceLink(ctx.pilotFull,practiceUnit,activityId);
+  if(secondary&&rid==='practice'){
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>國高中自主闖關</h1><p>選自己的課本及單元，先看字卡，再完整練習一站。符合教師門檻後才可申請獎勵。</p></div><div class="pilot-unit-grid">${secondaryUnits.map((x,i)=>`<a class="card pilot-unit" href="#assigned-practice-${esc(x.key)}" data-pilot-unit="${esc(x.key)}" data-color="${i%4}"><b>${esc(x.course.name+'・'+x.unit.name)}</b><span class="pilot-unit-meta">${unitIds(x.unit).length} 字・${unitPracticeActivities(x.unit,words).length} 個可完整練習活動</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
+  }
   if(ctx.pilotFull&&rid==='practice'&&pilotCourse){
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span class="pilot-unit-meta">16 字・${pilotActivities(u,true).length} 個活動</span><span class="pilot-unit-goal">${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
-  if(pilotCourse&&((!ctx.pilotFull&&rid==='practice')||(ctx.pilotFull&&unitMatch&&!unitMatch[2]&&practiceUnit))){
+  if(pilotCourse&&((secondary&&secondaryMatch&&!secondaryMatch[2])||(!ctx.pilotFull&&rid==='practice')||(ctx.pilotFull&&unitMatch&&!unitMatch[2]&&practiceUnit))){
     let summaryHtml='';
-    if(ctx.pilotFull){
-      try{const r=await ctx.adapter.lessonRewards(account.id,classInfo.id,practiceUnit.id);
+    if(ctx.pilotFull||secondary){
+      try{const r=await ctx.adapter.lessonRewards(account.id,classInfo.id,practiceLesson);
         summaryHtml=`<div class="card" id="pilot-reward-summary"><h2>本課自主練習獎勵</h2><p class="dim">${r.enabled?'老師已設定本課獎勵，達標可送交確認。':'老師尚未啟用本課獎勵。'} 待確認不計積分。</p><div class="grid g4"><div class="stat"><div class="k">上限</div><div class="v" id="pilot-reward-cap">${r.cap}</div></div><div class="stat"><div class="k">已得</div><div class="v" id="pilot-reward-earned">${r.earned}</div></div><div class="stat"><div class="k">待確認</div><div class="v" id="pilot-reward-pending">${r.pending}</div></div><div class="stat"><div class="k">剩餘上限</div><div class="v" id="pilot-reward-remaining">${r.remaining}</div></div></div></div>`;
       }catch{summaryHtml='<p class="notice warn">本課獎勵暫時無法讀取，仍可練習。</p>';}
       if(!alive())return;
     }
-    const menu=activities.map(a=>`<a class="station" href="${practiceLink(ctx.pilotFull,practiceUnit,a.id)}"><b>${esc(a.name)}</b><span class="dim">${esc(a.description)}</span></a>`).join('');
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.pilotFull?esc(unitTitle(practiceUnit)):'Unit 1'} 自主闖關</h1><p>${ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。完成一輪活動達標可送交老師確認。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div>${summaryHtml}<div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏或與原書不符，請先由老師確認。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
+    const menu=activities.map(a=>`<a class="station" href="${lessonLink(a.id)}"><b>${esc(a.name)}</b><span class="dim">${esc(a.description||'完整本課 '+a.count+' 題')}</span></a>`).join('');
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(lessonTitle)} 自主闖關</h1><p>${secondary?'完整本課自主練習一站，依第一次答對率申請，待審不加分。':ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。完成一輪活動達標可送交老師確認。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div>${summaryHtml}<div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏、超過50字或沒有可完整練習的活動，請先由老師確認；仍可一般練習。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull||secondary?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
   }
   const data=practice?{runs:[],overdue:[],history:[]}:await ctx.adapter.myTaskRuns(account.id,classInfo.id);
   if(!alive())return;
   const rows=[...data.overdue,...data.runs,...(data.history||[])];
-  const row=practice?{run:{id:rid,classId:classInfo.id,date:ctx.today(),spec:{taskVersion:1,scope:{courseId:pilotCourse.id,unitIds:[practiceUnit.id]},wordIds:idsFor(practiceUnit),activities:[{id:practiceActivity.id,count:practiceCount(practiceUnit,practiceActivity.id)}],pass:{minAccuracy:0},requireCorrection:false}},progress:null}:rows.find(r=>r.run.id===rid);
+  const row=practice?{run:{id:rid,classId:classInfo.id,date:ctx.today(),spec:{taskVersion:1,scope:{type:'unit',courseId:pilotCourse.id,unitIds:[practiceUnit.id]},wordIds:secondary?unitIds(practiceUnit):idsFor(practiceUnit),...(secondary?{lessonId:practiceLesson}:{}),activities:[{id:practiceActivity.id,count:secondary?practiceActivity.count:practiceCount(practiceUnit,practiceActivity.id)}],pass:{minAccuracy:0},requireCorrection:false}},progress:null}:rows.find(r=>r.run.id===rid);
   if(!rid||!row){
     let rewardPanel='';
     if(!ctx.pilotFull&&ctx.state.courses.some(c=>c.id===FAST_PHONICS_PILOT_ID)){
@@ -75,7 +86,7 @@ export async function viewAssigned(ctx,rid='') {
     }
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>老師指派任務</h1><p>${esc(classInfo.name)}・先學、闖關、訂正。本區為 ${secondary?'國高中課本':ctx.pilotFull?'12 課':'Unit 1'} 試跑，不增加正式積分。</p>${rid?'<p class="notice warn">這個任務不在目前班級或已無法存取。</p>':''}</div>
       <div class="card"><h2>目前與待補任務</h2>${[...data.overdue,...data.runs].length?list([...data.overdue,...data.runs]):'<p class="dim">目前沒有老師指派的任務。</p>'}</div>
-      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}${ctx.pilotFull&&pilotCourse?'<a class="btn" href="#assigned-practice">選課自主闖關</a>':''}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
+      <div class="card"><h2>最近完成的任務</h2>${data.history?.length?list(data.history):'<p class="dim">尚無歷史完成紀錄。</p>'}</div>${rewardPanel}${secondary||ctx.pilotFull&&pilotCourse?'<a class="btn" href="#assigned-practice">選課自主闖關</a>':''}<a class="btn ghost" href="#home">回首頁</a></div>`,'home');
     return;
   }
   function list(rs){return `<ul class="list">${rs.map(r=>`<li><div><b>${esc(titleFor(r.run))}</b><p class="dim">${esc(r.run.date)}・${r.run.spec.wordIds.length} 字</p></div><span class="spacer"></span><span class="pill ${r.status==='done'?'ok':'warn'}">${esc(progressLabel(r))}</span><a class="btn small" href="${esc(linkFor(r.run))}">${r.status==='done'?'看結果':r.status==='needsCorrection'?'訂正':'開始'}</a></li>`).join('')}</ul>`;}
@@ -210,7 +221,7 @@ export async function viewAssigned(ctx,rid='') {
     try{
       const event=assignedResult(questions,draft.answers,run.spec.activities);
       if(practice){
-        const attempt={studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unitIds:[practiceUnit.id],lessonId:practiceUnit.id,activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds};
+        const attempt={studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unitIds:[practiceUnit.id],lessonId:practiceLesson,activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds};
         await ctx.adapter.recordPracticeAttempt(attempt,{attemptId:draft.attemptId});
         if(!active())return;
         if(!save({...draft,submitted:true}))throw Error('證據已送出但本機結果未確認，使用同一輪重試即可。');
@@ -224,19 +235,20 @@ export async function viewAssigned(ctx,rid='') {
     finally{submitting=false;}
   }
   async function renderPracticeResult(){
-    const event=assignedResult(questions,draft.answers,run.spec.activities),aid=account.id+'_'+draft.attemptId,lesson=practiceUnit.id;
+    const event=assignedResult(questions,draft.answers,run.spec.activities),aid=account.id+'_'+draft.attemptId,lesson=practiceLesson;
     let setting=null, entries=[], available=true;
     try{[setting,entries]=await Promise.all([ctx.adapter.getRewardSetting(classInfo.id,lesson),ctx.adapter.listRewardLedger(classInfo.id,{lessonId:lesson,studentId:account.id})]);}
     catch{available=false;}
     if(!alive())return;
     const cond=setting?.conditions?.[PILOT_REWARD_CONDITION],entry=entries.find(x=>x.conditionId===PILOT_REWARD_CONDITION),previous=entry&&entry.status!=='rejected',used=entry?.usedRefs?.includes(aid);
-    const evidenceOk=!ctx.pilotFull||fullPilotPracticeEvidence({studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,lessonId:lesson,unitIds:[lesson],activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds},{studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unit:practiceUnit});
+    const evidenceOk=secondary?await unitPracticeEvidence({studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,lessonId:lesson,unitIds:[practiceUnit.id],activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds},{studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unit:practiceUnit,words}):!ctx.pilotFull||fullPilotPracticeEvidence({studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,lessonId:lesson,unitIds:[lesson],activityId:practiceActivity.id,questionCount:questions.length,firstTryRate:event.firstTryRate,wrongIds:event.wrongIds},{studentId:account.id,classId:classInfo.id,courseId:pilotCourse.id,unit:practiceUnit});
+    if(!alive())return;
     const eligible=evidenceOk&&available&&setting?.enabled&&cond&&event.firstTryRate>=cond.minAccuracy&&!previous&&!used;
     const rewardMsg=!evidenceOk?'本輪證據與這課題庫不符，不可申請。':!available?'暫時讀不到獎勵設定，請重新整理再確認。':previous?(entry.status==='confirmed'?'此課資格已確認，不會再重複發放。':'已有申請等待老師確認，不會重複申請。'):used?'這一輪證據已被駁回，請重新練習一輪。':!setting?.enabled||!cond?'老師尚未啟用本課獎勵。':event.firstTryRate<cond.minAccuracy?'首次答對率未達 '+cond.minAccuracy+'%，可以重新練習。':'已符合申請門檻，請送交老師確認。';
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="practice-result"><h1>自主練習完成</h1><p>${ctx.pilotFull?esc(unitTitle(practiceUnit))+'・':''}${esc(name(practiceActivity.id))}・${questions.length} 題・首次答對 ${event.firstTryRate}%</p><p>作答證據已保留。待確認的獎勵不計入正式積分。</p></div>
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout" id="practice-result"><h1>自主練習完成</h1><p>${secondary||ctx.pilotFull?esc(lessonTitle)+'・':''}${esc(name(practiceActivity.id))}・${questions.length} 題・首次答對 ${event.firstTryRate}%</p><p>作答證據已保留。待確認的獎勵不計入正式積分。</p></div>
       <div class="card"><h2>本輪需要再練的字</h2><p lang="en">${event.wrongIds.map(id=>esc(byId.get(id)?.en||'')).join('、')||'全部一次答對！'}</p></div>
       <div class="card"><h2>自主練習獎勵</h2><p id="practice-reward-status" role="status">${esc(rewardMsg)}</p>${eligible?`<button class="btn" id="practice-claim" type="button">送交老師確認 ${cond.points} 點</button>`:''}</div>
-      <div class="row"><button class="btn ghost" id="practice-again" type="button">同活動再練一輪</button><a class="btn ghost" href="${practiceLink(ctx.pilotFull,practiceUnit)}">選另一個活動</a><a class="btn ghost" href="#assigned">回任務與獎勵</a></div></div>`,'home');
+      <div class="row"><button class="btn ghost" id="practice-again" type="button">同活動再練一輪</button><a class="btn ghost" href="${lessonLink()}">選另一個活動</a><a class="btn ghost" href="#assigned">回任務與獎勵</a></div></div>`,'home');
     const token=ctx.token.capture(),active=()=>alive()&&token.alive();
     ctx.doc.getElementById('practice-again').onclick=()=>{clearDraft(ctx,key);reload();};
     ctx.doc.getElementById('practice-claim')?.addEventListener('click',async e=>{
