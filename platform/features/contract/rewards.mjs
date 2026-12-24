@@ -98,19 +98,20 @@ export function decideClaim({ setting, entries = [], claim, attempt = null, run 
   const problem = rewardClaimProblems(claim);
   if (problem) return { ok: false, reason: 'bad-claim', problem };
   if (claim.source === 'practice' && claim.runId !== undefined) return { ok: false, reason: 'task-result' };
+  const id = ledgerId(claim.studentId, claim.classId, claim.lessonId, claim.conditionId);
+  const prev = entries.find(e => e.id === id) || null;
+  if (prev && prev.status !== 'rejected') return { ok: false, reason: 'duplicate' };
   if (!setting) return { ok: false, reason: 'no-setting' };
   if (setting.classId !== claim.classId || setting.lessonId !== claim.lessonId) return { ok: false, reason: 'bad-claim', problem: '設定不是這一班這一課的' };
   if (!setting.enabled) return { ok: false, reason: 'disabled' };
   const cond = setting.conditions[claim.conditionId];
   if (!cond) return { ok: false, reason: 'no-condition' };
-  const id = ledgerId(claim.studentId, claim.classId, claim.lessonId, claim.conditionId);
-  const prev = entries.find(e => e.id === id) || null;
-  if (prev && prev.status !== 'rejected') return { ok: false, reason: 'duplicate' };
   let accuracy, sourceRef;
   if (claim.source === 'task') {
     sourceRef = progressId(claim.runId, claim.studentId);
-    if (!run || !run.spec || run.spec.reward !== true || run.spec.lessonId !== claim.lessonId || !taskApplies(run, claim.studentId, claim.classId)) return { ok: false, reason: 'task-no-reward' };
+    if (!run || !run.spec || run.cancelled || run.spec.reward !== true || run.spec.lessonId !== claim.lessonId || run.spec.rewardVersion !== setting.version || !taskApplies(run, claim.studentId, claim.classId)) return { ok: false, reason: 'task-no-reward' };
     if (!progress || progress.status !== 'done' || progress.studentId !== claim.studentId || progress.classId !== claim.classId || progress.runId !== claim.runId) return { ok: false, reason: 'task-not-done' };
+    if (progress.passed !== true || progress.fullyDone !== true) return { ok: false, reason: 'task-not-qualified' };
     accuracy = progress.firstTryRate;
   } else {
     sourceRef = claim.attemptId;

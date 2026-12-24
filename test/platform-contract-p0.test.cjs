@@ -48,7 +48,7 @@ test('P0-1 純邏輯：每日的字照範圍、照順序取，跨尾端接回開
   assert.deepEqual(dailyWords(pool, 2, 1), dailyWords(pool.slice(), 2, 1), '同樣的題庫、同一天，一定一樣');
   assert.equal(dayIndex('2026-12-22', '2026-12-24'), 2);
   const s = runSpec({ ...taskA(), version: 3 }, ['a', 'b', 'c']);
-  assert.deepEqual(s, { taskVersion: 3, scope: taskA().scope, lessonId: 'L9', dailyCount: 3, wordIds: ['a', 'b', 'c'], activities: taskA().activities, pass: { minAccuracy: 80 }, requireCorrection: true, reward: true });
+  assert.deepEqual(s, { taskVersion: 3, scope: taskA().scope, lessonId: 'L9', dailyCount: 3, wordIds: ['a', 'b', 'c'], activities: taskA().activities, pass: { minAccuracy: 80 }, requireCorrection: true, reward: true, rewardVersion: null });
   const { lessonId, ...noLesson } = taskA({ reward: false });
   assert.ok(!('lessonId' in runSpec({ ...noLesson, version: 1 }, ['a'])), '沒有 lessonId 就不寫');
 });
@@ -266,4 +266,26 @@ test('P0-3 排名：分數＝舊積分＋已確認獎勵（rewardTotal）；本�
   const docs = [{ id: 'x', score: 200, rewardTotal: 30, classes: ['A'], week: 1, weekBase: 190 }, { id: 'y', score: 220, classes: ['A'], week: 1, weekBase: 200 }];
   assert.deepEqual(rankRows(docs, 'class', { classId: 'A', week: 1, me: null }).map(r => [r.id, r.pts]), [['x', 230], ['y', 220]]);
   assert.deepEqual(rankRows(docs, 'week', { classId: 'A', week: 1, me: null }).map(r => [r.id, r.pts]), [['y', 20], ['x', 10]]);
+});
+
+test('任務獎勵凍結設定，未達標或未做指定活動、未訂正均不得申領', async () => {
+  const { ad, as } = await synthetic();
+  const v1 = { enabled: true, cap: 30, conditions: { c30: { points: 30, rule: '任務達標', minAccuracy: 80 } } };
+  await as('demo-t1').saveRewardSetting('demo-A', 'L9', v1);
+  await ad.saveTask(taskA({ pass: { minAccuracy: 90, needAllRequired: true } }));
+  await ad.saveRewardSetting('demo-A', 'L9', { enabled: false, cap: 5, conditions: { c30: { points: 5, rule: '已停用', minAccuracy: 100 } } });
+  const claim = { studentId: 'demo-s1', classId: 'demo-A', lessonId: 'L9', conditionId: 'c30', source: 'task', runId: RID(24) };
+  const row = (await as('demo-s1').myTaskRuns('demo-s1', 'demo-A')).runs[0];
+  assert.equal(row.run.spec.rewardVersion, 1);
+  const wrong = row.run.spec.wordIds[0];
+  const complete = { type: 'complete', firstTryRate: 95, wrongIds: [wrong] };
+  assert.equal((await ad.commitTaskProgress(RID(24), 'demo-s1', complete)).reason, 'activities-incomplete');
+  assert.equal((await ad.commitTaskProgress(RID(24), 'demo-s1', { ...complete, completedActivities: [{id:'p-mc', count:5}] })).reason, 'activities-incomplete');
+  assert.ok((await ad.commitTaskProgress(RID(24), 'demo-s1', { ...complete, completedActivities: row.run.spec.activities })).applied);
+  assert.equal((await ad.claimReward(claim)).reason, 'task-not-qualified');
+  assert.ok((await ad.commitTaskProgress(RID(24), 'demo-s1', { type:'correct', ids:[wrong] })).applied);
+  const pending = await ad.claimReward(claim);
+  assert.deepEqual([pending.ok,pending.entry.settingsVersion,pending.entry.amount],[true,1,30]);
+  await as('demo-s4').commitTaskProgress(RID(24),'demo-s4',{type:'complete',firstTryRate:80,wrongIds:[],completedActivities:row.run.spec.activities});
+  assert.equal((await ad.claimReward({...claim,studentId:'demo-s4'})).reason,'task-not-qualified');
 });

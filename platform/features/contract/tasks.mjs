@@ -82,8 +82,8 @@ export const TASK_FIELDS = Object.freeze(['classId', 'audience', 'scope', 'lesso
 const pickTask = t => Object.fromEntries(TASK_FIELDS.filter(k => t[k] !== undefined).map(k => [k, t[k]]));
 // 要寫的任務文件（不含 id）：新任務 → 整份（version 1、createdBy、createdAt、updatedAt）；改任務 → 只寫會改的欄位、version＋1
 //   （建立者、建立時間、班級不動），拿掉的 lessonId 用 DELETE_FIELD
-export function taskWrite(task, { old, by }) {
-  const body = pickTask(task);
+export function taskWrite(task, { old, by, rewardVersion = null }) {
+  const body = { ...pickTask(task), rewardVersion: task.reward ? rewardVersion : null };
   if (!old) return { op: 'set', version: 1, data: { ...body, version: 1, createdBy: by, createdAt: SERVER_TIME, updatedAt: SERVER_TIME } };
   const { classId, ...rest } = body, version = (old.version || 0) + 1;
   return { op: 'update', version, data: { ...rest, ...(task.lessonId === undefined && old.lessonId !== undefined ? { lessonId: DELETE_FIELD } : {}), version, updatedAt: SERVER_TIME } };
@@ -113,7 +113,7 @@ export function dailyWords(pool, dailyCount, n) {
 export function runSpec(task, wordIds) {
   return { taskVersion: task.version, scope: JSON.parse(JSON.stringify(task.scope)), ...(task.lessonId !== undefined ? { lessonId: task.lessonId } : {}),
     dailyCount: task.dailyCount, wordIds: wordIds.slice(), activities: task.activities.map(a => ({ id: a.id, count: a.count })), pass: { ...task.pass },
-    requireCorrection: task.requireCorrection, reward: task.reward };
+    requireCorrection: task.requireCorrection, reward: task.reward, rewardVersion: task.reward ? (task.rewardVersion ?? null) : null };
 }
 export const specForDay = (task, pool, date) => runSpec(task, dailyWords(pool, task.dailyCount, task.repeat === 'once' ? 0 : dayIndex(task.startDate, date)));
 // 修訂明天以後的實例：spec 換成新的一版、revisions['v'+舊版本]＝{by, at, wasCancelled}，取消過的恢復
@@ -212,9 +212,17 @@ export function mergeTaskProgress(prev, event, { run, studentId, at }) {
     return { applied: true, progress: { ...base, status: 'inProgress', startedAt: at, updatedAt: at },
       write: { op: prev ? 'update' : 'set', data: { ...(prev ? {} : base), status: 'inProgress', startedAt: SERVER_TIME, updatedAt: SERVER_TIME } } };
   }
+  // needAllRequired：活動順序與數量照凍結的實例；不能以少做一站的結果提交。
+  // 這仍然是客戶端成果，伺服器批改前只能驗證結構，不能證明真實作答。
+  const activities = event.completedActivities;
+  if ((spec.pass.needAllRequired === true || activities !== undefined) &&
+      (!Array.isArray(activities) || activities.length !== spec.activities.length ||
+       !activities.every((a, i) => a && Object.keys(a).length === 2 && a.id === spec.activities[i].id && a.count === spec.activities[i].count))) {
+    return { applied: false, reason: 'activities-incomplete', progress: prev };
+  }
   if (event.wrongIds.some(id => !spec.wordIds.includes(id))) return { applied: false, reason: 'not-in-run', progress: prev };
   const f = fully(event.wrongIds, []);
-  const result = { firstTryRate: event.firstTryRate, wrongIds: event.wrongIds.slice(), late: at >= twDayEndMs(run.dueDate), passed: event.firstTryRate >= spec.pass.minAccuracy, fullyDone: f };
+  const result = { ...(activities !== undefined ? { completedActivities: activities.map(a => ({ id: a.id, count: a.count })) } : {}), firstTryRate: event.firstTryRate, wrongIds: event.wrongIds.slice(), late: at >= twDayEndMs(run.dueDate), passed: event.firstTryRate >= spec.pass.minAccuracy, fullyDone: f };
   const progress = { ...base, status: 'done', startedAt: started ? prev.startedAt : at, completedAt: at, ...result, ...(f ? { fullyDoneAt: at } : {}), updatedAt: at };
   const doneAt = f ? { fullyDoneAt: SERVER_TIME } : {};
   if (started) return { applied: true, progress, write: { op: 'update', data: { status: 'done', completedAt: SERVER_TIME, ...result, ...doneAt, updatedAt: SERVER_TIME } } };

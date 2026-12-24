@@ -65,9 +65,9 @@ test('任務的成果：不能再領自主練習的獎勵；任務要計獎勵�
   const { nextRewardSetting, decideClaim } = await R;
   const s = doc(nextRewardSetting(null, setting(), at).doc), rid = 'tabcdefgh12345678_2026-12-24';
   // platform-14：獎勵資格看實例的 spec（建立那一版），不看現在的任務
-  const task = { id: rid, taskId: 'tabcdefgh12345678', classId: 'demo-A', audience: ['*'], spec: { reward: true, lessonId: 'L9' } };
+  const task = { id: rid, taskId: 'tabcdefgh12345678', classId: 'demo-A', audience: ['*'], spec: { reward: true, lessonId: 'L9', rewardVersion: 1 } };
   const sp = o => ({ ...task, spec: { ...task.spec, ...o } });
-  const progress = { runId: rid, studentId: 'demo-s1', classId: 'demo-A', status: 'done', firstTryRate: 85 };
+  const progress = { runId: rid, studentId: 'demo-s1', classId: 'demo-A', status: 'done', firstTryRate: 85, passed: true, fullyDone: true };
   assert.equal(decideClaim({ setting: s, entries: [], claim: claim({ runId: rid }) }).reason, 'task-result', '自主練習帶任務實例＝任務的成果');
   assert.equal(decideClaim({ setting: s, entries: [], claim: claim({ source: 'task', runId: rid }), run: sp({ reward: false }), progress }).reason, 'task-no-reward');
   assert.equal(decideClaim({ setting: s, entries: [], claim: claim({ source: 'task', runId: rid }), run: sp({ lessonId: 'L10' }), progress }).reason, 'task-no-reward', '任務的獎勵算在別課');
