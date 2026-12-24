@@ -50,7 +50,7 @@ export function setCoursePicks(ctx, courseId, picks) { const ui = courseUI(ctx);
 
 const spinesOf = (ctx, book, selCount) => [...ctx.state.courses, ...ctx.state.lockedCourses].map((c, k) => ({
   s1: c.locked ? '未分派' : '課本', s2: c.name, img: IMGS[k % IMGS.length], color: COLORS[k % COLORS.length], data: c.id,
-  href: c.locked ? '' : '#course-' + c.id, locked: !!c.locked, lockText: '（主管未分派給這班）', active: book && c.id === book.id, badge: book && c.id === book.id && selCount ? String(selCount) : '' }));
+  href: c.locked ? '' : ctx.pilotFastPhonics && c.id==='fp-pilot' ? '#assigned-practice' : '#course-' + c.id, locked: !!c.locked, lockText: '（主管未分派給這班）', active: book && c.id === book.id, badge: book && c.id === book.id && selCount ? String(selCount) : '' }));
 
 export async function viewCourse(ctx, rest = []) {
   const { courses, lockedCourses, words, account, classInfo } = ctx.state, doc = ctx.doc, epoch = ctx.state.epoch;
@@ -58,13 +58,15 @@ export async function viewCourse(ctx, rest = []) {
   if (rest[0] === 'quiz') return viewFreeQuiz(ctx);
   if (rest[0] === 'grammar') return viewGrammar(ctx);
   const ui = courseUI(ctx), opt = ui.opt;
-  const want = rest[0];
+  const joined=rest.join('-'),want=courses.some(c=>c.id===joined)?joined:rest[0];
+  if(ctx.pilotFastPhonics && want==='fp-pilot'){return ctx.go('#assigned-practice',true);}
   if (want && !courses.some(c => c.id === want)) {
     // 沒分派給這班（或不存在）的課本：不顯示內容，也不去讀單字
     return ctx.shell.show(`<div class="card notice warn" id="course-locked"><h1>這本主管還沒分派給這班</h1><p>${esc(classInfo.name)}看不到這本課本的單字。</p><a class="btn" href="#course">回課程練習</a></div>`, 'course', spinesOf(ctx, null, 0));
   }
   if (!courses.length) return ctx.shell.show(`<div class="card" id="course-none"><h1>課程練習</h1><p>這個班還沒有分派課本。</p>${MORE}</div>`, 'course', spinesOf(ctx, null, 0));
-  const book = courses.find(c => c.id === want) || courses[0];
+  const book = courses.find(c => c.id === want) || (ctx.pilotFastPhonics?courses.find(c=>c.id!=='fp-pilot'):null) || courses[0];
+  if(ctx.pilotFastPhonics && book.id==='fp-pilot')return ctx.go('#assigned-practice',true);
   const units = courseUnits(book, words);
   await ctx.courseRun.flushPending();   // 之前沒存起來的錯字、訂正先補送（存不進去會說）
   if (ctx.state.epoch !== epoch) return;

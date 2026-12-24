@@ -210,13 +210,23 @@ export function contractMethods({ store, getActor, now, classStudents, wordPool 
     },
     // 作答證據（學生本人、在這一班）：一次符合條件的自主練習存一份（vm_practice_attempts，建一次、不能改）
     //   attempt＝{studentId, classId, courseId, unitIds, lessonId, activityId, questionCount, firstTryRate, wrongIds, durationSec?}
-    async recordPracticeAttempt(attempt) {
+    async recordPracticeAttempt(attempt, {attemptId=null}={}) {
       const a = actor(); studentIn(a, attempt?.studentId, attempt?.classId);
       const p = attemptProblems(attempt);
       if (p) throw bad(p, 'bad-attempt');
-      const id = attemptDocId(attempt.studentId, newAttemptId()), doc = attemptDoc(attempt);
-      await store.tx(async t => { if (await t.get('vm_practice_attempts', id)) throw new AccessError('作答證據重複', { code: 'already-exists', reason: 'exists' }); t.set('vm_practice_attempts', id, doc); });
-      return { id, attempt: { ...doc, submittedAt: now() } };
+      if(attemptId!==null && (typeof attemptId!=='string'||!/^a[a-z0-9]{15,31}$/.test(attemptId)))throw bad('作答識別碼不正確','bad-attempt-id');
+      const id=attemptDocId(attempt.studentId,attemptId||newAttemptId()),doc=attemptDoc(attempt);
+      return store.tx(async t=>{
+        const prior=await t.get('vm_practice_attempts',id);
+        if(prior){
+          const fields=Object.keys(doc).filter(k=>k!=='submittedAt');
+          if(attemptId===null||!fields.every(k=>JSON.stringify(doc[k])===JSON.stringify(prior[k]))||Object.keys(prior).length!==Object.keys(doc).length)
+            throw new AccessError('同一輪已有不同作答證據，不能覆寫。請重開一輪。',{code:'already-exists',reason:'attempt-conflict'});
+          return {id,attempt:prior,replayed:true};
+        }
+        t.set('vm_practice_attempts',id,doc);
+        return {id,attempt:{...doc,submittedAt:now()},replayed:false};
+      });
     },
     // 老師、主管核對證據（這一班；可以只看一個學生）；學生只看自己的
     async listPracticeAttempts(classId, { studentId = null } = {}) {
