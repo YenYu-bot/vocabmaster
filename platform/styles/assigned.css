@@ -45,3 +45,9 @@
 .pilot-sort-bin[data-color="3"]{border-color:#b59ddb;background:#f5ebff;color:#624182;box-shadow:0 3px 0 #b59ddb}
 .pilot-sort-bin b{font-size:1.08rem}.pilot-sort-bin span:last-child{font-size:.78rem}.pilot-sort-icon{font-size:1.4rem;line-height:1}.pilot-sort-bin:active{transform:translateY(2px);box-shadow:0 1px 0 currentColor}
 .pilot-sort-bin:focus-visible{outline:3px solid #164783;outline-offset:2px}
+.pilot-compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(216px,1fr));gap:10px}.pilot-compare-row,.pilot-repair-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pilot-compare-row>div{display:grid;gap:6px;padding:10px;border:1px solid #a9cfde;border-radius:12px;background:#eafaff;color:#184c63;text-align:center}.pilot-compare-row>div+div{background:#fff1b9;border-color:#e6b840;color:#70440b}.pilot-compare-row b{font-size:1.35rem}
+.pilot-repair-target{max-width:300px;margin:10px auto 16px;padding:16px;display:grid;gap:5px;background:#fff3bd;border:2px solid #e5b945;border-radius:18px;text-align:center;color:#5b3906}.pilot-repair-target b{font-size:1.45rem}
+.pilot-repair-card{min-height:110px;display:grid;place-items:center;gap:6px;padding:10px;background:#e5f2ff;color:#194987;border:2px solid #72a7ee;border-radius:16px;font:inherit;box-shadow:0 4px 0 #72a7ee}
+.pilot-repair-card:nth-child(2){background:#e6f9ea;color:#195736;border-color:#78ba90;box-shadow:0 4px 0 #78ba90}
+.pilot-repair-card b{font-size:1.6rem}.pilot-repair-card:disabled{opacity:.45}.pilot-repair-card:focus-visible{outline:3px solid #174686;outline-offset:3px}
