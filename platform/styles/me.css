@@ -1,0 +1,23 @@
+/* 我的學習、老師端（第 4 批）：分頁列、搜尋框、排名、成就、名單、課程指派。其他都用 base、layout 的卡片和清單。 */
+.me-tabs{gap:8px}
+.me-tabs .btn{min-height:44px}
+.me-search{display:flex;flex-direction:column;gap:6px;font-weight:700;margin-bottom:12px}
+.me-search input{min-height:52px;border:2px solid var(--line);border-radius:14px;padding:8px 14px;font-size:1.05rem;width:100%}
+.me-search input:focus{border-color:var(--blue)}
+.me-pic svg,.me-pic{width:40px;height:32px;display:inline-block}
+.rank-list li.me{background:#fff7da;border-radius:12px}
+.rank-pos{width:40px;text-align:center;font-weight:800;color:var(--dim)}
+.badge-row{align-items:flex-start}
+.badge-row.locked{opacity:.6}
+.badge-row .bdg{font-size:1.8rem;width:44px;text-align:center;flex:none}
+.badge-row progress{width:min(220px,60vw);vertical-align:middle}
+.dex{list-style:none;padding:0;margin:6px 0 0}
+.me-skill-pills{flex-basis:100%;gap:6px}
+.staff-roster .avatar{width:36px;height:36px;border-radius:50%;background:var(--sun);display:grid;place-items:center;font-weight:900;flex:none}
+.week{display:inline-flex;gap:2px;font:700 .85rem/1 ui-monospace,Consolas,monospace}
+.week span{width:20px;height:22px;border-radius:6px;background:#eceeed;display:grid;place-items:center;color:var(--dim)}
+.week span.ok{background:var(--ok-l);color:var(--ok)}.week span.part{background:var(--warn-l);color:var(--warn)}
+.assign{flex-direction:column;align-items:stretch!important}
+.assign-h{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.assign .pill.pick input{width:20px;height:20px;vertical-align:middle;accent-color:var(--blue)}
+.bad-text{color:var(--bad);font-weight:700}

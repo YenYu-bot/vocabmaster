@@ -1,5 +1,5 @@
 import {quality,planRows,conflictNotes,splitRow,variantAnswer,tidy} from './vocab-import.js?v=81dec7316b';
-import {readVocabularyFile} from './vocab-file-readers.js?v=048893593b';
+import {readVocabularyFile} from './vocab-file-readers.js?v=659d3352c5';
 
 const MAX_PREVIEW_ROWS=300;
 

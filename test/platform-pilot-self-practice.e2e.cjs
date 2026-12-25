@@ -1,0 +1,35 @@
+// 從實際自主遊戲產生不可改證據，不直接填入測試分數。正常確認開關關閉；最後只在合成測試資料開啟以驗證一次確認。
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{pathToFileURL}=require('node:url');
+const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY=SINGLE?pathToFileURL(path.resolve(SINGLE)).href:'https://vm.test/platform/',BASE=ENTRY+'?pilot=fp1',MIME={'.html':'text/html','.mjs':'application/javascript','.js':'application/javascript','.css':'text/css'};
+(async()=>{const {WORDS}=await import('../platform/data/synthetic-seed.mjs');const {collectionKey}=await import('../platform/data/synthetic-collections.mjs');const {FAST_PHONICS_UNIT1_WORD_IDS}=await import('../platform/data/fast-phonics-pilot.mjs');const pool=WORDS.filter(w=>FAST_PHONICS_UNIT1_WORD_IDS.includes(w.id));
+const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),args:['--no-sandbox']});try{for(const width of [390,1280]){
+ const c=await browser.newContext({viewport:{width,height:width===390?844:900}}),p=await c.newPage(),errors=[],external=[];
+ p.on('pageerror',e=>errors.push(e.message));
+ await c.addInitScript(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){original.call(this,k,v);if(window.__lostAttemptResponse&&String(k).endsWith('.synthetic.col.vm_practice_attempts')){window.__lostAttemptResponse=false;throw Error('simulated lost response after commit');}};});
+ await c.route('**/*',r=>{const u=new URL(r.request().url());if(SINGLE&&u.protocol==='file:'&&u.pathname===new URL(ENTRY).pathname)return r.continue();if(u.origin!=='https://vm.test'){external.push(u.href);return r.fulfill({status:404,body:''});}const rel=decodeURIComponent(u.pathname).replace(/^\/+/,''),f=path.join(ROOT,rel==='platform/'?'platform/index.html':rel);if(!f.startsWith(ROOT+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});return r.fulfill({body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'});});
+ const wait=s=>p.locator(s).first().waitFor({timeout:10000});const login=async(id,staff=false)=>{await p.evaluate(()=>location.hash='#login');const s=staff?'[data-staff="'+id+'"]':'[data-login="'+id+'"]';await wait(s);await p.click(s);await wait(staff?'#staff-rewards-link':'#assigned-go');};
+ const rewards=async()=>{await p.click('#staff-rewards-link');await wait('#reward-setting-form');};
+ const attempts=()=>p.evaluate(k=>Object.values(JSON.parse(localStorage.getItem(k)||'{}')),collectionKey('vm_practice_attempts'));
+ await p.goto(BASE+'#login');await login('demo-t1',true);await rewards();await p.check('#reward-enabled');await p.click('#reward-save');await p.waitForFunction(()=>document.querySelector('#reward-version')?.textContent.includes('1'));
+ await login('demo-s3');await wait('[data-class="demo-A"]');if(await p.locator('[data-class="demo-A"]').getAttribute('aria-pressed')!=='true'){await p.click('[data-class="demo-A"]');await p.waitForFunction(()=>document.querySelector('[data-class="demo-A"]')?.getAttribute('aria-pressed')==='true');}
+ assert.equal(await p.locator('#home-points').textContent(),'200');await wait('#home-practice');await p.click('#home-practice');await wait('a[href="#assigned-practice-meaning"]');await p.click('a[href="#assigned-practice-meaning"]');await wait('#assigned-start');assert.equal(await p.locator('.pilot-word').count(),16);await p.click('#assigned-start');
+ async function completeRound(lostResponse=false){
+  for(let i=0;i<16;i++){await wait('.assigned-opt');const en=await p.locator('#q .pilot-prompt').textContent(),word=pool.find(w=>w.en===en);assert.ok(word);await p.locator('.assigned-opt').filter({hasText:new RegExp('^'+word.zh.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'$')}).click();await wait('#assigned-next');
+   if(i===5&&lostResponse){await p.reload();await wait('#assigned-start');assert.match(await p.locator('#assigned-resume').textContent(),/6 \/ 16/);await p.click('#assigned-start');continue;}
+   if(i===15&&lostResponse)await p.evaluate(()=>window.__lostAttemptResponse=true);await p.click('#assigned-next');
+  }
+  if(lostResponse){await wait('#assigned-retry-submit');assert.equal((await attempts()).length,1,'實際已寫入但回應遺失');await p.reload();await wait('#assigned-start');await p.click('#assigned-start');}
+  await wait('#practice-result');assert.match(await p.locator('#practice-result').textContent(),/100%/);
+ }
+ await completeRound(true);assert.equal((await attempts()).length,1,'同一輪重試沒有第二份證據');
+ await p.click('#practice-claim');await p.getByText('已有申請等待老師確認，不會重複申請。').waitFor();assert.equal(await p.locator('#practice-claim').count(),0);
+ await p.reload();await wait('#practice-result');assert.equal((await attempts()).length,1);await p.evaluate(()=>location.hash='#home');await wait('#home-points');assert.equal(await p.locator('#home-points').textContent(),'200');
+ await login('demo-t1',true);await rewards();await wait('[data-confirm-reward]');assert.ok(await p.locator('[data-confirm-reward]').isDisabled());assert.match(await p.locator('.reward-entry').textContent(),/16 題.*100%/);await p.fill('.reward-reject textarea','請重新練習。');await p.click('[data-reject-reward]');await p.getByText('駁回理由：請重新練習。').waitFor();
+ await login('demo-s3');await p.click('#assigned-go');await wait('#practice-open');await p.click('#practice-open');await p.click('a[href="#assigned-practice-meaning"]');await wait('#practice-result');assert.match(await p.locator('#practice-reward-status').textContent(),/已被駁回/);await p.click('#practice-again');await wait('#assigned-start');await p.click('#assigned-start');await completeRound();assert.equal((await attempts()).length,2,'重新練才有新證據');
+ await p.click('#practice-claim');await p.getByText('已有申請等待老師確認，不會重複申請。').waitFor();
+ await p.evaluate(k=>localStorage.setItem(k,JSON.stringify({class_progress_rollout:{rewardConfirm:true}})),collectionKey('vm_settings'));
+ await login('demo-t1',true);await rewards();await wait('[data-confirm-reward]');assert.ok(await p.locator('[data-confirm-reward]').isEnabled());await p.click('[data-confirm-reward]');await p.getByText('已確認',{exact:true}).waitFor();assert.equal(await p.locator('[data-confirm-reward]').count(),0);
+ await login('demo-s3');assert.equal(await p.locator('#home-points').textContent(),'230');await p.click('#assigned-go');await wait('#pilot-reward-earned');assert.equal(await p.locator('#pilot-reward-earned').textContent(),'30');assert.equal(await p.locator('#pilot-reward-pending').textContent(),'0');
+ await p.evaluate(()=>location.hash='#course');await wait('a[data-spine="fp-pilot"]');assert.equal(await p.locator('a[data-spine="fp-pilot"]').getAttribute('href'),'#assigned-practice');await p.click('a[data-spine="fp-pilot"]');await wait('a[href="#assigned-practice-meaning"]');
+ assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS actual self practice, evidence retry, reject/new round, confirm once '+width+'px');await c.close();
+}}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

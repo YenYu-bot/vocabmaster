@@ -56,6 +56,10 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/class-order-compat.js?v=')) return js('../modules/class-order-compat.js');
+    if (u.startsWith('https://vm.test/modules/class-settings-compat.js?v=')) return js('../modules/class-settings-compat.js');
+    if (u.startsWith('https://vm.test/modules/legacy-content.js?v=')) return js('../modules/legacy-content.js');
+    if (u.startsWith('https://vm.test/modules/rank-compat.js?v=')) return js('../modules/rank-compat.js');
     if (u.startsWith('https://vm.test/modules/daily-task.js?v=')) return js('../modules/daily-task.js');
     if (u.startsWith('https://vm.test/modules/syllables.js?v=')) return js('../modules/syllables.js');
     if (u.startsWith('https://vm.test/modules/word-games.js?v=')) return js('../modules/word-games.js');
@@ -1677,6 +1681,18 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await modalInput.waitFor({state:'detached'});
     await page.evaluate(cid=>window.editClassThreshold(cid),other);
     assert.equal(await modalInput.count(),0);
+    // 新版計畫由另一個分頁排定，舊版原畫面必須拒寫，次日讀生效值。
+    const prepared=await page.evaluate(cls=>{
+      const db=window.__FAKE.stores['[DEFAULT]'],raw=db.vm_class_settings[cls],keys=['newWordsPerDay','planNewMax','dailyLimit','planTotal','planGrad','planSpots','quizCount','upgradeCompletion','upgradeAccuracy'];
+      raw.platformPlan={revision:1,current:Object.fromEntries(keys.filter(k=>k in raw).map(k=>[k,raw[k]])),pending:{effectiveDate:window.__vmTest.dayShift(window.__vmTest.todayStr(),1),settings:{newWordsPerDay:17,planNewMax:17,dailyLimit:17,planTotal:25,planGrad:'standard',planSpots:null,quizCount:10,upgradeCompletion:80,upgradeAccuracy:90}}};
+      return structuredClone(raw);
+    },cls);
+    await go('settings');await page.waitForFunction(()=>!document.querySelector('[data-save-daily-settings]').disabled);assert.equal(await input.inputValue(),'13');
+    await input.fill('21');await save.click();await page.locator('#settings-msg').getByText(/已使用新版學習計畫/).waitFor();
+    assert.deepEqual((await S()).vm_class_settings[cls],prepared);
+    await page.evaluate(()=>{window.__classPlanRealNow=Date.now;const n=Date.now();Date.now=()=>n+86400000;});
+    await go('classes');await go('settings');await page.waitForFunction(()=>!document.querySelector('[data-save-daily-settings]').disabled);assert.equal(await input.inputValue(),'17');
+    await page.evaluate(()=>{Date.now=window.__classPlanRealNow;delete window.__classPlanRealNow;});
     // Remove only the synthetic fixture changes before the other workflows run.
     await page.evaluate(({cls,other,original})=>{
       const db=window.__FAKE.stores['[DEFAULT]'];
@@ -2750,6 +2766,20 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(items.c1.sortOrder, undefined, '不再改全校共用的 sortOrder');
     assert.ok(!('國中-國二' in (items.cShared.classOrder || {})), '別班的順序不動');
     await wf(ids => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id).join() === ids, expected.join());
+    // New managed order wins in a refreshed old page; an already-open legacy action refuses the write.
+    const managedExpected=expected.slice().reverse();
+    const priorOrderDoc=await page.evaluate(ids=>{const store=window.__FAKE.stores['[DEFAULT]'];store.vm_class_settings ||= {};const id='國中-國一',old=store.vm_class_settings[id]||null;store.vm_class_settings[id]={...old,platformOrder:{revision:1,currentIds:null,pending:{ids,effectiveDate:window.__vmTest.todayStr()}}};return old;},managedExpected);
+    try{
+      await page.evaluate(()=>window.setAdminClass('國中-國一'));await go('courses');
+      await wf(ids=>[...document.querySelectorAll('#admin-course-list .course-row')].map(r=>r.dataset.id).join()===ids,managedExpected.join());
+      assert.equal(await page.locator('#admin-course-list .course-move button').count(),0);
+      const d0=uiDialogs.length;await page.evaluate(()=>window.moveCourse('cMine','國中-國一',1));
+      assert.match((await nextUiDialog('alert',d0)).message,/新版管理/);
+      assert.deepEqual((await S()).vm_bundles.courses.items,items);
+    }finally{
+      await page.evaluate(old=>{const docs=window.__FAKE.stores['[DEFAULT]'].vm_class_settings;if(old)docs['國中-國一']=old;else delete docs['國中-國一'];},priorOrderDoc);
+      await page.evaluate(()=>window.setAdminClass('國中-國一'));await go('courses');
+    }
     // 別班也在用：只從自己班移除，課程和別班不動
     await page.evaluate(() => window.deleteCourse('cShared'));
     await wf(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cShared?.classIds?.join() === '國中-國二');
@@ -2919,6 +2949,38 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.waitForFunction(() => [...document.querySelectorAll('#rank-list .rank-row')].some(r => r.textContent.includes('測○2') && r.textContent.includes('500 分')));
     assert.equal(await page.evaluate(d0 => window.__FAKE.denied.length - d0, denied0), 0, '學生自己的排名寫入沒有被規則擋下');
     assert.ok((await rankReads()).length > lists0);
+    // 已部署舊規則時不寫新欄位；新的規則/開關就緒後才加總點數。
+    assert.ok(!('rewardTotal' in mine) && !('totalPoints' in mine));
+    await page.evaluate(() => {
+      const f=window.__FAKE,db=f.stores['[DEFAULT]'];f.rankNewRules=true;
+      db.vm_settings??={};db.vm_settings.class_progress_rollout={rankTotalsWrite:true};
+      db.vm_reward_totals={bhcs00001:{total:30}};
+      // 模擬老師已確認獎勵（新版同一交易寫入兩份）
+      const r=db.vm_rank.bhcs00001;r.rewardTotal=30;r.totalPoints=r.score+30;
+    });
+    await page.evaluate(()=>window.__vmTest.updateScore('w0',true));
+    await page.waitForFunction(prior=>{const db=window.__FAKE.stores['[DEFAULT]'],r=db.vm_rank.bhcs00001;return r.score>prior && r.rewardTotal===30 && r.totalPoints===r.score+30 && r.score===db.vm_users.bhcs00001.score;},mine.score);
+    const newMine=(await S()).vm_rank.bhcs00001;
+    assert.equal(newMine.totalPoints,newMine.score+30);
+    await page.waitForFunction(total=>document.querySelector('#rank-list .rank-row')&&[...document.querySelectorAll('#rank-list .rank-row')].some(r=>r.textContent.includes('(我)')&&r.textContent.includes(total+' 分')),newMine.totalPoints);
+    const legacyLists=(await rankReads()).length;
+    await page.evaluate(()=>{
+      const db=window.__FAKE.stores['[DEFAULT]'];db.vm_settings.class_progress_rollout.schoolRankSnapshotOnly=true;
+      db.vm_school_rank={current:{rows:[{id:'bhcs00001',name:'王○明',score:db.vm_rank.bhcs00001.totalPoints,learned:1,done:0}],publishedAt:Date.now()}};
+    });
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(()=>document.getElementById('rank-scope').textContent.includes('總點數')&&document.querySelectorAll('#rank-list .rank-row').length===1);
+    assert.equal((await rankReads()).length,legacyLists,'全校固定摘要不查跨班清單');
+    await page.click('[data-rank-mode="class"]');
+    await page.evaluate(()=>{const f=window.__FAKE;delete f.stores['[DEFAULT]'].vm_school_rank.current;window.__rankOldNow=Date.now;const now=Date.now();Date.now=()=>now+61000;});
+    await page.click('[data-rank-mode="school"]');
+    await page.waitForFunction(()=>document.getElementById('rank-list').textContent.includes('暫時無法讀取排名'));
+    assert.equal((await rankReads()).length,legacyLists,'摘要不存在，不降級為全校清單');
+    await page.evaluate(()=>{
+      const f=window.__FAKE,db=f.stores['[DEFAULT]'];Date.now=window.__rankOldNow;delete window.__rankOldNow;
+      delete f.rankNewRules;delete db.vm_settings.class_progress_rollout;delete db.vm_reward_totals;delete db.vm_school_rank;
+      delete db.vm_rank.bhcs00001.rewardTotal;delete db.vm_rank.bhcs00001.totalPoints;
+    });
     await page.evaluate(() => window.logout()); await waitScreen('s-login');
     // 主管：舊摘要裡的全名一次改成遮過的
     await page.evaluate(() => { const db = window.__FAKE.stores['[DEFAULT]']; db.vm_rank.bhcs00001.name = '王 小明'; db.vm_rank.bhcs00002.name = '測試 2'; });
@@ -2931,6 +2993,35 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.ok(Object.values(s.vm_rank).every(r => !/^測試 /.test(r.name)), '不留全名');
     assert.equal(await page.evaluate(() => localStorage.getItem('vmRankNamesMasked')), '1');
     await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_rank.bhcs00002; window.logout(); }); await waitScreen('s-login');
+  });
+  await step('舊版防止新版共享字被寫壞：編輯、刪除、學生舊入口安全拒絕',async()=>{
+    await login('admin','adminpw');await waitScreen('s-admin');
+    await go('import');await page.selectOption('#import-course','c1');await page.fill('#import-text','newshared|合成字');
+    const before=await page.evaluate(()=>{
+      const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles;
+      b.courses.items.cBorrowQa={name:'合成新版課程',classIds:['國中-國一'],units:[{id:'u1',groups:[{wordIds:['w0']}]}]};
+      b._index.c=++b.courses.ver;b._index.r={cBorrowQa:1};b._index.s={c1:['cBorrowQa']};
+      b.trash??={items:{}};b.trash.items??={};b.trash.items.cRestoreQa={name:'合成新版備份',classIds:['國中-國一']};
+      b.trash_cRestoreQa={course:{name:'合成新版備份',classIds:['國中-國一'],units:[{id:'u1',groups:[{wordIds:['w0']}]}]},words:{},name:'合成新版備份',classIds:['國中-國一']};
+      return structuredClone(b);
+    });
+    await page.locator('#vm-paste-commit').click();
+    await page.getByText(/無法確認匯入/).waitFor();
+    assert.deepEqual((await S()).vm_bundles,before,'舊畫面匯入也不得寫入新版來源');
+    const errors=await page.evaluate(async()=>{
+      const t=window.__vmTest,tries=[];
+      for(const f of [()=>t.setWord('w0',{cid:'c1',zh:'不能改'}),()=>t.setCourse('cBorrowQa',{name:'不能改'}),()=>t.delCourse('c1')]){
+        try{await f();tries.push('ok');}catch(e){tries.push(e.code);}
+      }return tries;
+    });
+    assert.deepEqual(errors,['legacy-content','legacy-content','legacy-content']);
+    const dlg=uiDialogs.length;await page.evaluate(()=>window.deleteCourse('c1'));assert.match((await nextUiDialog('alert',dlg)).message,/新版整合教材/);
+    await page.evaluate(()=>window.restoreCourse('cRestoreQa',document.createElement('button')));
+    assert.deepEqual((await S()).vm_bundles,before,'拒絕後連備份及版本都不能寫');
+    await page.evaluate(()=>window.logout());await waitScreen('s-login');
+    await login('bhcs00001','mine2468');await page.waitForFunction(()=>document.getElementById('login-err').textContent.includes('新版整合教材'));
+    assert.equal(await active(),'s-login');
+    await page.evaluate(()=>{const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles;delete b.courses.items.cBorrowQa;delete b._index.r;delete b._index.s;delete b.trash.items.cRestoreQa;delete b.trash_cRestoreQa;b._index.c=++b.courses.ver;});
   });
   await step('主管刪除學生：登入對應與資料一併清掉', async () => {
     await login('admin', 'adminpw'); await waitScreen('s-admin');

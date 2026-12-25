@@ -1,4 +1,5 @@
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5475494ca8';
+import {managedCourseComparator,assertLegacyOrderWritable,effectiveOrderIds} from './modules/class-order-compat.js?v=1afd13bbe0';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=723b17e22b';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=81dec7316b';
 import {syllableSegments,hasMultiSyllable,syllableText,teachingSpellingBlocks,planBlockPractice,shuffleBlocks} from './modules/syllables.js?v=e2886d17d6';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';
@@ -6,7 +7,10 @@ import {STAGE_SIZE,GAMES,pickGame,hashSeed,stageCount,stageOf,stageStars,allStar
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, deleteField, runTransaction, writeBatch, serverTimestamp, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
+import {effectiveLegacyClassSettings,legacyClassSettingsWrite,LEGACY_PLAN_MESSAGE} from './modules/class-settings-compat.js?v=3711f7e1e2';
+import {assertLegacyEditable,assertLegacyReadable,assertNoGroupReferences,legacyWriteProtected,LEGACY_CONTENT_MESSAGE,legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction} from './modules/legacy-content.js?v=ae2f5d2742';
+import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=5f0ec77129";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -33,11 +37,12 @@ async function getAll(col) {
 }
 async function getOne(col, id) {
   const snap = await getDoc(doc(db, C(col), id));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  return snap.exists() ? { id: snap.id, ...(col==='class_settings'?effectiveLegacyClassSettings(snap.data(),todayStr()):snap.data()) } : null;
 }
 async function setOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   const owner = CU;
+  if(col==='class_settings')return legacySettingsWrite(id,data,owner);
   await setDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
   if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
@@ -45,10 +50,12 @@ async function setOne(col, id, data) {
 async function updateOne(col, id, data) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, data);
   const owner = CU;
+  if(col==='class_settings')return legacySettingsWrite(id,data,owner);
   await updateDoc(doc(db, C(col), id), data);
   if (col === 'accounts' || col === 'users') clearTeacherClassRead();
   if (CU === owner && col === 'users' && typeof data.score === 'number') syncRank(id, data.score);
 }
+function legacySettingsWrite(cid,data,owner=CU){return legacyClassSettingsWrite({fs:{runTransaction},db,ref:doc(db,C('class_settings'),cid),data,current:()=>CU===owner});}
 async function delOne(col, id) {
   if (BUNDLED.includes(col)) return bundleWrite(col, id, null);
   await deleteDoc(doc(db, C(col), id));
@@ -73,8 +80,8 @@ function vocabularyImportScope(c, owner, cls) {
   return owner.isSuper&&!classes.length?'prep':'';
 }
 function vocabularyImportCourses(owner=CU,cls=CURRENT_CLASS){
-  const assigned=AC.filter(c=>vocabularyImportScope(c,owner,cls)==='class');
-  const prep=owner?.isSuper?[...(B.courses||[])].filter(([,c])=>vocabularyImportScope(c,owner,cls)==='prep')
+  const assigned=AC.filter(c=>vocabularyImportScope(c,owner,cls)==='class'&&!legacyWriteProtected(c.id,c,B.idx||{}));
+  const prep=owner?.isSuper?[...(B.courses||[])].filter(([id,c])=>vocabularyImportScope(c,owner,cls)==='prep'&&!legacyWriteProtected(id,c,B.idx||{}))
     .map(([id,c])=>({...c,id,unassigned:true})).sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true})):[];
   return [...assigned,...prep];
 }
@@ -95,7 +102,9 @@ async function saveVocabularyImport(cid,rows,{paste=false}={}){
     const cs=await tx.get(cr), ws=await tx.get(wr), ix=await tx.get(ir);
     if(!canWrite()||vocabularyImportScope(cs.data()?.items?.[cid],owner,currentClass)!==mode)
       throw new Error('課程已被移除或變更指派，請重新選擇。');
+    assertLegacyEditable(cid,cs.data()?.items?.[cid],ix.data()||{});
     const existing=ws.data()?.words||{};
+    assertNoGroupReferences(cid,cs.data()?.items,Object.keys(existing));
     let plan;
     if(paste){
       const seen=new Set(Object.values(existing).map(w=>w.en?.trim().toLowerCase()));
@@ -148,7 +157,7 @@ async function bundleIndex() {
   if (B.idx && Date.now() - B.idxAt < 60000) return B.idx;
   if (!B.idxLoading) B.idxLoading = getDoc(bundleRef('_index')).then(snap => {
     const d = snap.exists() ? snap.data() : {};
-    B.idx = { c: d.c || 0, w: d.w || {} }; B.idxAt = Date.now();
+    B.idx = { c: d.c || 0, w: d.w || {}, ...(d.r===undefined?{}:{r:d.r}), ...(d.s===undefined?{}:{s:d.s}) }; B.idxAt = Date.now();
     return B.idx;
   }).finally(() => { B.idxLoading = null; });
   return B.idxLoading;
@@ -191,8 +200,9 @@ async function loadWords() {
   const idx = await bundleIndex(), courses = await loadCourses();
   // 學生只需要自己班級的課程；職員要管理全部
   const wanted = [...courses.entries()]
-    .filter(([, c]) => CU?.role !== 'student' || (CU.classes || []).some(cl => courseInClass(c, cl)))
+    .filter(([, c]) => CU?.role === 'student' ? (CU.classes||[]).some(cl=>courseInClass(c,cl)) : isSuper() || (CU?.assignedClasses||[]).some(cl=>courseInClass(c,cl)))
     .map(([cid]) => cid);
+  if(CU?.role==='student') for(const cid of wanted) assertLegacyReadable(cid,courses.get(cid),idx);
   await Promise.all(wanted.map(cid => loadWordBundle(cid, idx)));
   return wanted;
 }
@@ -216,6 +226,7 @@ async function bundledWords() { return wordsFromBundles(await loadWords()); }
 // 幾十到幾百筆）。data 為 null 表示刪除。回傳的 Promise 在寫入完成、記憶體也更新後才結束。
 async function bundleWrite(col, id, data) {
   if (CU?.role !== 'admin') throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' });
+  const owner=CU;
   const { id: _i, ...clean } = data || {};
   let cid = null;
   if (col === 'words') {
@@ -223,7 +234,9 @@ async function bundleWrite(col, id, data) {
     if (!cid) { await loadWords(); cid = B.wordCid.get(id); }
     if (!cid) throw new Error('找不到這個單字所屬的課程');
   }
-  const q = (B.q ??= { words: {}, courses: {}, dropped: new Set(), waiters: [], timer: null });
+  if(CU!==owner) throw Error('帳號已切換，未儲存。');
+  if(B.q&&B.q.owner!==owner) throw Error('上一個帳號的教材作業尚未結束，請稍後再試。');
+  const q = (B.q ??= { owner, words: {}, courses: {}, dropped: new Set(), waiters: [], timer: null });
   if (col === 'courses') {
     if (data === null) { q.dropped.add(id); delete q.courses[id]; delete q.words[id]; }
     else { q.courses[id] = { ...(q.courses[id] || {}), ...clean }; q.dropped.delete(id); }
@@ -233,54 +246,43 @@ async function bundleWrite(col, id, data) {
   }
   return new Promise((res, rej) => { q.waiters.push([res, rej]); q.timer ??= setTimeout(() => { B.chain = (B.chain || Promise.resolve()).then(flushBundles); }, 40); });
 }
+function applyLegacyCommit(result,owner){
+  if(!result||CU!==owner)return;
+  B.idx={...result.index,c:result.index.c||0,w:result.index.w||{}};B.idxAt=Date.now();
+  B.courses=new Map(Object.entries(result.courses.items||{}));B.coursesVer=result.courses.ver||0;
+  idbSet('courses',{ver:B.coursesVer,items:result.courses.items||{}});
+  for(const cid of result.dropped||[]){for(const id of (B.words[cid]||new Map()).keys())B.wordCid.delete(id);delete B.words[cid];delete B.wordVer[cid];}
+  if(result.words){const {cid,ver,words}=result.words;
+    for(const id of (B.words[cid]||new Map()).keys())B.wordCid.delete(id);
+    B.words[cid]=new Map(Object.entries(words));B.wordVer[cid]=ver;
+    for(const id of B.words[cid].keys())B.wordCid.set(id,cid);
+    idbSet('w_'+cid,{ver,words});
+  }
+}
 async function flushBundles() {
   const q = B.q; B.q = null;
   if (!q) return;
   try {
-    // 先確定手上有這些文件的最新內容，改動才能正確疊上去
-    const idx = await bundleIndex(); await loadCourses();
-    const touched = Object.keys(q.words).filter(cid => !q.dropped.has(cid));
-    await Promise.all(touched.map(cid => loadWordBundle(cid, idx)));
-    const ver = Date.now(), idxPatch = {}, jobs = [];
-    for (const cid of touched) {
-      const m = B.words[cid], words = {};
-      for (const [wid, d] of Object.entries(q.words[cid])) {
-        if (d === null) { words[wid] = deleteField(); m.delete(wid); B.wordCid.delete(wid); }
-        else { words[wid] = d; m.set(wid, { ...(m.get(wid) || {}), ...d }); B.wordCid.set(wid, cid); }
+    const current=()=>CU===q.owner;
+    if(!current())throw Error('帳號已切換，未儲存。');
+    const wordCids=Object.keys(q.words).filter(cid=>!q.dropped.has(cid)), ids=[...new Set([...Object.keys(q.courses),...q.dropped])];
+    // 多個教材操作先核對全部，再逐一以交易重查；任一新版教材一開始就拒絕整批。
+    if(wordCids.length+ids.length>1){
+      const [cs,ix]=await Promise.all([getDocFromServer(bundleRef('courses')),getDocFromServer(bundleRef('_index'))]);
+      for(const cid of new Set([...wordCids,...ids])){
+        const c=cs.data()?.items?.[cid];assertLegacyEditable(cid,c,ix.data()||{});
+        if(q.courses[cid])assertLegacyEditable(cid,{...c,...q.courses[cid]},ix.data()||{});
       }
-      jobs.push(() => setDoc(bundleRef('w_' + cid), { cid, ver, words }, { merge: true }));
-      (idxPatch.w ??= {})[cid] = ver;
     }
-    const items = {}, teacher = !isSuper();
-    for (const [cid, d] of Object.entries(q.courses)) { items[cid] = d; B.courses.set(cid, { ...(B.courses.get(cid) || {}), ...d }); }
-    for (const cid of q.dropped) {
-      items[cid] = deleteField(); B.courses.delete(cid);
-      for (const wid of (B.words[cid] || new Map()).keys()) B.wordCid.delete(wid);
-      delete B.words[cid]; delete B.wordVer[cid];
-      jobs.push(() => deleteDoc(bundleRef('w_' + cid)));
-      // 老師不能從索引拿掉課程（規則擋）；留著舊版本號無妨，課程不在就不會讀
-      if (!teacher) (idxPatch.w ??= {})[cid] = deleteField();
-    }
-    // 課程先寫：規則看「課程現在在哪些班」決定能不能寫單字包，新增或還原的課程要先存在，刪掉的要先消失
-    // 老師寫課程要附 touched（這次改的課程 id），規則一次最多查 10 個，所以分批寫
-    const ids = Object.keys(items);
-    if (ids.length) {
-      const size = teacher ? 10 : ids.length;
-      for (let i = 0; i < ids.length; i += size) {
-        const part = ids.slice(i, i + size);
-        await setDoc(bundleRef('courses'), { ver, items: Object.fromEntries(part.map(id => [id, items[id]])), ...(teacher ? { touched: part } : {}) }, { merge: true });
-      }
-      idxPatch.c = ver;
-    }
-    await Promise.all(jobs.map(j => j()));
-    await setDoc(bundleRef('_index'), idxPatch, { merge: true });
-    // 記憶體裡已經是寫入後的內容：把版本與本機快取對齊，就不用再重抓
-    if (idxPatch.c) { B.idx.c = ver; B.coursesVer = ver; idbSet('courses', { ver, items: Object.fromEntries(B.courses) }); }
-    for (const cid of touched) { B.idx.w[cid] = ver; B.wordVer[cid] = ver; idbSet('w_' + cid, { ver, words: Object.fromEntries(B.words[cid]) }); }
-    for (const cid of q.dropped) delete B.idx.w[cid];
+    const fs={runTransaction,deleteField},teacher=!q.owner.isSuper,size=teacher?10:Math.max(1,ids.length);
+    for(let i=0;i<ids.length;i+=size)applyLegacyCommit(await legacyCoursesTransaction({fs,db,ref:bundleRef,ids:ids.slice(i,i+size),patches:q.courses,dropped:q.dropped,teacher,current,returnSnapshot:true}),q.owner);
+    // 已存在的普通課本單字包和版本索引在同一筆 transaction 寫入。
+    for(const cid of wordCids)applyLegacyCommit(await legacyWordsTransaction({fs,db,ref:bundleRef,cid,ops:q.words[cid],current,returnSnapshot:true}),q.owner);
+    // 本機快取是交易最新快照，不再從舊記憶體推定伺服器寫入結果。
     q.waiters.forEach(([res]) => res());
   } catch (e) {
-    resetBundles();                      // 寫入失敗：丟掉記憶體裡的改動，下次讀取重新對齊
+    if(e.code==='legacy-content'&&CU===q.owner)await uiAlert(LEGACY_CONTENT_MESSAGE);
+    if(CU===q.owner)resetBundles();       // 寫入失敗：丟掉記憶體裡的改動，下次讀取重新對齊
     q.waiters.forEach(([, rej]) => rej(e));
   }
 }
@@ -292,34 +294,24 @@ async function flushBundles() {
 // week／weekBase：第幾週（台灣時間週一換週）和本週起點分數，本週排名＝score − weekBase。規則 vmRankWeekOk() 檢查。
 const SCHOOL_RANK_LIMIT = 30;
 function rankName(n) { const c=[...String(n||'')]; return c.length<=1 ? c.join('') : c.length===2 ? c[0]+'○' : c[0]+'○'+c.at(-1); }
-function rankWeek(t=Date.now()) { return Math.floor((t - 316800000) / 604800000); }
 function weekGain(r, w=rankWeek()) { return r.week===w && typeof r.weekBase==='number' ? Math.max(0,(Number(r.score)||0)-r.weekBase) : 0; }
-let ownRankStored = null;   // 自己這份摘要上次存進去的 {id, week, weekBase, score}；none 表示還沒有
-async function addRankWeek(id, data, ref) {
-  if (ownRankStored?.id !== id) {
-    const snap = await getDoc(ref).catch(() => null);
-    if (!snap) return;                       // 讀不到就先不帶本週欄位，下次再補
-    const d = snap.exists() ? snap.data() : null;
-    ownRankStored = d ? { id, week:d.week, weekBase:d.weekBase, score:d.score } : { id, none:true };
-  }
-  const st = ownRankStored, w = rankWeek();
-  data.week = w;
-  data.weekBase = st.none ? data.score : st.week === w && typeof st.weekBase === 'number' ? st.weekBase : (Number(st.score) || 0);
-}
 const RANK_TTL_MS = 60_000;
 const rankReads = new Map();
 let pendingOwnRank = null;
-function clearRankCache() { rankReads.clear(); pendingOwnRank = null; ownRankStored = null; }
+function clearRankCache() { rankReads.clear(); pendingOwnRank = null; }
 function rankClasses(student) { return [...new Set(student.classes || [])].sort(); }
 function rankKey(mode, student) { return JSON.stringify([student.id, mode, rankClasses(student)]); }
 function rankFresh(entry) { return entry && Date.now() - entry.at < RANK_TTL_MS; }
-function rankSort(rows) { return rows.sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id)); }
+function rankSort(rows) { return rows.sort((a,b)=>rankPoints(b)-rankPoints(a)||a.id.localeCompare(b.id)); }
+function rankCompatWrite(owner,id,data,staff=false) {
+  return commitRankCompat({fs:{runTransaction},db,rank:doc(db,C('rank'),id),rollout:doc(db,C('settings'),'class_progress_rollout'),
+    reward:doc(db,C('reward_totals'),id),data,staff,current:()=>CU===owner});
+}
 function syncRank(id, score) {
   const owner = CU;
   if (!owner) return;
-  const ref = doc(db, C('rank'), id);
   if (owner.role !== 'student' || owner.id !== id) {
-    updateDoc(ref, { score, updatedAt: Date.now() }).catch(() => {});
+    rankCompatWrite(owner,id,{score,updatedAt:Date.now()},true).catch(() => {});
     clearRankCache();
     return;
   }
@@ -331,7 +323,7 @@ function syncRank(id, score) {
   rankReads.delete(schoolKey);
   const write = { owner, classKey, settled:null };
   pendingOwnRank = write;
-  const settle = (saved) => {
+  const settle = (saved, savedData) => {
     if (CU !== owner || pendingOwnRank !== write) return;
     pendingOwnRank = null;
     if (!saved || rankKey('class',owner) !== classKey) {
@@ -341,28 +333,36 @@ function syncRank(id, score) {
     const cached = rankReads.get(classKey);
     if (!rankFresh(cached) || !data.classes.length) return;
     // 只在伺服器確認摘要後更新自己，不延長同班同學資料的有效期。
-    cached.promise = cached.promise.then(rows => rankSort([...rows.filter(row=>row.id!==id), {...data,id}]));
+    cached.promise = cached.promise.then(rows => rankSort([...rows.filter(row=>row.id!==id), {...savedData,id}]));
     const patched = cached.promise;
     patched.catch(() => { if (rankReads.get(classKey)?.promise === patched) rankReads.delete(classKey); });
     if (!document.getElementById('s-student').classList.contains('active')) return;
     if (_stuTab === 'home') renderHomeRank(owner);
     if (_stuTab === 'rank' && (rankMode === 'class' || rankMode === 'week')) renderRank();
   };
-  write.settled = addRankWeek(id, data, ref).then(() => setDoc(ref, data)).then(() => {
-    if (CU === owner) ownRankStored = 'week' in data ? { id, week:data.week, weekBase:data.weekBase, score } : null;
-    settle(true);
-  }, () => { if (CU === owner) ownRankStored = null; settle(false); });
+  write.settled = rankCompatWrite(owner,id,data).then(saved => settle(true,saved), () => settle(false));
 }
 async function getRankDocs(mode, student) {
   const classes = rankClasses(student), key = rankKey(mode,student);
+  // 每次點全校榜都讀一次開關（不是登入/首頁），避免舊快取跨越隔離切換。
+  // 讀取開關失敗不使用舊查詢繞過限制；班級快取仍維持 60 秒。
+  const roll = mode==='school' ? await getDocFromServer(doc(db,C('settings'),'class_progress_rollout')) : null;
+  if(CU!==student) return [];
+  const snapshotOnly = roll?.exists() && roll.data().schoolRankSnapshotOnly===true;
   const cached = rankReads.get(key);
-  if (rankFresh(cached)) return cached.promise;
+  if (rankFresh(cached) && (mode!=='school' || cached.snapshotOnly===snapshotOnly)) return cached.promise;
   const write = pendingOwnRank;
   if (write?.owner === student) {
     // 無快取才等寫入，避免查詢讀到 SDK 尚未確認的本機分數。
     await write.settled;
     if (CU !== student) return [];
     return getRankDocs(mode,student);
+  }
+  if (snapshotOnly) {
+    const promise = getDocFromServer(doc(db,C('school_rank'),'current')).then(s => Object.assign(validatedSchoolRows(s.exists()?s.data():null),{schoolSnapshot:true}));
+    rankReads.set(key,{at:Date.now(),promise,snapshotOnly:true});
+    promise.catch(()=>{if(rankReads.get(key)?.promise===promise)rankReads.delete(key);});
+    return promise;
   }
   const ranks = collection(db, C('rank'));
   const lookups = mode === 'school'
@@ -375,9 +375,9 @@ async function getRankDocs(mode, student) {
       if (d.id === student.id && d.metadata?.hasPendingWrites) continue;
       rows.set(d.id, {...d.data(), id:d.id});
     }
-    return rankSort([...rows.values()]);
+    return mode==='school' ? [...rows.values()].sort((a,b)=>(b.score||0)-(a.score||0)||a.id.localeCompare(b.id)) : rankSort([...rows.values()]);
   });
-  rankReads.set(key, {at:Date.now(), promise});
+  rankReads.set(key, {at:Date.now(), promise,snapshotOnly:false});
   promise.catch(() => { if (rankReads.get(key)?.promise === promise) rankReads.delete(key); });
   return promise;
 }
@@ -474,6 +474,8 @@ function authErrMsg(e) {
   if (/too-many-requests/.test(c)) return '嘗試次數過多，請稍後再試';
   if (/network-request-failed/.test(c)) return '連線失敗，請檢查網路';
   if (/requires-recent-login/.test(c)) return '請重新登入後再試';
+  if(c==='legacy-content')return LEGACY_CONTENT_MESSAGE;
+  if(c==='legacy-class-plan')return LEGACY_PLAN_MESSAGE;
   if (/permission-denied/.test(c)) return '沒有權限執行這個動作';
   if (!c) return '系統發生問題，請重新整理頁面後再試一次。如果一直發生，請告訴老師。';
   return '發生錯誤（' + c + '），請稍後再試。';
@@ -731,7 +733,7 @@ async function enterApp(user) {
       if (!CU_DATA) {
         const newData = { score:0, known:{}, sr:{}, completed_courses:[], daily_progress:{},
           quiz_stats:{}, achievements:[], joinDate: todayStr(), createdAt: Date.now() };
-        await setOne('users', CU.id, newData);
+        await setDoc(doc(db,C('users'),CU.id),newData); // 下方統一同步排名一次
         CU_DATA = { id: CU.id, ...newData };
       } else {
         // ensure required fields exist without overwriting existing data
@@ -771,7 +773,7 @@ async function enterApp(user) {
       await enterStudentView();
     }
   } catch(e) {
-    console.error(e);
+    if(e.code!=='legacy-content')console.error(e);
     // 進不去就整個退回未登入：否則 Firebase 還記著這個人，下一個人登入會卡在「登入中」
     CU = null; CU_DATA = null; CURRENT_CLASS = null;
     await signOut(auth).catch(() => {});
@@ -794,7 +796,7 @@ async function enterStudentView() {
 }
 
 window.selectClassAndEnter = async function(cid) {
-  await selectClass(cid);
+  try{await selectClass(cid);}catch(e){uiAlert(authErrMsg(e));}
 };
 
 async function selectClass(cid) {
@@ -810,9 +812,10 @@ async function selectClass(cid) {
         getOne('class_settings', otherId),
         getOne('daily_plan', otherId+'_'+todayStr())
       ]);
-      const {AC:otherAC, AW:otherAW} = classCoursesWords(cs, ws, otherId);
+      const {AC:otherAC, AW:otherAW} = classCoursesWords(cs, ws, otherId,sDoc);
       const settings = sDoc ? { newWordsPerDay: sDoc.newWordsPerDay||20, startDate: sDoc.startDate||todayStr(), dailyLimit: sDoc.dailyLimit||20, reviewCap: (sDoc.reviewCap===undefined?20:sDoc.reviewCap), quizCount: sDoc.quizCount||0, ...planFields(sDoc) } : { newWordsPerDay:20, startDate:todayStr(), dailyLimit:20, reviewCap:20, quizCount:0 };
       settings.todayPlan = pDoc||null;
+      if(sDoc?.platformOrder)settings.platformOrder=sDoc.platformOrder;
       CLASS_DATA_CACHE[otherId] = { AC: otherAC, AW: otherAW, settings };
     }
   }));
@@ -980,25 +983,26 @@ function dayRange(from, to){
 }
 // 課程在某個班的順序：老師在這個班排過就照 classOrder[班]，沒排過的接在後面照舊的 sortOrder。
 // 每個班各排各的，老師調自己班的順序不會動到別班。
-function courseOrderCmp(cid){
-  return (a,b)=>{
+function courseOrderCmp(cid,settings=cid===CURRENT_CLASS?.id?APP_SETTINGS:CLASS_DATA_CACHE[cid]?.settings){
+  const fallback=(a,b)=>{
     const x=a.classOrder?.[cid], y=b.classOrder?.[cid];
     if(x!=null&&y!=null) return x-y;
     if(x!=null) return -1;
     if(y!=null) return 1;
     return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
   };
+  return managedCourseComparator(settings,todayStr(),fallback);
 }
 const courseClassIds=c=>Array.isArray(c?.classIds)?c.classIds:(c?.classId?[c.classId]:[]);
 // 一個班的課程和單字：課程照老師排的順序，單字先照課程順序、再照課程內的順序。
 // 目前的班和多班學生預先載入的其他班都用這一套，每日新字才會照老師排的順序出。
-function classCoursesWords(cs, ws, cid) {
+function classCoursesWords(cs, ws, cid, settings) {
   const ac = cs.filter(c => {
     // classIds（陣列）優先；若欄位不存在或非陣列才 fallback 到舊 classId
     if(Array.isArray(c.classIds)) return c.classIds.includes(cid);
     if(c.classIds === undefined) return c.classId === cid;
     return false;
-  }).sort(courseOrderCmp(cid));
+  }).sort(courseOrderCmp(cid,settings));
   const order = new Map(ac.map((c,i)=>[c.id,i]));
   const aw = ws.filter(w => order.has(w.cid)).sort((a,b)=>{
     const ca=order.get(a.cid), cb=order.get(b.cid);
@@ -1015,7 +1019,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     getOne('class_settings', cid),
     getOne('daily_plan', cid + '_' + planDay)
   ]);
-  ({AC, AW} = classCoursesWords(cs, ws, cid));
+  ({AC, AW} = classCoursesWords(cs, ws, cid,settingsDoc));
   if (settingsDoc) {
     APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0, ...planFields(settingsDoc) };
     if (initializeSettings && !settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
@@ -1024,6 +1028,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     if (initializeSettings && CU.role === 'admin') setOne('class_settings', cid, init).catch(()=>{});   // 學生端只用預設值，不寫入
     APP_SETTINGS = init;
   }
+  if(settingsDoc?.platformOrder)APP_SETTINGS.platformOrder=settingsDoc.platformOrder;
   APP_SETTINGS.todayPlan = planDoc||null;
   APP_SETTINGS.todayPlanDay=planDay;
 }
@@ -1074,7 +1079,7 @@ function computeNewWordsForDate(dateStr) {
 
 // Keep notification and class state in the app; the module only decides which words to assign.
 function getStudentTodayNewWordIds(pick=todayPlanPick()) {
-  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {}, pick.newCount);
+  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {}, pick.newCount,!!effectiveOrderIds(APP_SETTINGS,todayStr()));
   if (exhausted) notifyCourseCompleted();
   return ids;
 }
@@ -3288,7 +3293,7 @@ async function renderRank(){
   const student=CU, mode=rankMode, version=++rankRenderVersion;
   const stillHere=()=>CU===student && _stuTab==='rank' && version===rankRenderVersion;
   document.getElementById('rank-scope').textContent = mode==='school'
-    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : mode==='week' ? '這週一起，班上每個人多拿的分數' : '';
+    ? '只顯示前 '+SCHOOL_RANK_LIMIT+' 名' : mode==='week' ? '這週一起，班上每個人多拿的原有練習積分（不含確認獎勵）' : '總點數＝練習積分＋老師已確認獎勵';
   list.innerHTML='<div class="loading">載入中...</div>';
   let allUsers;
   const w=rankWeek();
@@ -3299,23 +3304,25 @@ async function renderRank(){
   catch(e) { if(stillHere()) list.textContent='暫時無法讀取排名，請再點一次排名分頁。'; return; }
   if(!stillHere()) return;
   list.innerHTML='';
+  const schoolLabel=allUsers.schoolSnapshot ? '總點數' : '原有練習積分（相容期間，未含確認獎勵）';
+  if(mode==='school') document.getElementById('rank-scope').textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel;
   if(!allUsers.length){list.innerHTML='<p class="text-muted text-sm" style="padding:8px">暫無排名資料</p>';return;}
   allUsers.forEach((u,i)=>{
     const isMe=u.id===CU.id;const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
     const row=document.createElement('div');row.className='rank-row';
-    const name=isMe?(CU.name||u.name||u.id):(u.name||u.id), pts=mode==='week'?'+'+weekGain(u,w):(Number(u.score)||0);
+    const name=isMe?(CU.name||u.name||u.id):(u.name||u.id), pts=mode==='week'?'+'+weekGain(u,w):mode==='school'?(Number(u.score)||0):rankPoints(u);
     row.innerHTML=`<div style="width:28px;text-align:center;font-size:15px">${medal||'<span style="font-size:13px;color:var(--muted)">#'+(i+1)+'</span>'}</div><div class="avatar" style="${isMe?'background:var(--brand);color:#fff':''}">${esc([...name][0]||'')}</div><div style="flex:1"><div class="bold text-sm">${esc(name)}${isMe?' <span style="color:var(--brand)">(我)</span>':''}</div><div class="text-muted" style="font-size:12px">已學 ${Number(u.learned)||0} 個・完成 ${Number(u.done)||0} 課</div></div><div class="bold" style="color:var(--brand);font-size:16px">${pts} 分</div>`;
     list.appendChild(row);
   });
   if(mode==='school' && !allUsers.some(u=>u.id===student.id)){
     const scope=document.getElementById('rank-scope');
-    scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的名次請見班級排名。';
+    scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel+'。你的名次請見班級排名。';
     const cachedClass=rankReads.get(rankKey('class',student));
     if(rankFresh(cachedClass)){
       const classmates=await cachedClass.promise.catch(()=>[]);
       if(stillHere()){
         const pos=classmates.findIndex(u=>u.id===student.id);
-        if(pos>=0) scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名。你的班級排名：第 '+(pos+1)+' 名。';
+        if(pos>=0) scope.textContent='只顯示前 '+SCHOOL_RANK_LIMIT+' 名・'+schoolLabel+'。你的班級排名：第 '+(pos+1)+' 名。';
       }
     }
   }
@@ -5055,8 +5062,8 @@ window.saveClassThreshold=async function(cid,btn){
     const plan=readPlanSettings(modal,'tc');
     // 新字數有改才存成這個班自己的上限；沒改就繼續跟著學部預設
     if(String(newPerDay)!==modal.dataset.newMax) plan.planNewMax=newPerDay;
-    await setDoc(doc(db,C('class_settings'),cid),{upgradeCompletion:completion,upgradeAccuracy:accuracy,
-      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount,...plan},{merge:true});
+    await legacySettingsWrite(cid,{upgradeCompletion:completion,upgradeAccuracy:accuracy,
+      newWordsPerDay:newPerDay,dailyLimit:newPerDay,quizCount,...plan},owner);
     if(!canEditDailySettings(owner,cid)||!modal.isConnected) return;
     // update APP_SETTINGS if this is current class
     if(CURRENT_CLASS?.id===cid){
@@ -5068,7 +5075,7 @@ window.saveClassThreshold=async function(cid,btn){
     }
     msg.style.color='var(--success)';msg.textContent='✓ 已儲存！';
     setTimeout(()=>modal.remove(),800);
-  }catch(e){msg.style.color='var(--danger)';msg.textContent='沒有儲存，請再試一次。';btn.disabled=false;}
+  }catch(e){msg.style.color='var(--danger)';msg.textContent=e.code==='legacy-class-plan'?LEGACY_PLAN_MESSAGE:'沒有儲存，請再試一次。';btn.disabled=false;}
 };
 
 window.editClassName=async function(cid,currentName){
@@ -5322,7 +5329,7 @@ window.toggleSelectAll=function(cb){
   else f.forEach(w=>sel.delete(w.id));
   renderWords();
 };
-window.deleteWord=async function(id){if(!staffWordView().some(w=>w.id===id)||!await uiConfirm('確定刪除此單字？')||!staffWordView().some(w=>w.id===id))return;await delOne('words',id);AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
+window.deleteWord=async function(id){if(!staffWordView().some(w=>w.id===id)||!await uiConfirm('確定刪除此單字？')||!staffWordView().some(w=>w.id===id))return;try{await delOne('words',id);}catch(e){if(e.code!=='legacy-content')uiAlert(authErrMsg(e));return;}AW=AW.filter(w=>w.id!==id);if(window._wordSelection)window._wordSelection.delete(id);window.renderWords();};
 
 window.editWord=function(id){
   const w=staffWordView().find(x=>x.id===id); if(!w) return;
@@ -5419,7 +5426,7 @@ window.importWords=async function(){
     if(!current())return;
     if(saved.added.length&&input.value.trim()===text)input.value='';
     msg.textContent='已新增 '+saved.added.length+' 筆，略過重複 '+saved.duplicates+' 筆。';
-  }catch{if(current())msg.textContent='無法確認匯入。請確認課程仍在清單上，再試一次；不會重複新增。';}
+  }catch(e){if(current())msg.textContent=e.code==='legacy-content'?'無法確認匯入：'+LEGACY_CONTENT_MESSAGE:'無法確認匯入。請確認課程仍在清單上，再試一次；不會重複新增。';}
   finally{submit.disabled=false;}
 };
 window.toggleBox=function(id){const b=document.getElementById(id);b.style.display=b.style.display==='none'?'block':'none';};
@@ -5561,7 +5568,8 @@ function makeCourseRow(c,container,orderCid,pos){
   const cat=getCourseCategory(c);
   const catIsCustom=!!(c.category&&c.category.trim());
   const name=esc(c.name);
-  const mover=orderCid&&pos&&editable?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
+  const managed=orderCid&&(orderCid===CURRENT_CLASS?.id?APP_SETTINGS:CLASS_DATA_CACHE[orderCid]?.settings)?.platformOrder;
+  const mover=orderCid&&pos&&editable&&!managed?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
   row.innerHTML=`${mover}
     <div class="course-main"><div class="bold text-sm">${esc(c.name)}</div>
     <div class="text-muted" style="font-size:12px">${ws.length} 個單字${classLabels?' · '+esc(classLabels):''} · <span style="color:${catIsCustom?'var(--brand)':'var(--muted)'}">📚 ${esc(cat)}</span></div></div>
@@ -5581,6 +5589,8 @@ function makeCourseRow(c,container,orderCid,pos){
 }
 // 在某個班裡把課程往上或往下移一格：只寫這個班的順序（classOrder[班]），別班不受影響
 window.moveCourse=async function(id,cid,dir){
+  const owner=CU;
+  try{const orderSnap=await getDocFromServer(doc(db,C('class_settings'),cid));assertLegacyOrderWritable(orderSnap.exists()?orderSnap.data():{});if(CU!==owner)return;}catch(e){uiAlert(e.message||authErrMsg(e));return;}
   const list=AC.filter(c=>courseClassIds(c).includes(cid)).sort(courseOrderCmp(cid));
   const i=list.findIndex(c=>c.id===id), j=i+dir;
   if(i<0||j<0||j>=list.length) return;
@@ -6019,16 +6029,20 @@ async function loadCourseTrash(force){
   return COURSE_TRASH;
 }
 window.deleteCourse=async function(id){
-  const c=AC.find(x=>x.id===id)||(await getAll('courses')).find(x=>x.id===id); if(!c) return;
+  const owner=CU;let c,ws,expected;
+  try{
+    const [cs,ix]=await Promise.all([getDocFromServer(bundleRef('courses')),getDocFromServer(bundleRef('_index'))]);
+    const item=cs.data()?.items?.[id];if(!item)return;
+    assertLegacyEditable(id,item,ix.data()||{});c={...item,id};
+    if(CU!==owner)return;
+    if(canDeleteCourse(c)){
+      const source=await getDocFromServer(bundleRef('w_'+id));
+      ws=Object.entries(source.data()?.words||{}).map(([wid,w])=>({...w,id:wid}));
+      assertNoGroupReferences(id,cs.data()?.items,ws.map(w=>w.id));
+      expected={cver:cs.data()?.ver,wver:source.data()?.ver};
+    }
+  }catch(e){uiAlert(authErrMsg(e));return;}
   const used=courseClassIds(c);
-  let ws=AW.filter(w=>w.cid===id);
-  if(isSuper()&&!used.length){
-    // Prep words are deliberately excluded from the class feed. Back up the full course before deleting.
-    try{
-      const snap=await getDocFromServer(bundleRef('w_'+id));
-      ws=Object.entries(snap.data()?.words||{}).map(([wid,w])=>({...w,id:wid}));
-    }catch{uiAlert('讀不到完整課程，沒有刪除。請稍後再試。');return;}
-  }
   if(!canDeleteCourse(c)){
     const mine=used.filter(cid=>(CU.assignedClasses||[]).includes(cid)), others=used.filter(cid=>!mine.includes(cid));
     if(!mine.length){ uiAlert(used.length?`「${c.name}」不在你負責的班，只有主管能處理。`:`「${c.name}」還沒指派給任何班（未分類），只有主管能刪除。`); return; }
@@ -6042,16 +6056,11 @@ window.deleteCourse=async function(id){
   }
   const usedText=used.length?`${used.length} 個班在用：${used.map(classNameOf).join('、')}。`:'目前沒有指派給任何班。';
   if(!await uiConfirm(`要刪除「${c.name}」和裡面 ${ws.length} 個單字嗎？\n${usedText}\n\n刪除前會先備份，之後可以在教材頁最下面「最近刪除的課程」還原。`)) return;
-  // 先備份，備份寫不進去就不刪
-  const {id:_c,...course}=c, now=Date.now();
-  const words=Object.fromEntries(ws.map(({id:wid,...w})=>[wid,w]));
-  const meta={name:c.name||'',n:ws.length,classIds:used,deletedAt:now,by:CU.name||CU.id};
   try{
-    await setDoc(bundleRef('trash_'+id),{course,words,...meta});
-    await setDoc(bundleRef('trash'),{items:{[id]:meta},touched:[id]},{merge:true});
-  }catch(e){ uiAlert('備份失敗，課程沒有刪除：'+authErrMsg(e)); return; }
-  if(COURSE_TRASH) COURSE_TRASH[id]=meta;
-  await Promise.all([delOne('courses',id),...ws.map(w=>delOne('words',w.id))]);
+    const meta=await legacyTrashTransaction({fs:{runTransaction,deleteField},db,ref:bundleRef,cid:id,expected,teacher:!owner.isSuper,by:owner.name||owner.id,current:()=>CU===owner});
+    if(CU!==owner)return;
+    if(COURSE_TRASH)COURSE_TRASH[id]=meta; resetBundles();
+  }catch(e){uiAlert('課程未刪除：'+(e.code?authErrMsg(e):e.message));return;}
   AC=AC.filter(x=>x.id!==id);AW=AW.filter(w=>w.cid!==id);
   CLASS_DATA_CACHE={};
   renderAdminCourses();updateFC();updateIC();window.renderWords();
@@ -6410,9 +6419,10 @@ window.renderStudentList=async function(opts){
       if(Array.isArray(c.classIds)) return c.classIds.includes(targetCid);
       if(c.classIds===undefined) return c.classId===targetCid;
       return false;
-    }).sort(courseOrderCmp(targetCid));
+    }).sort(courseOrderCmp(targetCid,sDoc2));
     const cAW = ws2.filter(w=>cAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
     const cSettings = sDoc2 ? {newWordsPerDay:sDoc2.newWordsPerDay||20, startDate:sDoc2.startDate||today, dailyLimit:sDoc2.dailyLimit||20, ...planFields(sDoc2)} : {newWordsPerDay:20, startDate:today, dailyLimit:20};
+    if(sDoc2?.platformOrder)cSettings.platformOrder=sDoc2.platformOrder;
     cSettings.todayPlan = pDoc2||null;
     if(!mine()) return;
     CLASS_DATA_CACHE[targetCid] = {AC:cAC, AW:cAW, settings:cSettings};
@@ -6972,15 +6982,15 @@ window.saveSettings=async function(){
   dailySettingsButtons().forEach(b=>b.disabled=true);
   showDailySettingsMessage('正在儲存班級設定…');
   try {
-    await setDoc(doc(db,C('class_settings'),view.cid),settingsData,{merge:true});
+    await legacySettingsWrite(view.cid,settingsData,CU);
     if(!currentDailySettings(view)) return;
     Object.assign(APP_SETTINGS,settingsData);
     if(settingsData.planNewMax!=null) view.newMax=String(perDay);
     view.extraInputs=extra;view.needsStartDate=false;
     showDailySettingsMessage('已儲存。每日新單字 '+perDay+' 個，學生重新進站後套用；今天已背完的任務照原本那批字繼續。','success');
     refreshSettingsDayInfo();renderTodayPlanPreview();
-  } catch {
-    if(currentDailySettings(view)) showDailySettingsMessage('沒有儲存，請再試一次。','danger');
+  } catch(e) {
+    if(currentDailySettings(view)) showDailySettingsMessage(e.code==='legacy-class-plan'?LEGACY_PLAN_MESSAGE:'沒有儲存，請再試一次。','danger');
   } finally {
     view.busy=false;
     if(currentDailySettings(view)) dailySettingsButtons().forEach(b=>b.disabled=false);

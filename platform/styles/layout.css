@@ -1,0 +1,71 @@
+/* 版面：黃色頁首、書背列、上方分頁（桌機）、底部導覽（手機）、雙欄、卡片。 */
+.wrap{max-width:1680px;margin:0 auto;padding:0 clamp(12px,3vw,48px)}
+.top{background:var(--sun)}
+.top-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:22px;padding-bottom:14px}
+@media(min-width:1101px){.top-row{flex-wrap:nowrap}}
+.title{margin:0;white-space:nowrap;font-size:clamp(1.6rem,3.4vw,2.8rem);font-weight:900;letter-spacing:.02em;line-height:1.15;color:var(--ink)}
+.brand{text-decoration:none}
+.demo-flag{font-size:.78rem;font-weight:800;background:var(--ink);color:var(--sun);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pillbtn{background:#fff;border:0;border-radius:999px;padding:9px 16px;font-weight:800;color:var(--ink);text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(22,35,63,.12);white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.who .who-class{font-weight:600;color:var(--dim);font-size:.85rem}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.45);padding:4px;border-radius:999px}
+.tabs a{text-decoration:none;color:var(--ink);font-weight:800;border-radius:999px;padding:6px 14px;font-size:.95rem;white-space:nowrap}
+.tabs a[aria-current=page]{background:var(--ink);color:#fff}
+.shelf{border-bottom:16px solid var(--sun-d)}
+.spines{display:flex;gap:16px;align-items:flex-end;overflow-x:auto;padding:14px 2px 0;scroll-snap-type:x proximity;scrollbar-width:none}
+.spines::-webkit-scrollbar{display:none}
+.spine{position:relative;flex:0 0 152px;height:196px;border-radius:12px 12px 0 0;padding:14px 16px;color:#fff;text-decoration:none;display:flex;flex-direction:column;scroll-snap-align:start;border:0;cursor:pointer;text-align:left}
+.spine .s1{font-weight:800;font-size:1rem;line-height:1.2}
+.spine .s2{font-weight:900;font-size:1.55rem;line-height:1.2;margin-top:6px}
+.spine .img{margin-top:auto;background:#fff;border-radius:12px;height:92px;display:grid;place-items:center;font-size:3.4rem}
+.spine[aria-current=true]{height:226px;padding-top:18px}
+.spine .badge{position:absolute;top:-12px;right:8px;min-width:34px;height:34px;padding:0 6px;border-radius:999px;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800;font-size:.95rem;border:3px solid #fff}
+.spine.locked{opacity:.5;filter:grayscale(.7);cursor:not-allowed}
+.c-blue{background:#2459d4}.c-red{background:#e1443a}.c-green{background:#2e9a47}.c-orange{background:#d9641f}.c-teal{background:#11786f}.c-purple{background:#8e45b8}.c-ocean{background:#18719e}
+main{padding:28px 0 140px}
+.bottom{display:none;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.bottom.staff{grid-template-columns:repeat(4,1fr)}
+.bottom a{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;font-size:.74rem;border-radius:12px;min-height:48px;justify-content:center;text-decoration:none;color:var(--ink);font-weight:800}
+.bottom a span{font-size:1.25rem;line-height:1.1}
+.bottom a[aria-current=page]{background:var(--sun)}
+/* 1280px 桌機：頁首一排放得下書名、分頁、帳號、工具；操作說明收進工具裡 */
+@media(max-width:1360px){.hide-m,.demo-flag .long,.who .who-class{display:none}}
+@media(max-width:1100px){.tabs{order:5;flex-basis:100%;justify-content:flex-start;overflow-x:auto}}
+@media(max-width:760px){
+ .top-row{padding-top:14px;gap:8px}.tabs{display:none}
+ .title{font-size:1.45rem}
+ .spine{flex-basis:118px;height:160px;padding:10px 12px}.spine[aria-current=true]{height:182px}.spine .s2{font-size:1.2rem}.spine .img{height:70px;font-size:2.6rem}
+ nav.bottom{display:grid}
+ main{padding:20px 0 150px}
+}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:40px;align-items:start}
+.layout>aside{position:sticky;top:16px}
+@media(max-width:1100px){.layout{grid-template-columns:minmax(0,1fr)}.layout>aside{position:static}}
+.head-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.head-row h1{margin:0}
+.card{background:var(--paper);border-radius:var(--r);box-shadow:var(--sh);padding:20px}
+.panel{background:var(--soft);border-radius:26px;padding:24px}
+.stack>*+*{margin-top:14px}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:760px){.g2,.g3{grid-template-columns:minmax(0,1fr)}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:761px) and (max-width:1300px){.g4{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.steps{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:8px 0}
+.steps li{background:#fff7da;border-radius:10px;padding:3px 10px;font-size:.85rem;font-weight:800}
+.steps li.now{background:var(--ink);color:#fff}.steps li.done{background:var(--ok-l);color:var(--ok)}
+.stat{background:#fff;border-radius:18px;padding:12px 16px;box-shadow:var(--sh)}
+.stat .k{font-size:.82rem;color:var(--dim)}.stat .v{font-size:1.5rem;font-weight:900}
+.hero{background:var(--soft);border-radius:26px;padding:24px}
+.big{font-size:2.6rem;line-height:1}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid #eceeed;flex-wrap:wrap}
+.list li:last-child{border-bottom:0}
+.list .w{font-weight:800;min-width:80px}
+.station{display:flex;align-items:center;gap:12px;background:#fff;border-radius:20px;box-shadow:var(--sh);padding:14px;color:var(--ink);border:3px solid transparent;cursor:pointer;width:100%;text-align:left}
+.station:hover{border-color:var(--teal)}
+.station .n{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--sun);font-weight:900;flex:none}
+.station.done .n{background:var(--ok);color:#fff}
+.placeholder{text-align:center;max-width:720px;margin:0 auto}
+.placeholder .list li{justify-content:center}
+.cue-word{font-size:clamp(3rem,12vw,6rem);font-weight:900;text-align:center;letter-spacing:.04em;margin:12px 0}
+footer{color:var(--dim);font-size:.82rem;padding-bottom:140px}

@@ -1,0 +1,83 @@
+/* 試跑指派任務：沿用既有卡片及遊戲外框，額外加強教師欄位與學生導引。 */
+.pilot-callout{background:linear-gradient(115deg,#fff4b8,#fffef5);border:2px solid #f1c454}
+.pilot-layout{align-items:start}#assign-existing{scroll-margin-top:120px}.pilot-layout label{display:grid;gap:5px;font-weight:700}
+.pilot-layout label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.pilot-layout input:not([type=checkbox]),.pilot-layout select{min-height:44px;width:100%;box-sizing:border-box;padding:8px;border:1px solid #b9c9df;border-radius:9px;background:#fff;color:#18345b}
+.pilot-activity-set{min-width:0;border:1px solid #d6ddec;border-radius:12px;padding:10px}
+.pilot-activity{display:grid;grid-template-columns:minmax(0,1fr) 72px;align-items:center;gap:5px;border-bottom:1px solid #e5ebf4;padding:8px 0}
+.pilot-activity p{grid-column:1/-1;margin:0}.pilot-activity:last-child{border:0}
+.pilot-study-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px}
+.pilot-word{border:1px solid #d6e5ff;border-radius:14px;padding:10px;background:#f3f8ff;text-align:center}
+.pilot-word .pilot-pic{width:76px;height:76px;display:block;margin:0 auto}.pilot-word .pilot-pic svg{width:100%;height:100%}
+.pilot-word strong{font-size:1.5rem;display:block;color:#184eaf}.pilot-prompt{font-size:clamp(1.2rem,4vw,2rem);font-weight:800;text-align:center}
+.pilot-tiles,.pilot-slots{display:flex;justify-content:center;flex-wrap:wrap;gap:9px;margin:12px 0}
+.pilot-tile{min-width:48px;min-height:48px;font-size:1.5rem;border-radius:12px;border:2px solid #397bd8;background:#eef6ff;color:#123b86;font-weight:800}
+.pilot-slots span{min-width:47px;min-height:48px;border-bottom:3px solid #397bd8;background:#f3f8ff;font-size:1.6rem;text-align:center;padding:4px;box-sizing:border-box}
+.pilot-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.pilot-options button{min-height:52px;padding:8px;overflow-wrap:anywhere;white-space:normal}.pilot-feedback{font-size:1.15rem;text-align:center}
+@media(max-width:500px){.pilot-layout{display:block}.pilot-layout .grid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.pilot-layout input[type=date]{font-size:.84rem;padding:6px;min-width:0}.pilot-layout>section{margin-top:12px}.pilot-options{gap:6px}.pilot-options button{font-size:1rem}.pilot-study-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.pilot-slots{margin-bottom:2px}.pilot-slots span:nth-child(2){background:#fff5c2;border-bottom-color:#e6aa14}
+.pilot-slot-labels{display:flex;justify-content:center;gap:9px;color:var(--dim);font-size:.76rem;margin-bottom:10px}
+.pilot-slot-labels span{width:47px;text-align:center}.pilot-slot-labels span:nth-child(2){color:#875800;font-weight:800}
+#q .pilot-slots~.row{justify-content:center}
+.pilot-tile:hover:not(:disabled){background:#ffdf6a}.pilot-tile:disabled{opacity:.35}
+.reward-entry{border:1px solid #d9e4f8;border-radius:14px;padding:12px;display:grid;gap:6px}
+.reward-entry p{margin:0;overflow-wrap:anywhere}
+.reward-reject{display:grid;gap:8px;margin-top:8px}
+.reward-reject textarea{width:100%;padding:10px;border:1px solid #b9c9df;border-radius:9px;font:inherit;resize:vertical}
+
+#reward-review{scroll-margin-top:120px}
+.pilot-unit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(214px,1fr));gap:12px}
+.pilot-unit{display:flex;flex-direction:column;gap:9px;min-height:118px;border:2px solid #b9d3fc;text-decoration:none;color:#143e83;background:#eef6ff}
+.pilot-unit b{font-size:1.11rem}.pilot-unit span{font-size:.9rem;line-height:1.55}
+.pilot-unit[data-color="1"]{background:#fff0d9;border-color:#efbb62;color:#733b08}
+.pilot-unit[data-color="2"]{background:#e5f9eb;border-color:#7dca97;color:#145a35}
+.pilot-unit[data-color="3"]{background:#f4eaff;border-color:#c9a5ed;color:#573384}
+.pilot-unit:focus-visible{outline:3px solid #143e83;outline-offset:2px}
+#assign-unit,#reward-unit{max-width:100%;font:inherit;padding:10px;border:1px solid #b9c9df;border-radius:9px;background:white}
+.pilot-sort-word{border:2px solid #e3ae2a;border-radius:18px;background:#fff4bd;display:grid;gap:4px;max-width:260px;margin:12px auto;padding:16px;text-align:center;box-shadow:0 4px 0 #e3ae2a}
+.pilot-sort-word b{font-size:clamp(1.8rem,6vw,2.7rem);color:#173a7a}.pilot-sort-word span{color:#5a400d}
+.pilot-sort-bins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0}
+.pilot-sort-bin{border-radius:14px;min-height:96px;display:grid;gap:4px;place-items:center;padding:8px;border:2px solid #76a9ed;background:#e6f2ff;color:#174b93;font:inherit;box-shadow:0 3px 0 #76a9ed}
+.pilot-sort-bin[data-color="1"]{border-color:#e5a340;background:#fff1d8;color:#81430c;box-shadow:0 3px 0 #e5a340}
+.pilot-sort-bin[data-color="2"]{border-color:#69b982;background:#e1f7e4;color:#1f6637;box-shadow:0 3px 0 #69b982}
+.pilot-sort-bin[data-color="3"]{border-color:#b59ddb;background:#f5ebff;color:#624182;box-shadow:0 3px 0 #b59ddb}
+.pilot-sort-bin b{font-size:1.08rem}.pilot-sort-bin span:last-child{font-size:.78rem}.pilot-sort-icon{font-size:1.4rem;line-height:1}.pilot-sort-bin:active{transform:translateY(2px);box-shadow:0 1px 0 currentColor}
+.pilot-sort-bin:focus-visible{outline:3px solid #164783;outline-offset:2px}
+.pilot-compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(216px,1fr));gap:10px}.pilot-compare-row,.pilot-repair-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pilot-compare-row>div{display:grid;gap:6px;padding:10px;border:1px solid #a9cfde;border-radius:12px;background:#eafaff;color:#184c63;text-align:center}.pilot-compare-row>div+div{background:#fff1b9;border-color:#e6b840;color:#70440b}.pilot-compare-row b{font-size:1.35rem}
+.pilot-repair-target{max-width:300px;margin:10px auto 16px;padding:16px;display:grid;gap:5px;background:#fff3bd;border:2px solid #e5b945;border-radius:18px;text-align:center;color:#5b3906}.pilot-repair-target b{font-size:1.45rem}
+.pilot-repair-card{min-height:110px;display:grid;place-items:center;gap:6px;padding:10px;background:#e5f2ff;color:#194987;border:2px solid #72a7ee;border-radius:16px;font:inherit;box-shadow:0 4px 0 #72a7ee}
+.pilot-repair-card:nth-child(2){background:#e6f9ea;color:#195736;border-color:#78ba90;box-shadow:0 4px 0 #78ba90}
+.pilot-repair-card b{font-size:1.6rem}.pilot-repair-card:disabled{opacity:.45}.pilot-repair-card:focus-visible{outline:3px solid #174686;outline-offset:3px}
+.pilot-context{max-width:520px;margin:10px auto 18px;border:2px solid #e0ac43;border-radius:18px;background:#fff5c4;padding:18px;text-align:center;color:#533508}.pilot-context span{font-size:.8rem}.pilot-context p{font-size:clamp(1.15rem,4vw,1.7rem);font-weight:800;color:#173c7c;line-height:1.45;margin:10px 0;overflow-wrap:anywhere}.pilot-context b{font-size:1.08rem}
+.pilot-context-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pilot-context-options button{font-size:1.2rem;min-height:48px;overflow-wrap:anywhere}
+.pilot-repair-form{display:grid;gap:8px;max-width:360px;margin:auto}.pilot-repair-form label{text-align:center;font-weight:700}.pilot-repair-form .spell-in{text-align:center}.pilot-repair-form p{margin:0}
+/* 手機書架一次看較多課，完整教學目標留在選課後首卡；桌機仍直接顯示。 */
+@media(max-width:500px){
+  .pilot-unit-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .pilot-unit{min-height:108px;padding:12px;justify-content:space-between}
+  .pilot-unit b{font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
+  .pilot-unit .pilot-unit-meta{font-size:.8rem}
+  .pilot-unit .pilot-unit-goal{display:none}
+}
+
+/* 任務報表等位在表單末端的操作，手機捲至可見區避免被固定導覽蓋住。 */
+@media(max-width:760px){#assign-existing{scroll-margin-block:80px}#assign-existing button,#assign-existing select{scroll-margin-bottom:90px}}
+@media(max-width:760px){#view:has(#assign-existing),#view:has(#reward-review){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+
+/* 教師評量表：不要預填標準或0，每項都須教師實際輸入。 */
+.assessment-part{border:1px solid #dae3f0;border-radius:14px;padding:12px;background:#f7faff}.assessment-part p{margin:4px 0 0}
+@media(max-width:760px){#view:has(#ph-assess-form){padding-bottom:calc(140px + env(safe-area-inset-bottom))}}
+
+.teacher-prompt-page{max-width:800px;margin:auto}.teacher-prompt-page label{display:flex;justify-content:center;align-items:center;gap:8px;margin:12px}.teacher-prompt-page select{min-height:44px;max-width:75%;border:1px solid #b9c9df;border-radius:9px;padding:6px}
+.teacher-prompt-card{padding:22px 12px;margin:12px 0;border-radius:18px;background:#fff3c5;font-weight:800;font-size:clamp(1.4rem,5vw,2.2rem)}.teacher-prompt-page .btn{margin:4px}.teacher-prompt-page #teacher-prompt-answer{margin:12px 0}
+@media(max-width:760px){#view:has(#cs-save){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#cs-save{scroll-margin-block:100px}}
+@media(max-width:760px){#view:has(#co-save){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#co-save{scroll-margin-block:100px}}
+/* Mobile account actions must be above the fixed staff navigation, even at the end of a long roster. */
+@media(max-width:760px){html:has(#acc-list){scroll-padding-bottom:90px}#view:has(#acc-list){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#acc-list button,#acc-staff-list button{scroll-margin-block:100px}}
+/* 報表很長；手機固定底部導覽不可蓋住下載及學生報表按鈕。 */
+@media(max-width:760px){html:has(#report-class){scroll-padding-bottom:90px}#view:has(#report-class){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#report-class button,#report-admin button,#report-students button{scroll-margin-block:100px}}
+/* Shared grammar editor: keep even the last import/confirmation button clear of the mobile navigation. */
+@media(max-width:760px){html:has(#gb-help){scroll-padding-bottom:110px}#view:has(#gb-help){padding-bottom:calc(160px + env(safe-area-inset-bottom))}#gb-help button,#gb-sets button,#gb-import button{scroll-margin-block:110px}}

@@ -98,17 +98,20 @@ function allowed(op, col, id, nw, old, constraints=[]) {
       && (!d.includes('score') || (Number.isInteger(nw.score)&&nw.score>=Math.max(0,old.score??0)&&nw.score-(old.score??0)<=5000))
       && (!d.includes('joinDate') || ((old.joinDate==null||old.joinDate==='') && typeof nw.joinDate==='string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nw.joinDate)));
   }
+  if (col === 'vm_reward_totals' && F.rankNewRules) return op==='get' && (isAdmin || (isVm && me===id));
+  if (col === 'vm_school_rank' && F.rankNewRules) return op==='get' && id==='current' && (isAdmin || (isVm && S.vm_settings?.class_progress_rollout?.schoolRankSnapshotOnly===true));
   if (col === 'vm_rank') {
     const acct = g('vm_accounts', id) || {};
     const isolated=S.vm_settings?.class_progress_rollout?.teacherSummariesOnly===true;
     const before=F.txBefore?.vm_accounts?.[id];
     // 學生：只能查自己班（array-contains 自己的班）或全校前 30 筆
     if (op === 'list') return isAdmin || (isVm && (constraints.some(q=>q.type==='where'&&q.field==='classes'&&q.op==='array-contains'&&(g('vm_accounts',me)?.classes||[]).includes(q.val))
-      || constraints.some(q=>q.type==='limit'&&q.val<=30)));
+      || ((!F.rankNewRules||!S.vm_settings?.class_progress_rollout?.schoolRankSnapshotOnly)&&constraints.some(q=>q.type==='limit'&&q.val<=30))));
     if (op === 'get') return isAdmin || isVm || (acct.role==='student' && inClass(acct.classes));
     if (op === 'delete') return isAdmin || (!isolated && owns(id));
     const sameClasses=JSON.stringify(nw.classes)===JSON.stringify(acct.classes??[]);
-    const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt','week','weekBase'].includes(k))
+    const own = isVm && me === id && Object.keys(nw).every(k => ['name','score','classes','learned','done','updatedAt','week','weekBase',...(F.rankNewRules?['rewardTotal','totalPoints']:[])].includes(k))
+      && (!F.rankNewRules || ((nw.rewardTotal??0)===(g('vm_reward_totals',id)?.total??0) && ('totalPoints' in nw ? nw.totalPoints===nw.score+(nw.rewardTotal??0) : !S.vm_settings?.class_progress_rollout?.schoolRankSnapshotOnly)))
       && typeof nw.score === 'number' && g('vm_users',id) && nw.score===(g('vm_users',id).score ?? 0) && [rankName(acct.name ?? ''), id].includes(nw.name) && sameClasses
       && rankWeekOk(nw, op==='create'||!old ? null : old);
     const prior=before?.classes||[], after=acct.classes||[];

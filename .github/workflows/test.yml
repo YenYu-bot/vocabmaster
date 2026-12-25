@@ -19,13 +19,105 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --no-audit --no-fund playwright@1
+      # esbuild 只用來打包給驗收用的單一 HTML（tools/build-platform-single.cjs），兩個一起裝（分開裝第二次會清掉第一個）
+      - run: npm install --no-save --no-audit --no-fund playwright@1 esbuild@0
       - run: npx playwright install --with-deps chromium
       - run: node --check app.js
       - run: node --test test/*.test.cjs
       - run: node test/auth.e2e.cjs
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
+      # 新平台學生端（platform/，合成資料）：手機、桌機跑今日任務，含真正的重新整理
+      - run: node test/platform.e2e.cjs
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node test/platform-assigned-pilot.e2e.cjs
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node test/platform-fast-phonics-full-ui.e2e.cjs
+      - run: node test/platform-pilot-pattern-sort.e2e.cjs
+      - run: node test/platform-pilot-vowel-repair.e2e.cjs
+      - run: node test/platform-pilot-context.e2e.cjs
+      - run: node test/platform-secondary-pilot.e2e.cjs
+      - run: node test/platform-integrated-pilot.e2e.cjs
+      - run: node test/platform-phonics-writing.e2e.cjs
+      - run: node test/platform-phonics-letter-shapes.e2e.cjs
+      - run: node test/platform-phonics-sentences.e2e.cjs
+      - run: node test/platform-phonics-sound-cards.e2e.cjs
+      - run: node test/platform-phonics-transfer.e2e.cjs
+      - run: node test/platform-phonics-teacher-assessment.e2e.cjs
+      - run: node test/platform-full-pilot-rewards.e2e.cjs
+      - run: node test/platform-pilot-rewards.e2e.cjs
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node test/platform-pilot-self-practice.e2e.cjs
+      # P0 回歸：同一個瀏覽器兩個分頁（跨班覆寫、考試答案外洩），原始檔和打包好的單一 HTML（file://）各跑 390、1280
+      - run: node tools/build-platform-single.cjs dist/platform-single.html
+      - run: node test/platform-assigned-pilot.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-fast-phonics-full-ui.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-pattern-sort.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-vowel-repair.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-context.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-all-stations.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-full-pilot-rewards.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-secondary-pilot.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-writing.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-letter-shapes.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-sentences.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-sound-cards.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-transfer.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-phonics-teacher-assessment.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-pilot-self-practice.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+      - run: node test/platform-p0.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
+      # 班級選擇每個分頁一份：兩個分頁一個 A 班一個 B 班，重新整理各回各的班、接著做；另一個分頁換帳號不能顯示前一個人的東西
+      - run: node test/platform-tab.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
+      # P2：逾期複習、自由測驗、文法、帳號管理（390、1280，原始檔和單一 HTML），含重新整理接著做、不重複加分
+      - run: node test/platform-p2.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-single.html
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node tools/build-platform-single.cjs dist/platform-integrated-demo.html
+        env:
+          PLATFORM_DEMO_INTEGRATED: '1'
+      - run: node test/platform-integrated-pilot.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-integrated-demo.html
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()
@@ -34,3 +126,32 @@ jobs:
           path: ui-screenshots
           if-no-files-found: ignore
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-single-html
+          path: |
+            dist/platform-single.html
+            dist/platform-integrated-demo.html
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # 新平台正式資料層（platform/data/firestore/）：Firestore＋Auth Emulator，demo- 專案、合成資料，不會碰到正式的 bhcs-system 專案。
+  # 規則用 test/fixtures/bhcs-firestore.rules——bhcs-system 班級隔離規則分支的複本（正式規則以 bhcs-system 為準，
+  # 用 tools/sync-rules-fixture.cjs 同步）。Firebase JS SDK 用 10.12.0，和 app.js 同一版。
+  firestore-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install --no-save --no-audit --no-fund firebase-tools@14 firebase@10.12.0 @firebase/rules-unit-testing@3 playwright@1 esbuild@0
+      - run: npx playwright install --with-deps chromium
+      - name: Data layer on the emulator with the real rules (P0 concurrency, idempotent commits, exams, cross-class refusals, tasks, rewards, borrowed words r_, list denials, read counts)
+        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs && node test/platform-firestore-ui.emu.cjs"

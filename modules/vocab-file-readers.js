@@ -70,3 +70,20 @@ export async function readVocabularyFile(file){
   }
   throw new Error('無法辨識檔案格式，請選原始的 PDF、DOC 或 DOCX。');
 }
+
+// Grammar needs raw paragraphs, not vocabulary table pairing.
+// Reuse the pinned Word parser, with the original file retained only on this device.
+export async function readGrammarWordText(file){
+  if(!file.size||file.size>MAX_BYTES)throw new Error('請選 10 MB 以內、不是空白的 Word 文件。');
+  const ext=file.name.toLowerCase().split('.').pop(), start=Array.from(new Uint8Array(await file.slice(0,8).arrayBuffer()));
+  const signature=sign=>sign.every((b,i)=>start[i]===b);
+  if(!((ext==='doc'&&signature([208,207,17,224,161,177,26,225]))||(ext==='docx'&&signature([80,75,3,4]))))throw new Error('請選原始 DOC 或 DOCX 文件。');
+  const parse=await docLibrary(),ast=await parse(await file.arrayBuffer(),{ocr:false,extractAttachments:false,outputErrorToConsole:false});
+  const lines=[];
+  function walk(nodes){for(const n of nodes||[]){if(n.type==='paragraph'){if(typeof n.text==='string'&&n.text.trim())lines.push(n.text);}else if(n.children?.length)walk(n.children);}}
+  walk(ast.content);
+  const text=lines.join('\n').trim();
+  if(!text)throw new Error('找不到可讀文字，請改貼上解析卷文字。');
+  if(text.length>300000)throw new Error('文件文字過多，請分批選檔。');
+  return text;
+}

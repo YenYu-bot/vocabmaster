@@ -1,0 +1,76 @@
+/* 自然拼讀（照第 5 版原型）：段落書背、堂次卡、站、列車與車廂，以及共用的自繪圖卡大小 */
+.unit.lesson{color:var(--ink);text-decoration:none}
+.unit.lesson.locked{opacity:.55;filter:grayscale(.6)}
+.unit .ws{color:var(--dim);margin:6px 0 0;line-height:1.55}
+.station{text-decoration:none}
+.station.off{opacity:.5;cursor:not-allowed}
+.bar{height:10px;background:#e8ebe9;border-radius:999px;overflow:hidden}.bar>div{height:100%;background:var(--teal);border-radius:999px}
+.train{display:flex;gap:6px;justify-content:center;align-items:flex-end;margin:16px 0 8px;flex-wrap:wrap}
+.train .eng{font-size:2.4rem}
+.car{width:64px;height:66px;border-radius:12px 12px 6px 6px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:2rem;font-weight:800;border:3px solid var(--blue-d);cursor:pointer;position:relative;font-family:inherit}
+.car::after{content:"";position:absolute;bottom:-10px;left:8px;right:8px;height:10px;background:radial-gradient(circle at 10px 5px,#16233f 5px,transparent 6px),radial-gradient(circle at calc(100% - 10px) 5px,#16233f 5px,transparent 6px)}
+.car.empty{background:#dfe7f8;color:var(--blue)}
+.car.sel{border-color:var(--sun);box-shadow:0 0 0 3px var(--sun)}
+.car.bad{background:var(--bad);border-color:var(--bad)}
+.car.playing,.slot.playing{box-shadow:0 0 0 4px var(--sun)}
+.car:disabled{cursor:default}
+.ph-opts{grid-template-columns:repeat(3,minmax(0,1fr))}.ph-opts .opt{font-size:2rem}
+.snd-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.unscored{font-weight:800;margin-bottom:8px}
+@media(max-width:420px){.car{width:52px;height:56px;font-size:1.6rem}.train .eng{font-size:1.8rem}}
+/* 自繪圖卡（data/pictures.mjs）：同一張圖用在今日任務、課程練習、自然拼讀 */
+.pic-svg{display:inline-block;width:96px;height:96px;line-height:0}.pic-svg svg{width:100%;height:100%}
+.prompt-card.has-pic{gap:2px}.prompt-card .pic-svg{width:110px;height:110px}
+.flash-pic{width:120px;height:120px;margin:0 auto 4px;display:block}
+.q-pic{width:96px;height:96px;margin:0 auto;display:block}
+.opt-pic{width:56px;height:56px;display:block;margin:0 auto 2px}
+.ph-pic{width:48px;height:48px;vertical-align:middle;margin:0 4px}
+.unit .pics .pic-svg{width:52px;height:52px}
+.lesson-link{color:inherit;font-weight:800}
+.syl-board{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;font-size:clamp(1.6rem,7vw,2.4rem);font-weight:800;margin:10px 0}
+.syl-gap{border:0;background:transparent;color:#c8d0dd;font-size:.8em;padding:0 4px;min-width:28px;min-height:44px;cursor:pointer;border-radius:8px}.syl-gap.on{color:var(--red,#d1243f);background:#fff1f3}
+#ph-off .list li{flex-wrap:wrap;gap:6px}#ph-off summary{cursor:pointer;font-weight:700}
+.ph-context{margin:6px 0 10px;padding:8px 12px;border:1px dashed var(--line,#d8d2c0);border-radius:12px;background:#fffdf3}.ph-context .ptag{font-size:.75rem;font-weight:700;color:var(--dim);margin-right:4px}.ph-context b{font-size:1.15rem}
+
+/* 不計分四線格：長字有明確可捲的書寫區，不讓整頁橫向溢出。 */
+.write-pad{max-width:850px;margin:auto}.write-target{font-size:clamp(1.45rem,5vw,2.2rem);font-weight:800}
+.write-controls{justify-content:center;align-items:center;gap:8px;margin:12px 0}.write-controls select{padding:6px;border:1px solid var(--line);border-radius:8px;min-height:42px}
+.write-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border:2px solid var(--line);border-radius:12px;margin:8px 0 12px}
+#writing-board{display:block;min-width:var(--board-min);width:100%;height:auto;max-height:255px;touch-action:none;user-select:none;cursor:crosshair}
+
+/* 字形偵探：大一點的字母卡、清楚正誤提示，視覺配對不需要聲音。 */
+.shape-study-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:16px auto;max-width:850px}
+.shape-pair{border:2px solid #dae5f4;border-radius:16px;background:#f4f8ff;padding:8px;min-width:0}
+.shape-two{display:flex;justify-content:center;align-items:center;gap:12px;color:#2456a5}
+.shape-svg{height:96px;width:48px;max-width:100%;display:block;margin:auto}
+.shape-pair p{margin:0;font-size:.87rem;color:var(--ink)}
+.shape-question{max-width:520px;margin:auto}.shape-target{border-radius:18px;background:#fff3c5;padding:8px 12px;display:flex;gap:14px;justify-content:center;align-items:center;color:#25457a;margin:8px 0}
+.shape-target .shape-svg{height:100px;width:50px;margin:0}.shape-target strong{font-size:2.2rem}
+.shape-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.shape-choice{min-height:112px;border:2px solid #b8cae3;border-radius:16px;padding:5px;background:#f1f6ff;color:#2456a5;cursor:pointer}
+.shape-choice[data-color="1"]{background:#fff5d8;color:#815a19}.shape-choice[data-color="2"]{background:#ecf8ee;color:#246b3f}.shape-choice[data-color="3"]{background:#f6edff;color:#6a459f}
+.shape-choice.ok{background:var(--ok-l);color:var(--ok);border-color:var(--ok)}.shape-choice.bad{background:var(--bad-l);color:var(--bad);border-color:var(--bad)}.shape-choice:disabled{cursor:default}
+.shape-mark{display:block;font-size:.85rem;font-weight:800}.shape-choice .shape-svg{height:82px}
+@media(max-width:420px){.shape-study-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shape-two{gap:4px}.shape-svg{height:76px;width:38px}.shape-choice .shape-svg{height:74px}.shape-target .shape-svg{height:80px;width:40px}}
+
+/* 原課逐句讀：保留自然句子與標點、點字或整句示範。 */
+.sentence-page{max-width:750px;margin:auto}.sentence-text{background:#fff7d5;border:2px solid #edcf6c;border-radius:20px;padding:24px 12px;font-size:clamp(1.5rem,5.6vw,2.2rem);line-height:1.8;font-weight:700;margin:16px 0;overflow-wrap:anywhere}
+.sentence-word{display:inline-block;font:inherit;padding:0 4px;border:0;background:transparent;color:var(--ink);border-radius:7px;cursor:pointer;min-height:44px}
+.sentence-word.target{color:#204faa;background:#e9f1ff}.sentence-word.sight{text-decoration:underline 3px #25844d;text-underline-offset:5px}
+.sentence-word:disabled{opacity:.66}.sentence-word:hover:not(:disabled){background:#e6eeff}
+.sentence-legend{justify-content:center;margin-bottom:14px}
+.sentence-page #sentence-status{margin-top:10px;min-height:2em}
+
+/* 口型提示卡：大拼法、明確的音標文字、整字例卡，兩種聲音來源不混。 */
+.sound-card{max-width:860px;margin:auto}.sound-rule{background:#fff2c5;border:2px solid #ebc966;padding:14px;border-radius:16px;margin-bottom:12px}
+.sound-rule h2{font-size:clamp(1.85rem,7vw,3rem);margin:4px 0;color:#25457a}.sound-rule strong{font-size:1.6rem;display:block;color:#25457a}
+.sound-details{margin:12px 0;gap:10px;text-align:left}.sound-details>div{background:#f0f5fc;border-radius:14px;padding:12px}.sound-details p{margin:0}
+.sound-card h3{margin-top:12px}.sound-examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:12px 0}.sound-example{border:2px solid #dfE8f4;background:#f9fbff;border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:5px;overflow-wrap:anywhere}.sound-example b{font-size:1.4rem}.sound-pic{width:52px;height:52px}
+@media(max-width:760px){
+ .game:has(.sound-card) .g-actions{position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#2563c9;box-shadow:0 -4px 10px #163f8433;z-index:1}
+ .sound-rule{padding:9px}.sound-details>div{padding:9px}.sound-card .notice{font-size:.86rem}
+}
+
+/* 新句練習與常規朗讀分開：翻卡前沒有句子，在單張卡內自己讀。 */
+.transfer-page{max-width:750px;margin:auto}.transfer-cover{width:100%;min-height:220px;border:3px dashed #8eb2e4;border-radius:20px;background:linear-gradient(145deg,#edf6ff,#fff3c5);cursor:pointer;color:#25457a;display:grid;align-content:center;justify-items:center;gap:12px;padding:24px;margin:12px 0}
+.transfer-cover>span{font-size:2.7rem}.transfer-cover>b{font-size:1.5rem}.transfer-cover>small{font-weight:700;font-size:1rem}.transfer-cover[hidden]{display:none}.transfer-page .sentence-text[hidden]{display:none}

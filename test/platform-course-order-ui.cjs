@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict');
+module.exports=async({p,q,url,wait,has,login,logout,people,A,B})=>{
+ await wait(p,'#staff-order-link');await p.click('#staff-order-link');await wait(p,'#co-save');
+ await q.evaluate(()=>location.hash='#staff-order');await wait(q,'#co-save');
+ assert.equal(await p.locator('[data-staff-class="'+B+'"]').count(),0);
+ await has(p,'#co-current','合成甲課本 → 合成共用空課本');
+ const list=x=>x.locator('[data-co-id]').evaluateAll(els=>els.map(e=>e.dataset.coId));
+ const first=await list(p);
+ await p.locator('[data-co-down="0"]').click();const second=await list(p);
+ assert.deepEqual(second,first.slice().reverse());
+ await p.click('#co-save');await has(p,'#co-pending','生效');
+ await p.waitForFunction(ids=>Array.from(document.querySelectorAll('[data-co-id]')).every((e,i)=>e.dataset.coId===ids[i])&&!document.querySelector('#co-save')?.disabled,second);
+ await q.click('#co-save');await has(q,'#co-msg','重新整理');
+ await p.reload();await has(p,'#co-pending','生效');assert.deepEqual(await list(p),second);
+ await logout(p);await login(q,people[0]);await has(q,'#who',A);
+ await q.goto(url+'#course');await wait(q,'[data-spine="uiA"]');
+ const spines=x=>x.locator('[data-spine]:not(.locked)').evaluateAll(els=>els.map(e=>e.dataset.spine));
+ assert.deepEqual(await spines(q),['uiA','uiShared']);
+ await q.goto(url+'?readTomorrow=1#course');await wait(q,'[data-spine="uiA"]');assert.deepEqual(await spines(q),second);
+ await q.evaluate(()=>location.hash='#home');await wait(q,'[data-class="'+B+'"]');await q.locator('[data-class="'+B+'"]').click();await has(q,'#who',B);
+ await q.evaluate(()=>location.hash='#course');await wait(q,'[data-spine="uiB"]');assert.deepEqual(await spines(q),['uiB','uiShared']);
+ await q.evaluate(()=>location.hash='#home');await wait(q,'[data-class="'+A+'"]');await q.locator('[data-class="'+A+'"]').click();await has(q,'#who',A);await wait(q,'#home-points');await logout(q);await q.goto(url+'#login');await wait(q,'#firebase-login-form');await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
+ console.log('  ok actual course ordering / stale tab / next day / independent shared course');
+};
