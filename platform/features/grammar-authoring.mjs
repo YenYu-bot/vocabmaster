@@ -24,13 +24,22 @@ export function checkGrammarVersion(s,expected){
   if(!s)throw grammarError('此題組不存在或已刪除','no-set');
   if(expected!==undefined&&grammarVersion(s)!==expected)throw staleGrammar();
 }
-const qKey=q=>JSON.stringify([String(q.q??'').trim(),(Array.isArray(q.opts)?q.opts:[]).map(x=>String(x).trim())]);
+const qOptions=q=>(Array.isArray(q.opts)?q.opts:[]).map(x=>String(x).trim());
+const qKey=q=>JSON.stringify([String(q.q??'').trim(),[...qOptions(q)].sort()]);
+const qAnswer=q=>qOptions(q)[q.ans];
+const qOrder=q=>JSON.stringify(qOptions(q));
 export function grammarImportPlan(existing,parsed){
   if(!Array.isArray(parsed)||!parsed.length||parsed.length>IMPORT_MAX)throw grammarError('每批請匯入 1～100 題','bad-count');
-  const seen=new Map(existing.map(q=>[qKey(q),q.ans])),added=[];let duplicates=0;
+  const seen=new Map(),added=[];let duplicates=0;
+  for(const q of existing){const k=qKey(q);if(!seen.has(k))seen.set(k,[]);seen.get(k).push(q);}
   for(const raw of parsed){const q=cleanGrammarQuestion(raw),k=qKey(q);
-    if(seen.has(k)){if(seen.get(k)!==q.ans)throw grammarError('同一題已有不同答案，請核對；本批未匯入','answer-conflict');duplicates++;continue;}
-    seen.set(k,q.ans);added.push(q);
+    if(seen.has(k)){
+      const prior=seen.get(k);
+      if(prior.some(old=>qAnswer(old)!==qAnswer(q)))throw grammarError('同一題已有不同答案，請核對；本批未匯入','answer-conflict');
+      if(prior.some(old=>qOrder(old)!==qOrder(q)))throw grammarError('同一題的選項順序不同，可能是順序相關題型，請人工核對後再匯入；本批未匯入','option-order-review');
+      duplicates++;continue;
+    }
+    seen.set(k,[q]);added.push(q);
   }
   if(existing.length+added.length>GRAMMAR_MAX)throw grammarError('題組最多 300 題，請另建題組','bad-count');
   return {added,duplicates};

@@ -4,6 +4,9 @@ test('grammar validation, exact duplicate skip, conflict and incomplete source b
  const {grammarImportPlan,reviewGrammarText,grammarSetFields}=await import('../platform/features/grammar-authoring.mjs');
  assert.deepEqual(grammarImportPlan([Q],[Q]),{added:[],duplicates:1});
  assert.throws(()=>grammarImportPlan([Q],[{...Q,ans:1}]),/不同答案/);
+ assert.throws(()=>grammarImportPlan([Q],[{...Q,opts:['is','are'],ans:1}]),e=>e.reason==='option-order-review');
+ assert.throws(()=>grammarImportPlan([Q],[{...Q,opts:['is','are'],ans:0}]),e=>e.reason==='answer-conflict');
+ assert.throws(()=>grammarImportPlan([], [Q,{...Q,opts:['is','are'],ans:1}]),e=>e.reason==='option-order-review');
  assert.throws(()=>grammarImportPlan([], [{...Q,opts:['are','are']}]),/不重複/);
  assert.throws(()=>grammarSetFields({name:' '}),/必填/);
  assert.throws(()=>reviewGrammarText('（　）We ___ ready.\n（A）are（B）is\n答案：（A）\n（　）I ___ here.\n（A）am（B）is'),/格式不完整/);
