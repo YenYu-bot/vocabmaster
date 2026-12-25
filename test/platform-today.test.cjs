@@ -110,13 +110,13 @@ test('接續狀態：和今天的字對得上才接著做，壞掉或換了字�
   assert.equal(validResume({ stage: 'done' }, words).stage, 'done');
 });
 
-test('排今天的字（合成資料）：照 planDailyWords，新字從最後學到的字往後接', async () => {
+test('排今天的字（合成資料）：照 planDailyWords，新平台先補尚未學過的字', async () => {
   const { planToday } = await P;
   const seed = await S;
   const courses = seed.COURSES.filter(c => c.classIds.includes('demo-A')).sort((a, b) => a.sortOrder - b.sortOrder);
   const ws = seed.WORDS.filter(w => courses.some(c => c.id === w.cid));
   const p = planToday({ user: seed.seedUser('demo-s1', today), classInfo: seed.CLASSES['demo-A'], settings: seed.CLASS_SETTINGS['demo-A'], courses, words: ws, today });
-  assert.deepEqual(p.words.map(w => w.en), ['basket', 'rabbit', 'pen', 'cup', 'sun', 'hat', 'apple', 'map']);
+  assert.deepEqual(p.words.map(w => w.en), ['peg', 'nest', 'desk', 'belt', 'sun', 'hat', 'apple', 'map']);
   assert.equal(p.newIds.size, 4);
   assert.equal(p.key, 'demo-A_' + today);
   assert.ok(!p.words.some(w => w.cid === 'cX' || w.cid === 'cB1'), '沒有別班的字');

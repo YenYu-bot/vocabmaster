@@ -137,7 +137,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
     });
 
     const reads = {};
-    await step('讀取次數：打開今日任務（甲班）＝ 4 ＋ 班數 ＋ 單字包數', async () => {
+    await step('讀取次數：打開今日任務（甲班）＝ 5 ＋ 班數 ＋ 單字包數', async () => {
       tabA.resetStats();
       const acct = await tabA.getAccount('bhcs00003');
       const classes = await tabA.getClasses(acct.classes);
@@ -150,11 +150,23 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       assert.ok(!ws.some(w => w.id === 'w_cRef_shop'), 'unreferenced word of cRef is not listed');
       assert.equal(user.score, 200);
       reads.today = tabA.readStats().reads;
-      // _index、courses、班級設定、學習紀錄 4 ＋ vm_classes 2 ＋ w_cA、w_cRef 2 ＝ 8（登入另 3）
-      assert.equal(reads.today, 8, tabA.readStats().log.join('\n'));
+      // _index、courses、班級設定、日計畫、學習紀錄 5 ＋ vm_classes 2 ＋ w_cA、w_cRef 2 ＝ 9（登入另 3）
+      assert.equal(reads.today, 9, tabA.readStats().log.join('\n'));
       tabA.resetStats(); await tabA.getCourses(); await tabA.getWords(['cA']);
       reads.cached = tabA.readStats().reads;
       assert.equal(reads.cached, 0, 'same versions within 60 s: no re-read');
+    });
+
+    await step('手動今日任務唯讀：只讀本班當日，保持指定順序；無權限與無資料分開', async () => {
+      const plan = {date:TODAY, wordIds:['w_cA_bat','w_cA_cat','w_cRef_ship']};
+      await seed(async db => { await setDoc(doc(db,'vm_daily_plan',A+'_'+TODAY),plan); await setDoc(doc(db,'vm_daily_plan',B+'_'+TODAY),{date:TODAY,wordIds:['w_cB_pen']}); });
+      const onlyA=client('manual-plan-a'); await login(onlyA,'bhcs00001','bhcs00001@stu.bhcs.local');
+      onlyA.resetStats(); assert.deepEqual((await onlyA.getClassSettings(A)).todayPlan,plan);
+      assert.equal(onlyA.readStats().reads,2);
+      await rejects(onlyA.getClassSettings(B),/other.class|permission-denied/,'other class plan');
+      await rejects(getDoc(doc(onlyA._db,'vm_daily_plan',B+'_'+TODAY)),/permission-denied/,'direct other class plan');
+      await seed(async db=>{await deleteDoc(doc(db,'vm_daily_plan',A+'_'+TODAY));await deleteDoc(doc(db,'vm_daily_plan',B+'_'+TODAY));});
+      assert.equal((await onlyA.getClassSettings(A)).todayPlan,null);
     });
 
     await step('P0：同一個雙班學生兩個分頁，200 分，甲班 +70、乙班 +50 同時交卷 → 320，兩班完成紀録都在', async () => {
