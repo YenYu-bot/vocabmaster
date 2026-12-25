@@ -1,5 +1,5 @@
 import {managedCourseComparator,assertLegacyOrderWritable,effectiveOrderIds} from './modules/class-order-compat.js?v=1afd13bbe0';
-import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5475494ca8';
+import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=723b17e22b';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=81dec7316b';
 import {syllableSegments,hasMultiSyllable,syllableText,teachingSpellingBlocks,planBlockPractice,shuffleBlocks} from './modules/syllables.js?v=e2886d17d6';
 import {makeQuiz,quizzable,wordListHtml,quizHtml,answerHtml,PRINT_DIRS} from './modules/vocab-print.js?v=7fd3ba798c';

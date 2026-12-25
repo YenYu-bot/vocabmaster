@@ -278,7 +278,7 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       const r1 = await tabA.commitGrammarSet('bhcs00003', { opId: 'gr-1', setId: 'gs1', correct: 4, total: 4, today: TODAY, classId: A });
       const r2 = await tabA.commitGrammarSet('bhcs00003', { opId: 'gr-2', setId: 'gs1', correct: 4, total: 4, today: TODAY, classId: A });
       assert.equal(r1.gain, 20); assert.equal(r2.gain, 0);
-      await rejects(tabA.commitGrammarSet('bhcs00003', { opId: 'gr-3', setId: 'gs1', correct: 5, total: 5, today: TODAY, classId: A }), /too many/, 'more than count');
+      await rejects(tabA.commitGrammarSet('bhcs00003', { opId: 'gr-3', setId: 'gs1', correct: 5, total: 5, today: TODAY, classId: A }), /stale-grammar/, 'more than count');
       // 繞過資料層直接寫：學生自己加分 → 規則擋
       await rejects(firestore.updateDoc(doc(tabA._db, 'vm_users', 'bhcs00003'), { score: 9999 }), /permission/i, 'forged score');
       await rejects(firestore.updateDoc(doc(tabA._db, 'vm_accounts', 'bhcs00003'), { classes: [A, B, C] }), /permission/i, 'forged classes');
@@ -1530,6 +1530,32 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
         await update();const replay=await other.commitDailyTask(id,d);assert.equal(replay.applied,false);assert.equal((await peek('vm_users',id)).score,20);
         console.log('  frozen daily reads (client docs only): study '+studyReads+', finish '+finishReads+' (one home and one projection, index+courses; no rule dependency reads)');
       }finally{await restore();}
+    });
+    await step('正式文法共用題庫：老師新增、整批原子、重複/衝突、舊稿拒、計數與學生積分',async()=>{
+      const {grammarVersion}=await import('../platform/features/grammar-authoring.mjs');
+      const t=client('grammar-editor'),tB=client('grammar-editor-b'),stu=client('grammar-editor-stu');
+      await login(t,'bhcst0002','bhcst0002@bhcs.local');await login(tB,'bhcst0002','bhcst0002@bhcs.local');await login(stu,'bhcs99001','bhcs99001@stu.bhcs.local');
+      const s=await t.createGrammarSet({name:'合成正式文法',desc:'共用'}),id=s.id,Q={q:'We ＿＿ ready.',opts:['are','is','am'],ans:0,analysis:'We 用 are。',difficulty:'易'};
+      const get=async()=> (await t.getGrammarSets()).find(x=>x.id===id),v=grammarVersion(s);
+      await rejects(t.importGrammarQuestions(id,[Q,{...Q,opts:['only']}],v),/bad-question/,'invalid batch');
+      assert.equal((await get()).questions.length,0);
+      assert.deepEqual(await t.importGrammarQuestions(id,[Q,{...Q,q:'They ＿＿ ready.'}],v),{added:2,duplicates:0});
+      let row=await get();assert.equal(row.count,2);assert.equal(row.grammarRevision,1);
+      await rejects(tB.importGrammarQuestions(id,[{...Q,q:'I ＿＿ ready.'}],v),/stale-grammar/,'stale import');
+      await rejects(tB.deleteGrammarSet(id,v),/stale-grammar/,'stale delete');
+      assert.deepEqual(await t.importGrammarQuestions(id,[Q],grammarVersion(row)),{added:0,duplicates:1});
+      await rejects(t.importGrammarQuestions(id,[{...Q,ans:1}],grammarVersion(row)),/answer-conflict/,'conflicting answer');
+      await rejects(stu.createGrammarSet({name:'學生不得寫'}),/not-staff/,'student adapter write');
+      await rejects(setDoc(doc(stu._db,'vm_grammar_questions','unauth-test'),{setId:id,q:'x'}),/permission-denied/,'student raw write');
+      const studentRows=await stu.getGrammarSets();assert.equal(studentRows.find(x=>x.id===id).questions.length,2);
+      const op={opId:'grammar-managed-1',setId:id,grammarRevision:1,correct:2,total:2,today:TODAY,classId:A};
+      assert.equal((await stu.commitGrammarSet('bhcs99001',op)).gain,10);
+      await t.deleteGrammarQuestion(row.questions[0].id,{setId:id,expectedVersion:grammarVersion(row)});row=await get();assert.equal(row.count,1);assert.equal(row.grammarRevision,2);
+      await rejects(stu.commitGrammarSet('bhcs99001',{...op,opId:'grammar-managed-stale'}),/stale-grammar/,'student old version');
+      await t.deleteGrammarSet(id,grammarVersion(row));assert.equal(await get(),undefined);
+      assert.equal((await stu.commitGrammarSet('bhcs99001',op)).applied,false);
+      assert.equal((await peek('vm_users','bhcs99001')).score,30);
+      const remaining=await getDocs(query(collection(t._db,'vm_grammar_questions'),where('setId','==',id)));assert.equal(remaining.size,0);
     });
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);

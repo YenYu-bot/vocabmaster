@@ -117,6 +117,7 @@ async function run(){
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
    await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   if(process.env.GRAMMAR_ONLY==='1'){await require('./platform-grammar-admin-ui.cjs')({p,q,url,wait,has,login,logout,teacher:people[4],student:people[11],env,width,day});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    if(process.env.DAILY_SELECTION_ONLY==='1'){await require('./platform-daily-selection-ui.cjs')({p,q,url,wait,has,login,logout,person:people[11],A,B,env,width,day});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    if(process.env.MATERIAL_ONLY==='1'){await require('./platform-material-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B,env,width,administrator:people[8]});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    // Repeated navigation while signed out must not replace a filled form.
@@ -486,6 +487,7 @@ async function run(){
 
    }
    await require('./platform-daily-selection-ui.cjs')({p,q,url,wait,has,login,logout,person:people[11],A,B,env,width,day});
+   await require('./platform-grammar-admin-ui.cjs')({p,q,url,wait,has,login,logout,teacher:people[4],student:people[11],env,width,day});
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);

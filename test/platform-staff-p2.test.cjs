@@ -118,7 +118,7 @@ test('文法題庫：老師、主管新增、匯入、刪；學生只能讀', as
   ad.signIn('demo-t2');
   const s = await ad.createGrammarSet({ name: 'T2 題組' });
   await assert.rejects(ad.importGrammarQuestions(s.id, [{ q: 'x', opts: ['a'], ans: 0 }]), refused('bad-question'));
-  assert.equal(await ad.importGrammarQuestions(s.id, [{ q: 'I ＿＿ ok.', opts: ['am', 'is'], ans: 0, analysis: '', difficulty: '易' }]), 1);
+  assert.deepEqual(await ad.importGrammarQuestions(s.id, [{ q: 'I ＿＿ ok.', opts: ['am', 'is'], ans: 0, analysis: '', difficulty: '易' }]), {added:1,duplicates:0});
   const qs = (await ad.getGrammarSets()).find(x => x.id === s.id).questions;
   await ad.deleteGrammarQuestion(qs[0].id);
   await ad.deleteGrammarSet('gs-demo2');
@@ -126,7 +126,7 @@ test('文法題庫：老師、主管新增、匯入、刪；學生只能讀', as
   const sets = await ad.getGrammarSets();
   assert.ok(!sets.some(x => x.id === 'gs-demo2'));
   assert.equal(sets.find(x => x.id === s.id).questions.length, 0);
-  await assert.rejects(ad.commitGrammarSet('demo-s2', { opId: 'g-del', setId: 'gs-demo2', correct: 1, total: 1, today: TODAY, classId: 'demo-B' }), /no such set/);
+  await assert.rejects(ad.commitGrammarSet('demo-s2', { opId: 'g-del', setId: 'gs-demo2', correct: 1, total: 1, today: TODAY, classId: 'demo-B' }), e=>e.reason==='stale-grammar');
 });
 
 test('報表：老師只看自己班的學生；完整匯出只有主管；CSV 照 VocabMaster 的寫法', async () => {
