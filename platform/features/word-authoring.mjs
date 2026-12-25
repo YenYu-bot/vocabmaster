@@ -16,3 +16,6 @@ export function authoredWord(row, units = []) {
   errors.push(...wordMetaProblems(word));
   return { word, errors };
 }
+
+// Compare the editable content, not the UI's computed bundle fields.
+export const wordEditVersion=w=>JSON.stringify([...['en','zh','pos','ex','phonetic','unit'].map(k=>w?.[k]??null),Array.isArray(w?.accept)?w.accept.map(a=>typeof a==='string'?a:[a?.en??null,a?.inSentence??null]):w?.accept??null]);

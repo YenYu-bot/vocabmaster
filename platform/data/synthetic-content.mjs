@@ -8,7 +8,7 @@
 //   真正的權限要由 Firestore 規則保證（bhcs-system 另開 PR），不是這裡，也不是畫面。
 import { rosterVersion } from '../features/roster-review.mjs';
 import { meaningConflicts } from '../features/file-review.mjs';
-import { authoredWord } from '../features/word-authoring.mjs';
+import { authoredWord, wordEditVersion } from '../features/word-authoring.mjs';
 import { cleanCourseMeta, removeClearedMeta, courseMetaVersion } from '../features/course-meta.mjs';
 import { wordMetaProblems } from '../features/contract/answers.mjs';
 import { ACCOUNTS, CLASSES, COURSES, WORDS, STAFF } from './synthetic-seed.mjs';
@@ -154,7 +154,7 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           return clone(removeClearedMeta({ ...course, ...next }));
         },
         // 新增或修改一個字（en、zh 必填，照 saveEditWord）
-        async saveWord(courseId, w) {
+        async saveWord(courseId, w, expectedVersion) {
           const a = actor(), course = courses().find(x => x.id === courseId);
           requireEditCourse(a, course);
           if (w?.accept !== undefined) {
@@ -166,6 +166,7 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           if (en.length > 60 || zh.length > 60) throw bad('英文、中文最多 60 個字', 'too-long');
           const c = content(), all = words();
           const old = w.id ? all.find(x => x.id === w.id) : null;
+          if(expectedVersion!==undefined&&(!old||wordEditVersion(old)!==expectedVersion))throw new AccessError('單字已變更，請關閉並重新讀取',{code:'aborted',reason:'stale-word'});
           if (w.id && (!old || old.cid !== courseId)) throw new AccessError('這個字不在這門課程', { code: 'not-found', reason: 'no-word' });
           if (w.unit && !(course.units || []).some(u => u.id === w.unit)) throw bad('沒有這個單元', 'no-unit');
           const id = old ? old.id : 'w-' + courseId + '-' + rand();
@@ -178,9 +179,10 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           return clone(word);
         },
         // 刪掉一個字：只是這門課程不再有這個字；學生的學習紀錄（排程、答題統計、積分）不動
-        async deleteWord(id) {
+        async deleteWord(id,home,expectedVersion) {
           const a = actor(), w = words().find(x => x.id === id);
-          if (!w) throw new AccessError('沒有這個字', { code: 'not-found', reason: 'no-word' });
+          if(expectedVersion!==undefined&&(!w||wordEditVersion(w)!==expectedVersion))throw new AccessError('單字已變更，請關閉並重新讀取',{code:'aborted',reason:'stale-word'});
+          if (!w||home&&w.cid!==home) throw new AccessError('沒有這個字', { code: 'not-found', reason: 'no-word' });
           requireEditCourse(a, courses().find(x => x.id === w.cid));
           const c = content(); c.words[id] = null; put(contentKey(), c);
           return true;

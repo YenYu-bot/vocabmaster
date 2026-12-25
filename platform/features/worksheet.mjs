@@ -17,7 +17,7 @@ export function buildWorksheet(course, words, options, rand=Math.random) {
   if((options.quiz||options.answer)&&!quizzable(scope.words).length)return {error:'這個範圍沒有中英文完整的單字'};
   // 0=所有完整單字；題數可能少於指定值，以實際產生的題數顯示。
   const items=makeQuiz(scope.words,{dir:options.dir,count:options.count},rand);
-  const sub=scope.units.map(u=>u.name).join('、')+'・合成資料試跑';
+  const sub=scope.units.map(u=>u.name).join('、')+(options.formal?'・教材列印':'・合成資料試跑');
   const html=(options.list?wordListHtml(course.name,scope.words,{ex:options.ex,sub}):'')+
     (options.quiz?quizHtml(course.name,items,{dir:options.dir,sub}):'')+
     (options.answer?answerHtml(course.name,items,{dir:options.dir,sub}):'');

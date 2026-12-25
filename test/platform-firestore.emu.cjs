@@ -1024,6 +1024,10 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       const bundle2=await peek('vm_bundles','w_'+course.id);
       assert.equal(bundle2.words[made.id].zh,'顏色；色彩');assert.equal(bundle2.words[made.id].ex,'');assert.equal(bundle2.words[made.id].unit,'');
       assert.ok(bundle2.ver>w1.ver);
+      const {wordEditVersion}=await import('../platform/features/word-authoring.mjs');
+      await rejects(t.saveWord(course.id,{...made,zh:'舊分頁覆蓋'},wordEditVersion(made)),/stale-word/,'舊稿禁止修改');
+      await rejects(t.deleteWord(made.id,course.id,wordEditVersion(made)),/stale-word/,'舊稿禁止刪除');
+      assert.deepEqual(await peek('vm_bundles','w_'+course.id),bundle2);
       assert.equal((await peek('vm_bundles','_index')).w[course.id],bundle2.ver);
       await rejects(t.saveWord('cB',{en:'other',zh:'別班'}),/not-your-course/,'別班單字');
       await rejects(student.saveWord(course.id,{en:'other',zh:'學生改'}),/not-staff/,'學生不能改教材');

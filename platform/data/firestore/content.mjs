@@ -1,3 +1,4 @@
+import {wordEditVersion} from '../../features/word-authoring.mjs';
 // 教材和班級（正式資料層）：照 VocabMaster app.js 的打包教材讀法（bundleIndex、loadCourses、loadWordBundle），加上 platform-13 的借字投影。
 //   vm_bundles/_index   = { c: 課程版本, w: {課程id: 單字版本}, r: {課程id: 借字版本}, s: {家: [引用它的課程…]} }  ← 每次先讀這一份（60 秒內不重讀）
 //   vm_bundles/courses  = { ver, items: {課程id: 課程} }                ← 版本沒變不重讀
@@ -65,7 +66,7 @@ export function contentMethods(c) {
   const asCourse = (id, x) => ({ ...clone(x), id, classIds: courseClasses(x).slice() });
   const mineCourse = (a, x) => isAdmin(a) || courseClasses(x).some(k => (a.assignedClasses || []).includes(k));
   // updateHomeWords／deleteHomeWords 共用：一個 transaction 讀 courses、_index、w_{家}、借它的每一份 r_，寫回去
-  async function homeWordsTx(home, { patches = null, remove = null, authored = null }) {
+  async function homeWordsTx(home, { patches = null, remove = null, authored = null, expectedWord = null }) {
     const a = need();
     if (!isStaff(a)) throw new AccessError('只有老師和主管能改教材', { reason: 'not-staff' });
     const out = await io.tx(async tx => {
@@ -74,6 +75,7 @@ export function contentMethods(c) {
       if (!items[home]) throw new AccessError('沒有這門課程', { code: 'not-found', reason: 'no-course' });
       if (!mineCourse(a, items[home])) throw new AccessError('這門課程不在你負責的班', { reason: 'not-your-course' });
       const ws = await tx.get(io.ref('vm_bundles', 'w_' + home)), words = ws.exists() ? ws.data().words || {} : {};
+      if(expectedWord&&(wordEditVersion(words[expectedWord.id])!==expectedWord.version||!words[expectedWord.id]))throw new AccessError('單字已變更，請關閉並重新讀取',{code:'aborted',reason:'stale-word'});
       let authorResult=null, creates=new Set();
       if(authored){
         const course=asCourse(home,items[home]),existing=Object.entries(words).map(([id,w])=>({...w,id}));
@@ -116,6 +118,7 @@ export function contentMethods(c) {
         else nextHome[id] = { ...words[id], ...patches[id] };
       }
       const sourceWords = Object.entries(nextHome).map(([id, w]) => ({ ...w, id, cid: home }));
+      if(c.actor!==a||c.auth.currentUser?.uid!==a.uid)throw new AccessError('帳號已切換',{code:'aborted',reason:'session-changed'});
       tx.set(io.ref('vm_bundles', 'w_' + home), { cid: home, ver, words: wPatch }, { merge: true });
       const idxPatch = { w: { [home]: ver } }, rebuilt = [], missing = [];
       for (const r of writable) {
@@ -234,9 +237,9 @@ export function contentMethods(c) {
     // platform-14：改家裡的字（正式資料層；主管，或家這門課程在自己班的老師）。同一個 transaction：寫 w_{家}（版本＋1、_index.w），
     //   重做 _index.s[家] 登記的借字課程裡這個人有權寫的 r_（換成新的字、src[家]＝新版本、_index.r 加版本）；別班的 r_ 不動 → 過期（回報 stale），
     //   那一班的老師或主管 publishBorrowedWords 才會恢復。patches＝{單字ID: 要改的欄位}（不能改 cid）。
-    async saveWord(home, word) {
+    async saveWord(home, word, expectedVersion) {
       const id=word?.id||'w-'+globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24);
-      const result=await homeWordsTx(home,{authored:{kind:'one',id,word}});
+      const result=await homeWordsTx(home,{authored:{kind:'one',id,word},expectedWord:expectedVersion!==undefined?{id,version:expectedVersion}:null});
       return result.authorResult.word;
     },
     async importWords(home,rows) {
@@ -245,9 +248,9 @@ export function contentMethods(c) {
       const result=await homeWordsTx(home,{authored:{kind:'import',ids,rows}});
       return {added:result.authorResult.added,duplicates:result.authorResult.duplicates};
     },
-    async deleteWord(id,home){
+    async deleteWord(id,home,expectedVersion){
       if(!home)throw new AccessError('請由該單字所在的課程刪除',{code:'invalid-argument',reason:'no-course'});
-      await homeWordsTx(home,{remove:[id]});return true;
+      await homeWordsTx(home,{remove:[id],expectedWord:expectedVersion!==undefined?{id,version:expectedVersion}:null});return true;
     },
     async updateHomeWords(home, patches) { return homeWordsTx(home, { patches }); },
     // 刪家裡的字：同一個 transaction 從 w_{家}、每一門課程的單元（groups.wordIds、roles）、每一份借它的 r_ 拿掉。
