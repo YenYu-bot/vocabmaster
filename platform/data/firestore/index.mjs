@@ -1,3 +1,4 @@
+import {formalCourseOrderMethods} from './course-order.mjs';
 import {studentProvisioning} from './provisioning.mjs';
 import {formalClassSettingsMethods} from './class-settings.mjs';
 // 新平台的正式資料層（VocabMaster 的 Firestore）。介面和合成資料層一樣（data/adapter.mjs），畫面不用改。
@@ -36,6 +37,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     ...sessionMethods(c),
     ...contentApi,
     ...formalClassSettingsMethods(c),
+    ...formalCourseOrderMethods(c),
     ...studentMethods(c),
     ...recordMethods(c),
     ...staffMethods(c, content),

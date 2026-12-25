@@ -1058,6 +1058,37 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       await rollout({});
     });
 
+    await step('正式課本順序：次日生效、共用課本分班、指派變更與舊稿拒寫',async()=>{
+      const {managedCourseComparator,assertLegacyOrderWritable}=await import('../modules/class-order-compat.js');
+      const {courseOrderCmp}=await import('../platform/features/course-order.mjs');
+      const {visibleCourses}=await import('../platform/data/adapter.mjs');
+      await rollout({...STRICT});
+      let stamp=Date.now();const t=client('course-order-t',{now:()=>stamp}),st=client('course-order-s',{now:()=>stamp});
+      await login(t,'bhcst0001','bhcst0001@bhcs.local');await login(st,'bhcs00001','bhcs00001@stu.bhcs.local');
+      const original=await peek('vm_class_settings',A),other=await peek('vm_class_settings',B);
+      const c=await t.createCourse({name:'合成排序新增課本',classId:A});
+      const before=await t.getManagedCourseOrder(A),flipped=before.current.slice().reverse();
+      assert.ok(before.live.length>=2);assert.equal(before.revision,0);
+      await rejects(t.scheduleCourseOrder(B,{ids:flipped,expectedRevision:0,expectedIds:before.live}),/other-class/,'跨班排序');
+      await rejects(st.scheduleCourseOrder(A,{ids:flipped,expectedRevision:0,expectedIds:before.live}),/not-staff/,'學生排序');
+      await rejects(t.scheduleCourseOrder(A,{ids:[...flipped,'cB'],expectedRevision:0,expectedIds:before.live}),/bad-course-order/,'不可加別班');
+      const saved=await t.scheduleCourseOrder(A,{ids:flipped,expectedRevision:0,expectedIds:before.live});
+      assert.deepEqual(saved.current,before.current);assert.deepEqual(saved.pending.ids,flipped);assert.equal(saved.pending.effectiveDate,TOMORROW);
+      const raw=await peek('vm_class_settings',A),{platformOrder,...rest}=raw;assert.deepEqual(rest,original);
+      assert.throws(()=>assertLegacyOrderWritable(raw),/新版管理/);
+      await rejects(t.scheduleCourseOrder(A,{ids:flipped,expectedRevision:0,expectedIds:before.live}),/stale-course-order/,'同日舊稿');
+      const beforeCourses=await st.getCourses();
+      const sorted=async date=>visibleCourses(beforeCourses,A).sort(managedCourseComparator(await st.getClassSettings(A),date,courseOrderCmp(A))).map(x=>x.id);
+      assert.deepEqual(await sorted(TODAY),before.current);
+      stamp+=86400000;assert.deepEqual(await sorted(TOMORROW),flipped);
+      assert.deepEqual((await t.getManagedCourseOrder(A)).current,flipped);
+      stamp-=86400000;
+      const appended=await t.createCourse({name:'合成增派',classId:A});
+      await rejects(t.scheduleCourseOrder(A,{ids:flipped,expectedRevision:1,expectedIds:before.live}),/stale-course-order/,'指派變更');
+      const fresh=await t.getManagedCourseOrder(A);assert.ok(fresh.pending.ids.includes(appended.id));assert.ok(fresh.current.includes(c.id));assert.deepEqual(await peek('vm_class_settings',B),other);
+      await rollout({});
+    });
+
     await step('教材指紋：同一字 ID 改意思後不可以續做／補做／訂正，回復原教材不重算成績',async()=>{
       await rollout({...STRICT,taskMaterialsRequired:true});
       const t=client('material-t');await login(t,'bhcst0001','bhcst0001@bhcs.local');

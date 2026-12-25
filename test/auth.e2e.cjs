@@ -56,6 +56,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     const js = f => route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, f), 'utf8') });
     if (u === 'https://vm.test/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(HTML, 'utf8') });
     if (u.startsWith('https://vm.test/app.js')) return js('../app.js');
+    if (u.startsWith('https://vm.test/modules/class-order-compat.js?v=')) return js('../modules/class-order-compat.js');
     if (u.startsWith('https://vm.test/modules/class-settings-compat.js?v=')) return js('../modules/class-settings-compat.js');
     if (u.startsWith('https://vm.test/modules/legacy-content.js?v=')) return js('../modules/legacy-content.js');
     if (u.startsWith('https://vm.test/modules/rank-compat.js?v=')) return js('../modules/rank-compat.js');
@@ -2765,6 +2766,20 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.equal(items.c1.sortOrder, undefined, '不再改全校共用的 sortOrder');
     assert.ok(!('國中-國二' in (items.cShared.classOrder || {})), '別班的順序不動');
     await wf(ids => [...document.querySelectorAll('#admin-course-list .course-row')].map(r => r.dataset.id).join() === ids, expected.join());
+    // New managed order wins in a refreshed old page; an already-open legacy action refuses the write.
+    const managedExpected=expected.slice().reverse();
+    const priorOrderDoc=await page.evaluate(ids=>{const store=window.__FAKE.stores['[DEFAULT]'];store.vm_class_settings ||= {};const id='國中-國一',old=store.vm_class_settings[id]||null;store.vm_class_settings[id]={...old,platformOrder:{revision:1,currentIds:null,pending:{ids,effectiveDate:window.__vmTest.todayStr()}}};return old;},managedExpected);
+    try{
+      await page.evaluate(()=>window.setAdminClass('國中-國一'));await go('courses');
+      await wf(ids=>[...document.querySelectorAll('#admin-course-list .course-row')].map(r=>r.dataset.id).join()===ids,managedExpected.join());
+      assert.equal(await page.locator('#admin-course-list .course-move button').count(),0);
+      const d0=uiDialogs.length;await page.evaluate(()=>window.moveCourse('cMine','國中-國一',1));
+      assert.match((await nextUiDialog('alert',d0)).message,/新版管理/);
+      assert.deepEqual((await S()).vm_bundles.courses.items,items);
+    }finally{
+      await page.evaluate(old=>{const docs=window.__FAKE.stores['[DEFAULT]'].vm_class_settings;if(old)docs['國中-國一']=old;else delete docs['國中-國一'];},priorOrderDoc);
+      await page.evaluate(()=>window.setAdminClass('國中-國一'));await go('courses');
+    }
     // 別班也在用：只從自己班移除，課程和別班不動
     await page.evaluate(() => window.deleteCourse('cShared'));
     await wf(() => window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.cShared?.classIds?.join() === '國中-國二');

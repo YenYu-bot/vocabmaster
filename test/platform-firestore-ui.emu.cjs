@@ -54,7 +54,7 @@ async function run(){
     await setDoc(doc(db,'vm_classes',id),{name:id,level:'國小'});
     await setDoc(doc(db,'vm_class_settings',id),{newWordsPerDay:id===D?2:3,startDate:day});
    }
-   const courses=[{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]},{id:'uiC',name:'合成丙課本',classIds:[C],units:[{id:'u1',name:'短母音 o'}]},{id:'uiD',name:'合成丁課本',classIds:[D],units:[{id:'u1',name:'短母音 e'}]}];
+   const courses=[{id:'uiShared',name:'合成共用空課本',classIds:[A,B],sortOrder:1000,units:[]},{id:'uiA',name:'合成甲課本',classIds:[A],units:[{id:'u1',name:'短母音 a'}]},{id:'uiB',name:'合成乙課本',classIds:[B],units:[{id:'u1',name:'短母音 e'}]},{id:'uiC',name:'合成丙課本',classIds:[C],units:[{id:'u1',name:'短母音 o'}]},{id:'uiD',name:'合成丁課本',classIds:[D],units:[{id:'u1',name:'短母音 e'}]}];
    const words=[{id:'ui-cat',cid:'uiA',unit:'u1',en:'cat',zh:'貓'},{id:'ui-cap',cid:'uiA',unit:'u1',en:'cap',zh:'帽子'},{id:'ui-bat',cid:'uiA',unit:'u1',en:'bat',zh:'蝙蝠'},{id:'ui-pen',cid:'uiB',unit:'u1',en:'pen',zh:'筆'},...coreWords.map(([id,en,zh],i)=>({id,en,zh,cid:i<5?'uiC':'uiD',unit:'u1'}))];
    const bundles=buildBundles({courses,words,ver:1});
    // Tests run after the data layer script in same demo, so combine synthetic bundles without disturbing prior fixture docs.
@@ -146,6 +146,8 @@ async function run(){
    console.log('  ok first password change, mismatch/wrong current, refresh, previous password rejected @ '+width);
    await wait(q,'#firebase-login-form');await login(q,people[3]);await has(q,'#login-issue','尚未指派班級');assert.equal(await q.locator('#home-points').count(),0);await q.click('#firebase-logout');
    await wait(p,'#firebase-login-form');await login(p,people[4]);await has(p,'#who','合成老師');await has(q,'#who','合成老師');
+   // Actual course-order UI, two tabs, current vs pending, next Taiwan day.
+   await require('./platform-course-order-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B});
    // Same class settings opened twice: only the current revision may save.
    const tomorrow=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10), requested=width===390?1:2;
    const snapshot=async()=>{let value;await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();value={a:(await getDoc(doc(db,'vm_class_settings',A))).data(),b:(await getDoc(doc(db,'vm_class_settings',B))).data(),daily:(await getDoc(doc(db,'vm_daily_plan',A+'_'+day))).data(),user:(await getDoc(doc(db,'vm_users',people[0].id))).data()};});return value;};
