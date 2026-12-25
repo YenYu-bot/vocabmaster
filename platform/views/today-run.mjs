@@ -9,8 +9,10 @@ import { esc, toast } from '../core/dom.mjs';
 import { hasDistinctSense } from '../core/words.mjs';
 import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
+import {progressKey} from '../../modules/daily-task.js';
 import * as R from '../features/today-task.mjs';
 import { courseWordIds } from '../features/course-words.mjs';
+import { materialPayload,materialDigest,materialCourseIds,materialError,MATERIAL_CHANGED } from '../features/daily-material.mjs';
 import { renderQuestion, spokenSyllableHtml } from '../ui/questions.mjs';
 import { picSpan } from '../ui/picture.mjs';
 import { postCue } from './tools.mjs';
@@ -24,6 +26,7 @@ export function todayMode(ctx) {
     key: () => taskKey(ctx.state.account.id, ctx.state.classInfo.id, ctx.today()),
     sweep: () => sweepOldTasks(ctx.storage, ctx.state.account.id, ctx.today()),
     words: () => plan().words,
+    cloud: () => plan().dp,
     isNew: id => plan().newIds.has(id),
     done: () => !!plan().dp?.quizDone || !!plan().problem,
     // 背完還沒測驗就離開（或另一個分頁背完了）：直接接著測驗，用當時存下的「還不熟」
@@ -32,22 +35,23 @@ export function todayMode(ctx) {
       return p.dp?.studyDone ? { ...R.startQuiz(p.words, ctx.state.user, ctx.state.classInfo.id, p.dp.forgotIds || [], quizOpts), batch: p.words.map(w => w.id) } : R.startStudy(p.words);
     },
     // 背完寫一次：老師看得到「背完、還沒測驗」（只動這一天這一班的 daily_progress；已經完成就不動）
-    studyDone(forgot) {
+    studyDone(st) {
+      const forgot=st.forgot;
       const p = plan(), { classInfo, account } = ctx.state, epoch = ctx.state.epoch;
-      return ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: p.key, wordIds: p.words.map(w => w.id), forgot })
+      return ctx.adapter.commitStudyDone(account.id, { classId: classInfo.id, key: progressKey(classInfo.id,st.runDay), wordIds: st.batch, forgot, ...materialDelta(st) })
         .then(r => { if (ctx.state.epoch === epoch) ctx.setUser(r.user); })
         // 「背完」這一筆只是讓老師先看到進度；存不進去要說，完成時那一次寫入會把 daily_progress 整筆補上（commitDailyTask），不會少記
-        .catch(() => { if (ctx.state.epoch === epoch) toast(ctx.doc, '「背完」的紀錄還沒存起來，老師暫時看不到；做完測驗存成績時會一起補上', 4000); });
+        .catch(e => { if(e?.reason==='daily-material-changed')throw e; if (ctx.state.epoch === epoch) toast(ctx.doc, '「背完」的紀錄還沒存起來，老師暫時看不到；做完測驗存成績時會一起補上', 4000); });
     },
     async commit(st) {
       const p = plan(), { classInfo, courses, words, account } = ctx.state;
       // 只送這一次作答的資料；資料層讀最新的紀錄算分、排複習（新達成的成就也併在同一次寫入）
-      const delta = { key: p.key, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals,
+      const delta = { key: progressKey(classInfo.id,st.runDay), classId: classInfo.id, today: st.runDay, ...materialDelta(st),
         st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] }, wordIds: Array.isArray(st.batch) && st.batch.length ? st.batch : p.words.map(w => w.id),
         courseWords: courses.map(c => ({ id: c.id, wordIds: courseWordIds(c, words) })), courseCount: courses.length };
       const r = await ctx.adapter.commitDailyTask(account.id, delta);
       // 已經完成過（另一個分頁先存好了、上次其實存好了）：不再加分；結果頁照資料層那一次的紀錄顯示，不用這個分頁的作答明細
-      const dp = r.user?.daily_progress?.[p.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
+      const dp = r.user?.daily_progress?.[delta.key], mine = r.applied || (dp && dp.quizTotal === st.quiz.length && dp.quizCorrect === R.firstTryCorrect(st)
         && (dp.wrongWords || []).join() === R.wrongList(st).map(x => x.id).join());
       return { r, mine, already: '這一班今天的任務已經完成過了（可能在另一個分頁），這次不重複加分' };
     },
@@ -55,45 +59,69 @@ export function todayMode(ctx) {
   };
 }
 
+export const materialDelta=st=>({materialStamp:st.materialStamp,materialCourses:st.materialCourses,intervals:st.intervals,quizCount:st.quizCount});
 export const createTodayRunner = ctx => createTaskRunner(ctx, todayMode(ctx));
 
 export function createTaskRunner(ctx, mode) {
   const { doc } = ctx;
-  let st = null, saving = false, studyWrite = Promise.resolve();
+  let st = null, saving = false, starting=false, generation=0, studyWrite = Promise.resolve();
   const key = () => mode.key();
-  const save = () => ctx.saveLocal(key(), st);
+  const save = () => ctx.saveLocal(st?.draftKey||key(), st);
   const wordById = id => ctx.state.words.find(w => w.id === id);
   const back = () => ctx.go(mode.hash, true);
   const batchWords = () => (Array.isArray(st?.batch) && st.batch.length ? st.batch.map(wordById).filter(Boolean) : mode.words());
 
+  const blocked=()=>{ctx.frame.close();ctx.shell.show('<div class="card" id="material-blocked"><h1>'+mode.name+'暫停</h1><p>'+esc(MATERIAL_CHANGED)+'</p><a class="btn ghost" href="#home">回首頁</a></div>',mode.nav);};
+  const currentPayload=x=>materialPayload(ctx.state.words,x.batch,x.intervals,x.quizCount);
   const api = {
     loadState() {
       if (!ctx.state.account) return null;
       mode.sweep();
       const raw = readJSON(ctx.storage, key());
-      // 逾期複習的那一批字開始時就固定（存在 batch）；今日任務照今天這批
-      const ids = raw && Array.isArray(raw.batch) && raw.batch.length && mode.fixedBatch ? raw.batch.map(wordById) : mode.words();
-      const s = ids.every(Boolean) ? R.validResume(raw, ids) : null;
-      if (!s) removeKey(ctx.storage, key());
-      return s;
+      if(!raw)return null;
+      if(raw.stage==='done')return raw;
+      const batch=Array.isArray(raw.batch)&&raw.batch.length?raw.batch:(raw.stage==='study'?[...new Set(raw.queue||[])]:mode.words().map(w=>w.id));
+      const ids=batch.map(wordById);
+      const valid=ids.length&&ids.every(Boolean)?R.validResume(raw,ids):null;
+      if(!valid||(raw.materialPayload&&currentPayload({...raw,batch})!==raw.materialPayload))return {stage:'blocked',batch};
+      return {...valid,batch};
     },
     clear() { removeKey(ctx.storage, key()); st = null; },
-    reset() { st = null; saving = false; studyWrite = Promise.resolve(); },
-    busy: () => saving,
-    resume() {
+    reset() { generation++;st = null; saving = false; starting=false; studyWrite = Promise.resolve(); },
+    busy: () => saving||starting,
+    async resume() {
+      if (saving||starting)return;
       if (mode.done()) return back();
-      st = api.loadState();
-      if (!st || st.stage === 'done') {
-        if (st && st.stage === 'done' && !mode.again) return back();
-        st = mode.fresh(quizOpts());
-        if (!st) return back();
+      const epoch=ctx.state.epoch, route=ctx.win.location.hash, gen=++generation;
+      starting=true;
+      try{
+        let next=api.loadState();
+        if(next?.stage==='blocked')return blocked();
+        const cloud=mode.cloud?.();
+        if(!next||next.stage==='done'){
+          if(next?.stage==='done'&&!mode.again)return back();
+          next=mode.fresh({quizCount:cloud?.materialQuizCount??quizOpts().quizCount});
+          if(!next)return back();
+        }
+        const batch=next.batch||[...new Set(next.queue||mode.words().map(w=>w.id))];
+        const intervals=next.intervals||cloud?.materialIntervals||ctx.state.todayPlan.plan.intervals;
+        const quizCount=next.quizCount??cloud?.materialQuizCount??quizOpts().quizCount;
+        const materialCourses=next.materialCourses||cloud?.materialCourses||materialCourseIds(ctx.state.courses,ctx.state.words,batch);
+        if(!materialCourses?.length)throw materialError();
+        const materialPayloadText=materialPayload(ctx.state.words,batch,intervals,quizCount);
+        const stamp=await materialDigest(materialPayloadText);
+        if(gen!==generation||epoch!==ctx.state.epoch||route!==ctx.win.location.hash)return;
+        if((next.materialStamp&&next.materialStamp!==stamp)||(cloud?.materialStamp&&cloud.materialStamp!==stamp))throw materialError();
+        if(cloud?.studyDone&&cloud.doneIds?.length&&JSON.stringify(cloud.doneIds)!==JSON.stringify(batch))throw materialError();
+        st={...next,batch,intervals,quizCount,materialCourses,materialStamp:stamp,materialPayload:materialPayloadText,runDay:next.runDay||ctx.today(),draftKey:key()};
         save();
-      }
-      if (st.stage === 'study') study();
-      else if (st.stage === 'quiz') quiz();
-      else if (st.stage === 'fix') fixIntro();
-      else if (st.stage === 'saving') finish();
-      else back();
+        if(st.stage==='study')study();
+        else if(st.stage==='quiz')quiz();
+        else if(st.stage==='fix')fixIntro();
+        else if(st.stage==='saving')finish();
+        else back();
+      }catch{if(gen===generation&&epoch===ctx.state.epoch&&route===ctx.win.location.hash)blocked();}
+      finally{if(gen===generation)starting=false;}
     },
   };
   const quizOpts = () => ({ quizCount: ctx.state.settings?.quizCount || 0 });
@@ -127,12 +155,13 @@ export function createTaskRunner(ctx, mode) {
   }
 
   function studyDone() {
-    const { user, classInfo } = ctx.state, words = batchWords(), extra = mode.fixedBatch ? { opId: st.opId } : {};
+    const { user, classInfo } = ctx.state, words = batchWords(), extra = {...st};
     const forgot = st.forgot.slice();
     // batch：這一批字（完成時照這批排複習；不受之後別的分頁改了紀錄、重算出另一批字影響）
-    st = { ...R.startQuiz(words, user, classInfo.id, forgot, quizOpts()), batch: words.map(w => w.id), ...extra };
+    st = { ...extra, ...R.startQuiz(words, user, classInfo.id, forgot, {quizCount:st.quizCount}), batch: words.map(w => w.id) };
     save();
-    studyWrite = mode.studyDone ? mode.studyDone(forgot) : Promise.resolve();
+    const epoch=ctx.state.epoch,gen=generation;
+    studyWrite = mode.studyDone ? mode.studyDone(st).then(()=>true).catch(()=>{if(ctx.state.epoch===epoch&&gen===generation&&ctx.win.location.hash===mode.hash)blocked();return false;}) : Promise.resolve(true);
     quiz();
   }
 
@@ -178,20 +207,23 @@ export function createTaskRunner(ctx, mode) {
     ctx.frame.close();
     ctx.shell.show('<div class="card" id="saving"><p>存檔中…</p></div>', mode.nav);
     try {
-      await studyWrite;
+      const studied=await studyWrite;
       if (ctx.state.epoch !== epoch) return;
+      if(studied===false)throw materialError();
       const { r, mine, already } = await mode.commit(st);
       if (ctx.state.epoch !== epoch) return;
       ctx.setUser(r.user);
       if (r.applied && r.fresh?.length) toast(doc, `解鎖 ${r.fresh.length} 個成就：${r.fresh.join('、')}`, 4500);
       if (!mine) toast(doc, already, 4500);
-      st = mine ? { stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [], batch: st.batch, opId: st.opId, gain: r.gain ?? null }
-        : { stage: 'done', quiz: [], ans: [], fixed: [], batch: st.batch, opId: st.opId, gain: 0, skipped: true }; save();
+      const draftKey=st.draftKey;
+      st = mine ? { draftKey, stage: 'done', quiz: st.quiz, ans: st.ans, fixed: st.fixed || [], batch: st.batch, opId: st.opId, gain: r.gain ?? null }
+        : { draftKey, stage: 'done', quiz: [], ans: [], fixed: [], batch: st.batch, opId: st.opId, gain: 0, skipped: true }; save();
       saving = false;
       ctx.go(mode.hash, true);
-    } catch {
+    } catch (e) {
       saving = false;
       if (ctx.state.epoch !== epoch) return;
+      if(e?.reason==='daily-material-changed'){blocked();return;}
       ctx.shell.show(`<div class="card" id="save-failed"><h1>成績還沒存起來</h1><p>作答都還在，再按一次就好（重試不會重複加分）。</p><button class="btn" id="retry" type="button">再存一次</button></div>`, mode.nav);
       doc.getElementById('retry').onclick = () => finish();
     }

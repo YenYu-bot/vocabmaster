@@ -9,7 +9,7 @@ import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
 import { newOpId } from '../features/practice-log.mjs';
 import { POINTS } from '../features/points.mjs';
-import { createTaskRunner } from './today-run.mjs';
+import { createTaskRunner, materialDelta } from './today-run.mjs';
 import { srLabel } from './today.mjs';
 import { stepsHtml } from './home.mjs';
 
@@ -34,7 +34,7 @@ export function overdueMode(ctx) {
     studyDone: null,
     async commit(st) {
       const { classInfo, account, todayPlan: p } = ctx.state;
-      const delta = { opId: st.opId, classId: classInfo.id, today: ctx.today(), intervals: p.plan.intervals, wordIds: st.batch, st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] } };
+      const delta = { opId: st.opId, classId: classInfo.id, today: st.runDay, ...materialDelta(st), wordIds: st.batch, st: { quiz: st.quiz, ans: st.ans, forgot: st.forgot || [] } };
       const r = await ctx.adapter.commitOverdueReview(account.id, delta);
       // reason＝done：這一次其實已經存好了（回應掉了、重新整理後再存）→ 照那一次的結果；stale：這批字別的分頁先補過了 → 這次不算
       return { r, mine: r.applied || r.reason === 'done', already: '這批字已經在另一個分頁補過了，這次不重複加分，也不再改排程' };
@@ -49,6 +49,7 @@ export function viewOverdue(ctx) {
   const { classInfo, todayPlan: p, words, user } = ctx.state, run = ctx.overdueRun;
   if(p.problem && !p.dp?.quizDone){ctx.shell.show('<div class="card" id="overdue-blocked"><h1>補複習暫停</h1><p>'+esc(p.problem)+'</p><p>保留原進度，避免與尚未確認的今日任務重複。</p><a class="btn ghost" href="#today">回今日任務</a></div>','today');return;}
   const st = run.loadState();
+  if(st?.stage==='blocked'){ctx.shell.show('<div class="card" id="material-blocked"><h1>補複習暫停</h1><p>教材已更新或不完整，原作答仍保留。請老師確認教材後，再重新整理。</p><a class="btn ghost" href="#today">回今日任務</a></div>','today');return;}
   const byId = new Map(words.map(w => [w.id, w])), next = nextBatch(ctx), today = ctx.today();
   if (st && st.stage === 'done') {
     const items = st.quiz.map((q, i) => ({ id: q[0], ok: !!st.ans[i]?.ok })), okN = items.filter(x => x.ok).length;

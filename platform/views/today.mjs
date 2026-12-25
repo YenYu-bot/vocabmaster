@@ -23,14 +23,17 @@ export function viewToday(ctx, rest = []) {
   if (p.dp?.quizDone) return viewResult(ctx);
   if (p.problem) { ctx.shell.show('<div class="card" id="today-blocked"><h1>今日任務暫停</h1><p>'+esc(p.problem)+'</p><p>原有紀錄不會清除或扣分。</p><a class="btn ghost" href="#home">回首頁</a></div>', 'today'); return; }
   const st = ctx.runner.loadState();
-  const nw = p.words.filter(w => p.newIds.has(w.id)), rw = p.words.filter(w => !p.newIds.has(w.id));
+  if(st?.stage==='blocked'){ctx.shell.show('<div class="card" id="material-blocked"><h1>今日任務暫停</h1><p>教材已更新或不完整，原作答仍保留。請老師確認教材後，再重新整理。</p><a class="btn ghost" href="#home">回首頁</a></div>','today');return;}
+  const list=st?.batch?.length?st.batch.map(id=>ctx.state.words.find(w=>w.id===id)).filter(Boolean):p.words;
+  const nw = list.filter(w => p.newIds.has(w.id)), rw = list.filter(w => !p.newIds.has(w.id));
   const where = st ? whereText(st) : p.dp?.studyDone ? '背誦（已背完，接著測驗）' : '';
-  const none = !p.words.length;
-  ctx.shell.show(`<div class="stack"><div class="card" id="today-card"><p class="dim">${esc(classInfo.name)}・今天 ${p.words.length} 字（每日上限 ${p.plan.total}）</p>
+  const none = !list.length;
+  ctx.shell.show(`<div class="stack"><div class="card" id="today-card"><p class="dim">${esc(classInfo.name)}・今天 ${list.length} 字（每日上限 ${p.plan.total}）</p>
     <h1>今日任務</h1>${stepsHtml(stageIndex(st, p.dp))}
     ${none ? '<p id="today-none">今天沒有新的單字，也沒有到期的複習。</p>' : `
     <div class="grid g2"><div><h3>新字 ${nw.length}</h3><p lang="en">${nw.map(w => esc(w.en)).join('、') || '—'}</p></div><div><h3>複習 ${rw.length}</h3><p lang="en">${rw.map(w => esc(w.en)).join('、') || '—'}</p></div></div>
     <p class="dim">積分＝測驗第一次答對題數 × 10。訂正不加分。新字考選意思；複習字輪流考拼字，兩拍以上的字用拼字積木。</p>
+    ${(st&&!st.materialPayload||p.dp?.studyDone&&!p.dp.materialStamp)?'<p class="notice warn">舊進度沒有教材版本記錄；續做時會以目前已確認的單字版本為準。</p>':''}
     ${where ? `<p class="notice" id="resume-note">上次做到${esc(where)}，會從這裡接著做。</p>` : ''}
     <button class="btn" id="go" type="button">${where ? '接著做' : '開始背誦'}</button>`}</div>
     ${p.overdue.length ? `<div class="card" id="overdue-card"><h2>⏳ 待補複習 ${p.overdue.length}</h2><p class="dim">今天排不下的逾期複習，之後幾天會依序排進今日任務。</p>

@@ -10,6 +10,7 @@ import { clone, rethrow } from './base.mjs';
 import { requireSelf, AccessError } from '../../features/access.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../../features/user-commit.mjs';
 import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem, mergeGrammarSet, grammarOpProblem } from '../../features/points.mjs';
+import {verifyDailyMaterial} from './daily-material.mjs';
 import { rankName, rankWeek } from '../../features/rank.mjs';
 
 const EMPTY = () => ({ score: 0, known: {}, sr: {}, completed_courses: [], daily_progress: {}, quiz_stats: {}, achievements: [] });
@@ -42,12 +43,13 @@ export function studentMethods(c) {
       done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase, rewardTotal, totalPoints: score + rewardTotal };
   }
   // 共用的提交：tx 裡讀最新的學習紀錄（＋排名、帳號、開關），merge 算出 patch，applied 才寫
-  async function commit(uid, what, merge, { day = null } = {}) {
+  async function commit(uid, what, merge, { day = null, material = null } = {}) {
     return io.tx(async tx => {
       const us = await tx.get(userRef(uid));
       if (!us.exists()) throw Object.assign(new Error(what + ': 學習紀錄還沒建立（先 getUser）'), { code: 'failed-precondition' });
       const latest = us.data(), r = merge(latest);
       if (!r.applied) return { ...r, user: clone(latest) };
+      if(material?.materialStamp)await verifyDailyMaterial(io,tx,material,r.completedNow);
       const patch = clone(r.patch);
       if (patch.point_ops) patch.point_op_ids = patch.point_ops.map(o => o.id);
       const scoreChanged = typeof patch.score === 'number' && patch.score !== (latest.score || 0);
@@ -98,18 +100,19 @@ export function studentMethods(c) {
         try { cb(strip(snap.data())); } catch {}
       }, () => {});
     },
-    async commitStudyDone(uid, { classId, key, wordIds, forgot }) {
+    async commitStudyDone(uid, d) {
+      const {classId,key}=d;
       self(uid);
       if (!inClass(classId)) throw notInClass('daily task');
       if (typeof key !== 'string' || !key.startsWith(classId + '_')) throw new Error('daily task refused: bad key');
-      return commit(uid, 'study done', u => mergeStudyDone(u, { key, wordIds, forgot }), { day: { classId, day: key.slice(classId.length + 1) } });
+      return commit(uid, 'study done', u => mergeStudyDone(u, d), {material:d, day: { classId, day: key.slice(classId.length + 1) } });
     },
     async commitDailyTask(uid, delta) {
       self(uid);
       const problem = dailyDeltaProblem(delta);
       if (problem) throw new Error('daily task refused: ' + problem);
       if (!inClass(delta.classId)) throw notInClass('daily task');
-      return commit(uid, 'daily task', u => mergeDailyTask(u, delta), { day: { classId: delta.classId, day: delta.today } });
+      return commit(uid, 'daily task', u => mergeDailyTask(u, delta), {material:delta, day: { classId: delta.classId, day: delta.today } });
     },
     async commitNotebook(uid, { add = [], remove = [] }) {
       self(uid);
@@ -120,7 +123,7 @@ export function studentMethods(c) {
       const problem = overdueDeltaProblem(delta);
       if (problem) throw new Error('overdue review refused: ' + problem);
       if (!inClass(delta.classId)) throw notInClass('overdue review');
-      return commit(uid, 'overdue review', u => mergeOverdueReview(u, delta, now()));
+      return commit(uid, 'overdue review', u => mergeOverdueReview(u, delta, now()),{material:delta});
     },
     async commitQuizAnswer(uid, op) {
       self(uid);
