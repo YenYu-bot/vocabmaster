@@ -49,10 +49,28 @@ export function createRecordingRegistry(entries = LICENSED_RECORDINGS, { allowPl
 }
 
 // 瀏覽器語音：回傳 Promise<boolean>，true＝播完；沒有語音、失敗、逾時都是 false。
+// Select only English voices. Device availability and quality vary; allow the
+// learner to compare voices in the settings rather than assuming index 0 is best.
+export const englishVoiceKey=v=>String(v?.voiceURI||[v?.name||'',v?.lang||''].join('|'));
+export function rankedEnglishVoices(voices,lang='en-US'){
+  const rank=v=>(String(v.lang).replace('_','-').toLowerCase()===lang.toLowerCase()?100:0)
+    + (/natural|neural|enhanced|premium|wavenet|high quality/i.test(v.name||'')?30:0)
+    + (/google|microsoft|samantha|ava|allison/i.test(v.name||'')?8:0)
+    + (v.default?2:0);
+  return Array.from(voices||[]).filter(v=>/^en(?:[-_]|$)/i.test(v.lang||'')).sort((a,b)=>rank(b)-rank(a));
+}
 export function createSpeech(win, { timeoutMs = 5000, lang = 'en-US' } = {}) {
   const has = () => !!win && 'speechSynthesis' in win && typeof win.SpeechSynthesisUtterance === 'function';
+  const voices=()=>{try{return has()?rankedEnglishVoices(win.speechSynthesis.getVoices?.(),lang):[];}catch{return [];}};
+  const key='bhcsPlatform.englishVoice.v1';
+  let preference='';try{preference=win.localStorage?.getItem(key)||'';}catch{}
+  const choose=()=>voices().find(v=>englishVoiceKey(v)===preference)||voices()[0];
+  const setPreference=value=>{preference=String(value||'');try{win.localStorage?.setItem(key,preference);}catch{}};
+  // Prime asynchronous voice discovery without speaking.
+  voices();
   return {
-    available: has,
+    available: has, voices:()=>voices().map(v=>({key:englishVoiceKey(v),name:v.name||v.lang,lang:v.lang,selected:englishVoiceKey(v)===englishVoiceKey(choose())})),
+    get preference(){return preference;},setPreference,
     cancel() { try { if (has()) win.speechSynthesis.cancel(); } catch {} },
     speak(text, { rate = 0.85, timeoutMs: requestTimeout = timeoutMs } = {}) {
       return new Promise(res => {
@@ -64,10 +82,13 @@ export function createSpeech(win, { timeoutMs = 5000, lang = 'en-US' } = {}) {
           const s = win.speechSynthesis;
           s.cancel();
           const u = new win.SpeechSynthesisUtterance(String(text));
-          u.lang = lang; u.rate = rate;
-          const voices = (s.getVoices && s.getVoices()) || [];
-          const v = voices.find(x => /^en[-_]US/i.test(x.lang)) || voices.find(x => /^en/i.test(x.lang));
-          if (v) u.voice = v;
+          const v=choose();
+          // Some engines populate their voice list later. Don't send English
+          // to a known non-English-only engine, but allow a still-empty list
+          // to resolve via the explicitly requested language.
+          if(!v&&(s.getVoices?.()||[]).length){finish(false);return;}
+          u.lang=v?.lang?.replace('_','-')||lang;u.rate=rate;u.pitch=1;u.volume=1;
+          if(v)u.voice=v;
           u.onend = () => finish(true);
           u.onerror = () => finish(false);
           s.speak(u);
@@ -112,6 +133,7 @@ export function createAudio(win, { registry = createRecordingRegistry(), speech 
     get teacher() { return st.teacher; }, set teacher(v) { st.teacher = !!v; },
     get rate() { return st.rate; }, set rate(v) { st.rate = v; },
     speechAvailable: () => speech.available(),
+    voices:()=>speech.voices?.()||[],get voicePreference(){return speech.preference||'';},setVoicePreference:value=>speech.setPreference?.(value),
     cancel: () => speech.cancel(),
     speakWord(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },
     speakSentence(text) { return st.teacher ? Promise.resolve(true) : speech.speak(text, { rate: st.rate }); },

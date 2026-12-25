@@ -83,3 +83,16 @@ test('語音逾時算沒播完', async () => {
   const w = fakeWin(); w.speechSynthesis.speak = () => {};
   assert.equal(await createSpeech(w, { timeoutMs: 20 }).speak('cat'), false);
 });
+
+test('選擇較高品質美式語音、允許換音色、絕不用已知非英文語音',async()=>{
+  const {createSpeech,rankedEnglishVoices}=await mod;
+  const voices=[{name:'中文',lang:'zh-TW',voiceURI:'zh'}, {name:'English US Basic',lang:'en-US',voiceURI:'base'}, {name:'Microsoft Natural',lang:'en-US',voiceURI:'natural'}, {name:'UK Enhanced',lang:'en-GB',voiceURI:'uk'}];
+  assert.deepEqual(rankedEnglishVoices(voices).map(v=>v.voiceURI),['natural','base','uk']);
+  const w=fakeWin();let chosen;
+  w.speechSynthesis.getVoices=()=>voices;
+  w.speechSynthesis.speak=u=>{chosen=u;setTimeout(()=>u.onend(),1);};
+  const a=createSpeech(w);assert.equal(await a.speak('cat'),true);assert.equal(chosen.voice.voiceURI,'natural');assert.equal(chosen.lang,'en-US');
+  a.setPreference('uk');assert.equal(await a.speak('cake'),true);assert.equal(chosen.voice.voiceURI,'uk');assert.equal(chosen.lang,'en-GB');
+  a.setPreference('zh');assert.equal(await a.speak('ship'),true);assert.equal(chosen.voice.voiceURI,'natural');
+  w.speechSynthesis.getVoices=()=>[voices[0]];assert.equal(await a.speak('cat'),false);
+});
