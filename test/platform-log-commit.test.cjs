@@ -106,3 +106,19 @@ test('拼讀技能：寫不進去就丟錯；再送一次只記一次；壞掉�
   await assert.rejects(a.commitSkillRun('demo-s1', 'demo-A', { ...runDelta(r, 'd'), skill: 'bogus' }), /refused/);
   await assert.rejects(a.commitSkillRun('demo-s1', 'demo-A', { ...runDelta(r, 'd'), runId: '' }), /refused/);
 });
+ 
+test('跨教材原子錯題提交：保留每字實際課程、不同分頁、重送及寫入失敗行為', async()=>{
+  const {s,a,b}=await twoTabs('demo-s1');
+  const {practiceLogKey}=await ST;
+  const op={opId:'mix-1',add:{ids:['w1','w2'],courseIds:['bookA','bookB'],units:['u1','u1'],at:'2026-12-25',from:'課程練習'}};
+  s.failNext=k=>k===practiceLogKey('demo-s1','demo-A');
+  await assert.rejects(a.commitPracticeLog('demo-s1','demo-A',op),/write failed/);
+  assert.equal((await a.getPracticeLog('demo-s1','demo-A')).mistakes.length,0);
+  await Promise.all([a.commitPracticeLog('demo-s1','demo-A',op),b.commitPracticeLog('demo-s1','demo-A',add('legacy-1',['w3']))]);
+  const log=await a.getPracticeLog('demo-s1','demo-A');
+  assert.equal(log.pending.w1.courseId,'bookA');assert.equal(log.pending.w2.courseId,'bookB');assert.equal(log.pending.w3.courseId,'cA1');
+  assert.equal(log.mistakes.length,3);
+  assert.equal((await b.commitPracticeLog('demo-s1','demo-A',op)).applied,false);
+  assert.equal((await b.getPracticeLog('demo-s1','demo-A')).mistakes.length,3);
+  await assert.rejects(a.commitPracticeLog('demo-s1','demo-C',op),/not in this class/);
+});
