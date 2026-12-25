@@ -48,7 +48,7 @@ export async function viewStaffAssign(ctx, requestedUnit='FP1') {
     <p role="status" id="assign-notice"></p><button class="btn" type="submit" id="assign-submit">確認指派</button></form>
     <section class="card stack" id="assign-existing"><h2>已指派的任務</h2><p class="dim">每一筆是原日期的實例；已開始的內容不會被覆寫。</p>
     ${selectedRuns.length ? `<label>選擇日期與任務<select id="assign-runs">${selectedRuns.map(r=>`<option value="${esc(r.id)}">${esc(r.date)}・${r.spec.wordIds.length} 字・${r.audience.includes('*')?'全班':esc(r.audience.map(x=>names.get(x)||x).join('、'))}${r.cancelled?'（取消）':''}</option>`).join('')}</select></label><button class="btn ghost" type="button" id="assign-report">查看學生結果</button><div id="assign-report-out" role="status"></div>`:'<p class="dim" id="assign-empty">尚無指派紀錄。</p>'}</section></div>`);
-  bindChips(ctx,secondary?'#staff-assign':unitHash);
+  bindChips(ctx,ctx.pilotIntegrated?'#staff-assign':secondary?'#staff-assign':unitHash);
   ctx.doc.getElementById('assign-unit')?.addEventListener('change',e=>ctx.go('#staff-assign-'+e.target.value));
   const viewToken=ctx.token.capture(), onscreen=()=>alive()&&viewToken.alive();
   const $=id=>ctx.doc.getElementById(id), form=$('assign-form'), notice=$('assign-notice');

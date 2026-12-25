@@ -41,7 +41,8 @@ export async function viewLogin(ctx) {
   const secondaryLink='<a class="btn ghost small" id="secondary-enter" href="?pilot=secondary#login">國高中試跑</a>';
   let intro='';
   if(ctx.synthetic){
-    if(ctx.pilotSecondary)intro='<h2>國高中單元試跑</h2><p>自編合成教材，國中兩冊、高中一冊。不計正式積分。</p><a class="btn ghost small" href="?#login">回一般整合測試</a><a class="btn ghost small" href="?pilot=fp12#login">國小12課試跑</a>';
+    if(ctx.pilotIntegrated)intro='<h2>百宏英文學習平台・整合試跑</h2><p>國小 Fast Phonics、自然拼讀與國高中課本共用一個入口。選擇合成學生、老師或主管試玩。國高中教材為自編示例；不連正式資料、不計正式積分。</p>';
+    else if(ctx.pilotSecondary)intro='<h2>國高中單元試跑</h2><p>自編合成教材，國中兩冊、高中一冊。不計正式積分。</p><a class="btn ghost small" href="?#login">回一般整合測試</a><a class="btn ghost small" href="?pilot=fp12#login">國小12課試跑</a>';
     else if(ctx.pilotFull)intro='<h2>Fast Phonics 12 課試跑</h2><p>獨立合成資料。先選老師派發，再選學生完成任務。</p><a class="btn ghost small" href="?pilot=fp1#login">Unit 1 獎勵試跑</a><a class="btn ghost small" href="?#login">一般整合測試</a>'+secondaryLink;
     else if(ctx.pilotFastPhonics)intro='<h2>Fast Phonics Unit 1 試跑</h2><p>選 T1 老師派發，再選學生完成任務。只有合成帳號與紀錄。</p><a class="btn ghost small" id="pilot-exit" href="?#login">返回一般整合測試</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a>'+secondaryLink;
     else intro='<h2>Fast Phonics Unit 1 新任務試跑</h2><p>用老師及學生的合成帳號試完整派發與闖關流程。</p><a class="btn" id="pilot-enter" href="?pilot=fp1#login">進入 Unit 1 試跑</a><a class="btn ghost small" id="pilot-full-enter" href="?pilot=fp12#login">12 課試跑</a>'+secondaryLink;

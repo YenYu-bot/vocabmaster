@@ -50,7 +50,7 @@ export async function viewStaffRewards(ctx,requestedUnit=FAST_PHONICS_UNIT1_ID) 
         ${e.status==='rejected'?`<p class="dim">駁回理由：${esc(e.rejectReason)}</p>`:''}
         ${e.status==='pending'?`<button class="btn small" data-confirm-reward="${esc(e.id)}" type="button" ${rollout.enabled&&valid?'':'disabled'}>${ctx.synthetic?'模擬確認':'確認獎勵'}</button><form class="reward-reject"><label>駁回理由<textarea maxlength="200" required rows="2" aria-label="駁回理由"></textarea></label><button class="btn ghost small" data-reject-reward="${esc(e.id)}" type="submit">駁回</button></form>`:''}<p role="status" class="reward-row-status"></p></div>`;
       }).join(''):'<p id="reward-ledger-empty" class="dim">目前還沒有學生申請。</p>'}</div></div>`);
-  bindChips(ctx,secondary?'#staff-rewards':unitHash);
+  bindChips(ctx,ctx.pilotIntegrated?'#staff-rewards':secondary?'#staff-rewards':unitHash);
   ctx.doc.getElementById('reward-unit')?.addEventListener('change',e=>ctx.go('#staff-rewards-'+e.target.value));
   const token=ctx.token.capture(),active=()=>alive()&&token.alive(),$=id=>ctx.doc.getElementById(id);
   $('reward-jump')?.addEventListener('click',()=>$('reward-review').scrollIntoView({block:'start'}));

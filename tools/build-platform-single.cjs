@@ -18,6 +18,7 @@ const built = esbuild.buildSync({
 const js = built.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 
 let html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
+if(process.env.PLATFORM_DEMO_INTEGRATED==='1')html=html.replace('<body>','<body data-integrated-demo="true">');
 // CSS：照 index.html 的順序串起來，放進一個 <style>
 const links = [...html.matchAll(/<link rel="stylesheet" href="\.\/(styles\/[\w-]+\.css)">\n?/g)];
 if (!links.length) throw new Error('index.html 找不到 CSS');
