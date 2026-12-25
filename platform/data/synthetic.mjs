@@ -1,3 +1,4 @@
+import {materialForClass,materialDigest,materialError} from '../features/daily-material.mjs';
 import {taskMaterial} from '../features/contract/task-material.mjs';
 // 合成資料層：資料只存在這個瀏覽器的 localStorage，不連網路、不碰 Firebase。
 // 每個帳號的學習紀錄分開存（key 帶帳號 ID），寫入次數另外記一份，給測試檢查「只在背完、完成時寫」。
@@ -10,7 +11,7 @@ import { buildFastPhonicsFullPilot } from './fast-phonics-full-pilot.mjs';
 import { ACCOUNTS, CLASSES, CLASS_SETTINGS, COURSES, WORDS, PHONICS_LESSONS, STAFF, seedUser, seedExams } from './synthetic-seed.mjs';
 import { readJSON, writeJSON, userDocKey, writeLogKey, examsKey, practiceLogKey, skillKey, courseClassesKey, keysWithPrefix, removeKey, PREFIX, CUE_KEY } from './store.mjs';
 import { requireSelf, canReadExam, canReadClass, isStaff, AccessError, requireReadCourses } from '../features/access.mjs';
-import { wordsInCourses, borrowedWords } from '../features/course-words.mjs';
+import { wordsInCourses, borrowedWords, courseWordIds } from '../features/course-words.mjs';
 import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { createClassCourseOrder } from './synthetic-course-order.mjs';
 import { classSettingsMethods } from './synthetic-class-settings.mjs';
@@ -75,6 +76,17 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     writeUser(uid, next, Object.keys(r.patch));
     return { ...r, user: clone(next) };
   };
+  async function commitMaterial(uid,d,merge){
+    if(!d.materialStamp)return commitUser(uid,merge);
+    if(!merge(loadUser(uid)).applied)return commitUser(uid,merge);
+    const payload=materialForClass(courses(),content.words(),d);
+    if(await materialDigest(payload)!==d.materialStamp)throw materialError();
+    self(uid);
+    if(materialForClass(courses(),content.words(),d)!==payload)throw materialError();
+    const r=merge(loadUser(uid));
+    for(const id of r.completedNow||[]){const c=courses().find(x=>x.id===id);const want=d.courseWords?.find(x=>x.id===id)?.wordIds||[];if(!c||JSON.stringify(courseWordIds(c,content.words()).sort())!==JSON.stringify([...want].sort()))throw materialError();}
+    return commitUser(uid,merge);
+  }
   // 錯題紀錄、拼讀技能也一樣：讀最新的 → 併進這一次的變更 → 寫回，在同一個同步步驟裡做完；寫不進去就丟錯
   const failed = () => Object.assign(new Error('synthetic storage write failed'), { code: 'unavailable' });
   const put = (key, value) => { if (!writeJSON(storage, key, value)) throw failed(); };
@@ -170,18 +182,19 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       return () => win.removeEventListener('storage', h);
     },
     // ── 原子提交（features/user-commit.mjs）：回傳 {applied, user＝寫完後最新的整份, ...} ──
-    async commitStudyDone(uid, { classId, key, wordIds, forgot }) {
+    async commitStudyDone(uid, d) {
+      const {classId,key}=d;
       self(uid);
       if (!inClass(uid, classId)) throw notInClass('daily task');
       if (typeof key !== 'string' || !key.startsWith(classId + '_')) throw new Error('daily task refused: bad key');
-      return commitUser(uid, u => mergeStudyDone(u, { key, wordIds, forgot }));
+      return commitMaterial(uid,d,u=>mergeStudyDone(u,d));
     },
     async commitDailyTask(uid, delta) {
       self(uid);
       const problem = dailyDeltaProblem(delta);
       if (problem) throw new Error('daily task refused: ' + problem);
       if (!inClass(uid, delta.classId)) throw notInClass('daily task');
-      return commitUser(uid, u => mergeDailyTask(u, delta));
+      return commitMaterial(uid,delta,u=>mergeDailyTask(u,delta));
     },
     async commitNotebook(uid, { add = [], remove = [] }) {
       self(uid);
@@ -193,7 +206,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const problem = overdueDeltaProblem(delta);
       if (problem) throw new Error('overdue review refused: ' + problem);
       if (!inClass(uid, delta.classId)) throw notInClass('overdue review');
-      return commitUser(uid, u => mergeOverdueReview(u, delta, now()));
+      return commitMaterial(uid,delta,u=>mergeOverdueReview(u,delta,now()));
     },
     async commitQuizAnswer(uid, op) {
       self(uid);

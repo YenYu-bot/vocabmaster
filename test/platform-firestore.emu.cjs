@@ -1499,6 +1499,38 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       console.log('  report reads (client docs only): teacher 25 pupils x 2 days '+tr.reads+', supervisor full '+ar.reads+'; dependencies not counted');
     });
     if (failures.length) { console.log(`${failures.length} scenarios FAILED, ${passed} passed`); process.exit(1); }
+    await step('每日素材凍結：真交易防跨分頁換批、同 ID 改字義、錯誤班級；復原後只加一次',async()=>{
+      const {materialPayload,materialDigest}=await import('../platform/features/daily-material.mjs');
+      const id='bhcs99001',email=id+'@stu.bhcs.local',uid=await authUser(email);
+      await seed(async db=>{await setDoc(doc(db,'vm_uids',uid),{accountId:id,role:'student'});await setDoc(doc(db,'vm_accounts',id),{role:'student',name:'素材合成生',classes:[A],uid,authEmail:email});await setDoc(doc(db,'logins',id),{authEmail:email,uid});});
+      await seed(async db=>{
+        const ver=Date.now(),bundle=buildBundles({ver,courses:[{id:'mDaily',classIds:[A],units:[{id:'u',groups:[{wordIds:['m-ship']}]}]},{id:'mHome',classIds:[C]}],words:[{id:'m-cat',cid:'mDaily',en:'cat',zh:'貓'},{id:'m-hat',cid:'mDaily',en:'hat',zh:'帽子'},{id:'m-ship',cid:'mHome',en:'ship',zh:'船'}]});
+        // Dedicated synthetic bank: no dependence on preceding tests' deliberate stale projections.
+        for(const [key,value] of Object.entries(bundle))await setDoc(doc(db,'vm_bundles',key),value);
+      });
+      const s=client('material-daily-a'),other=client('material-daily-b');await login(s,id,email);await login(other,id,email);await s.getUser(id);
+      const bank=await s.getWords(['mDaily']),wordIds=['m-cat','m-ship'],intervals=[1,2,4,7,15,30],quizCount=0;
+      const mk=async(list)=>({...daily(A,list,list.length,[{id:'mDaily',wordIds:bank.map(w=>w.id)}]),intervals,quizCount,materialCourses:['mDaily'],materialStamp:await materialDigest(materialPayload(bank,list,intervals,quizCount))});
+      const d=await mk(wordIds),different=await mk(['m-hat']);
+      const study={...d,forgot:[]};s.resetStats();await s.commitStudyDone(id,study);const studyReads=s.readStats().reads;
+      assert.equal(studyReads,6);assert.equal((await peek('vm_users',id)).daily_progress[d.key].materialStamp,d.materialStamp);
+      await rejects(other.commitStudyDone(id,different),/daily-material-changed/,'other tab batch change');
+      await rejects(other.commitDailyTask(id,different),/daily-material-changed/,'other tab completion change');
+      const original=await peek('vm_bundles','w_mDaily'),index=await peek('vm_bundles','_index');
+      const update=async()=>seed(async db=>{await setDoc(doc(db,'vm_bundles','w_mDaily'),{...original,ver:original.ver+1,words:{...original.words,'m-cat':{...original.words['m-cat'],zh:'更新的合成意思'}}});await setDoc(doc(db,'vm_bundles','_index'),{...index,w:{...index.w,mDaily:original.ver+1}});});
+      const restore=async()=>seed(async db=>{await setDoc(doc(db,'vm_bundles','w_mDaily'),original);await setDoc(doc(db,'vm_bundles','_index'),index);});
+      try{
+        await update();
+        await rejects(s.commitDailyTask(id,d),/daily-material-changed/,'stale material');
+        assert.equal((await peek('vm_users',id)).score,0);
+        await restore();
+        await rejects(s.commitDailyTask(id,{...d,materialCourses:['mHome']}),/daily-material-changed/,'borrowed home not authorized');
+        s.resetStats();const res=await s.commitDailyTask(id,d);assert.equal(res.gain,20);const finishReads=s.readStats().reads;
+        assert.equal(finishReads,9);assert.equal((await peek('vm_users',id)).score,20);
+        await update();const replay=await other.commitDailyTask(id,d);assert.equal(replay.applied,false);assert.equal((await peek('vm_users',id)).score,20);
+        console.log('  frozen daily reads (client docs only): study '+studyReads+', finish '+finishReads+' (one home and one projection, index+courses; no rule dependency reads)');
+      }finally{await restore();}
+    });
     console.log(`PASS platform Firestore adapter: ${passed} scenarios on the emulator; reads — sign-in 3, today-task screen ${reads.today} (cached reload ${reads.cached}), ` +
       `daily-task commit ${reads.dailyCommitSolo} (with a concurrent tab, incl. retries: ${reads.dailyCommit}), practice-log + skills + exams ${reads.practiceScreens}, teacher progress (2 students × 1 day) ${reads.teacherProgress}.`);
   } finally {

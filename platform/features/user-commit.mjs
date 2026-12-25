@@ -11,15 +11,19 @@
 // 正式資料層（data/vocabmaster.mjs）必須用 Firestore runTransaction：tx.get(vm_users/{學號}) → 這裡的函式 → tx.update，衝突時 Firestore 會重跑。
 import { finishPatch } from './today-task.mjs';
 import { earnAchievements } from './achievements.mjs';
+import {assertFrozenDaily,frozenFields} from './daily-material.mjs';
 
 const clone = v => JSON.parse(JSON.stringify(v));
 const done = (user, key) => !!user?.daily_progress?.[key]?.quizDone;
 
 // 背完：只在這一天這一班的 daily_progress 記「背完、還沒測驗」。已經完成就不動（不能把 quizDone 改回 false）。
-export function mergeStudyDone(latest, { key, wordIds, forgot = [] }) {
+export function mergeStudyDone(latest, d) {
+  const {key,wordIds,forgot=[]}=d;
   if (done(latest, key)) return { applied: false, patch: null };
   const cur = latest?.daily_progress?.[key] || {};
-  const entry = { ...cur, total: wordIds.length, done: wordIds.length, doneIds: wordIds.slice(), studyDone: true, quizDone: false, forgotIds: forgot.slice() };
+  assertFrozenDaily(cur,d);
+  if(cur.materialStamp&&cur.studyDone)return {applied:false,patch:null};
+  const entry = { ...cur, ...frozenFields(d), total: wordIds.length, done: wordIds.length, doneIds: wordIds.slice(), studyDone: true, quizDone: false, forgotIds: forgot.slice() };
   return { applied: true, patch: { daily_progress: { ...(latest?.daily_progress || {}), [key]: entry } } };
 }
 
@@ -27,11 +31,13 @@ export function mergeStudyDone(latest, { key, wordIds, forgot = [] }) {
 //   { key, classId, today, intervals, st:{quiz,ans,forgot}, wordIds, courseWords:[{id,wordIds}], courseCount }
 export function mergeDailyTask(latest, delta) {
   if (done(latest, delta.key)) return { applied: false, patch: null, gain: 0 };
+  assertFrozenDaily(latest?.daily_progress?.[delta.key],delta);
   const user = clone(latest || {});
   const words = delta.wordIds.map(id => ({ id }));
   const courses = (delta.courseWords || []).map(c => ({ id: c.id }));
   const allWords = (delta.courseWords || []).flatMap(c => c.wordIds.map(id => ({ id, cid: c.id })));
   const r = finishPatch({ st: delta.st, user, classId: delta.classId, key: delta.key, words, courses, allWords, today: delta.today, intervals: delta.intervals });
+  Object.assign(r.patch.daily_progress[delta.key],frozenFields(delta));
   const badges = earnAchievements({ ...user, ...r.patch }, { today: delta.today, courseCount: delta.courseCount ?? courses.length });
   if (badges) r.patch.achievements = badges.achievements;
   return { applied: true, ...r, fresh: badges ? badges.fresh : [] };
