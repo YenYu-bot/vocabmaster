@@ -276,7 +276,13 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (page === 'staff') return ctx.shell.show('<div class="card notice warn" id="staff-refused"><h1>這是老師端</h1><p>老師端要用老師或主管帳號登入。學生帳號看不到別人的進度和考試紀錄。</p><a class="btn" href="#home">回首頁</a></div>', '');
       if (page === 'assigned' && (ctx.pilotFastPhonics||ctx.pilotSecondary||!ctx.synthetic)) return await viewAssigned(ctx, rest.join('-'));
       if (page === 'today') return viewToday(ctx, rest);
-      if (page === 'original') return viewOriginalPractice(ctx);
+      // Original pilot: the bookshelf is the student home, not a link from a second dashboard.
+      // Old integrated pilot and deployed legacy app are unchanged.
+      if(ctx.pilotOriginal && !ctx.pilotSecondary && ctx.state.courses.some(c=>c.id==='fp-pilot')
+        && (page==='home'||page==='course'&&!rest.length)){
+        win.history.replaceState(null,'','#original');return await viewOriginalPractice(ctx);
+      }
+      if (page === 'original') return await viewOriginalPractice(ctx);
       if (page === 'course') return await viewCourse(ctx, rest);
       if (page === 'phonics') {
         if(ctx.pilotSecondary)return ctx.go('#course',true);

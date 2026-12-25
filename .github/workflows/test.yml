@@ -119,6 +119,8 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-integrated-demo.html
       - run: node test/platform-original-preview.e2e.cjs
+        env:
+          VM_FORCE_DARK: '1'
       - run: node tools/build-platform-single.cjs dist/platform-original-demo.html
         env:
           PLATFORM_DEMO_ORIGINAL: '1'

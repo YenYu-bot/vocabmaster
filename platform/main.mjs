@@ -7,5 +7,6 @@ const pilotSecondary = pilotMode==='secondary';
 if(pilotSecondary)document.querySelector('footer').textContent='國高中自編合成試跑：所有帳號、教材、成績只存本機；非出版社字表，不計正式點數，未連 Firebase。';
 const pilotOriginal=pilotMode==='original';
 const pilotIntegrated=pilotMode==='integrated'||pilotOriginal;
+if(pilotOriginal){document.documentElement.style.colorScheme='only light';const m=document.createElement('meta');m.name='color-scheme';m.content='light';document.head.append(m);}
 if(pilotIntegrated)document.querySelector('footer').textContent='整合驗收試跑：國小、自然拼讀與國高中同一入口，帳號、任務與成績只存在本機。國高中為自編示例，未連正式 Firebase。';
 createApp(window, { adapterOptions: { pilotFastPhonics, pilotSecondary, pilotIntegrated, pilotOriginal } }).start();

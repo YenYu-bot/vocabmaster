@@ -10,16 +10,20 @@ const encode = v => JSON.stringify(v).replace(/</g,'\\u003c').replace(/\u2028/g,
 const safeScript = s=>s.replace(/<\/script/gi,'<\\/script');
 const MODES=new Set(['flash','spell','tiles','choose','mean','guess']);
 export function originalPracticeHtml(data,images,config){
- return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'"><title>百宏英文單字練習｜原版介面試玩</title><style>'+ORIGINAL_STYLE+UNIT1_ART_CSS+'</style></head><body><div id="app"></div><script>const DATA='+encode(data)+';const IMG='+encode(images)+';const CONFIG='+encode(config)+';'+safeScript(ORIGINAL_SCRIPT)+'</script></body></html>';
+ return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'"><title>百宏英文單字練習｜原版介面試玩</title><style>'+ORIGINAL_STYLE+UNIT1_ART_CSS+'</style></head><body><div id="app"></div><script>const DATA='+encode(data)+';const IMG='+encode(images)+';const CONFIG='+encode(config)+';'+safeScript(ORIGINAL_SCRIPT)+'</script></body></html>';
 }
  
-export function viewOriginalPractice(ctx){
+export async function viewOriginalPractice(ctx){
  if(!ctx.synthetic||!ctx.pilotIntegrated||!ctx.state.account)return ctx.go('#course',true);
- const {doc,win,storage}=ctx,{epoch,account,classInfo,courses,words}=ctx.state;
+ const {doc,win,storage}=ctx,{epoch,account,classInfo,courses,words,classes,user,todayPlan}=ctx.state;
+ const openHash=win.location.hash;
  const key=originalStorageKey(account.id,classInfo.id);
  const saved=readJSON(storage,key,{});
  const model=originalPreviewData({classId:classInfo.id,courses,words,saved});
  if(!model.catalog.length)return ctx.shell.show('<div class="card"><h1>原版介面試玩</h1><p>此班暫無已指派的 Fast Phonics 教材。</p><a href="#home" class="btn">返回</a></div>','course');
+  const [overview,tasks]=await Promise.all([ctx.adapter.pointsOverview(account.id).catch(()=>null),ctx.adapter.myTaskRuns(account.id,classInfo.id).catch(()=>null)]);
+ if(ctx.state.epoch!==epoch||win.location.hash!==openHash)return;
+ const pending=tasks?tasks.runs.filter(x=>x.status!=='done').length+tasks.overdue.length:null;
  const token=newOpId('original'), runs=new Map();
  let picks=model.picks;
  ctx.shell.show('<iframe id="original-preview" title="原版英文單字練習" sandbox="allow-scripts" style="position:fixed;inset:0;width:100%;height:100dvh;z-index:10000;border:0;background:white"></iframe>','course');
@@ -32,7 +36,14 @@ export function viewOriginalPractice(ctx){
   if(!live()||e.source!==frame.contentWindow)return;
   const d=e.data;
   if(!d||d.channel!=='bhcs-original-preview'||d.token!==token)return;
-  if(d.kind==='exit'){cleanup();ctx.go('#home');return}
+    if(d.kind==='nav'){
+   const dest={today:'#today',assigned:'#assigned',practice:'#assigned-practice',phonics:'#phonics',me:'#me',history:'#me-points',quiz:'#course-quiz',grammar:'#course-grammar'}[d.page];
+   if(dest){cleanup();ctx.go(dest);}return;
+  }
+  if(d.kind==='switch-class'&&classes.some(c=>c.id===d.classId)&&d.classId!==classInfo.id){cleanup();await ctx.switchClass(d.classId);return}
+  if(d.kind==='account'){cleanup();ctx.go('#login');return}
+  if(d.kind==='logout'){cleanup();ctx.restart();return}
+  if(d.kind==='exit'){cleanup();ctx.go('#today');return}
   if(d.kind==='history'){cleanup();ctx.go('#me-points');return}
   if(d.kind==='selection'){
    picks=cleanLibraryPicks(model.catalog,d.picks);
@@ -72,5 +83,9 @@ export function viewOriginalPractice(ctx){
   }
  }
  win.addEventListener('message',handle);ob.observe(doc.body,{childList:true,subtree:true});
- frame.srcdoc=originalPracticeHtml(model.data,model.images,{token,saved:model.saved});
+  frame.srcdoc=originalPracticeHtml(model.data,model.images,{token,saved:model.saved,meta:{
+  account:account.name,className:classInfo.name,classId:classInfo.id,classes:classes.map(c=>({id:c.id,name:c.name})),
+  points:overview?.total??user.score??0,pending,todayDone:todayPlan?.dp?.quizDone===true,
+  newCount:todayPlan?.due?.length??null
+ }});
 }
