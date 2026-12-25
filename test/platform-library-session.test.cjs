@@ -31,3 +31,26 @@ test('multi-book mistakes use one atomic op, preserve distinct origin, no duplic
  assert.match(p.practiceOpProblem({opId:'bad',add:{ids:['shared'],courseIds:[],units:['unit1']}}),/bad course sources/);
  assert.match(p.practiceOpProblem({opId:'bad',add:{ids:['shared'],courseIds:['book1'],units:['']}}),/bad course sources/);
 });
+ 
+test('cross-book exam record draws actual courses only, single B item never attributed to A, no points',async()=>{
+ const m=await M, E=await import('../platform/features/exam-record.mjs');
+ const catalog=a.map(c=>({...c,name:c.id,units:c.units.map(u=>({...u,name:'Unit 1'}))}));
+ const s=m.prepareLibrarySession(catalog,picks,{exam:true});
+ const info={studentId:'demo-s1',classId:'demo-A',ans:[{ok:true},{ok:false},{ok:true}]};
+ const r=m.libraryExamRecord(s,catalog,info);
+ assert.deepEqual(r.courseIds,['book1','book2']);assert.equal(r.courseId,'book1');
+ assert.equal(r.total,3);assert.equal(r.correct,2);assert.deepEqual(r.wrongIds,['spring1']);
+ assert.equal(E.examRecordProblem('demo-s1_1234567890abcdef',r),'');
+ assert.equal(E.examCourseLabel(r,id=>id), 'book1、book2');
+ assert.match(r.range,/book1：Unit 1；book2：Unit 1/);
+ assert.equal(E.examClientFields(r).includes('courseIds'),true);
+ assert.equal('score' in r,false);
+ const one=m.prepareLibrarySession(catalog,picks,{exam:true,count:1,shuffle:true},x=>x.reverse());
+ const rr=m.libraryExamRecord(one,catalog,{...info,ans:[{ok:true}]});
+ assert.equal(rr.courseId,'book2');assert.equal('courseIds' in rr,false);assert.match(rr.range,/book2/);
+ const only=m.prepareLibrarySession(catalog,[['book2','unit1','spring2']],{exam:true});
+ assert.deepEqual(m.libraryExamRecord(only,catalog,{...info,ans:[{ok:true}]}),rr);
+ assert.match(E.examRecordProblem('demo-s1_1234567890abcdef',{...r,courseIds:['book2','book1']}),/invalid mixed/);
+ assert.match(E.examRecordProblem('demo-s1_1234567890abcdef',{...r,courseIds:['book1','book1']}),/invalid mixed/);
+ assert.throws(()=>m.libraryExamRecord(s,catalog.slice(0,1),info),/exam source not available/);
+});

@@ -293,7 +293,10 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
       const e = await rejects(tabB.saveExamRecord(id, { ...rec, correct: 5, wrongIds: [] }), /already-exists/, 'second write');
       assert.equal(e.code, 'already-exists');
       const id2 = 'bhcs00003_' + 'Zz98'.repeat(4);
-      const both = await Promise.allSettled([tabA.saveExamRecord(id2, rec), tabB.saveExamRecord(id2, rec)]);
+      const mixed = { ...rec, courseIds: ['cB','cB2'], range: '乙班課本及借字課本' };
+      const both = await Promise.allSettled([tabA.saveExamRecord(id2, mixed), tabB.saveExamRecord(id2, mixed)]);
+      assert.deepEqual((await tabA.getExamRecord(id2)).courseIds,['cB','cB2']);
+      await rejects(tabA.saveExamRecord('bhcs00003_'+'Mbad'.repeat(4),{...mixed,courseIds:['cB','cRef']}),/permission|rules/,'mixed exam second course belongs to another class');
       assert.equal(both.filter(x => x.status === 'fulfilled').length, 1);
       assert.equal((await tabA.getExamRecord(id)).correct, 4);
       assert.equal((await tabA.listExamRecords('bhcs00003', B)).length, 2);

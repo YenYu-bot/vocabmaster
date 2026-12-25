@@ -6,6 +6,12 @@
 
 export const EXAM_FIELDS = Object.freeze(['studentId', 'classId', 'courseId', 'range', 'total', 'correct', 'wrongIds', 'completedAt']);
 export const CLIENT_FIELDS = Object.freeze(EXAM_FIELDS.filter(k => k !== 'completedAt'));
+// Mixed-book records preserve the legacy primary courseId for existing readers,
+// but include every actually administered source book, in question order.
+export const EXAM_COURSE_MAX = 12;
+export const examCourseIds = rec => Array.isArray(rec?.courseIds) ? rec.courseIds : [rec?.courseId];
+export const examClientFields = rec => Object.hasOwn(rec, 'courseIds') ? [...CLIENT_FIELDS, 'courseIds'] : CLIENT_FIELDS;
+export const examCourseLabel = (rec, nameOf) => examCourseIds(rec).map(id => nameOf(id) || id).join('、');
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 export const EXAM_ID_RE = /^(.+)_([A-Za-z0-9]{16})$/;
 
@@ -32,12 +38,16 @@ export function examRecordProblem(examId, rec, { withTime = false } = {}) {
   const m = EXAM_ID_RE.exec(String(examId || ''));
   if (!m) return 'exam id must be studentId_ plus 16 letters or digits';
   if (!rec || typeof rec !== 'object') return 'record missing';
-  const keys = Object.keys(rec).sort(), want = (withTime ? EXAM_FIELDS : CLIENT_FIELDS).slice().sort();
+  const keys = Object.keys(rec).sort(), want = (withTime ? [...examClientFields(rec), 'completedAt'] : examClientFields(rec)).slice().sort();
   if (keys.join() !== want.join()) return 'fields must be exactly ' + want.join(',');
   if (rec.studentId !== m[1]) return 'exam id must start with the studentId';
   for (const k of ['studentId', 'classId', 'courseId']) if (typeof rec[k] !== 'string' || !rec[k]) return k + ' must be a string';
   if (typeof rec.range !== 'string' || rec.range.length > 120) return 'range must be a string of at most 120 characters';
   if (!isInt(rec.total) || rec.total < 1 || rec.total > 50) return 'total must be 1-50';
+  if (Object.hasOwn(rec, 'courseIds')) {
+    const cs=rec.courseIds;
+    if (!Array.isArray(cs)||cs.length<2||cs.length>EXAM_COURSE_MAX||cs.length>rec.total||cs[0]!==rec.courseId||new Set(cs).size!==cs.length||cs.some(c=>typeof c!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(c))) return 'invalid mixed exam courseIds';
+  }
   if (!isInt(rec.correct) || rec.correct < 0 || rec.correct > rec.total) return 'correct must be 0-total';
   if (!Array.isArray(rec.wrongIds) || rec.wrongIds.some(x => typeof x !== 'string' || !x)) return 'wrongIds must be word ids';
   if (new Set(rec.wrongIds).size !== rec.wrongIds.length) return 'wrongIds must be unique';
