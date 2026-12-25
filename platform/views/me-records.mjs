@@ -1,3 +1,4 @@
+import { examCourseLabel } from '../features/exam-record.mjs';
 // 我的學習的紀錄分頁：積分與考試、排名、成就、拼讀技能。都只讀，不寫任何資料。
 // 考試紀錄只讀這個學生、這一班的（資料層也會拒絕讀別人的）；排名讀遮過名字的排名摘要（vm_rank）。
 import { esc } from '../core/dom.mjs';
@@ -23,7 +24,7 @@ const points = {
       <h2 style="margin-top:18px" id="me-exams-title">考試紀錄 ${exams ? exams.length : ''}</h2>
       <p class="dim">一場考試一筆，考完寫一次，不能改；不加分、不改複習排程。只有你自己、負責這班的老師和主管看得到。（合成資料存在這台瀏覽器）</p>
       ${!exams ? '<p class="notice warn" id="me-exams-error">考試紀錄暫時讀不到，請重新整理再試。</p>'
-        : exams.length ? `<ul class="list" id="me-exams">${exams.map(e => `<li data-exam="${esc(e.id)}"><span class="dim">${esc(examTime(e.completedAt))}</span><span>${esc(cname(e.courseId))}・${esc(e.range)}</span><span class="spacer"></span><b>${e.correct} / ${e.total}</b>
+        : exams.length ? `<ul class="list" id="me-exams">${exams.map(e => `<li data-exam="${esc(e.id)}"><span class="dim">${esc(examTime(e.completedAt))}</span><span>${esc(examCourseLabel(e,cname))}・${esc(e.range)}</span><span class="spacer"></span><b>${e.correct} / ${e.total}</b>
             ${e.wrongIds.length ? `<span class="dim" lang="en">錯：${e.wrongIds.map(id => esc(byId.get(id)?.en || '？')).join('、')}</span>` : '<span class="pill ok">全對</span>'}</li>`).join('')}</ul>`
         : '<p class="dim" id="me-exams-empty">還沒有考試紀錄。課程練習選「考試」後會記在這裡。</p>'}`;
   },

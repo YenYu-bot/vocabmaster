@@ -7,7 +7,7 @@ import { clone, rethrow, toMillis } from './base.mjs';
 import { requireSelf, AccessError } from '../../features/access.mjs';
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../../features/phonics-skills.mjs';
-import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../../features/exam-record.mjs';
+import { examRecordProblem, ExamExistsError, examClientFields, EXAM_ID_RE } from '../../features/exam-record.mjs';
 
 const MAX_RUN_IDS = 200;
 export const pairId = (uid, classId) => uid + '_' + classId;
@@ -69,7 +69,7 @@ export function recordMethods(c) {
       if (problem) throw new Error('exam record refused: ' + problem);
       self(rec.studentId);
       if (!inClass(rec.classId)) throw notInClass('exam record');
-      const ref = io.ref('vm_exams', examId), doc = Object.fromEntries(CLIENT_FIELDS.map(k => [k, clone(rec[k])]));
+      const ref = io.ref('vm_exams', examId), doc = Object.fromEntries(examClientFields(rec).map(k => [k, clone(rec[k])]));
       try {
         await io.set(ref, { ...doc, completedAt: fs.serverTimestamp() });
       } catch (e) {

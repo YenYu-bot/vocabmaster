@@ -1,6 +1,7 @@
 // 老師端的資料整理（純函式）。照 VocabMaster app.js：teacherTaskEvidence／TEACHER_BADGES（今日進度）、
 // tallyClassWrongWords（全班易錯字：只算完成的每日任務、第一次作答的錯字，每人每天同一個字算 1 次，至少 3 名學生才排名）、
 // gradeCsvLine（CSV 防公式注入）。資料都來自資料層的班級方法，老師拿不到整份學習紀錄。
+import { examCourseLabel } from './exam-record.mjs';
 import { dayShift } from '../../modules/daily-task.js';
 import { lessonSkills } from './phonics-route.mjs';
 
@@ -47,7 +48,7 @@ export function tallyWrong(progress, dates, catalog) {
 export const csvLine = row => row.map(v => { const t = String(v ?? ''); return '"' + (/^[=+@\-\t\r\n]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"'; }).join(',');
 export function examCsv(records, { names, courses, words, classes, time }) {
   const head = ['完成時間', '班級', '學號', '姓名', '課程', '範圍', '答對', '題數', '答錯的字'];
-  const lines = records.map(r => [time(r.completedAt), classes.get(r.classId) || r.classId, r.studentId, names.get(r.studentId) || '', courses.get(r.courseId) || r.courseId, r.range, r.correct, r.total,
+  const lines = records.map(r => [time(r.completedAt), classes.get(r.classId) || r.classId, r.studentId, names.get(r.studentId) || '', examCourseLabel(r,id=>courses.get(id)), r.range, r.correct, r.total,
     r.wrongIds.map(id => words.get(id)?.en || id).join(' ')]);
   return '\ufeff' + [head, ...lines].map(csvLine).join('\r\n');
 }

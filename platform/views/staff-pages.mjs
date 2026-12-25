@@ -1,3 +1,4 @@
+import { examCourseLabel } from '../features/exam-record.mjs';
 // 老師端：易錯字、考試紀錄、拼讀技能（只讀）。資料都從資料層的班級方法來；不是自己負責的班，資料層直接拒絕（AccessError）。
 import { esc, toast } from '../core/dom.mjs';
 import { tallyWrong, lastDays, examCsv, skillOverview, WRONG_SAMPLE_MIN, WRONG_TOP } from '../features/teacher-data.mjs';
@@ -47,7 +48,7 @@ async function examsPage(ctx, rest) {
   const words = new Map(ctx.state.words.map(w => [w.id, w])), classes = new Map(ctx.state.classes.map(c => [c.id, c.name]));
   if (recs) body = recs.length ? `<div class="row"><button class="btn ghost small" type="button" id="exam-csv">下載 CSV（${recs.length} 筆）</button></div>
     <ul class="list" id="staff-exams">${recs.map(r => `<li data-exam="${esc(r.id)}" data-class="${esc(r.classId)}"><span class="dim">${esc(examTime(r.completedAt))}</span>${all ? `<span class="pill">${esc(classes.get(r.classId) || r.classId)}</span>` : ''}<b>${esc(names.get(r.studentId) || r.studentId)}</b>
-      <span>${esc(courses.get(r.courseId) || r.courseId)}・${esc(r.range)}</span><span class="spacer"></span><b>${r.correct} / ${r.total}</b>${r.wrongIds.length ? `<span class="dim" lang="en">錯：${r.wrongIds.map(id => esc(words.get(id)?.en || id)).join('、')}</span>` : '<span class="pill ok">全對</span>'}</li>`).join('')}</ul>`
+      <span>${esc(examCourseLabel(r,id=>courses.get(id)))}・${esc(r.range)}</span><span class="spacer"></span><b>${r.correct} / ${r.total}</b>${r.wrongIds.length ? `<span class="dim" lang="en">錯：${r.wrongIds.map(id => esc(words.get(id)?.en || id)).join('、')}</span>` : '<span class="pill ok">全對</span>'}</li>`).join('')}</ul>`
     : '<p id="staff-exams-empty">這個班還沒有考試紀錄。</p>';
   staffPage(ctx, 'staff-exams', '考試紀錄', `${classChips(ctx, { all: staff.isSuper, allOn: all })}<div class="card" id="staff-exam-card" data-scope="${all ? 'all' : esc(classInfo.id)}">
     <p class="dim">${all ? '全部班級' : esc(classInfo.name)}。一場考試一筆，考完寫一次，不能改；不加分、不改複習排程。${staff.isSuper ? '主管看得到全部班級。' : '只看得到自己負責的班，別班的紀錄讀不到。'}</p>${body}</div>`);

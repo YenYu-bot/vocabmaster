@@ -17,7 +17,7 @@ import { staffMethods, allExamRecords } from './synthetic-staff.mjs';
 import { createClassCourseOrder } from './synthetic-course-order.mjs';
 import { classSettingsMethods } from './synthetic-class-settings.mjs';
 import { createContent } from './synthetic-content.mjs';
-import { examRecordProblem, ExamExistsError, CLIENT_FIELDS, EXAM_ID_RE } from '../features/exam-record.mjs';
+import { examRecordProblem, ExamExistsError, examClientFields, examCourseIds, EXAM_ID_RE } from '../features/exam-record.mjs';
 import { normalizeLog, mergePracticeLog, practiceOpProblem } from '../features/practice-log.mjs';
 import { normalizeProgress, mergeSkillRun, skillDeltaProblem } from '../features/phonics-skills.mjs';
 import { mergeStudyDone, mergeDailyTask, mergeNotebook, dailyDeltaProblem } from '../features/user-commit.mjs';
@@ -243,12 +243,12 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       if (problem) throw new Error('exam record refused: ' + problem);
       self(rec.studentId);
       if (!inClass(rec.studentId, rec.classId)) throw notInClass('exam record');
-      const course = courses().find(c => c.id === rec.courseId);
-      if (!course || !course.classIds.includes(rec.classId)) throw new AccessError('exam record refused: course is not assigned to this class', { reason: 'course-class' });
+      const allCourses = courses();
+      if (examCourseIds(rec).some(id => !allCourses.some(c => c.id === id && c.classIds.includes(rec.classId)))) throw new AccessError('exam record refused: course is not assigned to this class', { reason: 'course-class' });
       exams();   // 種子紀錄先放進去
       const all = readJSON(storage, examsKey(rec.studentId), {});
       if (all[examId]) throw new ExamExistsError(examId);
-      const doc = Object.fromEntries(CLIENT_FIELDS.map(k => [k, clone(rec[k])]));
+      const doc = Object.fromEntries(examClientFields(rec).map(k => [k, clone(rec[k])]));
       doc.completedAt = now();   // 正式版是 serverTimestamp()
       all[examId] = doc;
       put(examsKey(rec.studentId), all);   // 寫不進去要讓畫面知道（畫面會顯示「再存一次」，同一個考試 ID）

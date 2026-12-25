@@ -195,3 +195,15 @@ test('接續狀態 key 帶帳號、班級，練習、考試、闖關各一格', 
   assert.notEqual(practiceLogKey('u1', 'A'), practiceLogKey('u1', 'B'));
   assert.notEqual(examsKey('u1'), examsKey('u2'));
 });
+ 
+test('跨教材考試：一筆結果保留所有實際出題課程，別班課程拒絕，舊格式相容',async()=>{
+  const {createAdapter}=await A;
+  const ad=createAdapter('synthetic',{storage:memStorage(),today,now:()=>1000});
+  const id='demo-s1_1234567890abcdef';
+  const saved=await ad.saveExamRecord(id,rec({courseIds:['cA1','cA2']}));
+  assert.deepEqual(saved.courseIds,['cA1','cA2']);assert.equal((await ad.listExamRecords('demo-s1')).length,1);
+  assert.deepEqual((await ad.getExamRecord(id)).courseIds,['cA1','cA2']);
+  await assert.rejects(ad.saveExamRecord(id,rec({courseIds:['cA1','cA2']})),e=>e.code==='already-exists');
+  await assert.rejects(ad.saveExamRecord('demo-s1_1234567890abcdeg',rec({courseIds:['cA1','cB1']})),/not assigned/);
+  await assert.rejects(ad.saveExamRecord('demo-s1_1234567890abcdeg',rec({courseIds:['cA1','cU']})),/not assigned/);
+});
