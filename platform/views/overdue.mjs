@@ -25,7 +25,7 @@ export function overdueMode(ctx) {
     sweep: () => sweepOldTasks(ctx.storage, ctx.state.account.id, ctx.today(), 'overdue'),
     words: () => [],
     isNew: () => false,
-    done: () => false,
+    done: () => !!ctx.state.todayPlan?.problem && !ctx.state.todayPlan?.dp?.quizDone,
     fresh() {
       const words = nextBatch(ctx);
       if (!words.length) return null;
@@ -46,7 +46,9 @@ export function overdueMode(ctx) {
 export const createOverdueRunner = ctx => createTaskRunner(ctx, overdueMode(ctx));
 
 export function viewOverdue(ctx) {
-  const { classInfo, todayPlan: p, words, user } = ctx.state, run = ctx.overdueRun, st = run.loadState();
+  const { classInfo, todayPlan: p, words, user } = ctx.state, run = ctx.overdueRun;
+  if(p.problem && !p.dp?.quizDone){ctx.shell.show('<div class="card" id="overdue-blocked"><h1>補複習暫停</h1><p>'+esc(p.problem)+'</p><p>保留原進度，避免與尚未確認的今日任務重複。</p><a class="btn ghost" href="#today">回今日任務</a></div>','today');return;}
+  const st = run.loadState();
   const byId = new Map(words.map(w => [w.id, w])), next = nextBatch(ctx), today = ctx.today();
   if (st && st.stage === 'done') {
     const items = st.quiz.map((q, i) => ({ id: q[0], ok: !!st.ans[i]?.ok })), okN = items.filter(x => x.ok).length;

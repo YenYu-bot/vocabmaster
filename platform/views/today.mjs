@@ -21,6 +21,7 @@ export function viewToday(ctx, rest = []) {
   if (rest[0] === 'overdue') return viewOverdue(ctx);
   const { todayPlan: p, classInfo } = ctx.state;
   if (p.dp?.quizDone) return viewResult(ctx);
+  if (p.problem) { ctx.shell.show('<div class="card" id="today-blocked"><h1>今日任務暫停</h1><p>'+esc(p.problem)+'</p><p>原有紀錄不會清除或扣分。</p><a class="btn ghost" href="#home">回首頁</a></div>', 'today'); return; }
   const st = ctx.runner.loadState();
   const nw = p.words.filter(w => p.newIds.has(w.id)), rw = p.words.filter(w => !p.newIds.has(w.id));
   const where = st ? whereText(st) : p.dp?.studyDone ? '背誦（已背完，接著測驗）' : '';

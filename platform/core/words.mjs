@@ -49,3 +49,6 @@ export function spellHint(word) {
   const a = len >= 11 ? 3 : 2, b = len >= 11 ? 2 : 1;
   return word.slice(0, a) + ' ' + '_ '.repeat(len - a - b) + word.slice(-b);
 }
+
+// A bare English prompt cannot tell which sense of the same spelling is intended.
+export const hasDistinctSense = (target, pool) => pool.some(w => w.id !== target.id && spellingKey(w.en) === spellingKey(target.en) && glossKey(w.zh) && glossKey(w.zh) !== glossKey(target.zh));

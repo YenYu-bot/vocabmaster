@@ -6,6 +6,7 @@
 // P2：逾期複習（補複習）用同一套流程（照 VocabMaster：startOverdueReview → taskStart kind='overdue'），只換 mode（views/overdue.mjs overdueMode）：
 //   這批字開始時就固定（batch）、帶自己的 opId；不寫「背完」；完成走 commitOverdueReview（第一次答對每題 10 分、只改這批字的排程）。
 import { esc, toast } from '../core/dom.mjs';
+import { hasDistinctSense } from '../core/words.mjs';
 import { taskKey, readJSON, removeKey, sweepOldTasks } from '../data/store.mjs';
 import { getSR } from '../data/adapter.mjs';
 import * as R from '../features/today-task.mjs';
@@ -24,7 +25,7 @@ export function todayMode(ctx) {
     sweep: () => sweepOldTasks(ctx.storage, ctx.state.account.id, ctx.today()),
     words: () => plan().words,
     isNew: id => plan().newIds.has(id),
-    done: () => !!plan().dp?.quizDone,
+    done: () => !!plan().dp?.quizDone || !!plan().problem,
     // 背完還沒測驗就離開（或另一個分頁背完了）：直接接著測驗，用當時存下的「還不熟」
     fresh(quizOpts) {
       const p = plan();
@@ -146,7 +147,7 @@ export function createTaskRunner(ctx, mode) {
       return fixIntro();
     }
     const [id, type] = st.quiz[i], w = wordById(id);
-    const parts = ctx.frame.show({ title: mode.name + '・測驗', i, n: st.quiz.length, chip: [mode.name, '測驗'], info: type === 'mc' ? '選意思' : '拼字', back });
+    const parts = ctx.frame.show({ title: mode.name + '・測驗', i, n: st.quiz.length, chip: [mode.name, '測驗'], info: type === 'mc' && !hasDistinctSense(w,ctx.state.words) ? '選意思' : '拼字', back });
     renderQuestion({ ...qEnv(parts, w), onRecord: (ok, given) => { st = R.quizAnswer(st, ok, given); save(); }, onNext: () => quiz() }, type);
   }
 

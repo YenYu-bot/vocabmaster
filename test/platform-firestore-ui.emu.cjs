@@ -22,7 +22,8 @@ const people=[
  {id:'bhcst0611',name:'合成乙班老師',assignedClasses:[B],role:'teacher'},
  {id:'ui-admin',name:'合成主管',role:'admin'},
  {id:'bhcs61007',name:'合成學習生',classes:[C,D],role:'student'},
- {id:'bhcst0612',name:'合成報表老師',assignedClasses:[C],role:'teacher'}
+ {id:'bhcst0612',name:'合成報表老師',assignedClasses:[C],role:'teacher'},
+ {id:'bhcs61008',name:'合成指定任務生',classes:[A],role:'student'}
 ];
 async function run(){
  const env=await initializeTestEnvironment({projectId:project,firestore:{rules:fs.readFileSync(path.join(root,'test/fixtures/bhcs-firestore.rules'),'utf8')}});
@@ -116,6 +117,7 @@ async function run(){
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
    await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   if(process.env.DAILY_SELECTION_ONLY==='1'){await require('./platform-daily-selection-ui.cjs')({p,q,url,wait,has,login,logout,person:people[11],A,B,env,width,day});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    if(process.env.MATERIAL_ONLY==='1'){await require('./platform-material-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B,env,width,administrator:people[8]});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    // Repeated navigation while signed out must not replace a filled form.
    await p.fill('#firebase-id',people[0].id);await p.fill('#firebase-password','synthetic-form-probe');
@@ -483,6 +485,7 @@ async function run(){
    await require('./platform-material-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B,env,width,administrator});
 
    }
+   await require('./platform-daily-selection-ui.cjs')({p,q,url,wait,has,login,logout,person:people[11],A,B,env,width,day});
    // Forged app-local storage must not establish any identity without Firebase Auth.
    await q.evaluate(()=>localStorage.setItem('firebase.bhcsPlatform.v1.session',JSON.stringify({uid:'bhcs61001',classId:'UI-甲班'})));
    await q.reload();await wait(q,'#firebase-login-form');assert.equal(await q.locator('#home-points').count(),0);

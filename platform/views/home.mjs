@@ -41,8 +41,8 @@ export async function viewHome(ctx) {
     ${multi ? `<div class="row" id="class-switch" role="group" aria-label="切換班級">${account.classes.map(c => `<button class="btn small ${c === classInfo.id ? '' : 'ghost'}" type="button" data-class="${esc(c)}" ${c === classInfo.id ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${esc(ctx.state.classes.find(x => x.id === c)?.name || c)}</button>`).join('')}</div>` : ''}
     ${ctx.pilotSecondary?'<div class="card pilot-callout"><h2>課本單元練習</h2><p>先看本課單字和例句，再練習或闖關。這裡是自編的國高中合成試跑，只有本機紀錄。</p><a class="btn" id="secondary-course" href="#course">選課本・開始學習</a></div>':''}
     ${assigned}
-    <div class="hero"><h2>${done ? '今日任務完成 ✓' : state === 'none' ? '今天沒有任務' : '今天的任務'}</h2>
-     <p>${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 <a href="#today-overdue" id="home-overdue">${p.overdue.length} 個待補複習</a>` : ''}。</p>
+    <div class="hero"><h2>${done ? '今日任務完成 ✓' : p.problem ? '今日任務暫停' : state === 'none' ? '今天沒有任務' : '今天的任務'}</h2>
+     <p>${p.problem && !done ? esc(p.problem) : `${nNew} 個新字、${nRev} 個複習${p.overdue.length ? `，另有 <a href="#today-overdue" id="home-overdue">${p.overdue.length} 個待補複習</a>` : ''}。`}</p>
      ${stepsHtml(k)}
      <a class="btn" href="#today" id="home-go">${done ? '看今日結果' : state === 'none' ? '看今日任務' : '開始今日任務'}</a></div>
     <div class="grid g4">

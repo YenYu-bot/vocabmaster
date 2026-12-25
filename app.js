@@ -10,7 +10,7 @@ import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, si
 import {effectiveLegacyClassSettings,legacyClassSettingsWrite,LEGACY_PLAN_MESSAGE} from './modules/class-settings-compat.js?v=3711f7e1e2';
 import {assertLegacyEditable,assertLegacyReadable,assertNoGroupReferences,legacyWriteProtected,LEGACY_CONTENT_MESSAGE,legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction} from './modules/legacy-content.js?v=ae2f5d2742';
 import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=74c0763fcf";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=5f0ec77129";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。

@@ -2,7 +2,7 @@
 //   mc：看英文選中文　spell：看中文打出英文　blocks：聽整個單字，把拼字積木排成完整單字（一拍的字改打字）
 // 每題只算第一次作答：作答後所有作答元件鎖住，只剩一顆「下一題」。
 import { esc } from '../core/dom.mjs';
-import { meaningChoices, spellingOptions, spellingKey, spellHint } from '../core/words.mjs';
+import { meaningChoices, spellingOptions, spellingKey, spellHint, hasDistinctSense } from '../core/words.mjs';
 import { teachingSpellingBlocks, shuffleBlocks, syllableText } from '../../modules/syllables.js';
 import { audioGate, speakBtnHtml } from './audio-gate.mjs';
 import { picSpan } from './picture.mjs';
@@ -121,7 +121,7 @@ export function renderBlocks(env) {
 
 // 測驗題型 → 元件：mc 選意思；fill 兩拍以上用積木，其他打字
 export function renderQuestion(env, type) {
-  if (type === 'mc') return renderMC(env);
+  if (type === 'mc') return hasDistinctSense(env.word, env.pool || []) ? renderSpell(env) : renderMC(env);
   if (teachingSpellingBlocks(env.word.en)) return renderBlocks(env);
   return renderSpell(env);
 }
