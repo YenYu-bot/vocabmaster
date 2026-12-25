@@ -1,3 +1,4 @@
+const {pinnedAsset,serveParserFixture}=require('./platform-material-fixtures.cjs');
 // Only localhost demo emulators. Browser UI uses real Auth + Firestore adapter and exact fixture rules.
 // Credentials are random test-only strings in process memory, never printed or included in artifacts.
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http'), crypto=require('node:crypto'), assert=require('node:assert/strict');
@@ -83,10 +84,11 @@ async function run(){
   const bundle=(await esbuild.build({stdin:{contents:src,resolveDir:root},bundle:true,write:false,platform:'browser',format:'esm',logLevel:'error',nodePaths:(process.env.NODE_PATH||'').split(path.delimiter).filter(Boolean)})).outputFiles[0].text;
   server=http.createServer((req,res)=>{
    const p=new URL(req.url,'http://127.0.0.1').pathname;
+   if(serveParserFixture(req,res,p))return;
    if(p==='/platform/ui-emulator.mjs'){res.setHeader('content-type','text/javascript');return res.end(bundle);}
    if(p==='/platform/index.html'){
     res.setHeader('content-type','text/html; charset=utf-8');
-    return res.end(fs.readFileSync(path.join(root,p),'utf8').replace('<script type="module" src="./file-reader-init.mjs"></script>','').replace('./main.mjs','./ui-emulator.mjs'));
+    return res.end(fs.readFileSync(path.join(root,p),'utf8').replace('./main.mjs','./ui-emulator.mjs'));
    }
    const file=path.resolve(root,'.'+p);
    if(!file.startsWith(root+path.sep)||!/^\/(platform|assets|modules)\//.test(p)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end();}
@@ -99,6 +101,7 @@ async function run(){
    const context=await browser.newContext({viewport:{width,height:844}}), external=[],errors=[];
    await context.route('**/*',route=>{
     const u=new URL(route.request().url());
+    const pinned=pinnedAsset(u,route);if(pinned)return pinned;
     if(u.hostname!=='127.0.0.1'&&u.hostname!=='localhost'){external.push(u.origin);return route.abort();}
     return route.continue();
    });
@@ -113,6 +116,7 @@ async function run(){
    const login=async(x,person,password=person.password)=>{await wait(x,'#firebase-login-form');await x.fill('#firebase-id',person.id);await x.fill('#firebase-password',password);await x.click('#firebase-submit');};
    const logout=async x=>{await x.locator('#who').click();await wait(x,'#firebase-logout');await x.click('#firebase-logout');await wait(x,'#firebase-login-form');};
    await p.goto(url+'#login');await q.goto(url+'#login');await wait(p,'#firebase-login-form');await wait(q,'#firebase-login-form');
+   if(process.env.MATERIAL_ONLY==='1'){await require('./platform-material-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B,env,width,administrator:people[8]});assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();continue;}
    // Repeated navigation while signed out must not replace a filled form.
    await p.fill('#firebase-id',people[0].id);await p.fill('#firebase-password','synthetic-form-probe');
    const form=await p.locator('#firebase-login-form').elementHandle();
@@ -476,6 +480,7 @@ async function run(){
    assert.equal(await p.locator('#report-admin-table').count(),0);
    await logout(p);await wait(q,'#firebase-login-form');
    console.log('  ok teacher/admin report and CSV, unavailable full report preserves summary, date/class invalidation @ '+width);
+   await require('./platform-material-ui.cjs')({p,q,url,wait,has,login,logout,people,A,B,env,width,administrator});
 
    }
    // Forged app-local storage must not establish any identity without Firebase Auth.

@@ -14,7 +14,8 @@ import { GRADE_LEVELS } from '../features/contract/answers.mjs';
 import { openCourseMeta } from './staff-course-meta.mjs';
 import { openStaffWorksheet } from './staff-worksheet.mjs';
 import { bindWordReview } from './word-review.mjs';
-import { authoredWord } from '../features/word-authoring.mjs';
+import {unitRefIds} from '../features/course-words.mjs';
+import { authoredWord,wordEditVersion } from '../features/word-authoring.mjs';
 import { staffPage, staffUI, classChips, bindChips } from './staff.mjs';
 
 const refused = e => (e && e.code !== 'unavailable' && e.message) || '沒有存起來，請再按一次';
@@ -25,7 +26,7 @@ export async function viewStaffEdit(ctx, rest = []) {
   const { staff, classInfo } = ctx.state, epoch = ctx.state.epoch, admin = isAdmin(staff), ui = staffUI(ctx);
   const seq=ui.editSeq=(ui.editSeq||0)+1;
   const allCourses=(await ctx.adapter.getCourses()).filter(c=>canEditCourse(staff,c));
-  if(ctx.state.epoch!==epoch||ui.editSeq!==seq)return;
+  if(ctx.state.epoch!==epoch||ui.editSeq!==seq||ctx.win.location.hash!=='#staff-edit')return;
   const f=ui.editFilter||{}, courses=filterCourses(allCourses,f);
   const cur = courses.find(c => c.id === ui.editCourse) || courses[0] || null;
   const words = cur ? await ctx.adapter.getWords([cur.id]) : [];
@@ -43,7 +44,7 @@ export async function viewStaffEdit(ctx, rest = []) {
       <label class="field"><span>學部</span><select id="ec-filter-grade"><option value="">全部</option>${GRADE_LEVELS.map(x=>`<option value="${x}" ${f.grade===x?'selected':''}>${x}</option>`).join('')}</select></label>
       <label class="field"><span>名稱／版本／冊次</span><input id="ec-filter-query" value="${esc(f.query||'')}" placeholder="搜尋教材"></label><button class="btn small" id="ec-filter-apply" type="button">搜尋</button><button class="btn ghost small" id="ec-filter-clear" type="button">清除</button></div></div>`:''}
     ${courses.length ? `<div class="card"><div class="row" id="ec-courses" role="group" aria-label="選課程">${courses.map(c => `<button class="btn small ${c.id === cur.id ? '' : 'ghost'}" type="button" data-ec="${esc(c.id)}" aria-pressed="${c.id === cur.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button>${ctx.synthetic?'<button class="btn ghost small" type="button" id="ec-meta">教材資料</button><button class="btn ghost small" type="button" id="ec-print">列印字表／小考卷</button>':''}<span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
+    <div class="card" id="ec-course" data-course="${esc(cur.id)}"><div class="head-row"><h2 id="ec-name">${esc(cur.name)}</h2><button class="btn ghost small" type="button" id="ec-rename">改名稱</button><button class="btn ghost small" type="button" id="ec-meta">教材資料</button><button class="btn ghost small" type="button" id="ec-print">列印字表／小考卷</button><span class="dim">${own.length} 個字${refs.length ? `（單元另外引用 ${refs.length} 個別門課程的字）` : ''}・${(cur.units || []).length} 個單元</span></div>
       <p class="dim" id="ec-meta-text">${esc([courseCategory(cur),cur.gradeLevel,cur.edition,cur.volume].filter(Boolean).join("・"))}</p><div class="row"><input id="ec-unit" aria-label="新單元名稱" placeholder="新單元名稱（例：Unit 4）"><button class="btn ghost small" type="button" id="ec-unit-add">新增單元</button></div>
       <h3 style="margin-top:12px">新增一個字</h3><div class="row" id="ec-add"><input id="ew-en" aria-label="英文" placeholder="英文" lang="en"><input id="ew-zh" aria-label="中文" placeholder="中文"><input id="ew-pos" aria-label="詞性" placeholder="詞性（n.）" size="6">
        <select id="ew-unit" aria-label="單元"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select><button class="btn small" type="button" id="ew-save">新增</button><span class="dim" id="ew-msg" role="status"></span></div>
@@ -62,55 +63,64 @@ export async function viewStaffEdit(ctx, rest = []) {
 }
 
 function bindCourse(ctx, cur, words) {
-  const { doc } = ctx, $ = id => doc.getElementById(id), again = () => viewStaffEdit(ctx), ui = staffUI(ctx);
-  const fail = (el, e) => { el.textContent = refused(e); el.className = 'bad-text'; el.setAttribute('role', 'alert'); };
-  $('ec-create').onclick = async () => {
-    try { const c = await ctx.adapter.createCourse({ name: $('ec-new').value, classId: ctx.state.classInfo?.id }); ui.editCourse = c.id; ui.editFilter={}; toast(doc, '已新增課程'); await ctx.reloadStaff(); again(); }
-    catch (e) { fail($('ec-msg'), e); }
-  };
+  const { doc,win } = ctx, $ = id => doc.getElementById(id),ui=staffUI(ctx);
+  const epoch=ctx.state.epoch,seq=ui.editSeq,owner=ctx.state.staff?.id,cid=ctx.state.classInfo?.id,screen=$('edit-help');
+  const same=()=>ui.editSeq===seq&&ctx.state.staff?.id===owner&&ctx.state.classInfo?.id===cid&&win.location.hash==='#staff-edit'&&$('edit-help')===screen;
+  const active=()=>same()&&ctx.state.epoch===epoch;
+  const again=()=>{if(same())return ctx.route();};
+  const refresh=async()=>{if(!active())return;await ctx.reloadStaff();if(same())await again();};
+  const open=html=>{ctx.closeEditModal?.();const leave=()=>{if(win.location.hash!=='#staff-edit')m.close();};
+    const m=modal(doc,html,{onClose:()=>{win.removeEventListener('hashchange',leave);if(ctx.closeEditModal===m.close)ctx.closeEditModal=null;}});ctx.closeEditModal=m.close;win.addEventListener('hashchange',leave);return m;};
+  const run=async(btn,job,onSuccess,onError)=>{if(!active()||!btn?.isConnected||btn.disabled)return;btn.disabled=true;try{const r=await job();if(active()&&btn.isConnected)await onSuccess(r);}catch(e){if(active()&&btn.isConnected)onError(e);}finally{if(active()&&btn.isConnected)btn.disabled=false;}};
+  const fail = (el, e) => { if(!el)return;el.textContent = refused(e); el.className = 'bad-text'; el.setAttribute('role', 'alert'); };
+  $('ec-create').onclick = ()=>run($('ec-create'),()=>ctx.adapter.createCourse({name:$('ec-new').value,classId:cid}),async c=>{ui.editCourse=c.id;ui.editFilter={};toast(doc,'已新增課程');await refresh();},e=>fail($('ec-msg'),e));
   if($('ec-filter-apply')){
-    $('ec-filter-apply').onclick=()=>{ui.editFilter={category:$('ec-filter-category').value,grade:$('ec-filter-grade').value,query:$('ec-filter-query').value};ctx.closeCourseMeta?.();again();};
-    $('ec-filter-clear').onclick=()=>{ui.editFilter={};ctx.closeCourseMeta?.();again();};
+    $('ec-filter-apply').onclick=()=>{if(!active())return;ui.editFilter={category:$('ec-filter-category').value,grade:$('ec-filter-grade').value,query:$('ec-filter-query').value};ctx.closeCourseMeta?.();ctx.closeWorksheet?.();ctx.closeEditModal?.();again();};
+    $('ec-filter-clear').onclick=()=>{if(!active())return;ui.editFilter={};ctx.closeCourseMeta?.();ctx.closeWorksheet?.();ctx.closeEditModal?.();again();};
   }
   if (!cur) return;
-  if($('ec-meta'))$('ec-meta').onclick=()=>openCourseMeta(ctx,cur,()=>{ui.editFilter={};again();});
-  if ($('ec-print')) $('ec-print').onclick = () => openStaffWorksheet(ctx, cur, words);
-  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { ctx.closeWorksheet?.();ctx.closeCourseMeta?.(); if ($('ec-print')) $('ec-print').disabled = true; ui.editCourse = b.dataset.ec; again(); });
+  if($('ec-meta'))$('ec-meta').onclick=()=>{if(active())openCourseMeta(ctx,cur,()=>{ui.editFilter={};again();});};
+  if ($('ec-print')) $('ec-print').onclick = ()=>run($('ec-print'),async()=>{
+    if(ctx.synthetic)return {course:cur,words};
+    ctx.adapter.clearCache?.();const course=(await ctx.adapter.getCourses()).find(c=>c.id===cur.id);
+    if(!course||!canEditCourse(ctx.state.staff,course)||!active())throw Error('課程權限已變更，請重新讀取');
+    const latest=await ctx.adapter.getWords([course.id]),have=new Set(latest.map(w=>w.id));
+    if(ctx.adapter.staleBorrowed?.().includes(course.id)||(course.units||[]).some(u=>unitRefIds(u).some(id=>!have.has(id))))throw Error('教材有尚未同步的共用單字，請先同步再列印');
+    return {course,words:latest};
+  },data=>openStaffWorksheet(ctx,data.course,data.words),e=>toast(doc,refused(e)));
+  doc.querySelectorAll('[data-ec]').forEach(b => b.onclick = () => { if(!active())return;ctx.closeWorksheet?.();ctx.closeCourseMeta?.();ctx.closeEditModal?.(); if ($('ec-print')) $('ec-print').disabled = true; ui.editCourse = b.dataset.ec; again(); });
   $('ec-rename').onclick = () => {
-    const m = modal(doc, `<h2>改課程名稱</h2><input id="cr-v" value="${esc(cur.name)}" aria-label="課程名稱"><p class="bad-text" id="cr-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="cr-ok">儲存</button></div>`);
-    m.el.querySelector('#cr-ok').onclick = async () => { try { await ctx.adapter.updateCourse(cur.id, { name: m.el.querySelector('#cr-v').value }); m.close(); toast(doc, '已儲存'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#cr-msg').textContent = refused(e); } };
+    if(!active())return;const m = open(`<h2>改課程名稱</h2><input id="cr-v" value="${esc(cur.name)}" aria-label="課程名稱"><p class="bad-text" id="cr-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="cr-ok">儲存</button></div>`);
+    m.el.querySelector('#cr-ok').onclick=()=>run(m.el.querySelector('#cr-ok'),()=>ctx.adapter.updateCourse(cur.id,{name:m.el.querySelector('#cr-v').value}),async()=>{m.close();toast(doc,'已儲存');await refresh();},e=>fail(m.el.querySelector('#cr-msg'),e));
   };
-  $('ec-unit-add').onclick = async () => { try { await ctx.adapter.updateCourse(cur.id, { addUnit: $('ec-unit').value }); toast(doc, '已新增單元'); again(); } catch (e) { toast(doc, refused(e)); } };
-  $('ew-save').onclick = async () => {
-    try { const { word, errors } = authoredWord({ en: $('ew-en').value, zh: $('ew-zh').value, pos: $('ew-pos').value, unit: $('ew-unit').value, accept: [] }, cur.units || []); if (errors.length) throw new Error(errors[0]); await ctx.adapter.saveWord(cur.id, word); toast(doc, '已新增'); await ctx.reloadStaff(); again(); }
-    catch (e) { fail($('ew-msg'), e); }
-  };
+  $('ec-unit-add').onclick=()=>run($('ec-unit-add'),()=>ctx.adapter.updateCourse(cur.id,{addUnit:$('ec-unit').value}),()=>{toast(doc,'已新增單元');return again();},e=>toast(doc,refused(e)));
+  $('ew-save').onclick=()=>run($('ew-save'),()=>{const {word,errors}=authoredWord({en:$('ew-en').value,zh:$('ew-zh').value,pos:$('ew-pos').value,unit:$('ew-unit').value,accept:[]},cur.units||[]);if(errors.length)throw Error(errors[0]);return ctx.adapter.saveWord(cur.id,word);},async()=>{toast(doc,'已新增');await refresh();},e=>fail($('ew-msg'),e));
   bindWordReview(ctx, cur, again, words.filter(w=>w.cid===cur.id));
   doc.querySelectorAll('[data-ew]').forEach(b => b.onclick = () => {
-    const w = words.find(x => x.id === b.dataset.ew);
+    if(!active())return;const w = words.find(x => x.id === b.dataset.ew);
     const f = (id, label, v, lang = '') => `<label class="field"><span>${label}</span><input id="${id}" value="${esc(v || '')}" ${lang ? `lang="${lang}"` : ''}></label>`;
     const aliases = (w.accept || []).filter(a => typeof a === 'string' || !a.inSentence).map(a => typeof a === 'string' ? a : a.en).join(', ');
     const sentenceAliases = (w.accept || []).filter(a => a?.inSentence === true).map(a => a.en).join(', ');
-    const m = modal(doc, `<h2>編輯單字</h2>${f('ee-en', '英文', w.en, 'en')}${f('ee-zh', '中文', w.zh)}${f('ee-pos', '詞性', w.pos)}${f('ee-ex', '例句', w.ex, 'en')}${f('ee-ph', '音標（選填）', w.phonetic)}
+    const m = open(`<h2>編輯單字</h2>${f('ee-en', '英文', w.en, 'en')}${f('ee-zh', '中文', w.zh)}${f('ee-pos', '詞性', w.pos)}${f('ee-ex', '例句', w.ex, 'en')}${f('ee-ph', '音標（選填）', w.phonetic)}
       ${f('ee-alias', '其他可接受拼法（逗號分隔，不適用例句）', aliases, 'en')}
       ${f('ee-alias-sentence', '也接受於例句的拼法（逗號分隔）', sentenceAliases, 'en')}
       ${w.accept === undefined ? '<p class="dim">舊字維持原判分方式；修改英文或設定別名後改用明確答案。</p>' : ''}
       <label class="field"><span>單元</span><select id="ee-unit"><option value="">（不分單元）</option>${(cur.units || []).map(u => `<option value="${esc(u.id)}" ${u.id === w.unit ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
       <p class="bad-text" id="ee-msg" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="ee-ok">儲存</button></div>`);
     const v = id => m.el.querySelector('#' + id).value;
-    m.el.querySelector('#ee-ok').onclick = async () => { try { const next = { id: w.id, en: v('ee-en'), zh: v('ee-zh'), pos: v('ee-pos'), ex: v('ee-ex'), phonetic: v('ee-ph'), unit: v('ee-unit') };
+    m.el.querySelector('#ee-ok').onclick = ()=>run(m.el.querySelector('#ee-ok'),()=>{const next = { id: w.id, en: v('ee-en'), zh: v('ee-zh'), pos: v('ee-pos'), ex: v('ee-ex'), phonetic: v('ee-ph'), unit: v('ee-unit') };
       if (w.accept !== undefined || next.en.trim() !== w.en || v('ee-alias').trim() || v('ee-alias-sentence').trim()) {
         const list = (val, inSentence) => val.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(en=>({en,inSentence}));
         next.accept = [...list(v('ee-alias'),false), ...list(v('ee-alias-sentence'),true)];
         const { errors } = authoredWord(next,cur.units || []); if(errors.length) throw new Error(errors[0]);
       }
-      await ctx.adapter.saveWord(cur.id, next); m.close(); toast(doc, '已儲存'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#ee-msg').textContent = refused(e); } };
+      return ctx.adapter.saveWord(cur.id,next,wordEditVersion(w));},async()=>{m.close();toast(doc,'已儲存');await refresh();},e=>fail(m.el.querySelector('#ee-msg'),e));
   });
   doc.querySelectorAll('[data-ewdel]').forEach(b => b.onclick = () => {
-    const w = words.find(x => x.id === b.dataset.ewdel);
-    const m = modal(doc, `<h2>刪除「${esc(w.en)}」？</h2><p>這門課程不再有這個字。學生已經有的排程、答題統計、積分都不動。</p><p class="bad-text" id="wd-msg" role="alert"></p>
+    if(!active())return;const w = words.find(x => x.id === b.dataset.ewdel);
+    const m = open(`<h2>刪除「${esc(w.en)}」？</h2><p>這門課程不再有這個字。學生已經有的排程、答題統計、積分都不動。</p><p class="bad-text" id="wd-msg" role="alert"></p>
       <div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="wd-ok">刪除</button></div>`);
-    m.el.querySelector('#wd-ok').onclick = async () => { try { await ctx.adapter.deleteWord(w.id,cur.id); m.close(); toast(doc, '已刪除'); await ctx.reloadStaff(); again(); } catch (e) { m.el.querySelector('#wd-msg').textContent = refused(e); } };
+    m.el.querySelector('#wd-ok').onclick=()=>run(m.el.querySelector('#wd-ok'),()=>ctx.adapter.deleteWord(w.id,cur.id,wordEditVersion(w)),async()=>{m.close();toast(doc,'已刪除');await refresh();},e=>fail(m.el.querySelector('#wd-msg'),e));
   });
 }
 

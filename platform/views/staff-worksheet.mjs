@@ -3,14 +3,14 @@ import { courseUnits, unitIds } from '../features/course-select.mjs';
 import { buildWorksheet } from '../features/worksheet.mjs';
 import { PRINT_DIRS } from '../../modules/vocab-print.js';
 
-// Test-only printing; static printable questions are not confidential server exams.
+// Static printable questions are not confidential server exams.
 export function openStaffWorksheet(ctx,course,words){
   ctx.closeWorksheet?.();
   const {doc,win}=ctx,epoch=ctx.state.epoch;
   let preview=null, clearPrint=null;
   const leave=()=>{if(win.location.hash!=='#staff-edit')m.close();};
   const units=courseUnits(course,words);
-  const m=modal(doc,`<h2>列印教材・${esc(course.name)}</h2><p class="dim">合成試跑，不是正式保密考試。選單元後先產生預覽；小考卷與答案卷採同一次出題。</p>
+  const m=modal(doc,`<h2>列印教材・${esc(course.name)}</h2><p class="dim">${ctx.synthetic?'合成試跑，不是正式保密考試。':'僅供老師列印教學用，非保密線上考試；教材若已修改，請關閉後重開。'}選單元後先產生預覽；小考卷與答案卷採同一次出題。</p>
     <fieldset><legend>範圍</legend>${units.map(u=>`<label class="print-choice"><input type="checkbox" data-print-unit value="${esc(u.id)}" checked> ${esc(u.name)}（${new Set(unitIds(u)).size} 字）</label>`).join('')||'<p>沒有可列印的單元。</p>'}</fieldset>
     <fieldset><legend>列印內容</legend><label class="print-choice"><input type="checkbox" id="wp-list" checked> 單字表</label>
     <label class="print-choice"><input type="checkbox" id="wp-ex"> 單字表包含例句</label><label class="print-choice"><input type="checkbox" id="wp-quiz" checked> 小考卷</label><label class="print-choice"><input type="checkbox" id="wp-answer" checked> 答案卷</label></fieldset>
@@ -24,7 +24,7 @@ export function openStaffWorksheet(ctx,course,words){
   m.el.querySelectorAll('input,select').forEach(el=>{el.addEventListener('input',invalidate);el.addEventListener('change',invalidate);});
   $('wp-generate').onclick=()=>{
     if(!active())return;
-    const options={picked:[...m.el.querySelectorAll('[data-print-unit]:checked')].map(el=>el.value),list:$('wp-list').checked,ex:$('wp-ex').checked,quiz:$('wp-quiz').checked,answer:$('wp-answer').checked,dir:$('wp-dir').value,count:$('wp-count').value.trim()===''?NaN:Number($('wp-count').value)};
+    const options={formal:!ctx.synthetic,picked:[...m.el.querySelectorAll('[data-print-unit]:checked')].map(el=>el.value),list:$('wp-list').checked,ex:$('wp-ex').checked,quiz:$('wp-quiz').checked,answer:$('wp-answer').checked,dir:$('wp-dir').value,count:$('wp-count').value.trim()===''?NaN:Number($('wp-count').value)};
     const next=buildWorksheet(course,words,options);
     if(next.error){invalidate();$('wp-status').textContent=next.error;return;}
     preview=next;$('wp-preview').innerHTML=next.html;

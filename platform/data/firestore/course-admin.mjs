@@ -42,6 +42,7 @@ export function courseAdminMethods(c){
        if(!Object.keys(patch).length)return entry(id,next);
      }
      // Map merge changes only the selected course/fields; touched list matches teacher rules.
+     if(c.actor!==a||c.auth.currentUser?.uid!==a.uid)throw new AccessError('帳號已切換',{code:'aborted',reason:'session-changed'});
      tx.set(coursesRef(),{ver,items:{[id]:patch},...(isAdmin(a)?{}:{touched:[id]})},{merge:true});
      tx.set(indexRef(),{c:ver},{merge:true});
      return entry(id,removeClearedMeta(next));

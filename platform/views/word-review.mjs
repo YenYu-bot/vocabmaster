@@ -10,12 +10,12 @@ export function bindWordReview(ctx, course, again, existing=[]) {
   const panel = $('ec-preview'), source = $('ec-paste'), unit = $('ec-import-unit');
   let rows = [], busy = false, reading=false, fileSeq=0, groupIndex=-1, acknowledged=false;
   const fileInput=$('ec-file'), fileStatus=$('ec-file-status'), groupPanel=$('ec-file-groups');
-  const ui=ctx.staffUI;
+  const ui=ctx.staffUI,editSeq=ui.editSeq;
   let batch=ui.wordFileBatch?.courseId===course.id?ui.wordFileBatch:null;
   const fileReader=ctx.win.platformVocabularyFileReader;
   if(typeof fileReader!=='function'){fileInput.disabled=true;$('ec-file-help').textContent='離線單檔不載入 PDF／Word 解析元件，請貼上文字；網頁版可直接選檔。';}
 
-  const current = () => ctx.state.epoch === epoch && $('ec-preview') === panel;
+  const current = () => ui.editSeq===editSeq && ctx.state.epoch === epoch && ctx.win.location.hash==='#staff-edit' && ctx.state.staff?.id===owner && $('ec-preview') === panel;
   const field = (k, label, value) => `<label class="field"><span>${label}</span><input data-review="${k}" value="${esc(value || '')}"></label>`;
   function renderGroups() {
     groupPanel.innerHTML=(batch?.groups||[]).map((g,i)=>`<button class="btn ghost small" type="button" data-file-group="${i}" ${busy||reading?'disabled':''}>${esc(g.title||'第 '+(i+1)+' 段')} ・ ${g.rows?.length||0} 筆${batch.done.includes(i)?'（已處理）':''}</button>`).join('');
@@ -66,7 +66,7 @@ export function bindWordReview(ctx, course, again, existing=[]) {
         if(!current())return;
         if(groupIndex>=0&&!batch.done.includes(groupIndex))batch.done.push(groupIndex);
         source.value='';toast(doc,`已新增 ${r.added.length} 筆，略過重複 ${r.duplicates} 筆`,4000);
-        await ctx.reloadStaff();if(ctx.state.staff?.id===owner&&ctx.state.classInfo?.id===classId&&$('ec-preview')===panel)again();
+        await ctx.reloadStaff();if(ctx.state.staff?.id===owner&&ctx.state.classInfo?.id===classId&&ui.editSeq===editSeq&&ctx.win.location.hash==='#staff-edit'&&$('ec-preview')===panel)again();
       } catch(e) {
         if(!current())return;
         busy=false;fileInput.disabled=typeof fileReader!=='function';renderGroups();unit.disabled=false;source.disabled=false;$('ec-parse').disabled=false;render();
