@@ -39,6 +39,7 @@ jobs:
       - run: node test/platform-pilot-vowel-repair.e2e.cjs
       - run: node test/platform-pilot-context.e2e.cjs
       - run: node test/platform-secondary-pilot.e2e.cjs
+      - run: node test/platform-integrated-pilot.e2e.cjs
       - run: node test/platform-phonics-writing.e2e.cjs
       - run: node test/platform-phonics-letter-shapes.e2e.cjs
       - run: node test/platform-phonics-sentences.e2e.cjs
@@ -111,6 +112,12 @@ jobs:
         env:
           PLATFORM_SINGLE: dist/platform-single.html
           VM_UI_SCREENSHOTS: ui-screenshots
+      - run: node tools/build-platform-single.cjs dist/platform-integrated-demo.html
+        env:
+          PLATFORM_DEMO_INTEGRATED: '1'
+      - run: node test/platform-integrated-pilot.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-integrated-demo.html
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()
@@ -123,7 +130,9 @@ jobs:
         if: always()
         with:
           name: platform-single-html
-          path: dist/platform-single.html
+          path: |
+            dist/platform-single.html
+            dist/platform-integrated-demo.html
           if-no-files-found: ignore
           retention-days: 14
 

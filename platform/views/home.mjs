@@ -46,7 +46,7 @@ export async function viewHome(ctx) {
      ${stepsHtml(k)}
      <a class="btn" href="#today" id="home-go">${done ? '看今日結果' : state === 'none' ? '看今日任務' : '開始今日任務'}</a></div>
     <div class="grid g4">
-     <div class="stat"><div class="k">${ctx.pilotSecondary?'試跑積分':points?'總積分':'正式積分'}</div><div class="v" id="home-points">${points?points.total:user.score || 0}</div>${points?'<div class="dim">已確認獎勵 +'+points.rewards+'</div>':''}</div>
+     <div class="stat"><div class="k">${(ctx.pilotIntegrated||ctx.pilotSecondary)?'試跑積分':points?'總積分':'正式積分'}</div><div class="v" id="home-points">${points?points.total:user.score || 0}</div>${points?'<div class="dim">已確認獎勵 +'+points.rewards+'</div>':''}</div>
      <div class="stat"><div class="k">連續天數</div><div class="v">${streakDays(user, ctx.today())} 天</div></div>
      <div class="stat"><div class="k">已學單字</div><div class="v">${Object.keys(user.known || {}).length}</div></div>
      <div class="stat"><div class="k">複習本</div><div class="v">${(user.notebook || []).length}</div></div></div>

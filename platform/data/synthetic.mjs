@@ -35,23 +35,25 @@ import { mergeOverdueReview, overdueDeltaProblem, mergeQuizAnswer, quizOpProblem
 
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null, pilotFastPhonics = false, pilotSecondary = false }) {
+export function createSyntheticAdapter({ storage, today, now = () => Date.now(), strict = false, win = null, pilotFastPhonics = false, pilotSecondary = false, pilotIntegrated = false }) {
   if (!storage) throw new Error('synthetic adapter needs storage');
   let actor = null;
   const getActor = () => actor;
   // P2：帳號、課程、單字、文法題庫可以被老師、主管改（synthetic-content.mjs），改過的蓋在種子資料上
   const secondary = pilotSecondary===true;
-  const fullPilot = !secondary && pilotFastPhonics === 'full' ? buildFastPhonicsFullPilot(WORDS) : null;
-  const classes=secondary?{'demo-C':CLASSES['demo-C'],...SECONDARY_PILOT_CLASSES}:CLASSES;
-  const classSettings=secondary?{'demo-C':CLASS_SETTINGS['demo-C'],...SECONDARY_PILOT_SETTINGS}:CLASS_SETTINGS;
-  const seedCourses=secondary?SECONDARY_PILOT_COURSES:COURSES;
+  const integrated = pilotIntegrated===true;
+  const fullPilot = integrated || (!secondary && pilotFastPhonics === 'full') ? buildFastPhonicsFullPilot(WORDS) : null;
+  const classes=integrated?{...CLASSES,...SECONDARY_PILOT_CLASSES}:secondary?{'demo-C':CLASSES['demo-C'],...SECONDARY_PILOT_CLASSES}:CLASSES;
+  const classSettings=integrated?{...CLASS_SETTINGS,...SECONDARY_PILOT_SETTINGS}:secondary?{'demo-C':CLASS_SETTINGS['demo-C'],...SECONDARY_PILOT_SETTINGS}:CLASS_SETTINGS;
+  const seedCourses=integrated?[...COURSES.filter(c=>c.id!=='cX'),...SECONDARY_PILOT_COURSES]:secondary?SECONDARY_PILOT_COURSES:COURSES;
   const content = createContent({ storage, now, getActor, ...(fullPilot ? {seedWords:[...WORDS,...fullPilot.newWords]} : {}),
-    ...(secondary ? {seedWords:SECONDARY_PILOT_WORDS,seedAccounts:SECONDARY_PILOT_ACCOUNTS,seedStaff:[...SECONDARY_PILOT_STAFF,...STAFF.filter(s=>s.isSuper)],seedClasses:classes}: {}) });
+    ...(secondary ? {seedWords:SECONDARY_PILOT_WORDS,seedAccounts:SECONDARY_PILOT_ACCOUNTS,seedStaff:[...SECONDARY_PILOT_STAFF,...STAFF.filter(s=>s.isSuper)],seedClasses:classes}: {}),
+    ...(integrated?{seedWords:[...WORDS,...fullPilot.newWords,...SECONDARY_PILOT_WORDS],seedAccounts:[...ACCOUNTS,...SECONDARY_PILOT_ACCOUNTS],seedStaff:[...STAFF,...SECONDARY_PILOT_STAFF],seedClasses:classes}: {}) });
   const account = uid => content.account(uid);
   // 學生本人的資料（strict 時沒登入也拒絕）
   const self = uid => { if (actor || strict) requireSelf(actor, uid); };
   // 課程：老師、主管改過的分派蓋在 COURSES 上
-  const baseCourses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...seedCourses.map(clone), ...(fullPilot ? [fullPilot.course] : !secondary && pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
+  const baseCourses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([...seedCourses.map(clone), ...(fullPilot ? [integrated?{...fullPilot.course,classIds:['demo-A','demo-B']}:fullPilot.course] : !secondary && pilotFastPhonics === true ? [fastPhonicsPilotCourse()] : [])]).map(c => ({ ...clone(c), ...(over[c.id] ? { classIds: over[c.id].slice() } : {}) })); };
   const courseOrder=createClassCourseOrder({storage,today,classes,baseCourses,getActor,staffList:content.staffList});
   const courses=courseOrder.courses;
   const loadUser = uid => {
@@ -114,22 +116,30 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const words = wordsInCourses([c], content.words());
       return scopePool(scope, c, words, courseUnits);
     },
-    ...(secondary?{taskValidator:(task,pool)=>{
-      if(!isUnitLessonId(task.lessonId))return ['請選本課的正確識別碼'];
+    ...((secondary||integrated)?{taskValidator:(task,pool)=>{
       if(!task.audience.includes('*')&&task.audience.some(id=>!inClass(id,task.classId)))return ['有學生不在這個班'];
+      if(integrated&&task.scope.courseId==='fp-pilot'){
+        if(!['demo-A','demo-B'].includes(task.classId))return ['這個班不使用 Fast Phonics 試跑'];
+        return []; // 原 Fast Phonics 契約與固定字表檢核照舊
+      }
+      if(!isUnitLessonId(task.lessonId))return ['請選本課的正確識別碼'];
       const c=courses().find(x=>x.id===task.scope.courseId);
       return unitTaskProblems(task,pool,wordsInCourses([c],content.words()));
-    },practiceValidator:attempt=>{
-      const course=courses().find(c=>c.id===attempt.courseId&&c.classIds.includes(attempt.classId));
-      if(!course||!inClass(attempt.studentId,attempt.classId))return false;
-      const words=wordsInCourses([course],content.words()),unit=courseUnits(course,words).find(u=>u.id===attempt.unitIds?.[0]);
-      return unitPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit,words});
     }}:{}),
-    ...(fullPilot?{practiceValidator:attempt=>{
-      if(attempt.courseId!=='fp-pilot'&&!/^FP(?:[1-9]|1[0-2])$/.test(attempt.lessonId||''))return true;
-      const course=courses().find(c=>c.id==='fp-pilot'&&c.classIds.includes(attempt.classId));
-      const unit=course?.units?.find(u=>u.id===attempt.lessonId);
-      return !!course&&validPilotUnit(unit,content.words())&&fullPilotPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit});
+    ...((secondary||fullPilot)?{practiceValidator:attempt=>{
+      const fp=attempt.courseId==='fp-pilot'||/^FP(?:[1-9]|1[0-2])$/.test(attempt.lessonId||'');
+      if(fullPilot&&fp){
+        const course=courses().find(c=>c.id==='fp-pilot'&&c.classIds.includes(attempt.classId));
+        const unit=course?.units?.find(u=>u.id===attempt.lessonId);
+        return !!course&&validPilotUnit(unit,content.words())&&fullPilotPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit});
+      }
+      if(secondary||integrated){
+        const course=courses().find(c=>c.id===attempt.courseId&&c.classIds.includes(attempt.classId));
+        if(!course||!inClass(attempt.studentId,attempt.classId))return false;
+        const words=wordsInCourses([course],content.words()),unit=courseUnits(course,words).find(u=>u.id===attempt.unitIds?.[0]);
+        return unitPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit,words});
+      }
+      return true;
     }}:{}),
     legacyScore: async uid => loadUser(uid).score || 0 });
   const settingsApi=classSettingsMethods({storage,today,seed:classSettings,classes,getActor,staffList:content.staffList});
