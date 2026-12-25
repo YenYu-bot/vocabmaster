@@ -22,6 +22,7 @@ import { createGrammarRun } from './views/grammar.mjs';
 import { viewMe } from './views/me.mjs';
 import { viewStaff } from './views/staff.mjs';
 import { viewCourse } from './views/course.mjs';
+import { viewOriginalPractice } from './views/original-practice.mjs';
 import { createCourseRunner } from './views/course-run.mjs';
 import { viewLogin } from './views/login.mjs';
 import { createTools, viewTeacher } from './views/tools.mjs';
@@ -53,7 +54,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   const registry = createRecordingRegistry([...real, ...(synthetic && !pilotIntegrated ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic && !pilotIntegrated });
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
-  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotIntegrated,
+  const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotIntegrated, pilotOriginal:pilotIntegrated&&adapterOptions.pilotOriginal===true,
     get pilotSecondary(){return pilotIntegrated?['國中','高中'].includes(this.state.classInfo?.level):pilotSecondary;},
     get pilotFull(){return pilotIntegrated?!this.pilotSecondary:pilotFull;},
     get pilotFastPhonics(){return synthetic&&!this.pilotSecondary&&(pilotIntegrated||adapterOptions.pilotFastPhonics===true||pilotFull);},
@@ -275,6 +276,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
       if (page === 'staff') return ctx.shell.show('<div class="card notice warn" id="staff-refused"><h1>這是老師端</h1><p>老師端要用老師或主管帳號登入。學生帳號看不到別人的進度和考試紀錄。</p><a class="btn" href="#home">回首頁</a></div>', '');
       if (page === 'assigned' && (ctx.pilotFastPhonics||ctx.pilotSecondary||!ctx.synthetic)) return await viewAssigned(ctx, rest.join('-'));
       if (page === 'today') return viewToday(ctx, rest);
+      if (page === 'original') return viewOriginalPractice(ctx);
       if (page === 'course') return await viewCourse(ctx, rest);
       if (page === 'phonics') {
         if(ctx.pilotSecondary)return ctx.go('#course',true);

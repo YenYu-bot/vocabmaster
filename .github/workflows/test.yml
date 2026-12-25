@@ -118,6 +118,13 @@ jobs:
       - run: node test/platform-integrated-pilot.e2e.cjs
         env:
           PLATFORM_SINGLE: dist/platform-integrated-demo.html
+      - run: node test/platform-original-preview.e2e.cjs
+      - run: node tools/build-platform-single.cjs dist/platform-original-demo.html
+        env:
+          PLATFORM_DEMO_ORIGINAL: '1'
+      - run: node test/platform-original-preview.e2e.cjs
+        env:
+          PLATFORM_SINGLE: dist/platform-original-demo.html
       # 手機與桌機畫面截圖，審 PR 時可下載對照
       - uses: actions/upload-artifact@v4
         if: always()

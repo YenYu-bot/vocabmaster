@@ -113,7 +113,13 @@ test('平台程式沒有 Firebase、網路請求或 iframe（正式資料層 dat
     assert.ok(t.split('\n').length <= 500, f + ' 超過 500 行');
     const code = t.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     const firestoreDir = f.includes(path.join('platform', 'data', 'firestore') + path.sep);
-    if (/\.(mjs|html)$/.test(f) && !firestoreDir) assert.ok(!/firebase[\w-]*\.js|gstatic|initializeApp|getFirestore|\bfetch\(|XMLHttpRequest|<iframe/i.test(code), f + ' 不能有 Firebase、網路請求或 iframe');
+    if (/\.(mjs|html)$/.test(f) && !firestoreDir) {
+      assert.ok(!/firebase[\w-]*\.js|gstatic|initializeApp|getFirestore|\bfetch\(|XMLHttpRequest/i.test(code), f + ' 不能有 Firebase 或網路請求');
+      if(f===path.join(root,'views','original-practice.mjs')) {
+        assert.equal((code.match(/<iframe/g)||[]).length,1);
+        assert.ok(code.includes('sandbox="allow-scripts"') && !code.includes('allow-same-origin') && code.includes('frame.srcdoc=originalPracticeHtml') && code.includes("default-src \'none\'".replace(/'/g,"\\'")), '唯一 iframe 只容許本地 srcdoc + 嚴格 CSP');
+      }else assert.ok(!/<iframe/i.test(code), f+' 不能有 iframe');
+    }
     if (/\.(mjs|html)$/.test(f) && !firestoreDir) assert.ok(!/from\s+['"][^'"]*firestore\/|import\(\s*['"][^'"]*firestore\//.test(code), f + ' 不能 import 正式資料層（只能由呼叫的人明確建立再傳進來）');
     if (firestoreDir) assert.ok(!/AIza|bhcs-system\.firebaseapp|projectId:\s*['"]bhcs-system/.test(code), f + ' 不能放正式專案的設定');
   }

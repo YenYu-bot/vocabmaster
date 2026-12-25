@@ -259,5 +259,5 @@ export function createCourseRunner(ctx) {
 
   // 課本頁、我的學習打開時補送還沒存起來的錯字、訂正（存不進去會說）
   const flushPending = () => (ctx.state.account && outbox.list().length ? outbox.flush() : Promise.resolve(true));
-  return { start, resume, load: R.load, clear: R.clear, examOpen: R.examOpen, fixPending, submitEarly, learn: games.learn, flushPending, unsaved: () => (ctx.state.account ? outbox.list().length : 0), reset() { savingExam = false; outbox.reset(); } };
+  return { outbox, start, resume, load: R.load, clear: R.clear, examOpen: R.examOpen, fixPending, submitEarly, learn: games.learn, flushPending, unsaved: () => (ctx.state.account ? outbox.list().length : 0), reset() { savingExam = false; outbox.reset(); } };
 }
