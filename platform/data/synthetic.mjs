@@ -1,3 +1,4 @@
+import {grammarRevision,staleGrammar} from '../features/grammar-authoring.mjs';
 import {materialForClass,materialDigest,materialError} from '../features/daily-material.mjs';
 import {taskMaterial} from '../features/contract/task-material.mjs';
 // 合成資料層：資料只存在這個瀏覽器的 localStorage，不連網路、不碰 Firebase。
@@ -220,9 +221,11 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       const problem = grammarOpProblem(op);
       if (problem) throw new Error('grammar refused: ' + problem);
       if (!inClass(uid, op.classId)) throw notInClass('grammar');
-      const n = content.grammarQuestions().filter(q => q.setId === op.setId).length;
-      if (!n || op.total > n) throw new Error('grammar refused: no such set or too many questions');
-      return commitUser(uid, u => mergeGrammarSet(u, op, now()));
+      const merge=u=>mergeGrammarSet(u,op,now());
+      if(!merge(loadUser(uid)).applied)return commitUser(uid,merge);
+      const s=content.grammarSets().find(s=>s.id===op.setId),n=content.grammarQuestions().filter(q=>q.setId===op.setId).length;
+      if(!s||!n||op.total>n||(op.grammarRevision!==undefined&&grammarRevision(s)!==op.grammarRevision))throw staleGrammar();
+      return commitUser(uid,merge);
     },
     // ── 考試紀錄：只能新增，不能改；同一個 ID 第二次寫入就拒絕（照草稿規則 PR）──
     async saveExamRecord(examId, rec) {

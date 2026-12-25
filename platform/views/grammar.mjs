@@ -1,3 +1,4 @@
+import {grammarVersion,grammarRevision} from '../features/grammar-authoring.mjs';
 // 文法練習（#course-grammar）：照 VocabMaster「練習 → 文法」（renderGrammarSets、startGrammarQuiz、answerGrammar、finishGrammarQuiz）。
 //   題組（主管、老師在題庫建立、匯入）→ 題目打亂 → 一題一題選 A～D，選完馬上看對錯和解析 → 結果（答錯的題目、你的答案、正確答案、解析）。
 //   積分（features/points.mjs mergeGrammarSet）：答對每題 5 分；同一組文法題一天只算第一次拿到分數的那一次，重做是練習、不再加分。
@@ -25,21 +26,24 @@ export function createGrammarRun(ctx) {
     async sets() { sets = await ctx.adapter.getGrammarSets(); return sets; },
     load() {
       if (!ctx.state.account) return null;
-      const raw = readJSON(ctx.storage, key()), set = raw && setOf(raw.setId), ids = new Set((set?.questions || []).map(q => q.id));
-      const ok = raw && typeof raw.runId === 'string' && Array.isArray(raw.order) && raw.order.length && raw.order.every(id => ids.has(id)) && Array.isArray(raw.ans) && raw.ans.length <= raw.order.length;
-      if (!ok) { if (raw) removeKey(ctx.storage, key()); return null; }
+      const raw=readJSON(ctx.storage,key());if(!raw)return null;
+      const shape=typeof raw.runId==='string'&&Array.isArray(raw.order)&&raw.order.length&&Array.isArray(raw.ans)&&raw.ans.length<=raw.order.length;
+      if(!shape)return null;
+      if(raw.stage==='done')return raw;
+      const set=setOf(raw.setId),ids=new Set((set?.questions||[]).map(q=>q.id));
+      if(!set||!raw.order.every(id=>ids.has(id))||(raw.snapshot&&grammarVersion(raw.snapshot)!==grammarVersion(set)))return {...raw,blocked:true};
       return raw;
     },
     reset() { st = null; saving = false; },
     clear() { removeKey(ctx.storage, key()); st = null; },
     start(setId) {
       const set = setOf(setId); if (!set || !set.questions.length) return;
-      st = { runId: newOpId('gr'), setId, order: shuffle(set.questions.map(q => q.id)), ans: [] };
+      st = { runId: newOpId('gr'), setId, order: shuffle(set.questions.map(q => q.id)), ans: [],snapshot:JSON.parse(JSON.stringify(set)) };
       save(); api.run();
     },
-    resume() { st = api.load(); if (!st) return back(); api.run(); },
+    resume() { st = api.load(); if (!st||st.blocked) return back();if(!st.snapshot){st.snapshot=JSON.parse(JSON.stringify(setOf(st.setId)));save();}api.run(); },
     run() {
-      const set = setOf(st.setId), i = st.ans.length;
+      const set = st.snapshot||setOf(st.setId), i = st.ans.length;
       if (st.stage === 'done') return back();
       if (i >= st.order.length) return finish();
       const q = set.questions.find(x => x.id === st.order[i]);
@@ -55,7 +59,7 @@ export function createGrammarRun(ctx) {
         box.querySelectorAll('[data-gopt]').forEach((x, j) => { x.disabled = true; if (j === q.ans) x.classList.add('ok'); else if (j === k) x.classList.add('bad'); });
         const fb = box.querySelector('.feedback');
         fb.className = 'feedback ' + (ok ? 'ok' : 'bad');
-        fb.innerHTML = `<b>${ok ? '答對了！' : '答錯了。正確答案：' + esc(q.opts[q.ans])}</b>${q.analysis ? `<p>解析：${esc(q.analysis)}</p>` : ''}`;
+        fb.innerHTML = `<b>${ok ? '答對了！' : '答錯了。正確答案：' + esc(q.opts[q.ans])}</b>${q.analysis||q.explain ? `<p>解析：${esc(q.analysis||q.explain)}</p>` : ''}`;
         actions.innerHTML = `<button class="gpill sun" id="g-next" type="button">${i + 1 >= st.order.length ? '看結果' : '下一題'}</button>`;
         const nb = actions.querySelector('#g-next'); nb.onclick = () => { if (my.alive()) api.run(); }; nb.focus();
       });
@@ -68,14 +72,15 @@ export function createGrammarRun(ctx) {
     const epoch = ctx.state.epoch, run = st, correct = run.ans.filter(a => a.ok).length;
     ctx.shell.show('<div class="card" id="saving"><p>存檔中…</p></div>', 'course');
     try {
-      const r = await ctx.adapter.commitGrammarSet(ctx.state.account.id, { opId: run.runId, setId: run.setId, correct, total: run.order.length, today: ctx.today(), classId: ctx.state.classInfo.id });
+      const r = await ctx.adapter.commitGrammarSet(ctx.state.account.id, { opId: run.runId, setId: run.setId, correct, total: run.order.length, grammarRevision:grammarRevision(run.snapshot), today: ctx.today(), classId: ctx.state.classInfo.id });
       if (ctx.state.epoch !== epoch) return;
       ctx.setUser(r.user);
       Object.assign(run, { stage: 'done', gain: r.gain || 0, already: r.reason === 'done' ? !!run.already : !!r.already }); save();
       saving = false; back();
-    } catch {
+    } catch (e) {
       saving = false;
       if (ctx.state.epoch !== epoch) return;
+      if(e?.reason==='stale-grammar'){return back();}
       ctx.shell.show('<div class="card" id="gr-save-failed"><h1>成績還沒存起來</h1><p>作答都還在，再按一次就好（重試不會重複加分）。</p><button class="btn" id="gr-retry" type="button">再存一次</button></div>', 'course');
       doc.getElementById('gr-retry').onclick = () => finish();
     }
@@ -93,6 +98,7 @@ export async function viewGrammar(ctx) {
   if (ctx.state.epoch !== epoch) return;
   const st = g.load(), today = ctx.today();
   if (st && st.stage === 'done') return result(ctx, sets, st);
+  if(st?.blocked){ctx.shell.show('<div class="card" id="gr-blocked"><h1>文法題組已更新</h1><p>原作答保留，這一輪暫不加分。若要改做現在的題組，請確認放棄這輪未完成的作答。</p><div class="row"><button class="btn" id="gr-restart">重新選題組</button><a class="btn ghost" href="#course">返回練習</a></div></div>','course');const b=ctx.doc.getElementById('gr-restart');b.onclick=()=>{b.textContent='確定放棄這輪，重新選題組';b.onclick=()=>{g.clear();viewGrammar(ctx);};};return;}
   const list = sets.filter(s => s.questions.length);
   ctx.shell.show(`<div class="stack"><div class="card" id="gr-card"><p class="dim">練習</p><h1>文法</h1><p class="dim" id="gr-rule">${GRAMMAR_RULE}</p>
     ${st ? `<div class="notice" id="gr-resume-card"><b>上次的「${esc(sets.find(s => s.id === st.setId)?.name || '')}」還沒做完</b>（第 ${st.ans.length + 1} / ${st.order.length} 題）
@@ -106,8 +112,8 @@ export async function viewGrammar(ctx) {
 }
 
 function result(ctx, sets, st) {
-  const set = sets.find(s => s.id === st.setId), qs = st.order.map(id => set.questions.find(q => q.id === id)), correct = st.ans.filter(a => a.ok).length, n = st.order.length;
-  const wrong = qs.map((q, i) => ({ q, a: st.ans[i] })).filter(x => !x.a.ok);
+  const set = st.snapshot||sets.find(s => s.id === st.setId)||{name:'原題組已刪除',questions:[]}, qs = st.order.map(id => set.questions.find(q => q.id === id)), correct = st.ans.filter(a => a.ok).length, n = st.order.length;
+  const wrong = qs.map((q, i) => ({ q, a: st.ans[i] })).filter(x => x.q&&!x.a?.ok);
   const pct = Math.round(correct / n * 100);
   ctx.shell.show(`<section class="hero" id="gr-result"><div class="big" aria-hidden="true">✏️</div><h1>${esc(set.name)}</h1>
     <p id="gr-subtitle">${st.gain ? `正確率 ${pct}%，獲得 ${st.gain} 積分` : st.already ? `正確率 ${pct}%。這組今天已經拿過積分，這次當練習，不再加分` : `正確率 ${pct}%`}</p>

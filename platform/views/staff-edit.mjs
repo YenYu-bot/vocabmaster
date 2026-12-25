@@ -5,10 +5,10 @@
 //   單字：英文、中文必填；貼上匯入用照原樣搬過來的解析（features/old-parsers.mjs parsePastedWords），同一門課程已有的英文略過、不覆蓋。
 //   刪一個字只是課程裡不再有這個字，學生的排程、答題統計、積分都不動。課程分派在「課程指派」頁。
 //   文法題庫：題組不分班（照 VocabMaster），老師、主管都能新增題組、貼上解析卷匯入（parseGrammarText）、刪題目、刪題組。
-//   還沒搬：從 PDF／Word 選檔匯入單字（modules/vocab-import*.js）、從 docx 匯入文法、單字排序、課程分類、課程回收站、列印單字卷（見盤點表）。
+//   PDF／Word 匯入、課程分類、列印與文法 Word 匯入已接妥；單字排序、回收站仍沿用舊版（見盤點表）。
 import { esc, modal, toast } from '../core/dom.mjs';
 import { canEditCourse, isAdmin } from '../features/access.mjs';
-import { parseGrammarText } from '../features/old-parsers.mjs';
+import {viewStaffGrammar} from './staff-grammar.mjs';
 import { courseCategory, filterCourses } from '../features/course-meta.mjs';
 import { GRADE_LEVELS } from '../features/contract/answers.mjs';
 import { openCourseMeta } from './staff-course-meta.mjs';
@@ -22,7 +22,7 @@ const refused = e => (e && e.code !== 'unavailable' && e.message) || '沒有存�
 const tabs = cur => `<div class="row" role="tablist" aria-label="課程編輯">${[['#staff-edit', '課程與單字', 'words'], ['#staff-edit-grammar', '文法題庫', 'grammar']].map(([h, t, k]) => `<a class="btn small ${k === cur ? '' : 'ghost'}" role="tab" aria-selected="${k === cur}" href="${h}">${t}</a>`).join('')}</div>`;
 
 export async function viewStaffEdit(ctx, rest = []) {
-  if (rest[0] === 'grammar') return grammarPage(ctx);
+  if (rest[0] === 'grammar') return viewStaffGrammar(ctx,tabs('grammar'));
   const { staff, classInfo } = ctx.state, epoch = ctx.state.epoch, admin = isAdmin(staff), ui = staffUI(ctx);
   const seq=ui.editSeq=(ui.editSeq||0)+1;
   const allCourses=(await ctx.adapter.getCourses()).filter(c=>canEditCourse(staff,c));
@@ -124,36 +124,3 @@ function bindCourse(ctx, cur, words) {
   });
 }
 
-async function grammarPage(ctx) {
-  const epoch = ctx.state.epoch, sets = await ctx.adapter.getGrammarSets(), ui = staffUI(ctx);
-  if (ctx.state.epoch !== epoch) return;
-  staffPage(ctx, 'staff-edit', '文法題庫', `${tabs('grammar')}<div class="card" id="gb-help"><p>文法題組不分班（照 VocabMaster），學生在「課程練習 → 文法」看得到有題目的題組。答對每題 5 分，同一組一天只算第一次。</p>
-    <p class="dim">貼上解析卷格式：一行題目（開頭「（　）」）、一行選項（（A）…（B）…），再一行「答案：（A）」，可以加「解析：」「難易度：易／中／難」。從 docx 匯入還沒搬（見盤點表）。</p>
-    <div class="row"><input id="gb-name" aria-label="題組名稱" placeholder="題組名稱"><input id="gb-desc" aria-label="說明" placeholder="說明（選填）"><button class="btn small" type="button" id="gb-create">新增題組</button><span class="dim" id="gb-msg" role="status"></span></div></div>
-    <div class="card"><ul class="list" id="gb-sets">${sets.map(s => `<li data-gset="${esc(s.id)}"><b>${esc(s.name)}</b><span class="dim">${esc(s.desc || '')}・${s.questions.length} 題</span><span class="spacer"></span>
-      <button class="btn small" type="button" data-gimport="${esc(s.id)}">匯入題目</button><button class="btn ghost small" type="button" data-gview="${esc(s.id)}">查看題目</button><button class="btn ghost small" type="button" data-gdel="${esc(s.id)}">刪除</button></li>`).join('') || '<li class="dim">尚無題組，請新增。</li>'}</ul></div>
-    ${ui.gImport ? `<div class="card" id="gb-import"><h2>匯入題目 → ${esc(sets.find(s => s.id === ui.gImport)?.name || '')}</h2><textarea id="gb-text" rows="6" aria-label="貼上題目文字"></textarea>
-      <div class="row"><button class="btn small" type="button" id="gb-parse">解析並匯入</button><button class="btn ghost small" type="button" id="gb-close">關閉</button></div><div id="gb-preview" role="status"></div></div>` : ''}`);
-  const { doc } = ctx, $ = id => doc.getElementById(id), again = () => grammarPage(ctx);
-  $('gb-create').onclick = async () => { try { const s = await ctx.adapter.createGrammarSet({ name: $('gb-name').value, desc: $('gb-desc').value }); ui.gImport = s.id; toast(doc, '已新增題組'); again(); } catch (e) { const m = $('gb-msg'); m.textContent = refused(e); m.className = 'bad-text'; } };
-  doc.querySelectorAll('[data-gimport]').forEach(b => b.onclick = () => { ui.gImport = b.dataset.gimport; again(); });
-  if ($('gb-close')) $('gb-close').onclick = () => { ui.gImport = null; again(); };
-  if ($('gb-parse')) $('gb-parse').onclick = () => {
-    const parsed = parseGrammarText($('gb-text').value), pv = $('gb-preview');
-    if (!parsed.length) { pv.innerHTML = '<p class="bad-text">未解析到任何題目，請確認格式</p>'; return; }
-    pv.innerHTML = `<p class="notice">解析到 ${parsed.length} 題，確認後點「確認匯入」</p>${parsed.slice(0, 3).map((q, i) => `<div class="panel" style="margin-top:6px"><b>${i + 1}. ${esc(q.q)}</b><br>${q.opts.map((o, j) => `<span class="${j === q.ans ? 'ok-text' : ''}">（${'ＡＢＣＤ'[j]}）${esc(o)}</span>`).join(' ')}${q.analysis ? `<br><span class="dim">解析：${esc(q.analysis)}</span>` : ''}</div>`).join('')}
-      ${parsed.length > 3 ? `<p class="dim">...還有 ${parsed.length - 3} 題</p>` : ''}<button class="btn small" type="button" id="gb-confirm">✓ 確認匯入 ${parsed.length} 題</button>`;
-    $('gb-confirm').onclick = async () => { try { const n = await ctx.adapter.importGrammarQuestions(ui.gImport, parsed); toast(doc, `成功匯入 ${n} 題`); ui.gImport = null; again(); } catch (e) { pv.innerHTML = `<p class="bad-text" role="alert">匯入失敗：${esc(refused(e))}</p>`; } };
-  };
-  doc.querySelectorAll('[data-gview]').forEach(b => b.onclick = () => {
-    const s = sets.find(x => x.id === b.dataset.gview);
-    const m = modal(doc, `<h2>${esc(s.name)}・共 ${s.questions.length} 題</h2><ul class="list" id="gb-questions">${s.questions.map((q, i) => `<li data-gq="${esc(q.id)}"><span><b>${i + 1}. ${esc(q.q)}</b><br>${q.opts.map((o, j) => `<span class="${j === q.ans ? 'ok-text' : ''}">（${'ＡＢＣＤ'[j]}）${esc(o)}</span>`).join(' ')}</span><span class="spacer"></span><button class="btn ghost small" type="button" data-gqdel="${esc(q.id)}">刪除</button></li>`).join('') || '<li class="dim">此題組尚無題目</li>'}</ul>
-      <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close>關閉</button></div>`);
-    m.el.querySelectorAll('[data-gqdel]').forEach(x => x.onclick = async () => { try { await ctx.adapter.deleteGrammarQuestion(x.dataset.gqdel); x.closest('li').remove(); toast(doc, '已刪除這一題'); } catch (e) { toast(doc, refused(e)); } });
-    m.el.querySelector('[data-close]').addEventListener('click', () => again());
-  });
-  doc.querySelectorAll('[data-gdel]').forEach(b => b.onclick = () => {
-    const m = modal(doc, `<h2>確定刪除此題組？</h2><p>題目也會一併刪除。學生已經拿到的積分不變。</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" type="button" data-close>取消</button><button class="btn" type="button" id="gd-ok">刪除</button></div>`);
-    m.el.querySelector('#gd-ok').onclick = async () => { try { await ctx.adapter.deleteGrammarSet(b.dataset.gdel); m.close(); toast(doc, '已刪除題組'); again(); } catch (e) { m.close(); toast(doc, refused(e)); } };
-  });
-}

@@ -11,7 +11,8 @@ function pinnedAsset(u,route){
 function serveParserFixture(req,res,p){
  if(p!=='/modules/vocab-file-readers.js'||req.url.endsWith('?real'))return false;
  res.setHeader('content-type','text/javascript');
- res.end(`import {readVocabularyFile as real} from './vocab-file-readers.js?real';
+ res.end(`import {readVocabularyFile as real,readGrammarWordText as grammarReal} from './vocab-file-readers.js?real';
+   export const readGrammarWordText=file=>file.name.startsWith('synthetic-grammar')?Promise.resolve(${JSON.stringify("（　）You ＿＿ kind.\n（A）are（B）is（C）am\n答案：（A）\n解析：You 用 are。")}):grammarReal(file);
    export async function readVocabularyFile(file){if(!file.name.startsWith('synthetic-'))return real(file);
    return [{title:'合成 '+file.name,rows:[{en:'orchard',zh:'果園',source:'第 1 題'},{en:'',zh:'燈籠',source:'第 2 題',note:'答案有缺漏'}],pdfCoverage:{page:1,unpaired:[{column:1,number:'3'}],numberingGap:true}},{title:'合成 Unit 2',rows:[{en:'harbor',zh:'港口',source:'第 1 題'}]}];}`);
  return true;

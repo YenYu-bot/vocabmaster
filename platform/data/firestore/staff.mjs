@@ -3,7 +3,8 @@
 //   排名摘要（分數）、考試紀錄（查詢帶 classId）、拼讀技能（查詢帶 classId）；主管全部。
 //   課程指派：transaction 裡讀最新的 courses，照 courseClassChange（老師只動自己的班、至少留一個班）改這一門的 classIds，
 //     老師寫要附 touched（規則一次查最多 10 門）。
-// 正式資料層還沒做的老師端功能（帳號建立／重設、課程編輯、文法題庫編輯、完整成績匯出、老師朗讀）丟 code＝unimplemented，請在 VocabMaster 做。
+// 尚未支援的共用教師帳號新增與跨裝置朗讀仍明確回報 unimplemented；其他方法按各自權限及交易處理。
+import {grammarAdminMethods} from './grammar-admin.mjs';
 import { formalAccountMethods } from './accounts.mjs';
 import { courseAdminMethods, courseVersion } from './course-admin.mjs';
 import { clone, rethrow, toMillis, unsupported } from './base.mjs';
@@ -171,7 +172,7 @@ export function staffMethods(c, content) {
     ...formalAccountMethods(c), createStudents: unsupported('新增學生帳號'),
     createStaff: unsupported('新增老師帳號'),
     ...courseAdminMethods(c),
-    createGrammarSet: unsupported('新增文法題組'), importGrammarQuestions: unsupported('匯入文法題目'), deleteGrammarQuestion: unsupported('刪除文法題目'), deleteGrammarSet: unsupported('刪除文法題組'),
+    ...grammarAdminMethods(c),
     // 老師朗讀：正式版還沒有安全的跨裝置做法（P0：考試絕不送朗讀字）。練習的老師朗讀在正式資料層一律不送、不讀。
     postReadAloudCue: unsupported('老師朗讀'), readAloudCue: unsupported('老師朗讀'), clearReadAloudCue() {},
   };

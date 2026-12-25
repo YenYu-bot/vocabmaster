@@ -258,11 +258,11 @@ export function contentMethods(c) {
     async deleteHomeWords(home, ids) { return homeWordsTx(home, { remove: ids }); },
     async getPhonicsLessons() { return clone(PHONICS_LESSONS); },
     async getGrammarSets() {
-      need();
+      const a=need(),k=c.cache;current(a,k);
       const [sets, qs] = await Promise.all([io.list(io.col('vm_grammar_sets'), 'vm_grammar_sets'), io.list(io.col('vm_grammar_questions'), 'vm_grammar_questions')]).catch(e => rethrow(e, 'grammar'));
-      const bySet = new Map();
-      qs.docs.forEach(d => { const q = { id: d.id, ...d.data() }; if (!bySet.has(q.setId)) bySet.set(q.setId, []); bySet.get(q.setId).push(q); });
-      return sets.docs.map(d => ({ id: d.id, ...clone(d.data()), questions: (bySet.get(d.id) || []).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)) }));
+      current(a,k);const bySet = new Map();
+      qs.docs.forEach(d => { const q = { ...d.data(), id: d.id }; if (!bySet.has(q.setId)) bySet.set(q.setId, []); bySet.get(q.setId).push(q); });
+      return sets.docs.map(d => ({ ...clone(d.data()), id: d.id, questions: (bySet.get(d.id) || []).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)) }));
     },
     // 老師、主管能不能讀這門課程的字（畫面用；規則另外擋）
     canSeeCourse(course) { const a = c.actor; return isAdmin(a) || (isStaff(a) ? courseClasses(course).some(x => (a.assignedClasses || []).includes(x)) : courseClasses(course).some(x => (a?.classes || []).includes(x))); },

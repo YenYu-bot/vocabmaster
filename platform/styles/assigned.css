@@ -79,3 +79,5 @@
 @media(max-width:760px){html:has(#acc-list){scroll-padding-bottom:90px}#view:has(#acc-list){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#acc-list button,#acc-staff-list button{scroll-margin-block:100px}}
 /* 報表很長；手機固定底部導覽不可蓋住下載及學生報表按鈕。 */
 @media(max-width:760px){html:has(#report-class){scroll-padding-bottom:90px}#view:has(#report-class){padding-bottom:calc(140px + env(safe-area-inset-bottom))}#report-class button,#report-admin button,#report-students button{scroll-margin-block:100px}}
+/* Shared grammar editor: keep even the last import/confirmation button clear of the mobile navigation. */
+@media(max-width:760px){html:has(#gb-help){scroll-padding-bottom:110px}#view:has(#gb-help){padding-bottom:calc(160px + env(safe-area-inset-bottom))}#gb-help button,#gb-sets button,#gb-import button{scroll-margin-block:110px}}

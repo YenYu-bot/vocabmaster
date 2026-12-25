@@ -1,3 +1,4 @@
+import {grammarRevision,staleGrammar} from '../../features/grammar-authoring.mjs';
 // 學生的學習紀錄（vm_users/{學號}）和排名摘要（vm_rank/{學號}）：每一次寫入都是 Firestore transaction——
 //   在 transaction 裡讀最新的那一份 → 用和合成資料層同一套純函式合併（features/user-commit.mjs、features/points.mjs）→ 寫回。
 //   兩個分頁、兩個班、兩台裝置同時交卷時，Firestore 會讓後到的那一個重讀重算，不會用舊快照蓋掉別人（P0：200＋70＋50＝320）。
@@ -43,12 +44,13 @@ export function studentMethods(c) {
       done: (user.completed_courses || []).length, updatedAt: now(), week, weekBase, rewardTotal, totalPoints: score + rewardTotal };
   }
   // 共用的提交：tx 裡讀最新的學習紀錄（＋排名、帳號、開關），merge 算出 patch，applied 才寫
-  async function commit(uid, what, merge, { day = null, material = null } = {}) {
+  async function commit(uid, what, merge, { day = null, material = null, validate = null } = {}) {
     return io.tx(async tx => {
       const us = await tx.get(userRef(uid));
       if (!us.exists()) throw Object.assign(new Error(what + ': 學習紀錄還沒建立（先 getUser）'), { code: 'failed-precondition' });
       const latest = us.data(), r = merge(latest);
       if (!r.applied) return { ...r, user: clone(latest) };
+      if(validate)await validate(tx);
       if(material?.materialStamp)await verifyDailyMaterial(io,tx,material,r.completedNow);
       const patch = clone(r.patch);
       if (patch.point_ops) patch.point_op_ids = patch.point_ops.map(o => o.id);
@@ -137,12 +139,13 @@ export function studentMethods(c) {
       const problem = grammarOpProblem(op);
       if (problem) throw new Error('grammar refused: ' + problem);
       if (!inClass(op.classId)) throw notInClass('grammar');
-      // 題組要存在；有 count 欄位就不能比題數多（規則也查：5 分 × count）
-      const set = await io.get(io.ref('vm_grammar_sets', op.setId)).catch(e => rethrow(e, 'grammar set'));
-      if (!set.exists()) throw new Error('grammar refused: no such set');
-      const n = set.data().count;
-      if (Number.isInteger(n) && op.total > n) throw new Error('grammar refused: too many questions');
-      return commit(uid, 'grammar', u => mergeGrammarSet(u, op, now()));
+      return commit(uid,'grammar',u=>mergeGrammarSet(u,op,now()),{validate:async tx=>{
+        const set=await tx.get(io.ref('vm_grammar_sets',op.setId));
+        if(!set.exists())throw staleGrammar();
+        if(op.grammarRevision!==undefined&&grammarRevision(set.data())!==op.grammarRevision)throw staleGrammar();
+        const n=set.data().count;
+        if(Number.isInteger(n)&&op.total>n)throw staleGrammar();
+      }});
     },
   };
 }

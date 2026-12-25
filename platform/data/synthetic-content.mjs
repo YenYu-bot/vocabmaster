@@ -1,3 +1,4 @@
+import {grammarSetFields,grammarRevision,checkGrammarVersion,grammarImportPlan,grammarError,newGrammarId,GRAMMAR_MAX} from '../features/grammar-authoring.mjs';
 // 合成資料層 P2：帳號管理、課程編輯、文法題庫、報表（老師端、主管端）。
 // 合成資料的種子（synthetic-seed.mjs、synthetic-grammar.mjs）不動，老師、主管改過的東西蓋在上面，存在這台瀏覽器：
 //   帳號 synthetic.accounts：{students:{id:{name,classes}}, staff:{id:{name,assignedClasses}}, next:{s,t}}
@@ -66,10 +67,11 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
 
   // ── 文法 ──
   const gram = () => read(grammarKey(), { sets: {}, questions: {} });
-  const gSets = () => { const g = gram(); return [...GRAMMAR_SETS.filter(s => g.sets[s.id] !== null), ...Object.values(g.sets).filter(Boolean)].map(clone).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); };
+  const gSets = () => { const g = gram(); return [...GRAMMAR_SETS.filter(s=>g.sets[s.id]!==null).map(s=>({...s,...(g.sets[s.id]||{})})), ...Object.entries(g.sets).filter(([id,v])=>v&&!GRAMMAR_SETS.some(s=>s.id===id)).map(([,v])=>v)].map(clone).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); };
   const gQuestions = () => { const g = gram(), sets = new Set(gSets().map(s => s.id)); return [...GRAMMAR_QUESTIONS.filter(q => g.questions[q.id] !== null), ...Object.values(g.questions).filter(Boolean)].filter(q => sets.has(q.setId)).map(clone); };
-  const grammarQuestionProblem = q => (!q || typeof q.q !== 'string' || !q.q.trim() ? '沒有題目' : !Array.isArray(q.opts) || q.opts.length < 2 || q.opts.length > 4 || !q.opts.every(o => typeof o === 'string' && o.trim()) ? '選項要 2～4 個'
-    : !Number.isInteger(q.ans) || q.ans < 0 || q.ans >= q.opts.length ? '答案不在選項裡' : '');
+  const grammarSet=id=>{const s=gSets().find(x=>x.id===id);return s?{...s,questions:gQuestions().filter(q=>q.setId===id)}:null;};
+  const nextGrammar=(g,s,count)=>{const {questions,...rest}=s;g.sets[s.id]={...rest,count,grammarRevision:grammarRevision(s)+1};};
+
 
   return {
     accounts, staffList, account, mergeCourses, words, grammarSets: gSets, grammarQuestions: gQuestions,
@@ -228,32 +230,30 @@ export function createContent({ storage, now, getActor, seedWords = WORDS, seedA
           const qs = gQuestions();
           return gSets().map(s => ({ ...s, questions: qs.filter(q => q.setId === s.id).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)) }));
         },
-        async createGrammarSet({ name, desc = '' }) {
+        async createGrammarSet(input) {
           requireStaff(actor());
-          const g = gram(), id = 'gs' + now() + rand().slice(0, 3);
-          g.sets[id] = { id, name: cleanName(name, '題組名稱'), desc: String(desc || '').trim().slice(0, 80), createdAt: now() }; put(grammarKey(), g);
-          return clone(g.sets[id]);
+          const g=gram(),id=newGrammarId('gs'),data={id,...grammarSetFields(input),createdAt:now(),count:0,grammarRevision:0};
+          g.sets[id]=data;put(grammarKey(),g);return clone({...data,questions:[]});
         },
-        async importGrammarQuestions(setId, parsed) {
+        async importGrammarQuestions(setId,parsed,expectedVersion) {
           requireStaff(actor());
-          if (!gSets().some(s => s.id === setId)) throw new AccessError('沒有這個題組', { code: 'not-found', reason: 'no-set' });
-          if (!Array.isArray(parsed) || !parsed.length) throw bad('沒有題目', 'empty');
-          const problem = parsed.map(grammarQuestionProblem).find(Boolean);
-          if (problem) throw bad(problem, 'bad-question');
-          const g = gram(), t = now();
-          parsed.forEach((q, k) => { const id = 'gq' + t + '-' + k + rand().slice(0, 3); g.questions[id] = { id, setId, q: q.q.trim(), opts: q.opts.map(o => o.trim()), ans: q.ans, analysis: String(q.analysis || ''), difficulty: ['易', '中', '難'].includes(q.difficulty) ? q.difficulty : '中', createdAt: t + k }; });
-          put(grammarKey(), g);
-          return parsed.length;
+          const s=grammarSet(setId);checkGrammarVersion(s,expectedVersion);
+          const {added,duplicates}=grammarImportPlan(s.questions,parsed);
+          if(!added.length)return {added:0,duplicates};
+          const g=gram(),t=now();added.forEach((q,k)=>{const id=newGrammarId('gq');g.questions[id]={...q,id,setId,createdAt:t+k};});
+          nextGrammar(g,s,s.questions.length+added.length);put(grammarKey(),g);return {added:added.length,duplicates};
         },
-        async deleteGrammarQuestion(id) {
+        async deleteGrammarQuestion(id,opts={}) {
           requireStaff(actor());
-          if (!gQuestions().some(q => q.id === id)) throw new AccessError('沒有這一題', { code: 'not-found', reason: 'no-question' });
-          const g = gram(); g.questions[id] = null; put(grammarKey(), g); return true;
+          const q=gQuestions().find(x=>x.id===id);if(!q)throw grammarError('沒有這一題','no-question');
+          const s=grammarSet(q.setId);if(opts.setId&&opts.setId!==s.id)throw grammarError('題目不在選取題組');
+          checkGrammarVersion(s,opts.expectedVersion);if(s.questions.length>GRAMMAR_MAX)throw grammarError('題組超過 300 題');
+          const g=gram();g.questions[id]=null;nextGrammar(g,s,s.questions.length-1);put(grammarKey(),g);return true;
         },
-        async deleteGrammarSet(id) {
+        async deleteGrammarSet(id,expectedVersion) {
           requireStaff(actor());
-          if (!gSets().some(s => s.id === id)) throw new AccessError('沒有這個題組', { code: 'not-found', reason: 'no-set' });
-          const g = gram(); g.sets[id] = null; gQuestions().filter(q => q.setId === id).forEach(q => { g.questions[q.id] = null; }); put(grammarKey(), g); return true;
+          const s=grammarSet(id);checkGrammarVersion(s,expectedVersion);if(s.questions.length>GRAMMAR_MAX)throw grammarError('題組超過 300 題');
+          const g=gram();g.sets[id]=null;s.questions.forEach(q=>{g.questions[q.id]=null;});put(grammarKey(),g);return true;
         },
       };
     },
