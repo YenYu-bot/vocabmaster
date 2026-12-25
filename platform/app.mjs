@@ -50,7 +50,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
   const synthetic = adapter.kind === 'synthetic';
   // 真人授權錄音優先：同一個音已經有錄音，就不放替代音
   const real = [...LICENSED_RECORDINGS, ...recordings], realIds = new Set(real.map(r => r.id));
-  const registry = createRecordingRegistry([...real, ...(synthetic ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic });
+  const registry = createRecordingRegistry([...real, ...(synthetic && !pilotIntegrated ? SYNTHETIC_PLACEHOLDERS.filter(p => !realIds.has(p.id)) : [])], { allowPlaceholders: synthetic && !pilotIntegrated });
   const audio = createAudio(win, { registry, ...audioOptions });
   const token = createQuestionToken({ onBump: () => audio.cancel() });
   const ctx = { win, doc, storage, adapter, audio, token, today, now, synthetic, taskDraftStorage: tab, pilotIntegrated,

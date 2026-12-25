@@ -18,16 +18,26 @@ export function createTools(ctx) {
   const panel = () => doc.getElementById('tools-panel');
   const btn = () => doc.getElementById('tools-btn');
   const close = () => { panel().hidden = true; btn().setAttribute('aria-expanded', 'false'); };
+  function voiceSettings(exam=false){
+    const busy=exam||ctx.frame.isOpen();
+    const list=ctx.audio.voices(),pref=ctx.audio.voicePreference;
+    return `<section class="voice-settings"><h3>英文發音</h3><label for="voice-choice">裝置英文語音</label><select id="voice-choice" ${busy?'disabled':''}><option value="" ${!list.some(v=>v.key===pref)?'selected':''}>自動選擇（優先美式）</option>${list.map(v=>`<option value="${esc(v.key)}" ${v.key===pref?'selected':''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')}</select><p class="dim" id="voice-current">${list.find(v=>v.selected)?'目前使用：'+esc(list.find(v=>v.selected).name):'這台裝置尚未提供可選英文語音，請確認系統語音設定。'}</p><div class="row"><button class="btn ghost small" type="button" id="voice-test" ${busy?'disabled':''}>試聽 cat / ship / cake</button><button class="btn ghost small" id="voice-refresh" type="button" ${busy?'disabled':''}>更新語音清單</button></div><p class="dim" id="voice-result" role="status">完整單字使用裝置語音。字母音等獨立音素只使用已授權且核對過的錄音。</p></section>`;
+  }
+  function bindVoice(){
+    panel().querySelector('#voice-choice')?.addEventListener('change',e=>{ctx.audio.setVoicePreference(e.target.value);render();});
+    panel().querySelector('#voice-refresh')?.addEventListener('click',render);
+    panel().querySelector('#voice-test')?.addEventListener('click',async e=>{if(examOpen(ctx)||ctx.frame.isOpen())return;const b=e.currentTarget,out=panel().querySelector('#voice-result');b.disabled=true;out.textContent='正在試聽…';try{const ok=await ctx.audio.speakReal('cat. ship. cake.',{timeoutMs:12000});if(!out.isConnected)return;out.textContent=ok?'播放完成。請比較聲音的清晰度，若不理想請換另一個英文語音。':'未能完成播放，請更新清單或更換語音。';}finally{if(b.isConnected)b.disabled=false;}});
+  }
   const render = () => {
     if(!ctx.synthetic){
-      panel().innerHTML='<h3>工具</h3><p class="dim">使用裝置語音；跨裝置老師朗讀尚未開放。</p><div class="row"><a class="btn ghost small" href="#login" id="tools-login">帳號／登出</a><button class="btn small" id="tools-close" type="button">關閉</button></div>';
-      panel().querySelector('#tools-close').onclick=close;panel().querySelector('#tools-login').onclick=close;return;
+      panel().innerHTML='<h3>工具</h3>'+voiceSettings(examOpen(ctx))+'<p class="dim">跨裝置老師朗讀尚未開放。</p><div class="row"><a class="btn ghost small" href="#login" id="tools-login">帳號／登出</a><button class="btn small" id="tools-close" type="button">關閉</button></div>';
+      panel().querySelector('#tools-close').onclick=close;panel().querySelector('#tools-login').onclick=close;bindVoice();return;
     }
     const uid = ctx.state.account?.id;
     const log = uid && ctx.adapter.writeLog ? ctx.adapter.writeLog(uid) : [];
     const exam = examOpen(ctx);
     if (exam && ctx.audio.teacher) ctx.audio.teacher = false;
-    panel().innerHTML = `<h3>工具</h3>
+    panel().innerHTML = `<h3>工具</h3>${voiceSettings(exam)}
       <div class="field"><label><input type="checkbox" id="teacher-mode" ${ctx.audio.teacher ? 'checked' : ''} ${exam ? 'disabled aria-describedby="teacher-exam-note"' : ''}> 老師朗讀模式</label><span class="dim">裝置沒有英文語音時，由老師唸，學生再作答。學生畫面不顯示要唸的字。</span>
         ${exam ? '<span class="notice warn" id="teacher-exam-note">考試中不能用老師朗讀：要唸的字就是答案。請用裝置語音；沒有聲音請告訴老師換一台裝置。交卷以後才能再打開。</span>' : ''}</div>
       ${ctx.audio.teacher ? '<p class="dim" id="teacher-where">要唸的字只在老師端的「老師朗讀」畫面：老師用自己的老師帳號登入，在學生進度頁打開。學生帳號打不開。</p>' : ''}
@@ -42,7 +52,7 @@ export function createTools(ctx) {
     panel().querySelector('#reset').onclick = () => { ctx.adapter.resetAll && ctx.adapter.resetAll(); ctx.audio.teacher = false; close(); toast(doc, '合成資料已重設'); ctx.restart(); };
     panel().querySelector('#tools-close').onclick = close;
     panel().querySelector('#tools-login').onclick = close;
-    panel().querySelector('#tools-help').onclick = () => { close(); help(); };
+    panel().querySelector('#tools-help').onclick = () => { close(); help(); };bindVoice();
   };
   const open = () => { if (panel().hidden) { render(); panel().hidden = false; btn().setAttribute('aria-expanded', 'true'); } else close(); };
   btn().onclick = open;
