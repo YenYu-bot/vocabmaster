@@ -1,3 +1,4 @@
+import {effectiveOrderIds} from '../../modules/class-order-compat.js';
 // 今天的任務排哪些字：照 VocabMaster 的 getDailyWords（app.js），計算都交給 modules/daily-task.js。
 // 抽查和到期複習先排，剩下的位置給新字；新字從學到的最後一個字往後接，不回頭補。
 import { planDailyWords, progressNewWords, studyPlan, progressKey } from '../../modules/daily-task.js';
@@ -17,7 +18,7 @@ export function planToday({ user, classInfo, settings, courses, words: allWords,
     if (e && e.nextDate) entries.push({ w, nextDate: e.nextDate, level: e.level || 0, grad: !!e.grad });
   }));
   const pick = planDailyWords(entries, today, plan);
-  const { ids: newIds } = progressNewWords(settings || {}, courses, words, user.known || {}, pick.newCount);
+  const { ids: newIds } = progressNewWords(settings || {}, courses, words, user.known || {}, pick.newCount,!!effectiveOrderIds(settings,today));
   const byId = orig;
   const newWords = newIds.map(id => byId.get(id)).filter(Boolean);
   const seen = new Set(newIds);

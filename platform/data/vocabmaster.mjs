@@ -26,7 +26,7 @@
 // watchUser：onSnapshot(doc(db,'vm_users',uid))，別的分頁、裝置寫了就更新畫面上的分數。
 // 老師朗讀（postReadAloudCue / readAloudCue / clearReadAloudCue）：正式版還沒有安全的跨裝置做法；考試一律不送朗讀字（views/course-run.mjs）。
 import { CONTRACT_METHODS } from './contract-methods.mjs';
-const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getManagedClassSettings', 'updateClassSettings', 'getCourses', 'getWords', 'getUser', 'updateUser',
+const METHODS = ['listAccounts', 'getAccount', 'getClasses', 'getClassSettings', 'getManagedClassSettings', 'updateClassSettings', 'getManagedCourseOrder', 'scheduleCourseOrder', 'getCourses', 'getWords', 'getUser', 'updateUser',
   'commitStudyDone', 'commitDailyTask', 'commitNotebook', 'watchUser', 'clearReadAloudCue', 'postReadAloudCue', 'readAloudCue',
   'saveExamRecord', 'getExamRecord', 'listExamRecords', 'getPracticeLog', 'savePracticeLog', 'commitPracticeLog', 'getPhonicsLessons', 'getSkillProgress', 'saveSkillProgress', 'commitSkillRun',
   'signIn', 'signOut', 'whoami', 'listStaff', 'getStaff', 'staffClasses', 'listClassStudents', 'listClassProgress', 'listClassExamRecords', 'listClassSkills',

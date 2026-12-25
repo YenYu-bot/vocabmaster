@@ -1,3 +1,5 @@
+import {managedCourseComparator} from '../modules/class-order-compat.js';
+import {courseOrderCmp} from './features/course-order.mjs';
 // 新平台學生端的組裝：資料層、聲音、題目號碼、遊戲外框、路由和各畫面。
 // 所有會變的狀態都在 createApp 裡面（不放在模組層），換帳號、換班或重新整理都從乾淨的狀態開始。
 import { todayStr } from '../modules/daily-task.js';
@@ -81,6 +83,7 @@ export function createApp(win, { adapterKind = 'synthetic', adapterOptions = {},
     const courses = visibleCourses(allCourses, classInfo.id);
     const [settings, words, user, phonics] = await Promise.all([adapter.getClassSettings(classInfo.id), adapter.getWords(courses.map(c => c.id)), adapter.getUser(uid), adapter.getPhonicsLessons()]);
     if(!valid())return false;
+    if(!synthetic)courses.sort(managedCourseComparator(settings,ctx.today(),courseOrderCmp(classInfo.id)));
     const epoch = ctx.state.epoch + 1;
     // 沒分派給這班的課本只留名字（灰色書背），不載入單字
     ctx.state = { epoch, account, classes, classInfo, settings, courses, lockedCourses: lockedCourses(allCourses, classInfo.id), words, user, phonics };

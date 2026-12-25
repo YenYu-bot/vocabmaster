@@ -119,6 +119,7 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
       return !!course&&validPilotUnit(unit,content.words())&&fullPilotPracticeEvidence(attempt,{studentId:attempt.studentId,classId:attempt.classId,courseId:course.id,unit});
     }}:{}),
     legacyScore: async uid => loadUser(uid).score || 0 });
+  const settingsApi=classSettingsMethods({storage,today,seed:classSettings,classes,getActor,staffList:content.staffList});
   return {
     kind: 'synthetic',
     // ── 登入（合成資料沒有密碼）：學生或老師、主管 ──
@@ -133,7 +134,8 @@ export function createSyntheticAdapter({ storage, today, now = () => Date.now(),
     async listAccounts() { return clone(content.accounts()); },
     async getAccount(uid) { const a = account(uid); return a ? clone(a) : null; },
     async getClasses(ids) { return ids.map(i => classes[i]).filter(Boolean).map(clone); },
-    ...classSettingsMethods({storage,today,seed:classSettings,classes,getActor,staffList:content.staffList}),
+    ...settingsApi,
+    async getClassSettings(id){const base=await settingsApi.getClassSettings(id),order=courseOrder.record(id);return order?{...base,platformOrder:order}:base;},
     async getCourses() { return courses(); },
     // 這些課程看得到的字：家在這些課程，或被這些課程的單元引用（一個字一筆）。登入的人只能讀分派給自己班的課程（strict 時沒登入也拒絕）。
     // platform-13：和正式資料層一樣，只拿這些課程的「家」的字（w_）加上它們的單元借來的字（r_，features/course-words.mjs borrowedWords），

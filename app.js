@@ -1,3 +1,4 @@
+import {managedCourseComparator,assertLegacyOrderWritable,effectiveOrderIds} from './modules/class-order-compat.js?v=1afd13bbe0';
 import {bindVocabularyImport} from './modules/vocab-import-ui.js?v=5475494ca8';
 import {planRows as planVocabularyRows} from './modules/vocab-import.js?v=81dec7316b';
 import {syllableSegments,hasMultiSyllable,syllableText,teachingSpellingBlocks,planBlockPractice,shuffleBlocks} from './modules/syllables.js?v=e2886d17d6';
@@ -9,7 +10,7 @@ import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, si
 import {effectiveLegacyClassSettings,legacyClassSettingsWrite,LEGACY_PLAN_MESSAGE} from './modules/class-settings-compat.js?v=3711f7e1e2';
 import {assertLegacyEditable,assertLegacyReadable,assertNoGroupReferences,legacyWriteProtected,LEGACY_CONTENT_MESSAGE,legacyWordsTransaction,legacyCoursesTransaction,legacyTrashTransaction} from './modules/legacy-content.js?v=ae2f5d2742';
 import {rankWeek,rankPoints,commitRankCompat,validatedSchoolRows} from './modules/rank-compat.js?v=3b8103d202';
-import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=c080ddf5c9";
+import { todayStr, dayShift, yesterdayStr, progressKey, dailyTaskState, streakDays, weekDoneDays, doneDayCount, calendarNewWordIds, progressNewWords, pickReviewWords, studyPlan, planDailyWords, nextSR, PLAN_LIMITS, LEVEL_PLANS, battleWordOrder } from "./modules/daily-task.js?v=74c0763fcf";
 
 // VocabMaster 與教室日誌、百宏靈獸共用 bhcs-system 這個 Firebase 專案：
 // 同一組主管／老師帳號，規則寫在 bhcs-system repo 的 firestore.rules（vm_ 開頭的區段）。
@@ -811,9 +812,10 @@ async function selectClass(cid) {
         getOne('class_settings', otherId),
         getOne('daily_plan', otherId+'_'+todayStr())
       ]);
-      const {AC:otherAC, AW:otherAW} = classCoursesWords(cs, ws, otherId);
+      const {AC:otherAC, AW:otherAW} = classCoursesWords(cs, ws, otherId,sDoc);
       const settings = sDoc ? { newWordsPerDay: sDoc.newWordsPerDay||20, startDate: sDoc.startDate||todayStr(), dailyLimit: sDoc.dailyLimit||20, reviewCap: (sDoc.reviewCap===undefined?20:sDoc.reviewCap), quizCount: sDoc.quizCount||0, ...planFields(sDoc) } : { newWordsPerDay:20, startDate:todayStr(), dailyLimit:20, reviewCap:20, quizCount:0 };
       settings.todayPlan = pDoc||null;
+      if(sDoc?.platformOrder)settings.platformOrder=sDoc.platformOrder;
       CLASS_DATA_CACHE[otherId] = { AC: otherAC, AW: otherAW, settings };
     }
   }));
@@ -981,25 +983,26 @@ function dayRange(from, to){
 }
 // 課程在某個班的順序：老師在這個班排過就照 classOrder[班]，沒排過的接在後面照舊的 sortOrder。
 // 每個班各排各的，老師調自己班的順序不會動到別班。
-function courseOrderCmp(cid){
-  return (a,b)=>{
+function courseOrderCmp(cid,settings=cid===CURRENT_CLASS?.id?APP_SETTINGS:CLASS_DATA_CACHE[cid]?.settings){
+  const fallback=(a,b)=>{
     const x=a.classOrder?.[cid], y=b.classOrder?.[cid];
     if(x!=null&&y!=null) return x-y;
     if(x!=null) return -1;
     if(y!=null) return 1;
     return (a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0);
   };
+  return managedCourseComparator(settings,todayStr(),fallback);
 }
 const courseClassIds=c=>Array.isArray(c?.classIds)?c.classIds:(c?.classId?[c.classId]:[]);
 // 一個班的課程和單字：課程照老師排的順序，單字先照課程順序、再照課程內的順序。
 // 目前的班和多班學生預先載入的其他班都用這一套，每日新字才會照老師排的順序出。
-function classCoursesWords(cs, ws, cid) {
+function classCoursesWords(cs, ws, cid, settings) {
   const ac = cs.filter(c => {
     // classIds（陣列）優先；若欄位不存在或非陣列才 fallback 到舊 classId
     if(Array.isArray(c.classIds)) return c.classIds.includes(cid);
     if(c.classIds === undefined) return c.classId === cid;
     return false;
-  }).sort(courseOrderCmp(cid));
+  }).sort(courseOrderCmp(cid,settings));
   const order = new Map(ac.map((c,i)=>[c.id,i]));
   const aw = ws.filter(w => order.has(w.cid)).sort((a,b)=>{
     const ca=order.get(a.cid), cb=order.get(b.cid);
@@ -1016,7 +1019,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     getOne('class_settings', cid),
     getOne('daily_plan', cid + '_' + planDay)
   ]);
-  ({AC, AW} = classCoursesWords(cs, ws, cid));
+  ({AC, AW} = classCoursesWords(cs, ws, cid,settingsDoc));
   if (settingsDoc) {
     APP_SETTINGS = { dailyLimit: settingsDoc.dailyLimit||20, newWordsPerDay: settingsDoc.newWordsPerDay||20, startDate: settingsDoc.startDate||todayStr(), reviewCap: (settingsDoc.reviewCap===undefined?20:settingsDoc.reviewCap), quizCount: settingsDoc.quizCount||0, ...planFields(settingsDoc) };
     if (initializeSettings && !settingsDoc.startDate && CU.role === 'admin') { const { id: _id, ...rest } = settingsDoc; setOne('class_settings', cid, { ...rest, startDate: todayStr() }).catch(()=>{}); }
@@ -1025,6 +1028,7 @@ async function loadAllForClass(cid, initializeSettings=true) {
     if (initializeSettings && CU.role === 'admin') setOne('class_settings', cid, init).catch(()=>{});   // 學生端只用預設值，不寫入
     APP_SETTINGS = init;
   }
+  if(settingsDoc?.platformOrder)APP_SETTINGS.platformOrder=settingsDoc.platformOrder;
   APP_SETTINGS.todayPlan = planDoc||null;
   APP_SETTINGS.todayPlanDay=planDay;
 }
@@ -1075,7 +1079,7 @@ function computeNewWordsForDate(dateStr) {
 
 // Keep notification and class state in the app; the module only decides which words to assign.
 function getStudentTodayNewWordIds(pick=todayPlanPick()) {
-  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {}, pick.newCount);
+  const {ids, exhausted} = progressNewWords(APP_SETTINGS, AC, AW, CU_DATA?.known || {}, pick.newCount,!!effectiveOrderIds(APP_SETTINGS,todayStr()));
   if (exhausted) notifyCourseCompleted();
   return ids;
 }
@@ -5564,7 +5568,8 @@ function makeCourseRow(c,container,orderCid,pos){
   const cat=getCourseCategory(c);
   const catIsCustom=!!(c.category&&c.category.trim());
   const name=esc(c.name);
-  const mover=orderCid&&pos&&editable?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
+  const managed=orderCid&&(orderCid===CURRENT_CLASS?.id?APP_SETTINGS:CLASS_DATA_CACHE[orderCid]?.settings)?.platformOrder;
+  const mover=orderCid&&pos&&editable&&!managed?`<div class="course-move"><button type="button" class="btn btn-sm" aria-label="${name} 往上移" ${pos.i===0?'disabled':''} data-move="-1">↑</button><button type="button" class="btn btn-sm" aria-label="${name} 往下移" ${pos.i===pos.n-1?'disabled':''} data-move="1">↓</button></div>`:'';
   row.innerHTML=`${mover}
     <div class="course-main"><div class="bold text-sm">${esc(c.name)}</div>
     <div class="text-muted" style="font-size:12px">${ws.length} 個單字${classLabels?' · '+esc(classLabels):''} · <span style="color:${catIsCustom?'var(--brand)':'var(--muted)'}">📚 ${esc(cat)}</span></div></div>
@@ -5584,6 +5589,8 @@ function makeCourseRow(c,container,orderCid,pos){
 }
 // 在某個班裡把課程往上或往下移一格：只寫這個班的順序（classOrder[班]），別班不受影響
 window.moveCourse=async function(id,cid,dir){
+  const owner=CU;
+  try{const orderSnap=await getDocFromServer(doc(db,C('class_settings'),cid));assertLegacyOrderWritable(orderSnap.exists()?orderSnap.data():{});if(CU!==owner)return;}catch(e){uiAlert(e.message||authErrMsg(e));return;}
   const list=AC.filter(c=>courseClassIds(c).includes(cid)).sort(courseOrderCmp(cid));
   const i=list.findIndex(c=>c.id===id), j=i+dir;
   if(i<0||j<0||j>=list.length) return;
@@ -6412,9 +6419,10 @@ window.renderStudentList=async function(opts){
       if(Array.isArray(c.classIds)) return c.classIds.includes(targetCid);
       if(c.classIds===undefined) return c.classId===targetCid;
       return false;
-    }).sort(courseOrderCmp(targetCid));
+    }).sort(courseOrderCmp(targetCid,sDoc2));
     const cAW = ws2.filter(w=>cAC.some(c=>c.id===w.cid)).sort((a,b)=>(a.sortOrder??a.createdAt??0)-(b.sortOrder??b.createdAt??0));
     const cSettings = sDoc2 ? {newWordsPerDay:sDoc2.newWordsPerDay||20, startDate:sDoc2.startDate||today, dailyLimit:sDoc2.dailyLimit||20, ...planFields(sDoc2)} : {newWordsPerDay:20, startDate:today, dailyLimit:20};
+    if(sDoc2?.platformOrder)cSettings.platformOrder=sDoc2.platformOrder;
     cSettings.todayPlan = pDoc2||null;
     if(!mine()) return;
     CLASS_DATA_CACHE[targetCid] = {AC:cAC, AW:cAW, settings:cSettings};

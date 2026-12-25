@@ -94,13 +94,14 @@ export function calendarNewWordIds(date, settings, courses, words) {
 }
 
 // count：今天要排幾個新字（學習計畫算出來的）；沒給就照舊用 newWordsPerDay。老師手動指定的當日單字不受影響。
-export function progressNewWords(settings, courses, words, known, count) {
+export function progressNewWords(settings, courses, words, known, count, managedOrder=false) {
   const plan = settings.todayPlan;
   const perDay = Number.isInteger(count) && count >= 0 ? count : settings.newWordsPerDay || 20;
   if (plan?.wordIds?.length) {
     return { ids: plan.wordIds.slice(0, Math.max((settings.newWordsPerDay || 20) * 3, 60)), exhausted: false };
   }
   const ordered = orderedWordIds(courses, words);
+  if(managedOrder){const missing=ordered.filter(id=>!known[id]);return {ids:missing.slice(0,perDay),exhausted:ordered.length>0&&missing.length===0};}
   let tail = -1;
   for (let i = 0; i < ordered.length; i++) {
     if (known[ordered[i]]) tail = i;
