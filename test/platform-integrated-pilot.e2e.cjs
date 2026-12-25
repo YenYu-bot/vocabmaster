@@ -12,6 +12,7 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
  try{for(const width of [390,1280]){
    const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'}),page=await context.newPage(),errors=[],external=[];
    page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
+   await context.addInitScript(()=>{window.SpeechSynthesisUtterance=function(text){this.text=text;};window.__voiceCalls=[];Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[{name:'Chinese',lang:'zh-TW',voiceURI:'zh'},{name:'English Basic',lang:'en-US',voiceURI:'basic'},{name:'English Natural',lang:'en-US',voiceURI:'natural'}],cancel(){},speak(u){window.__voiceCalls.push({text:u.text,voice:u.voice?.voiceURI});setTimeout(()=>u.onend?.(),10);}}});});
    await context.route('**/*',r=>{const u=new URL(r.request().url());if(SINGLE&&u.protocol==='file:'&&u.pathname===new URL(ENTRY).pathname)return r.continue();if(u.origin!=='https://vm.test'){external.push(u.href);return r.fulfill({status:404,body:''});}const rel=decodeURIComponent(u.pathname).replace(/^\/+/,''),f=path.join(ROOT,rel==='platform/'?'platform/index.html':rel);if(!f.startsWith(ROOT+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});return r.fulfill({body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'});});
    const wait=s=>page.locator(s).first().waitFor({state:'visible'}),click=async s=>{await wait(s);await page.locator(s).first().evaluate(el=>el.scrollIntoView({block:'center'}));await page.locator(s).first().click();},go=async(h,s)=>{await page.evaluate(h=>location.hash=h,h);await wait(s);};
    const login=async(id,staff=false)=>{const sel='[data-'+(staff?'staff':'login')+'="'+id+'"]';await go('#login',sel);await click(sel);await wait(staff?'#staff':'#home-points');};
@@ -30,7 +31,14 @@ const ROOT=path.resolve(__dirname,'..'),SINGLE=process.env.PLATFORM_SINGLE,ENTRY
    await page.fill('[data-count-for="unit-meaning"]','1');await click('#assign-submit');await wait('#assign-runs');runs.sec=await page.locator('#assign-runs').inputValue();assert.notEqual(runs.fp,runs.sec);
    await click('[data-staff-class="demo-D"]');await page.waitForFunction(()=>document.querySelector('#assign-unit')?.options.length===2);
    assert.equal(await page.locator('#assign-audience option').count(),2);
-   await login('demo-s1');const score=await page.locator('#home-points').textContent();
+   await login('demo-s1');await wait('.learning-home');
+   await click('#tools-btn');await wait('#voice-choice');assert.equal(await page.locator('#voice-choice option').count(),3);assert.match(await page.locator('#voice-current').textContent(),/English Natural/);
+   await page.selectOption('#voice-choice','basic');await click('#voice-test');await page.waitForFunction(()=>window.__voiceCalls.some(x=>x.voice==='basic'&&x.text==='cat. ship. cake.'));
+   await click('#tools-close');
+   await go('#home','#home-course');if(process.env.VM_UI_SCREENSHOTS){fs.mkdirSync(process.env.VM_UI_SCREENSHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.VM_UI_SCREENSHOTS,'home-'+width+'.png')});}
+   await click('#home-course');await wait('.learning-unit-grid');assert.equal(await page.locator('.learning-unit-grid [data-pilot-unit]').count(),12);assert.ok(await page.locator('.learning-unit-cover .pic-svg').count()>0);
+   if(process.env.VM_UI_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VM_UI_SCREENSHOTS,'units-'+width+'.png')});
+   await go('#home','#home-points');const score=await page.locator('#home-points').textContent();
    await click('#assigned-go');await wait('a[href="#assigned-'+runs.fp+'"]');assert.equal(await page.locator('a[href="#assigned-'+runs.sec+'"]').count(),0);
    await click('a[href="#assigned-'+runs.fp+'"]');await click('#assigned-start');await wait('.pilot-tile');
    for(const c of letterTiles(first.en))await page.locator('.pilot-tile:not([disabled])').filter({hasText:new RegExp('^'+c+'$')}).first().click();
