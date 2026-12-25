@@ -26,6 +26,7 @@ export function createShell(ctx) {
       ctx.token.bump();
       if (ctx.frame.isOpen()) ctx.frame.close();
       setNav(navId); setWho();
+      doc.body.classList.toggle('integrated-student',!!ctx.pilotIntegrated&&!!ctx.state.account);
       $('shelf').hidden = !spines;
       $('spines').innerHTML = spines ? spines.map(spineHtml).join('') : '';
       doc.body.classList.remove('has-startbar');

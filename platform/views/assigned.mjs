@@ -1,6 +1,7 @@
 import {taskMaterial} from '../features/contract/task-material.mjs';
 // 指派任務：綁定原實例的 spec、實際單字與每站題數。試跑不寫舊積分／今日進度／正式獎勵。
 import { picSpan } from '../ui/picture.mjs';
+import {spinesOf} from './course.mjs';
 import { esc, shuffle, toast } from '../core/dom.mjs';
 import { FAST_PHONICS_PILOT_ID, FAST_PHONICS_UNIT1_ID } from '../data/fast-phonics-pilot.mjs';
 import { newAttemptId } from '../features/contract/rewards.mjs';
@@ -58,6 +59,11 @@ export async function viewAssigned(ctx,rid='') {
   if(secondary&&rid==='practice'){
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${ctx.synthetic?'國高中自主闖關':'課本自主闖關'}</h1><p>選自己的課本及單元，先看字卡，再完整練習一站。符合教師門檻後才可申請獎勵。</p></div><div class="pilot-unit-grid">${secondaryUnits.map((x,i)=>`<a class="card pilot-unit" href="#assigned-practice-${esc(x.key)}" data-pilot-unit="${esc(x.key)}" data-color="${i%4}"><b>${esc(x.course.name+'・'+x.unit.name)}</b><span class="pilot-unit-meta">${unitIds(x.unit).length} 字・${unitPracticeActivities(x.unit,words).length} 個可完整練習活動</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
+  if(ctx.pilotIntegrated&&ctx.pilotFull&&rid==='practice'&&pilotCourse){
+    const by=new Map(words.map(w=>[w.id,w]));
+    ctx.shell.show(`<div class="learning-course"><div class="head-row"><div><small class="learning-label blue">FAST PHONICS · 國小拼讀</small><h1>選擇今天的單元</h1><span class="dim">12 課 · 192 字 · 依課本學習順序</span></div></div><div class="learning-unit-grid">${pilotCourse.units.map((u,i)=>{const ws=idsFor(u).map(id=>by.get(id)).filter(Boolean);const images=ws.filter(w=>picSpan(w.en)).slice(0,3);return `<a class="learning-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><div class="learning-unit-cover"><span class="unit-num">${String(i+1).padStart(2,'0')}</span><div class="unit-preview">${images.length?images.map(w=>picSpan(w.en)).join(''):`<b lang="en">${esc(ws.slice(0,2).map(w=>w.en).join(' · '))}</b>`}</div></div><div class="learning-unit-copy"><b>${esc(u.name)}</b><p>${esc(u.goal)}</p><small>16 字 · ${pilotActivities(u,true).length} 個活動</small></div></a>`;}).join('')}</div><a class="btn ghost" href="#assigned">查看老師指派任務</a></div>`,'course',spinesOf(ctx,pilotCourse,0));
+    return;
+  }
   if(ctx.pilotFull&&rid==='practice'&&pilotCourse){
     ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>Fast Phonics 自主闖關</h1><p>按課本順序選課，先學，再闖關。合成資料，不增加正式積分。</p></div><div class="pilot-unit-grid">${pilotCourse.units.map((u,i)=>`<a class="card pilot-unit" href="${practiceLink(true,u)}" data-pilot-unit="${esc(u.id)}" data-color="${i%4}"><b>${esc(u.name)}</b><span class="pilot-unit-meta">16 字・${pilotActivities(u,true).length} 個活動</span><span class="pilot-unit-goal">${esc(u.goal)}</span></a>`).join('')}</div><a class="btn ghost" href="#assigned">回任務列表</a></div>`,'home');return;
   }
@@ -69,8 +75,8 @@ export async function viewAssigned(ctx,rid='') {
       }catch{summaryHtml='<p class="notice warn">本課獎勵暫時無法讀取，仍可練習。</p>';}
       if(!alive())return;
     }
-    const menu=activities.map(a=>`<a class="station" href="${lessonLink(a.id)}"><b>${esc(a.name)}</b><span class="dim">${esc(a.description||'完整本課 '+a.count+' 題')}</span></a>`).join('');
-    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(lessonTitle)} 自主闖關</h1><p>${secondary?'完整本課自主練習一站，依第一次答對率申請，待審不加分。':ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。完成一輪活動達標可送交老師確認。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div>${summaryHtml}<div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏、超過50字或沒有可完整練習的活動，請先由老師確認；仍可一般練習。</p>'}</div><a class="btn ghost" href="${ctx.pilotFull||secondary?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
+    const menu=activities.map((a,i)=>`<a class="station ${ctx.pilotIntegrated?'learning-activity':''}" href="${lessonLink(a.id)}">${ctx.pilotIntegrated?`<span class="n" aria-hidden="true">${i+1}</span>`:''}<b>${esc(a.name)}</b><span class="dim">${esc(a.description||'完整本課 '+a.count+' 題')}</span></a>`).join('');
+    ctx.shell.show(`<div class="stack"><div class="card pilot-callout"><h1>${esc(lessonTitle)} 自主闖關</h1><p>${secondary?'完整本課自主練習一站，依第一次答對率申請，待審不加分。':ctx.pilotFull?esc(practiceUnit.goal)+' 原書16字，中譯及自編例句待審；未支援或需確認的活動不開放。完成一輪活動達標可送交老師確認。':'依原書 16 字完成一種活動，每輪 16 題。首次作答才計入本輪結果；符合老師設定後可送交確認，不會自動增加正式積分。'}</p></div>${ctx.pilotIntegrated?'':summaryHtml}<div class="card stack"><h2>選擇想練的活動</h2>${menu||'<p class="notice warn">教材缺漏、超過50字或沒有可完整練習的活動，請先由老師確認；仍可一般練習。</p>'}</div>${ctx.pilotIntegrated?summaryHtml:''}<a class="btn ghost" href="${ctx.pilotFull||secondary?'#assigned-practice':'#assigned'}">返回</a></div>`,'home');return;
   }
   const data=practice?{runs:[],overdue:[],history:[]}:await ctx.adapter.myTaskRuns(account.id,classInfo.id);
   if(!alive())return;
