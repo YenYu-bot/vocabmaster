@@ -35,7 +35,7 @@ const drawBar=()=>{const b=$('#tasks');if(!b)return;b.innerHTML=bar();const lo=$
 const bindTasks=b=>{$$('[data-task]',b).forEach(x=>x.onclick=()=>{const r=taskRows()[x.dataset.task];if(r.status==='needsCorrection')LES.fix(r.run.id,r.progress.wrongIds.filter(w=>!(r.progress.corrected||[]).includes(w)),lesOf(r.run));else LES.task(r.run,role(r.run))})};
 const drawPts=()=>{const b=$('#bpt');if(b){const m=RW.mine;b.hidden=!m.confirmed&&!m.pending&&!Object.values(m.lessons).some(l=>l.enabled);b.textContent=`${m.confirmed} 點`}};
 let claimed=false;
-const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.clsId),RW.refresh(),BHP.data.myReview(BHP.clsId)]).then(async([r,k,,v])=>{runs=r;BHP.skills=k;BHP.review=v;if($('#tasks')){drawBar();drawUnits();drawPts();page(pg)}
+const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.clsId),RW.refresh(),BHP.data.myReview(BHP.clsId)]).then(async([r,k,,v])=>{runs=r;BHP.skills=k;BHP.review=v;if($('#tasks')){drawBar();drawUnits();drawPts();if(pg!=='grammar')page(pg)}
   // 上次做完但點數沒記上（例如斷線），再試一次；已經領過的不會重複
   if(!claimed){claimed=true;let n=0;for(const x of r.runs.concat(r.overdue))if(x.status==='done'&&x.run.spec.reward){const c=await BHP.data.rewards.claimTask(BHP.clsId,x.run.id).catch(()=>({}));if(c.ok)n++}if(n){await RW.refresh();if($('#tasks')){drawUnits();drawPts()}}}})
  .catch(e=>{const b=$('#tasks');if(b)b.innerHTML=`<div class="bhp-task late"><b>任務讀不到</b><span>${esc(e.message)}</span></div>`});
@@ -44,7 +44,7 @@ const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.
 const _home=home;
 home=function(){if(me&&me.role!=='student')return STAFF.home();_home();if(!me)return;$('.hl h1').textContent='百宏英文';
  $('#help').insertAdjacentHTML('afterend',`<button class="btn sm ptc" id="bpt" hidden></button><button class="btn sm bhp-who" id="bwho" aria-label="切換帳號，目前是 ${esc(me.name)}">${esc(me.name)}・${esc(BHP.cls.name)}</button>`);
- $('.hl').insertAdjacentHTML('afterend','<nav class="vw stv" aria-label="分頁"><button id="bshelf" data-pg="shelf">書架</button><button id="btask" data-pg="tasks">任務<i></i></button><button id="bme" data-pg="review">複習<i></i></button></nav><div id="tasks" class="tasks"></div>');app.insertAdjacentHTML('beforeend','<main class="stm" id="pg" hidden></main>');$$('[data-pg]').forEach(b=>b.onclick=()=>{if(CLOUD.stale){CLOUD.page=b.dataset.pg;location.reload()}else page(b.dataset.pg)});page(first&&CLOUD.page||'shelf');first=false;document.documentElement.style.setProperty('--nb',BHP.shelf.length);$('#bwho').onclick=BHP.switchUser;$('#bpt').onclick=myPoints;drawBar();drawPts();load()};
+ $('.hl').insertAdjacentHTML('afterend','<nav class="vw stv" aria-label="分頁"><button id="bshelf" data-pg="shelf">書架</button><button id="btask" data-pg="tasks">任務<i></i></button><button id="bme" data-pg="review">複習<i></i></button><button id="bgram" data-pg="grammar">文法</button></nav><div id="tasks" class="tasks"></div>');app.insertAdjacentHTML('beforeend','<main class="stm" id="pg" hidden></main>');$$('[data-pg]').forEach(b=>b.onclick=()=>{if(CLOUD.stale){CLOUD.page=b.dataset.pg;location.reload()}else page(b.dataset.pg)});page(first&&CLOUD.page||'shelf');first=false;document.documentElement.style.setProperty('--nb',BHP.shelf.length);$('#bwho').onclick=BHP.switchUser;$('#bpt').onclick=myPoints;drawBar();drawPts();load()};
 const _side=drawSide;drawSide=function(){if(multi&&!sel.size){setMulti(false);useText(cur);drawUnits()}_side()};
 const _drawBooks=drawBooks;drawBooks=function(){_drawBooks();$$('#books .bk').forEach(x=>{const f=x.onclick;x.onclick=e=>{view=null;f(e)}})};
 /* 一本書：先列出每一課；點一課看字表。每本教材一頁，照那本的組別和順序 */
@@ -86,7 +86,7 @@ const _result=result;result=function(Q,corr,ans,t0,all){LES.mark(Q.filter(q=>EK[
 
 /* 分頁：書架、任務、複習 */
 let pg='shelf',first=true;
-function page(p){pg=p;CLOUD.page=p;app.dataset.pg=p;$$('.stv [data-pg]').forEach(b=>b.setAttribute('aria-current',b.dataset.pg===p?'page':'false'));const n=taskRows().filter(x=>x.status!=='done').length,m=dueNow().length,A=$('#btask i'),B=$('#bme i');if(A)A.textContent=n||'';if(B)B.textContent=m||'';const el=$('#pg');if(!el)return;el.hidden=p==='shelf';el.innerHTML='';if(p==='tasks')taskPage(el);if(p==='review')myLearning(el)}
+function page(p){pg=p;CLOUD.page=p;app.dataset.pg=p;$$('.stv [data-pg]').forEach(b=>b.setAttribute('aria-current',b.dataset.pg===p?'page':'false'));const n=taskRows().filter(x=>x.status!=='done').length,m=dueNow().length,A=$('#btask i'),B=$('#bme i');if(A)A.textContent=n||'';if(B)B.textContent=m||'';const el=$('#pg');if(!el)return;el.hidden=p==='shelf';el.innerHTML='';if(p==='tasks')taskPage(el);if(p==='review')myLearning(el);if(p==='grammar')GRAM.student(el)}
 function taskPage(d){if(!runs){d.innerHTML='<div class="stcard"><p class="note">讀取中…</p></div>';return}const L=taskRows(),[a,late,k]=tbar(),H=runs.history||[],open=L.filter(x=>!x.late).length;
  d.innerHTML=`<section class="stcard"><h2>今天的任務</h2>${open?`<div class="tkl">${a}</div>`:'<p>現在沒有任務。老師派任務後，會出現在這裡。</p><button class="btn go" data-shelf>去書架自己練</button>'}</section>${k?`<section class="stcard"><h2>逾期，要補做（${k}）</h2><div class="tkl">${late}</div></section>`:''}${H.length?`<section class="stcard"><h2>做完的任務</h2><ul class="mga">${H.map(x=>`<li><b>${esc(lesName(x.run))}</b><small>${x.run.date.slice(5).replace('-','/')}</small><span>${role(x.run)}・第一次就答對 ${x.progress.firstTryRate}%</span></li>`).join('')}</ul></section>`:''}`;
  bindTasks(d);const s=$('[data-shelf]',d);if(s)s.onclick=()=>page('shelf')}
@@ -119,7 +119,29 @@ async function seed(){if(BHP.LS.getItem('seed'))return;const D=BHP.data,now=Date
   const a=now-864e5;await put(a,400,y,'s1','t',94,[[1,'p']],true);await put(a,150,y,'s1','x',89,[[0,'h']],true);await put(a,420,y,'s2','t',78,[[1,'h'],[3,'p']],true);await put(a,9,y,'s2','x',100,[],false);await put(a,390,y,'s4','t',83,[[3,'h'],[2,'m']],false);await put(now-5e5,380,day(),'s2','t',83,[[0,'h'],[4,'h']],false);
   BHP.LS.setItem('seed',day())}
  catch(e){console.error('示範資料沒有建立：'+e.message)}finally{D.signIn(keep)}}
-BHP.boot=async()=>{await seed();document.documentElement.classList.toggle('nostage',!stu);
+// 示範文法題組（自編），只建立一次
+async function seedGram(){if(BHP.LS.getItem('seedg'))return;const D=BHP.data,keep=me&&me.id;try{D.signIn('t1');const s=await D.grammar.create({name:'示範：現在進行式',classId:'c3a',note:'現在正在做的事，用「be 動詞＋V-ing」。\nI am reading.　我正在看書。\nShe is reading.　她正在看書。\nThey are reading.　他們正在看書。\n看到 now、Look! 常常要用現在進行式。'});
+ await D.grammar.addQuestions(s.id,BHD.parseGrammar(`1. Tom ___ a book now.
+(A) read (B) is reading (C) reads (D) reading
+答案：B
+解析：now 是「現在」，用 is＋reading。
+2. They ___ in the park now.
+(A) are playing (B) is playing (C) playing (D) plays
+答案：A
+解析：They 配 are，再加 playing。
+3. Look! The cat ___.
+(A) run (B) running (C) is running (D) are running
+答案：C
+解析：The cat 是一隻，配 is。
+4. I ___ my homework now.
+(A) is doing (B) am doing (C) doing (D) does
+答案：B
+解析：I 配 am。
+5. ___ you eating lunch now?
+(A) Do (B) Is (C) Am (D) Are
+答案：D
+解析：問句把 be 動詞放到最前面，you 配 are。`),1);BHP.LS.setItem('seedg','1')}catch(e){console.error('示範文法沒有建立：'+e.message)}finally{D.signIn(keep)}}
+BHP.boot=async()=>{await seed();await seedGram();document.documentElement.classList.toggle('nostage',!stu);
  if(!me){scrollTo(0,0);app.innerHTML=`<header class="top"><div class="hl"><h1>百宏英文</h1></div><div class="bhp-hello">選一個示範帳號登入</div></header><main class="bhp-in">${login()}</main>`;bind(app);return}home()};
 BHP.ready=BHP.boot();
 })();

@@ -57,7 +57,7 @@
 
 ## 測試
 ```
-node --test test/unified.test.cjs test/unified-rewards.test.cjs test/unified-manage.test.cjs
+node --test test/unified.test.cjs test/unified-grammar.test.cjs test/unified-rewards.test.cjs test/unified-manage.test.cjs
 node tools/build-unified.cjs dist/unified-demo.html
 node test/unified.e2e.cjs dist/unified-demo.html 390
 node test/unified.e2e.cjs dist/unified-demo.html 1280
@@ -75,7 +75,7 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 學生可以勾選最多 10 課一起練（`LES.mix`）；勾選時打開某一課只是看，不會改到勾選。自己練習沒有點數。
 - 老師端「教材」「帳號」（`manage.mjs`、`manage.js`）：接平台既有的 `synthetic-content`、`synthetic-staff`，權限檢查不另寫。老師只能動自己班；新增老師、改名、換班只有主管能做。正式版改接 `data/firestore` 的同名方法，其中建立學生帳號的 `provisioning.mjs` 目前只准在本機模擬器執行。
 - 新增的教材沒有錄音時，借用其他教材錄過的同一個字，其餘用裝置的語音。
-- 取代 VocabMaster 之前還要搬的：重設密碼（跟正式登入一起）、PDF 匯入、文法題庫、排名、成績匯出，以及現有學生的紀錄轉換。
+- 取代 VocabMaster 之前還要搬的：重設密碼（跟正式登入一起）、PDF 匯入、排名，以及現有學生的紀錄轉換。
 - 放單字三種方式：一個一個輸入、貼上、上傳 xlsx／docx／csv／txt（`readWordFile`，在自己的裝置上讀，不連外）。PDF 還不能讀，正式版沿用 VocabMaster 的讀檔程式。
 
 ## 先學再練、複習、刪帳號和轉班
@@ -92,3 +92,11 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 老師新增的教材排在書架最前面；教材頁寫明哪一班看得到，沒有單字時說明學生看不到，並可直接派任務。
 - `platform/unified/cloud.js`：私人試用網頁把示範資料存在網頁自己的資料空間（只有擁有者讀得到），手機、電腦同步；沒有這個空間就存瀏覽器。只供試用，不是正式資料層。同一種資料兩台同時寫，後寫的會蓋過先寫的。
 - 測試：`node test/unified-cloud.e2e.cjs <html>`。
+
+## 文法、成績匯出
+
+- 學生「文法」分頁（`grammar.js`）：每個題組先看重點、例題，再做題目；沒看過重點就按練習，也會先看重點。一次最多 10 題，上次錯的先出；做到一半離開會留著。沒有點數。
+- 題組（`grammar.mjs`）：老師寫重點、貼考卷、選 Word 或自己輸入；缺答案或同一題答案不同就整批擋下。指定班級才看得到；別班也在用的，老師只能拿掉自己的班。批改在資料層，學生只送選項；同一輪重送只算一次；老師改過題目，做到一半的那一輪要重來。
+- 資料：`vm_grammar_sets`（題目直接放在題組裡，多了 `note`、`classIds`、`rev`，和 VocabMaster 現有的全校共用、題目分開存的格式不同，正式搬家要轉換）、`vm_grammar_runs`（一位學生一班一題組一份）。兩個都還沒有 Firestore 規則。學生讀得到題目答案，這是練習，不是保密考試。
+- 匯出（`export.mjs`、老師「看成果」）：學生總表、每天明細，CSV（Excel 可開），一次最多三個月，只有自己班；= + - @ 開頭的字前面加 '。私人網頁用它的 `downloads` 功能，不能下載時給文字複製。
+- 測試：`node test/unified.e2e.cjs <html> <寬> gram`。

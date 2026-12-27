@@ -116,6 +116,15 @@ async function docxRows(buf) {
   const d = xml(z['word/document.xml']), tables = tags(d, 'tbl').map(t => tags(t, 'tr').map(r => tags(r, 'tc').map(c => tags(c, 'p').map(textOf).join(' '))));
   return tables.length ? tables.flatMap(cellsToRows) : parseWordLines(tags(d, 'p').map(p => [...p.getElementsByTagNameNS('*', '*')].map(n => n.localName === 't' ? n.textContent : n.localName === 'tab' && n.parentNode.localName === 'r' ? '\t' : '').join('')).join('\n'));
 }
+// 只取文字（文法考卷用）：Word 一段一行
+export async function readTextFile(file) {
+  const ext = file.name.toLowerCase().split('.').pop(); if (!file.size || file.size > 10485760) throw new Error('請選 10 MB 以內、不是空白的檔案。');
+  if (ext !== 'docx' && ext !== 'txt') throw new Error(ext === 'doc' ? '這是舊格式。請在 Word 另存成 .docx 再選。' : '請選 Word（.docx）或文字檔，或直接複製貼上。');
+  const buf = await file.arrayBuffer();
+  if (ext === 'txt') { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('big5').decode(buf); } }
+  const z = await unzip(buf, /^word\/document\.xml$/); if (!z['word/document.xml']) throw new Error('這不是 Word 檔。');
+  return tags(xml(z['word/document.xml']), 'p').map(p => [...p.getElementsByTagNameNS('*', '*')].map(n => n.localName === 't' ? n.textContent : n.localName === 'br' ? '\n' : n.localName === 'tab' && n.parentNode.localName === 'r' ? ' ' : '').join('')).join('\n');
+}
 export async function readWordFile(file) {
   const ext = file.name.toLowerCase().split('.').pop(); if (!file.size || file.size > 10485760) throw new Error('請選 10 MB 以內、不是空白的檔案。');
   if (ext === 'xls' || ext === 'doc') throw new Error(`這是舊格式。請在 ${ext === 'xls' ? 'Excel' : 'Word'} 另存成 .${ext}x 再上傳。`);
