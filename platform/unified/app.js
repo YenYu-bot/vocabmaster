@@ -5,7 +5,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const BOOK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
 const UNITS=DATA.units.map(u=>{const b=BOOK[u.b];return{...u,book:b,key:[u.b,u.u,u.l].join('-'),
   les:u.l?(u.r==='Review'?'Review ':'Lesson ')+u.l+(u.r&&u.r!=='Review'?' '+u.r:''):'',name:u.title||'Unit '+u.u+(u.l?' · '+(u.r==='Review'?'Review ':'Lesson ')+u.l:''),short:u.code||'U'+u.u+(u.l?(u.r==='Review'?' R':' L')+u.l:'')}});
-for(const u of UNITS)u.items=u.w.map(([t,img,n,c,cx,from])=>({id:u.key+'-'+n,t,img,n,c,cx,from:from||[],u}));
+for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t,img,n,c,cx,from:from||[],zh,u}));u.by=Object.fromEntries(u.items.map(i=>[i.id,i]))}
 // 依發音規則分組：標籤和該組單字
 const grpOf=u=>{let p=0;return u.g?u.g.map(([l,n])=>[l,u.items.slice(p,p+=n)]):[['',u.items]]};
 const UKEY=Object.fromEntries(UNITS.map(u=>[u.key,u]));
@@ -16,7 +16,6 @@ const right=(it,s)=>{const n=norm(s);return n!==''&&(n===norm(it.t)||n===norm(co
 /* 音節：以美式字典分法為準；MORE 是也通用的切法或唸法 */
 /* 中文意思：同一個字在不同教材圖意不同時，用「字@教材」區分 */
 const zhOf=(t,b)=>{const k=t.toLowerCase(),c=core(k);return ZH[k+'@'+b]||ZH[c+'@'+b]||ZH[k]||ZH[c]||''};
-for(const u of UNITS)for(const i of u.items)i.zh=zhOf(i.t,i.c?(i.c<606?'KA':'KB'):u.b);
 const sylOf=w=>{const k=w.toLowerCase().replace(/-/g,''),s=DATA.syl[k];if(!s)return[w];
   const L=w.replace(/-/g,'');let p=0;return s.split('-').map(x=>{const r=L.slice(p,p+x.length);p+=x.length;return r})};
 const MORE={measure:['meas-ure'],pleasure:['pleas-ure'],treasure:['treas-ure'],diamond:['dia-mond'],vacuum:['vac-u-um'],piano:['pia-no'],yeti:['yet-i'],adept:['ad-ept']};
@@ -28,7 +27,7 @@ const sylHTML=t=>sylJoin(t,true);
 const ansHTML=t=>`<div class="big w">${sylJoin(t)}</div>${beatsOf(t)>wordsOf(t).length?`<div class="w" style="font-size:1.4rem">${sylHTML(t)}</div>`:''}`;
 const beatsOf=t=>wordsOf(t).reduce((a,w)=>a+sylOf(w).length,0);
 const varies=t=>wordsOf(t).some(w=>VARY[w.toLowerCase()]);
-const pic=(it,cls='')=>it.img>=0?`<img class="${cls}" alt="圖卡" draggable="false" src="${BHP.img(it.img)}">`:`<span class="no">${opt.zh==='no'?'原教材沒有圖，<br>請聽發音作答':`<b class="zh">${esc(it.zh)}</b><small>原教材沒有圖，請看中文、聽發音作答</small>`}</span>`;
+const pic=(it,cls='')=>it.img>=0?`<img class="${cls}" alt="圖卡" draggable="false" src="${BHP.img(it.img)}">`:`<span class="no">${opt.zh==='no'?'原教材沒有圖，<br>請聽發音作答':`<b class="zh">${esc(it.zh)}</b>${it.pos?'':'<small>原教材沒有圖，請看中文、聽發音作答</small>'}`}</span>`;
 /* 意思太近、看圖容易混淆的字，不放在同一題的選項 */
 const NEAR=['dog pup puppy hound pet','cop police officer','lad boy kid man','ill sick','pig hog','hen chicken fowl','road street lane way track','shrub bush','creek stream river','couch sofa','cab taxi','auto car','pal friend friends peer','sea ocean tide wave bay gulf','quiet silent mute','huge big','jacket coat','glad happy joy joyful fun smile','yum yummy','yuck terrible','grasp hold grip','film movie','dune desert','cob corn','photo picture','phone call','deer elk','home house villa','hare rabbits','pond lake','quit break','hat cap','scream shout yell','world map globe','cup mug','dad man men','mom woman','fat full gain','road town','jug bottle','sleep nap sleeping','stair up','cry sad','test quiz','rock stone','gem diamond','bud flower flowers','ship boat yacht','log wood','weed grass lawn','fair amusement park','blow wind air','steer helm','rod pole','quick fast run','lecture session teacher','quill ink','oink pig','shelf bookshelf bookcase','store shopping mall','bass guitar','mill windmill','barrage dam','sphere ball','great good','curl perm curly hair','hop jump jumping','fix tool','smell nose','soar fly','pause stop','left right this','that there this here'].map(s=>s.split(' '));
 const clash=(a,b)=>{if(a.img===b.img&&a.img>=0)return true;const x=norm(core(a.t)),y=norm(core(b.t));if(x===y||x.startsWith(y)||y.startsWith(x))return true;
@@ -43,7 +42,7 @@ const store={get(k,d){try{const v=localStorage.getItem('bhw-'+BHP.ns+k);return v
 const sel=new Set(store.get('sel',[]).filter(k=>UKEY[k])),off=new Set(store.get('off',[]));
 const opt=Object.assign({shuffle:false,n:0,rate:.85,first:'pic',beat:'',tab:'practice',zh:'after'},store.get('opt',{}));
 const ex=Object.assign({n:20,sec:0,types:['choose','listen','mean','spell','beat'],name:''},store.get('ex',{}));
-let curBook=store.get('book',DATA.books[0].id);if(!BOOK[curBook])curBook=DATA.books[0].id;
+let curBook=store.get('book',(BHP.books[0]||DATA.books[0]).id);if(!BHP.books.some(b=>b.id===curBook))curBook=(BHP.books[0]||DATA.books[0]).id;
 const save=()=>{store.set('sel',[...sel]);store.set('off',[...off]);store.set('opt',opt);store.set('ex',ex);store.set('book',curBook)};
 const selUnits=()=>UNITS.filter(u=>sel.has(u.key));
 /* 同一張字卡出現在多課時合併，並列出每一課的來源 */
@@ -62,7 +61,7 @@ const srcLine=it=>it.from.length?BHP.srcLine(it):`${tag(it.u)}<b>${esc(bname(it.
 /* 發音已預先錄好放在檔案裡（每格 96 bytes、24 毫秒），不靠裝置的語音功能，離線也能播 */
 let bytes=null,curURL='';const AU=new Audio();AU.preload='auto';
 const clip=t=>{if(AUD.f&&AUD.f[t]){const b=atob(AUD.f[t]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
-function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return;AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
+function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return;AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
 const hush=()=>AU.pause();
 const SPK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zM13.5 3.6v2.1a6.5 6.5 0 0 1 0 12.6v2.1a8.5 8.5 0 0 0 0-16.8z"/></svg>';
 /* ===== 首頁 ===== */
@@ -79,7 +78,7 @@ function home(){leave();scrollTo(0,0);app.innerHTML=`<header class="top"><div cl
 <aside class="side" id="side"></aside></main><button class="btn go jump" id="jump"></button>`;
  $('#hist').onclick=history_;$('#help').onclick=help;$('#jump').onclick=()=>$('#side').scrollIntoView({behavior:'smooth'});drawBooks();drawUnits();drawSide();const j=$('#jump');new IntersectionObserver(e=>j.hidden=e[0].isIntersecting,{rootMargin:'0px 0px -35% 0px'}).observe($('#side'))}
 const COVER={FP:'frog',HS:'robot',H1:'a horse',H2:'a lion',H3:'playing badminton',H4:'an astronaut',H5:'giraffe',H6:'ride a camel',KA:'alligator',KB:'owl'};
-function drawBooks(){const box=$('#books'),x0=box.scrollLeft;box.innerHTML=DATA.books.map(b=>{const us=UNITS.filter(u=>u.b===b.id),n=us.filter(u=>sel.has(u.key)).length,its=us.flatMap(u=>u.items).filter(i=>i.img>=0),p=its.find(i=>i.t===COVER[b.id])||its[0];return`<button class="bk ${BHP.bookOpen(b.id)?'':'lock'}" style="--c:${b.color}" data-b="${b.id}" aria-pressed="${b.id===curBook}" aria-label="${esc(bname(b))}${n?'，已選 '+n+' 課':''}"><span class="se">${esc(b.vol?b.series.replace(' American School',''):'Fast')}</span><span class="vo">${esc(b.vol.replace('Book ','')||'Phonics')}</span><span class="cv">${p?thumb(p):BHP.cover(b)}</span>${n?`<i>${n}</i>`:''}</button>`}).join('');box.scrollLeft=x0;
+function drawBooks(){const box=$('#books'),x0=box.scrollLeft;box.innerHTML=BHP.books.map(b=>{const us=UNITS.filter(u=>u.b===b.id),n=us.filter(u=>sel.has(u.key)).length,its=us.flatMap(u=>u.items).filter(i=>i.img>=0),p=its.find(i=>i.t===COVER[b.id])||its[0];return`<button class="bk ${BHP.bookOpen(b.id)?'':'lock'}" style="--c:${b.color}" data-b="${b.id}" aria-pressed="${b.id===curBook}" aria-label="${esc(bname(b))}${n?'，已選 '+n+' 課':''}"><span class="se">${esc(b.series)}</span><span class="vo">${esc(b.vol.replace('Book ',''))}</span><span class="cv">${BHP.cover(b)}</span>${n?`<i>${n}</i>`:''}</button>`}).join('');box.scrollLeft=x0;
  $$('#books .bk').forEach(x=>x.onclick=()=>{curBook=x.dataset.b;save();drawBooks();drawUnits()})}
 function drawUnits(){if(BHP.lessonView(curBook))return;const b=BOOK[curBook],us=UNITS.filter(u=>u.b===curBook&&BHP.unitOpen(u.key));if(!us.length){$('#ulist').innerHTML=BHP.closedBook(b);return}let h=`<div class="bkhead"><h2>${esc(bname(b))}<span class="note">　共 ${us.length} 課、${us.reduce((a,u)=>a+u.items.length,0)} 字</span></h2><button class="btn sm" data-all="1">全選這冊</button><button class="btn sm" data-all="0">取消這冊</button></div>${BHP.srcBar(curBook)}`;
  const grpHTML=u=>u.g?grpOf(u).map(([l,w],j)=>{const big=u.items.length>40&&w.length>5,x=big?w.slice(0,4):w;return`<label class="gr"><input type="checkbox" data-grp="${j}"><span><i>${esc(l)}</i>${x.map(BHP.wordFrom).join(' ')}${big?`…<span style="white-space:nowrap">共 ${w.length} 字</span>`:''}</span></label>`}).join(''):`<span class="pl">${esc(u.items.map(i=>i.t).join('、'))}</span>`;
@@ -189,7 +188,7 @@ const KIND={
   const draw=()=>{$('#bl').innerHTML=(a?`<span>${a.trim()}</span>`:'')+wordsOf(c).map(w=>`<span>${[...w].map(x=>/[a-z]/i.test(x)?`<u>${hit.has(x.toLowerCase())?x:''}</u>`:x).join('')}</span>`).join('');$('#lv').textContent=`還有 ${left} 次`;$('#ball').style.transform=`translateY(${(left-7)*7}px) scale(${.55+left*.065})`};
   const go=k=>{const b=$(`[data-l="${k}"]`);if(!b||b.disabled)return;b.disabled=true;if(L.has(k)){hit.add(k);b.className='g';draw();if([...L].every(x=>hit.has(x)))api.done(true)}else{left--;b.className='b';draw();if(!left)api.done(false)}};
   $$('[data-l]').forEach(b=>b.onclick=()=>go(b.dataset.l));draw();return{extra:[['聽發音（提示）',()=>say(it.t)]],key(e){if(/^[a-z]$/i.test(e.key))go(e.key.toLowerCase())},show(){$('.keys').remove();$('#bl').outerHTML=ansHTML(it.t)}}}};
-function options(it,all,mean){mean=mean||it.img<0;const cl=(a,b)=>clash(a,b)||mean&&zhClash(a,b),out=[],ok=x=>!cl(x,it)&&!out.some(o=>cl(x,o))&&(mean||it.img<0||x.img>=0);for(const src of[it.u.items,all,UNITS.filter(u=>u.b===it.u.b).flatMap(u=>u.items)]){for(const x of shuffle(src)){if(out.length>2)break;if(ok(x))out.push(x)}}return shuffle([it,...out])}
+function options(it,all,mean){mean=mean||it.img<0;const cl=(a,b)=>clash(a,b)||mean&&zhClash(a,b),out=[],ok=x=>!cl(x,it)&&!out.some(o=>cl(x,o))&&(mean||it.img<0||x.img>=0);for(const src of[it.u.items,all,UNITS.filter(u=>u.b===it.u.b&&BHP.has(u.key)).flatMap(u=>u.items)]){for(const x of shuffle(src)){if(out.length>2)break;if(ok(x))out.push(x)}}return shuffle([it,...out])}
 const wordQ=it=>`<div class="big w">${it.cx?`<small style="font-size:.55em;color:var(--mute)">${esc(it.cx)}</small> `:''}${esc(it.t)}</div>${listenBtn}`;
 const optHTML=(os,pics,sel,zh)=>`<div class="opts">${os.map((o,j)=>`<button class="opt ${pics?'pic2':''} ${sel===j?'sel':''}" data-j="${j}"><em>${j+1}</em>${pics?pic(o):zh?`<span>${esc(o.zh)}</span>`:`<span class="w">${esc(o.t)}</span>`}</button>`).join('')}</div>`;
 function mc(it,api,listen,mean){if(it.img<0)listen=false;const os=listen?BHP.pairs(it,api.all):options(it,api.all,mean);

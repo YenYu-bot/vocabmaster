@@ -127,7 +127,7 @@ jobs:
       - run: node test/platform-original-preview.e2e.cjs
         env:
           PLATFORM_SINGLE: dist/platform-original-demo.html
-      # 三站整合第一課（platform/unified，公開測試教材）：手機、桌機同時跑學生任務、訂正、老師派任務和看成果
+      # 三站整合（platform/unified，公開測試教材）：手機、桌機同時跑學生任務、過關測驗、老師派任務和獎勵點數
       - run: |
           node tools/build-unified.cjs dist/unified-demo.html
           node test/unified.e2e.cjs dist/unified-demo.html 390 & a=$!

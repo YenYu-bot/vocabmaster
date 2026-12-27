@@ -4,21 +4,26 @@ import { contractMethods } from '../data/contract-methods.mjs';
 import { syntheticStore } from '../data/synthetic-collections.mjs';
 import { isStaff, isAdmin, canReadClass, requireClass, AccessError } from '../features/access.mjs';
 import { mergeWordSkills, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
+import { rewardMethods, quizValidator, CONDS, MAX_POINTS } from './rewards.mjs';
+import { gradeBooks } from './grade-books.mjs';
+import { QUIZ } from '../features/contract/lesson-quiz.mjs';
+import { hasHomophone, sameSound } from '../features/homophones.mjs';
 import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProblems } from '../features/contract/tasks.mjs';
 
 // 一次派的主教材和額外練習是兩項任務：編號 t＋16 碼、x＋同樣 16 碼，成績分開算，契約不用改
 export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
-export { twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS };
+export { twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題
-export function createUnifiedData({ storage, accounts, classes, pool, limits, now = () => Date.now() }) {
+export function createUnifiedData({ storage, accounts, classes, pool, limits, lexicon = () => [], lessonMeta = () => ({ courseId: 'x', unitIds: [] }), now = () => Date.now() }) {
   let actor = null, clock = now;
   const students = classId => accounts.filter(a => a.role === 'student' && a.classes.includes(classId)).map(a => ({ id: a.id, name: a.name }));
   const store = syntheticStore({ storage, now: () => clock() });
-  const contract = contractMethods({
-    store, getActor: () => actor, now: () => clock(),
+  const lessonOpen = (classId, l) => !!classes[classId] && classes[classId].open.includes(l);
+  const base = contractMethods({
+    store, getActor: () => actor, now: () => clock(), practiceValidator: quizValidator,
     classStudents: async id => students(id),
     wordPool: async (scope, classId) => (classes[classId] && (scope.unitIds || []).length && scope.unitIds.every(u => classes[classId].open.some(l => u.startsWith(l + '_'))) ? pool(scope) : []),
     taskValidator: (task, ids) => {
@@ -28,8 +33,9 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, no
       return out;
     },
   });
+  const rewards = rewardMethods({ store, contract: base, getActor: () => actor, now: () => clock(), lexicon, lessonOpen, lessonMeta }), contract = rewards.contract;
   return {
-    contract,
+    contract, rewards,
     signIn(id) { actor = accounts.find(a => a.id === id) || null; return actor; },
     actor: () => actor,
     // 老師看得到的班；學生名單先檢查是不是自己的班
@@ -46,6 +52,8 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, no
     async mySkills(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); return (await store.get('vm_word_skills', wordSkillsId(actor.id, classId)))?.words || {}; },
     async classSkills(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return Object.fromEntries((await store.query('vm_word_skills', [['classId', '==', classId]])).map(d => [d.studentId, d.words])); },
     isStaff: () => isStaff(actor), isAdmin: () => isAdmin(actor),
+    // 示範用：打開老師確認獎勵的總開關（正式站預設關，要主管同意才開）
+    async demoRewardConfirm() { await store.tx(async t => { t.set('vm_settings', 'class_progress_rollout', { rewardConfirm: true }); }); },
     // 只給建立示範資料、測試用：把時間換成 ms，做完換回來
     async at(ms, fn) { const c = clock; clock = () => ms; try { return await fn(); } finally { clock = c; } },
   };

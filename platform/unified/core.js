@@ -1,39 +1,48 @@
-/* 三站整合，第 1 段（在原版 app.js 之前載入）：示範帳號、班級、每本教材的字表。全部是假帳號，沒有密碼。 */
+/* 三站整合，第 1 段（在原版 app.js 之前載入）：示範帳號、班級、每課每本教材的字表、圖音分課載入。全部是假帳號，沒有密碼。 */
 const BHP=(()=>{
  const ACCOUNTS=[
   {id:'s1',name:'王小明',role:'student',classes:['c3a']},{id:'s2',name:'林小華',role:'student',classes:['c3a']},
   {id:'s4',name:'張小宇',role:'student',classes:['c3a']},{id:'s5',name:'李小安',role:'student',classes:['c3a']},
   {id:'s3',name:'陳小美',role:'student',classes:['c3b']},{id:'s6',name:'黃小樂',role:'student',classes:['c3b']},
-  {id:'t1',name:'吳老師',role:'teacher',assignedClasses:['c3a']},{id:'t2',name:'李老師',role:'teacher',assignedClasses:['c3b']},
+  {id:'s7',name:'周小杰',role:'student',classes:['j2a']},{id:'s8',name:'鄭小雅',role:'student',classes:['h1a']},
+  {id:'t1',name:'吳老師',role:'teacher',assignedClasses:['c3a']},{id:'t2',name:'李老師',role:'teacher',assignedClasses:['c3b']},{id:'t3',name:'許老師',role:'teacher',assignedClasses:['j2a','h1a']},
   {id:'a1',name:'主管',role:'admin',isSuper:true}];
- const CLASSES={c3a:{name:'三年甲班',open:['PL-1-0']},c3b:{name:'三年乙班',open:['PL-1-0']}};
+ const keyOf=u=>[u.b,u.u,u.l].join('-'),BK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
+ // 一個班打開同學部的全部教材：國小看不到國高中的書
+ const CLASSES={c3a:{name:'三年甲班',level:'國小'},c3b:{name:'三年乙班',level:'國小'},j2a:{name:'國二甲班',level:'國中'},h1a:{name:'高一甲班',level:'高中'}};
+ for(const c of Object.values(CLASSES))c.open=DATA.units.filter(u=>BK[u.b].level===c.level).map(keyOf);
  const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  // 資料換過格式，用新的前綴存，舊試用版留下的紀錄不會混進來
- const LS={getItem:k=>localStorage.getItem('bhu3.'+k),setItem:(k,v)=>localStorage.setItem('bhu3.'+k,v),removeItem:k=>localStorage.removeItem('bhu3.'+k)};
+ const LS={getItem:k=>localStorage.getItem('bhu4.'+k),setItem:(k,v)=>localStorage.setItem('bhu4.'+k,v),removeItem:k=>localStorage.removeItem('bhu4.'+k)};
  let id=null;try{id=LS.getItem('user')}catch(e){}
- // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序
- const TEXT={};
- for(const u of DATA.units){const key=[u.b,u.u,u.l].join('-'),wid=Object.fromEntries(u.w.map(w=>[w[0],key+'-'+w[2]]));
-  for(const t of u.texts)TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws])=>[l,ws.map(w=>wid[w])]),ids:t.groups.flatMap(g=>g[1].map(w=>wid[w]))}}
- const words=DATA.units.flatMap(u=>u.w.map(w=>w[0])),hasClip=t=>!!(AUD.f&&AUD.f[t]||AUD.i&&AUD.i[t]);
- const missing=words.filter(t=>!hasClip(t)),audio=AUD_OK===true&&words.length>0&&!missing.length;
+ // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序；同一個字在每一課都是同一個字號
+ const TEXT={},UN={},WHERE={};
+ for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;
+  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws])=>[l,ws.map(w=>wid[w])]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
+   for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
+ /* 圖片和錄音一課一個檔，打開那一課才下載 */
+ const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
+ window.BHA=o=>{C[o.k]=o};Object.keys(C).forEach(put);
+ const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)})).then(()=>put(k));
+ const load=keys=>Promise.all([...new Set(keys)].map(one));
+ const audio=AUD_OK===true;
  const data=BHD.createUnifiedData({storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
-  limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0});
+  limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
+  lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:UN[l].b,unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
  const me=data.signIn(id),clsId=me&&me.role==='student'?me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
- const texts=l=>Object.values(TEXT).filter(t=>t.lesson===l);
- const T=(b,l)=>Object.values(TEXT).find(t=>t.id===b&&(!l||t.lesson===l));
- const chip=([b,loc])=>`<span class="from" style="--c:${T(b).color}"><b>${safe(T(b).code)}</b>${safe(loc)}</span>`;
- const also=it=>it.u.also&&it.u.also[it.t]||[];
- return{chip,ACCOUNTS,CLASSES,LS,TEXT,texts,me,clsId,cls,data,audio,missing,ns:'v2-'+(me?me.id:'guest')+'-',safe,skills:{},
-  img:i=>IMG[i],
-  srcLine:it=>`<span class="froms">${it.from.length?'教材 '+it.from.map(chip).join(''):''}${also(it).length?`<small>也出現在 ${safe(also(it).join('、'))}</small>`:''}</span>`,
+ const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
+ const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
+ return{chip,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},load,has:k=>!!C[k],
+  booksFor:c=>DATA.books.filter(b=>c&&b.level===CLASSES[c].level),books:cls?DATA.books.filter(b=>b.level===cls.level):[],
+  img:i=>IMG[i]||'',inHere,
+  srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},
   wordFrom:it=>safe(it.t),srcBar(){return ''},
   examOK(t){return ['choose','listen','mean','spell'].includes(t)&&(t!=='listen'||audio)},
   bookOpen(b){return !!cls&&cls.open.some(k=>k.startsWith(b+'-'))},
   unitOpen(k){return !!cls&&cls.open.includes(k)},
-  closedBook(b){return `<div class="bhp-closed"><b>${safe(b.series)} ${safe(b.vol)}</b><p>第一課驗收後才會加入這本的內容。</p></div>`},
-  cover(b){return `<span class="nocv">${safe(b.code)}</span>`},
+  closedBook(b){return `<div class="bhp-closed"><b>${safe(b.series)} ${safe(b.vol)}</b><p>這本還沒開放。</p></div>`},
+  cover(b){return b.cover?`<img alt="" draggable="false" src="${b.cover}">`:`<span class="nocv">${safe(b.code)}</span>`},
   started(){},boot(){},lessonView(){return false},pane(){}}
  })();
 document.documentElement.classList.toggle('noaud',!BHP.audio);

@@ -1,5 +1,6 @@
 // 把 platform/unified 打包成一個可以離線開啟的 HTML。
 //   node tools/build-unified.cjs <輸出.html> [教材.js]    沒給教材就用公開測試教材（platform/unified/demo/material.js）
+// 圖片和錄音一課一個檔：輸出檔旁邊要有 a/<課>.js。教材檔旁邊有 a 資料夾就一起複製過去。
 // 真的教材（出版社字表、圖、音）只在本機傳路徑進來，絕對不要放進這個公開 repo。
 const fs = require('fs'), path = require('path'), { buildSync } = require('esbuild');
 const dir = path.join(__dirname, '..', 'platform', 'unified'), r = f => fs.readFileSync(path.join(dir, f), 'utf8');
@@ -7,9 +8,9 @@ const [out, material = path.join(dir, 'demo', 'material.js')] = process.argv.sli
 if (!out) { console.error('用法：node tools/build-unified.cjs <輸出.html> [教材.js]'); process.exit(1); }
 const bhd = buildSync({ entryPoints: [path.join(dir, 'data-entry.mjs')], bundle: true, format: 'iife', globalName: 'BHD', write: false, charset: 'utf8', target: 'es2020' }).outputFiles[0].text;
 // 切換帳號要整個重來：在 claude.ai 的框裡不能重新整理，所以程式放在 RUN 裡重跑；localStorage 不能用時改放記憶體
-const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
+const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
 const html = `<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合第一課</title><meta name="claude:search" content="百宏英文三站整合第一課（短母音 a）試用版。用示範帳號登入：學生照教材順序看規則、拼單字、換音學新字，再練聽、讀、意思和拼寫；老師可以指定主教材和額外練習教材，看全班成果。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合試用版</title><meta name="claude:search" content="百宏英文三站整合試用版：字母、拼讀、主題單字和國高中單字，一課一課練。用示範帳號登入，學生看規則、拼單字，再練聽、讀、意思和拼寫，還有過關測驗；老師可以跨書派任務、看全班成果、設定每課獎勵點數並確認。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 ${r('app.css')}
@@ -24,9 +25,9 @@ const boot=()=>{if(stop)stop.abort();stop=new AbortController();document.querySe
  const sig=stop.signal;window.__bhu=RUN(lstore,{hash:'',pathname:'',search:'',reload(){setTimeout(boot,0)}},{replaceState(){}},(k,f,o)=>window.addEventListener(k,f,typeof o==='object'?{...o,signal:sig}:{capture:!!o,signal:sig}));window.scrollTo(0,0)};
 function RUN(localStorage,location,history,addEventListener){
 ${js}
-document.documentElement.style.setProperty('--nb',DATA.books.length);
 return BHP.ready}
 boot();
 }
 </script></body></html>`;
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); console.log(out, (html.length / 1e6).toFixed(2) + ' MB');
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
+console.log(out, (html.length / 1e6).toFixed(2) + ' MB');
