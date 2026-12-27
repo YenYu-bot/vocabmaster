@@ -9,7 +9,8 @@ const STAFF=(()=>{
   <div class="sttabs"><div class="clsb" role="group" aria-label="班級">${mine.map(c=>`<button data-cls="${c}" aria-pressed="${c===cls}">${esc(BHP.CLASSES[c].name)}</button>`).join('')}</div>
   <div class="vw" role="tablist"><button role="tab" data-v="result" aria-selected="${tab==='result'}">看成果</button><button role="tab" data-v="assign" aria-selected="${tab==='assign'}">派任務</button><button role="tab" data-v="points" aria-selected="${tab==='points'}">獎勵點數</button><button role="tab" data-v="books" aria-selected="${tab==='books'}">教材</button><button role="tab" data-v="grammar" aria-selected="${tab==='grammar'}">文法</button><button role="tab" data-v="people" aria-selected="${tab==='people'}">帳號</button></div></div></header><main class="stm" id="stm"><p class="note">讀取中…</p></main>`;
   $('#bwho').onclick=BHP.switchUser;$$('[data-cls]').forEach(b=>b.onclick=()=>{cls=b.dataset.cls;store.set('cls',cls);home()});$$('[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));if(!cls){$('.sttabs').remove();$('#stm').innerHTML='<div class="stcard"><h2>還沒有負責的班級</h2><p>請主管到「帳號」指定班級。</p></div>';return}
-  const el=$('#stm');(tab==='assign'?assign(el):tab==='points'?points(el):tab==='books'?MANAGE.courses(el,cls):tab==='grammar'?GRAM.teacher(el,cls):tab==='people'?MANAGE.accounts(el,cls):results(el)).catch(e=>fail(el,e))}
+  const el=$('#stm'),R=BHP.roster(cls);if(R){const c=cls,t=tab;R.then(()=>{if(el.isConnected&&c===cls&&t===tab)show(el)}).catch(e=>fail(el,e))}else show(el)}
+ function show(el){(tab==='assign'?assign(el):tab==='points'?points(el):tab==='books'?MANAGE.courses(el,cls):tab==='grammar'?GRAM.teacher(el,cls):tab==='people'?MANAGE.accounts(el,cls):results(el)).catch(e=>fail(el,e))}
 
  const NM={main:'主教材任務',extra:'額外練習',quiz:'過關測驗'};
  /* 看成果：一天一格，主教材和額外練習分開兩欄 */

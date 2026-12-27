@@ -43,7 +43,7 @@ const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.
 /* 書架 */
 const _home=home;
 home=function(){if(me&&me.role!=='student')return STAFF.home();_home();if(!me)return;$('.hl h1').textContent='百宏英文';
- $('#help').insertAdjacentHTML('afterend',`<button class="btn sm ptc" id="bpt" hidden></button><button class="btn sm bhp-who" id="bwho" aria-label="切換帳號，目前是 ${esc(me.name)}">${esc(me.name)}・${esc(BHP.cls.name)}</button>`);
+ $('#help').insertAdjacentHTML('afterend',`<button class="btn sm ptc" id="bpt" hidden></button><button class="btn sm bhp-who" id="bwho" aria-label="${BHP.formal?'我的帳號':'切換帳號'}，目前是 ${esc(me.name)}">${esc(me.name)}・${esc(BHP.cls.name)}</button>`);
  $('.hl').insertAdjacentHTML('afterend','<nav class="vw stv" aria-label="分頁"><button id="bshelf" data-pg="shelf">書架</button><button id="btask" data-pg="tasks">任務<i></i></button><button id="bme" data-pg="review">複習<i></i></button><button id="bgram" data-pg="grammar">文法</button></nav><div id="tasks" class="tasks"></div>');app.insertAdjacentHTML('beforeend','<main class="stm" id="pg" hidden></main>');$$('[data-pg]').forEach(b=>b.onclick=()=>{if(CLOUD.stale){CLOUD.page=b.dataset.pg;location.reload()}else page(b.dataset.pg)});page(first&&CLOUD.page||'shelf');first=false;document.documentElement.style.setProperty('--nb',BHP.shelf.length);$('#bwho').onclick=BHP.switchUser;$('#bpt').onclick=myPoints;drawBar();drawPts();load()};
 const _side=drawSide;drawSide=function(){if(multi&&!sel.size){setMulti(false);useText(cur);drawUnits()}_side()};
 const _drawBooks=drawBooks;drawBooks=function(){_drawBooks();$$('#books .bk').forEach(x=>{const f=x.onclick;x.onclick=e=>{view=null;f(e)}})};
@@ -109,7 +109,7 @@ const group=(t,l)=>`<h2 class="lh">${t}</h2><div class="bhp-login">${l.map(a=>`<
 const login=()=>group('學生',BHP.ACCOUNTS.filter(a=>a.role==='student'))+group('老師',BHP.ACCOUNTS.filter(a=>a.role!=='student'))+(AUD_NOTE?`<p class="note">${esc(AUD_NOTE)}</p>`:'');
 $('#cred').textContent=DATA.credit||'';
 const bind=root=>$$('[data-u]',root).forEach(b=>b.onclick=()=>{BHP.LS.setItem('user',b.dataset.u);location.reload()});
-BHP.switchUser=()=>bind(dialog(`<div class="row"><h2 style="flex:1">切換帳號</h2><button class="btn sm" data-close>取消</button></div>${login()}`));
+BHP.switchUser=()=>BHP.formal?FORMAL.account(dialog,BHP.clsId):bind(dialog(`<div class="row"><h2 style="flex:1">切換帳號</h2><button class="btn sm" data-close>取消</button></div>${login()}`));
 
 /* 示範資料：第 1 課設了點數，主教材和額外練習各一項，從昨天開始；幾位同學做完了，老師端才有東西可看。只在第一次開啟時建立。 */
 async function seed(){if(BHP.LS.getItem('seed'))return;const D=BHP.data,now=Date.now(),y=BHD.addDays(day(),-1),keep=me&&me.id,L='PL-1-0',U=UKEY[L],[A,B]=BHP.texts(L),X=B.ids.filter(i=>!A.ids.includes(i)),T={t:[A,A.ids,Math.min(6,A.ids.length)],x:[B,X,Math.min(3,X.length)]},id=k=>k+'demo'+y.replace(/-/g,'');
@@ -142,7 +142,7 @@ async function seedGram(){if(BHP.LS.getItem('seedg'))return;const D=BHP.data,kee
 (A) Do (B) Is (C) Am (D) Are
 答案：D
 解析：問句把 be 動詞放到最前面，you 配 are。`),1);BHP.LS.setItem('seedg','1')}catch(e){console.error('示範文法沒有建立：'+e.message)}finally{D.signIn(keep)}}
-BHP.boot=async()=>{await seed();await seedGram();document.documentElement.classList.toggle('nostage',!stu);
+BHP.boot=async()=>{if(!BHP.formal){await seed();await seedGram()}document.documentElement.classList.toggle('nostage',!stu);
  if(!me){scrollTo(0,0);app.innerHTML=`<header class="top"><div class="hl"><h1>百宏英文</h1></div><div class="bhp-hello">選一個示範帳號登入</div></header><main class="bhp-in">${login()}</main>`;bind(app);return}home()};
 BHP.ready=BHP.boot();
 })();

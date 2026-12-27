@@ -31,7 +31,8 @@ export function firestoreStore(c) {
     },
     tx: fn => io.tx(async w => fn({
       get: async (col, id) => data(await w.get(io.ref(col, id))),
-      set: (col, id, d) => w.set(io.ref(col, id), write(d)),
+      // null＝刪掉這份文件（和合成資料層一樣）
+      set: (col, id, d) => (d === null ? w.delete(io.ref(col, id)) : w.set(io.ref(col, id), write(d))),
       update: (col, id, d) => w.update(io.ref(col, id), write(d)),
       merge: (col, id, d) => w.set(io.ref(col, id), write(d), { merge: true }),
     })).catch(e => rethrow(e, 'contract write')),

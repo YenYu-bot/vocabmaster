@@ -1,0 +1,88 @@
+// 三站整合：正式登入和資料庫（Firebase Auth＋Firestore）。帳號、登入、重設密碼、名單都用平台既有的正式資料層（data/firestore），這裡只負責接起來。
+// 安全閥：目前只准連本機模擬器的 demo- 專案。要連正式專案，得先審過規則、由 YenYu 當下同意，再改這裡。
+// 密碼只在登入、改密碼、重設密碼那一刻經過，不存、不記、不寫進任何地方。
+import { loadBrowserSdk } from './sdk.mjs';
+import { createFirestoreAdapter } from './index.mjs';
+import { firestoreStore } from './contract.mjs';
+import { createIo, rethrow } from './base.mjs';
+import { rosterVersion } from '../../features/roster-review.mjs';
+import { isAdmin, isStaff, requireClass, requireAdmin, AccessError } from '../../features/access.mjs';
+
+const LEVELS = ['國小', '國中', '高中'], COL = { vm_grammar_sets: 'vm_grammar_packs' };   // 舊版也有 vm_grammar_sets，格式不同，另外放
+const oops = (m, reason) => new AccessError(m, { code: 'failed-precondition', reason });
+const plainDoc = d => (d === null ? null : JSON.parse(JSON.stringify(d)));                 // Firestore 不收 undefined
+
+export async function openFormal(config) {
+  if (!String(config?.projectId).startsWith('demo-') || !['127.0.0.1', 'localhost'].includes(config.emulatorHost)) throw new Error('目前只能連本機模擬器');
+  return createFormal(await loadBrowserSdk({ config, emulatorHost: config.emulatorHost, firestorePort: config.firestorePort, authPort: config.authPort, name: 'bhcs-unified', secondary: 'accounts' }));
+}
+
+export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
+  if (!emulator) throw new Error('目前只能連本機模擬器');
+  let offset = 0; const now = () => Date.now() + offset;
+  const ad = createFirestoreAdapter({ sdk, db, auth, secondaryAuth, emulator, now }), F = sdk.auth, fs = sdk.firestore, io = createIo(fs, db), base = firestoreStore({ io, fs });
+  let onDenied = () => {};
+  // 被規則擋下來：可能是密碼被重設、帳號停用。請畫面重新確認身分，錯誤照樣丟出去
+  const watch = p => p.catch(e => { if (e?.reason === 'rules') { onDenied(); e.message = '資料庫不允許這個動作。請重新登入再試一次；還是不行，請告訴主管。'; } else if (!/[\u3400-\u9fff]/.test(e?.message || '')) throw Object.assign(new Error(say(e)), { code: e?.code, reason: e?.reason, cause: e }); throw e; }), C = c => COL[c] || c;
+  const store = {
+    get: (c, id) => watch(base.get(C(c), id)), query: (c, f) => watch(base.query(C(c), f)),
+    tx: fn => watch(base.tx(t => fn({ get: (c, id) => t.get(C(c), id), set: (c, id, d) => t.set(C(c), id, plainDoc(d)), update: (c, id, d) => t.update(C(c), id, plainDoc(d)), merge: (c, id, d) => t.merge(C(c), id, plainDoc(d)) }))),
+  };
+  // 用登入憑證上的伺服器時間校正，裝置時間不準也不會算錯日期、測驗時間
+  async function syncClock(fresh) { const u = auth.currentUser; if (!u) return; const t0 = Date.now(), r = await F.getIdTokenResult(u, fresh), t1 = Date.now(), iat = Date.parse(r.issuedAtTime); if (fresh) offset = iat < t0 - 1500 || iat > t1 + 1500 ? iat - t0 : 0; }
+
+  const accounts = [], classes = {}, loaded = new Set();
+  const actor = () => ad.whoami();
+  // 登入後：自己的班（主管是全部的班名，名單等選了班才讀）
+  async function prepare() {
+    const a = actor(); accounts.length = 0; loaded.clear(); for (const k in classes) delete classes[k]; if (!a) return null;
+    if (a.mustChangePassword) return a;
+    const list = isAdmin(a) ? (await io.list(io.col('vm_classes'), 'vm_classes')).docs.map(d => ({ id: d.id, ...d.data() })) : await ad.getClasses(a.role === 'student' ? a.classes : a.assignedClasses);
+    for (const c of list) classes[c.id] = { name: c.name || [c.level, c.grade].filter(Boolean).join(' ') || c.id, level: LEVELS.includes(c.level) ? c.level : '國小' };
+    if (a.role === 'student') { a.classes = a.classes.filter(c => classes[c]); accounts.push(a); }
+    return a;
+  }
+  // 一班的名單，用到才讀
+  async function roster(classId, fresh) {
+    if (!classId || (loaded.has(classId) && !fresh)) return; const L = await watch(ad.listClassStudents(classId));
+    for (let i = accounts.length - 1; i >= 0; i--) if (accounts[i].role === 'student' && accounts[i].classes.includes(classId)) accounts.splice(i, 1);
+    for (const s of L) if (!accounts.some(a => a.id === s.id)) accounts.push({ ...s, role: 'student' }); loaded.add(classId);
+  }
+  const FAIL = { 'auth/invalid-credential': '帳號或密碼不對，請再試一次。', 'auth/wrong-password': '帳號或密碼不對，請再試一次。', 'auth/user-not-found': '帳號或密碼不對，請再試一次。', 'auth/invalid-email': '帳號或密碼不對，請再試一次。', 'auth/too-many-requests': '試太多次了，請等幾分鐘再試。', 'auth/network-request-failed': '現在連不上，請檢查網路再試一次。', unavailable: '現在連不上，請檢查網路再試一次。' };
+  const say = e => FAIL[e?.code] || (/[\u3400-\u9fff]/.test(e?.message || '') ? e.message : '現在做不到，請再試一次。');
+
+  const manage = {
+    formal: true, canReset: () => ad.canResetStudentPassword(),
+    // 只讀這一班，不掃全校
+    async listAccounts(classId) {
+      const a = actor(); requireClass(a, classId); await roster(classId, true);
+      const mine = new Set(isAdmin(a) ? Object.keys(classes) : a.assignedClasses), students = accounts.filter(s => s.role === 'student' && s.classes.includes(classId)).map(s => ({ ...s, otherClasses: s.classes.some(c => !mine.has(c)) }));
+      if (!isAdmin(a)) return { students, staff: [] };
+      const none = await io.list(fs.query(io.col('vm_accounts'), fs.where('classes', '==', [])), 'vm_accounts?none').catch(e => rethrow(e, 'roster')), [T, S] = await Promise.all([io.list(io.col('teachers'), 'teachers'), io.list(fs.query(io.col('vm_accounts'), fs.where('role', '==', 'admin')), 'vm_accounts?staff')]), on = Object.fromEntries(S.docs.map(d => [d.id, d.data()]));
+      return { students: [...students, ...none.docs.filter(d => d.data().role === 'student').map(d => ({ id: d.id, name: d.data().name || d.id, classes: [] }))], staff: T.docs.map(d => d.data()).filter(t => t.userId).map(t => ({ id: t.userId, name: on[t.userId]?.name || t.name || t.userId, role: 'teacher', assignedClasses: (on[t.userId]?.assignedClasses || []).slice() })) };
+    },
+    async listRemoved() { return []; },
+    async createStudents({ names, classId, password, force = true }) {
+      await roster(classId, true); const r = await ad.createStudents({ names, classId, password, force, expectedRoster: rosterVersion(accounts.filter(a => a.role === 'student'), classId) });
+      await roster(classId, true); return Object.assign(r.created, { failed: r.notCreated });
+    },
+    updateStudent: (id, x) => ad.updateStudent(id, x), updateStaff: (id, x) => ad.updateStaff(id, x),
+    async resetPassword(id, password, force = true) { const a = actor(); requireAdmin(a, '重設密碼'); const p = await ad.prepareStudentPasswordReset(id), r = await ad.resetStudentPassword({ id, expectedUid: p.expectedUid, password, force }); if (r.status !== 'reset') throw oops(r.status === 'failed' ? '沒有重設成功，原本的密碼還能用。' : '不確定有沒有成功。請先不要再按，試試看新密碼能不能登入。', r.status); return r; },
+    books: () => ({ books: [], units: [] }),
+  };
+  return {
+    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, clockOff: () => offset,
+    onDenied(f) { onDenied = f; }, watchSession: cb => ad.watchSession(cb),
+    async restore() { if (auth.authStateReady) await auth.authStateReady(); const a = await ad.restoreSession(); if (a) await syncClock(true).catch(() => {}); return a ? prepare() : null; },
+    // 還登得進去嗎？（密碼被重設、帳號停用、老師被換班之後）
+    async recheck() { return ad.restoreSession(); },
+    async login(id, pw) { await ad.signInWithPassword(id, pw); await syncClock(true).catch(() => {}); return prepare(); },
+    async firstPassword(old, next) { await ad.changeOwnPassword(old, next); return prepare(); },
+    async changePassword(old, next) {
+      const a = actor(), u = auth.currentUser; if (!a || a.role !== 'student' || !u) throw oops('只有學生能在這裡改密碼', 'not-self');
+      if (typeof next !== 'string' || next.length < 8 || next.length > 128) throw oops('新密碼要 8 個字以上', 'bad-password'); if (next === old) throw oops('新密碼不能和現在的一樣', 'bad-password');
+      await F.reauthenticateWithCredential(u, F.EmailAuthProvider.credential(u.email, old)); await F.updatePassword(u, next);
+    },
+    logout: () => ad.signOutAsync(), isStaff: () => isStaff(actor()),
+  };
+}

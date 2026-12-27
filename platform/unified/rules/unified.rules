@@ -1,0 +1,146 @@
+    // ── 三站整合新增的集合（草稿，還沒放進正式規則）──
+    // 放在 vm_notifications 前面；沿用同一份規則裡的 vmTeacherOf、vmStaffOf、vmInMyClass、vmNoDoc、vmShortId、vmTaipeiDay、vmWrongIdsShape。
+    // 共同原則：學生只讀寫自己、自己現在這一班的；老師只碰自己負責的班；沒列出來的一律拒絕。
+    function vuWho() { return isAdmin() ? 'admin' : me(); }
+    function vuMine(d) { return isVmStudent() && d.studentId == vmMe(); }
+    function vuCanRead(d) { return isAdmin() || vmTeacherOf(d.classId) || vuMine(d); }
+
+    // vm_word_skills/{學號}_{班級}：每個字聽、讀、意思、拼的狀況＋複習排程＋複習本。只是練習狀況，不能拿來發點數。
+    function vuSkillsOk(id) {
+      let v = request.resource.data;
+      return v.keys().hasOnly(['studentId','classId','words','ops','sr','src','book','rv']) && v.keys().hasAll(['studentId','classId','words'])
+        && v.studentId is string && v.classId is string && id == v.studentId + '_' + v.classId
+        && v.words is map && v.words.size() <= 8000
+        && v.get('ops', []) is list && v.get('ops', []).size() <= 60
+        && v.get('sr', {}) is map && v.get('sr', {}).size() <= 8000 && v.get('src', {}) is map && v.get('src', {}).size() <= 8000
+        && v.get('book', []) is list && v.get('book', []).size() <= 300
+        && (!('rv' in v) || (v.rv is map && v.rv.keys().hasOnly(['d','n'])));
+    }
+    match /vm_word_skills/{id} {
+      allow get: if vmNoDoc(vmIdPart(id, 0)) || vuCanRead(resource.data);
+      allow list: if vuCanRead(resource.data);
+      allow create: if vuSkillsOk(id) && (isAdmin() || (vuMine(request.resource.data) && vmInMyClass(request.resource.data.classId)));
+      // 練過的字只增不減
+      allow update: if vuSkillsOk(id) && vuMine(resource.data) && vmInMyClass(resource.data.classId)
+        && request.resource.data.words.keys().hasAll(resource.data.words.keys());
+      allow delete: if false;
+    }
+
+    // vm_quiz_tickets/{學號}_{班級}_{課}_{YYYYMMDD}-{第幾次}：過關測驗。開始就記一張（一課一天 2 張），交卷一次，之後不能改。
+    // 時間都是伺服器時間。對錯仍是學生的瀏覽器批改（免費方案沒有伺服器程式），所以點數一律要老師確認。
+    function vuTicketId(v) { return v.studentId + '_' + v.classId + '_' + v.lessonId + '_' + v.date.replace('-', '') + '-' + string(v.n); }
+    function vuTicketOpen(id) {
+      let v = request.resource.data;
+      let f = ['studentId','classId','lessonId','date','n','seed','startedAt','status'];
+      return v.keys().hasOnly(f) && v.keys().hasAll(f) && vuMine(v) && vmInMyClass(v.classId) && vmShortId(v.lessonId, 64)
+        && v.date == vmTaipeiDay() && v.n in [1, 2] && id == vuTicketId(v)
+        && (v.n == 1 || exists(/databases/$(db)/documents/vm_quiz_tickets/$(v.studentId + '_' + v.classId + '_' + v.lessonId + '_' + v.date.replace('-', '') + '-1')))
+        && v.seed is int && v.seed >= 0 && v.seed < 4294967296 && v.startedAt == request.time && v.status == 'open';
+    }
+    function vuTicketDone() {
+      let v = request.resource.data;
+      let b = resource.data;
+      return b.status == 'open' && v.status == 'done'
+        && v.diff(b).affectedKeys() == ['status','rate','wrongIds','count','durationSec','counted','finishedAt'].toSet()
+        && v.finishedAt == request.time && request.time <= b.startedAt + duration.value(16, 'm')
+        && v.count is int && v.count >= 1 && v.count <= 10
+        && v.rate is int && v.rate >= 0 && v.rate <= 100 && vmWrongIdsShape(v.wrongIds) && v.wrongIds.size() <= v.count
+        && (v.rate == 100) == (v.wrongIds.size() == 0)
+        && v.durationSec is int && v.durationSec >= 0 && b.startedAt + duration.value(v.durationSec, 's') <= request.time + duration.value(5, 's')
+        && v.counted == (v.durationSec * 2 >= v.count * 3);
+    }
+    match /vm_quiz_tickets/{id} {
+      allow get: if vmNoDoc(vmIdPart(id, 0)) || vuCanRead(resource.data);
+      allow list: if vuCanRead(resource.data);
+      allow create: if vuTicketOpen(id);
+      allow update: if vuMine(resource.data) && vmInMyClass(resource.data.classId) && vuTicketDone();
+      allow delete: if false;
+    }
+    // 過關測驗的作答證據要和已經交卷、有效的測驗單一樣（加在 vm_practice_attempts 的 create）
+    function vuQuizEvidence() {
+      let v = request.resource.data;
+      let k = get(/databases/$(db)/documents/vm_quiz_tickets/$(v.studentId + '_' + v.classId + '_' + v.lessonId + '_' + v.activityId[5:v.activityId.size()])).data;
+      return k.status == 'done' && k.counted == true && k.rate == v.firstTryRate && k.count == v.questionCount
+        && k.wrongIds == v.wrongIds && k.durationSec == v.get('durationSec', -1);
+    }
+
+    // vm_grammar_packs/{題組}：老師自己出的文法題組。和舊版 vm_grammar_sets 格式不同，所以另開一個集合，舊的不動。
+    function vuPackOk() {
+      let v = request.resource.data;
+      return v.keys().hasOnly(['name','note','classIds','questions','rev','createdBy','createdAt','updatedAt'])
+        && v.keys().hasAll(['name','note','classIds','questions','rev','createdBy'])
+        && v.name is string && v.name.size() >= 1 && v.name.size() <= 100 && v.note is string && v.note.size() <= 2000
+        && v.classIds is list && v.classIds.size() >= 1 && v.classIds.size() <= 100 && v.classIds.toSet().size() == v.classIds.size()
+        && v.questions is list && v.questions.size() <= 500 && v.rev is int;
+    }
+    function vuPackRead(d) { return isAdmin() || (isTeacher() && d.classIds.hasAny(vmMyClasses())) || (isVmStudent() && d.classIds.hasAny(vmStudentClasses())); }
+    // 老師只能加、拿掉自己的班，別班照舊
+    function vuPackClassesOk() {
+      let mine = vmMyClassSet();
+      let b = resource.data.classIds.toSet();
+      let a = request.resource.data.classIds.toSet();
+      return b.intersection(mine).size() > 0 && a.difference(mine) == b.difference(mine);
+    }
+    match /vm_grammar_packs/{id} {
+      allow get: if vmNoDoc('*') || vuPackRead(resource.data);
+      allow list: if vuPackRead(resource.data);
+      allow create: if vuPackOk() && request.resource.data.rev == 1
+        && (isAdmin() || (isTeacher() && request.resource.data.classIds.hasOnly(vmMyClasses()))) && request.resource.data.createdBy == vuWho();
+      allow update: if vuPackOk() && request.resource.data.rev == resource.data.rev + 1
+        && request.resource.data.createdBy == resource.data.createdBy && (isAdmin() || (isTeacher() && vuPackClassesOk()));
+      allow delete: if isAdmin() || (isTeacher() && resource.data.classIds.hasOnly(vmMyClasses()));
+    }
+
+    // vm_grammar_runs/{學號}__{班級}__{題組}：學生做一個題組（或官網主題的一級）的成績，一份一直更新。沒有點數。
+    function vuRunSetOk(v) {
+      return v.setId.matches('^topic-[A-Za-z0-9-]+-[0-9]+$')
+        || v.classId in get(/databases/$(db)/documents/vm_grammar_packs/$(v.setId)).data.classIds;
+    }
+    function vuRunOk(id) {
+      let v = request.resource.data;
+      return v.keys().hasOnly(['studentId','classId','setId','topic','level','name','tries','first','last','best','passed','weak','qs','wrong','ops'])
+        && v.keys().hasAll(['studentId','classId','setId','name','tries','first','last','qs','wrong','ops'])
+        && vuMine(v) && vmInMyClass(v.classId) && v.setId is string && id == v.studentId + '__' + v.classId + '__' + v.setId
+        && v.name is string && v.name.size() <= 120 && vuRunSetOk(v)
+        && v.tries is int && v.last is map && v.last.keys().hasOnly(['date','ok','n']) && v.last.n is int && v.last.n >= 1 && v.last.n <= 10
+        && v.last.ok is int && v.last.ok >= 0 && v.last.ok <= v.last.n
+        && v.qs is map && v.qs.size() <= 500 && v.wrong is list && v.wrong.size() <= 500 && v.ops is list && v.ops.size() <= 20;
+    }
+    match /vm_grammar_runs/{id} {
+      allow get: if vmNoDoc(vmIdPart(id, 0)) || vuCanRead(resource.data);
+      allow list: if vuCanRead(resource.data);
+      allow create: if vuRunOk(id) && request.resource.data.tries == 1;
+      allow update: if vuRunOk(id) && vuMine(resource.data) && request.resource.data.tries == resource.data.tries + 1
+        && request.resource.data.first == resource.data.first
+        && request.resource.data.get('best', 0) >= resource.data.get('best', 0)
+        && (resource.data.get('passed', false) == false || request.resource.data.get('passed', false) == true);
+      allow delete: if false;
+    }
+
+    // vm_grammar_plans/{班級}：老師指定這一班先做哪些官網主題
+    match /vm_grammar_plans/{classId} {
+      allow get: if vmNoDoc('*') || vmStaffOf(classId) || vmInMyClass(classId);
+      allow list: if false;
+      allow create, update: if vmStaffOf(classId)
+        && request.resource.data.keys().hasOnly(['topics','rev','updatedBy','updatedAt'])
+        && request.resource.data.topics is list && request.resource.data.topics.size() <= 20
+        && request.resource.data.rev == (resource == null ? 0 : resource.data.rev) + 1 && request.resource.data.updatedBy == vuWho();
+      allow delete: if false;
+    }
+
+    // vm_class_rank/{班級}：班級排名的摘要。學生讀不到同學的點數帳本，只讀這一份：前 10 名遮過的名字＋由高到低的點數，沒有學號。
+    function vuRankPart(x) {
+      return x is map && x.keys().hasOnly(['names','pts']) && x.keys().hasAll(['names','pts'])
+        && x.names is list && x.names.size() <= 10 && x.pts is list && x.pts.size() <= 200 && x.names.size() <= x.pts.size()
+        && (x.names.size() == 0 || x.names.join('/').matches('^[^/](○[^/]?)?(/[^/](○[^/]?)?)*$'));
+    }
+    match /vm_class_rank/{classId} {
+      allow get: if vmNoDoc('*') || vmStaffOf(classId) || vmInMyClass(classId);
+      allow list: if false;
+      allow create, update: if vmStaffOf(classId)
+        && request.resource.data.keys().hasOnly(['week','weekly','all','updatedBy','updatedAt']) && request.resource.data.keys().hasAll(['week','weekly','all','updatedBy','updatedAt'])
+        && request.resource.data.week is int && vuRankPart(request.resource.data.weekly) && vuRankPart(request.resource.data.all)
+        && request.resource.data.updatedBy == vuWho() && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+

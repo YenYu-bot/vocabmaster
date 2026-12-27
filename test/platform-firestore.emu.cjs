@@ -30,8 +30,8 @@ async function step(name, fn) {
 const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re && !re.test(`${e.code} ${e.name} ${e.reason} ${e.message}`)) throw Error(label + ': wrong error ' + e.code + ' ' + e.message); return e; } throw Error(label + ': expected an error'); };
 
 (async () => {
-  const { createFirestoreAdapter } = await import(path.join(__dirname, '..', 'platform', 'data', 'firestore', 'index.mjs'));
-  const { buildBundles } = await import(path.join(__dirname, '..', 'platform', 'features', 'bundles.mjs'));
+  const { createFirestoreAdapter } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'platform', 'data', 'firestore', 'index.mjs')).href);
+  const { buildBundles } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'platform', 'features', 'bundles.mjs')).href);
   const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { rules: fs.readFileSync(path.join(__dirname, 'fixtures', 'bhcs-firestore.rules'), 'utf8') } });
   const seed = fn => env.withSecurityRulesDisabled(async c => fn(c.firestore()));
   const peek = async (...p) => { let v; await seed(async db => { const s = await getDoc(doc(db, ...p)); v = s.exists() ? s.data() : null; }); return v; };
@@ -601,8 +601,8 @@ const rejects = async (p, re, label) => { try { await p; } catch (e) { if (re &&
     });
 
     // ══ platform-14：YenYu 12/24 18:16 審查的四個 P0（docs/platform-data-contract.md §10）══
-    const { dailyWords } = await import(path.join(__dirname, '..', 'platform', 'features', 'contract', 'tasks.mjs'));
-    const { rankRows } = await import(path.join(__dirname, '..', 'platform', 'features', 'rank.mjs'));
+    const { dailyWords } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'platform', 'features', 'contract', 'tasks.mjs')).href);
+    const { rankRows } = await import(require('node:url').pathToFileURL(path.join(__dirname, '..', 'platform', 'features', 'rank.mjs')).href);
     const poolA = ['w_cA_cat', 'w_cA_hat', 'w_cA_bat'], poolB = ['w_cA_rat', 'w_cA_sat'];
     const TAB = 'tabunit000000001', TNB = 'tnewb00000000001', TC = 'tcorr00000000001';
     const tAB = (o = {}) => ({ id: TAB, classId: A, audience: ['*'], scope: { type: 'unit', courseId: 'cA', unitIds: ['uA'] }, dailyCount: 2,

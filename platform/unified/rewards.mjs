@@ -2,8 +2,9 @@
 // 三種條件，每課每人各只能領一次：main＝主教材任務整個做完；extra＝額外練習整個做完；quiz＝過關測驗。
 import { QUIZ, planQuiz, gradeQuiz, ticketId, ticketExpired, tooFast, quizActivityId, parseQuizActivity } from '../features/contract/lesson-quiz.mjs';
 import { rewardSettingId, ledgerId } from '../features/contract/rewards.mjs';
-import { isStaff, requireClass, AccessError } from '../features/access.mjs';
+import { isStaff, isAdmin, requireClass, AccessError } from '../features/access.mjs';
 import { rankName, rankWeek } from '../features/rank.mjs';
+import { SERVER_TIME } from '../features/contract/server-time.mjs';
 import { twDate, addDays, progressId } from '../features/contract/tasks.mjs';
 import { weakSkills } from '../features/contract/word-skills.mjs';
 
@@ -21,7 +22,7 @@ export const quizValidator = async (attempt, t) => {
 };
 
 // lexicon(課)＝這一課的 [{id,t,zh}]；lessonOpen(班,課)；lessonMeta(課)＝{courseId, unitIds}
-export function rewardMethods({ store, contract, getActor, now, lexicon, lessonOpen, lessonMeta, students = () => [], rand = Math.random }) {
+export function rewardMethods({ store, contract, getActor, now, lexicon, lessonOpen, lessonMeta, students = () => [], rankBoard = false, rand = Math.random }) {
   const student = classId => { const a = getActor(); if (!a || a.role !== 'student') throw new AccessError('只有學生能做', { reason: 'not-self' }); if (!a.classes.includes(classId)) throw new AccessError('不在這一班', { reason: 'other-class' }); return a; };
   const staff = classId => { const a = getActor(); if (!isStaff(a)) throw new AccessError('只有老師和主管能做', { reason: 'not-staff' }); requireClass(a, classId); return a; };
   const open = (classId, l) => { if (!lessonOpen(classId, l)) throw no('這一課還沒開放', 'lesson-closed'); };
@@ -59,6 +60,13 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
     const attemptId = `a${k.seed.toString(36).padStart(7, '0')}${k.date.replace(/-/g, '')}${k.n}`;
     const ev = await contract.recordPracticeAttempt({ studentId: a.id, classId, ...lessonMeta(k.lessonId), lessonId: k.lessonId, activityId: quizActivityId(k.date, k.n), questionCount: k.count, firstTryRate: k.rate, wrongIds: k.wrongIds, durationSec: k.durationSec }, { attemptId });
     return guarded.claimReward({ studentId: a.id, classId, lessonId: k.lessonId, conditionId: 'quiz', source: 'practice', attemptId: ev.id });
+  }
+
+  // 老師打開「獎勵點數」、確認完點數時更新摘要；內容一樣就不寫
+  async function publishBoard(classId, a, week, sums) {
+    const part = m => { const p = sums(m), L = students(classId).filter(s => p[s.id]).sort((x, y) => p[y.id] - p[x.id] || x.id.localeCompare(y.id)); return { names: L.slice(0, 10).map(s => rankName(s.name)), pts: L.slice(0, 200).map(s => p[s.id]) }; };
+    const next = { week, weekly: part('week'), all: part('all') }, old = await store.get('vm_class_rank', classId), same = x => JSON.stringify([x.week, x.weekly?.names, x.weekly?.pts, x.all?.names, x.all?.pts]);
+    if (!old || same(old) !== same(next)) await store.tx(async t => { t.set('vm_class_rank', classId, { ...next, updatedBy: isAdmin(a) ? 'admin' : a.id, updatedAt: SERVER_TIME }); });
   }
 
   return {
@@ -109,7 +117,17 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
     // 學生拿到的是前 10 名加自己：別人的名字遮住、沒有學號；還沒有點數的人不列出來。老師看得到全班全名。
     async rank(classId, mode = 'week') {
       const a = getActor(), T = isStaff(a); if (T) requireClass(a, classId); else student(classId); if (!['week', 'all'].includes(mode)) throw no('沒有這種排名', 'bad-mode');
-      const week = rankWeek(now()), pts = {}; for (const e of await store.query('vm_reward_ledger', [['classId', '==', classId], ['status', '==', 'confirmed']])) if (mode === 'all' || rankWeek(e.confirmedAt) === week) pts[e.studentId] = (pts[e.studentId] || 0) + e.amount;
+      const week = rankWeek(now());
+      // 正式資料庫：學生讀不到同學的帳本，只讀老師端整理好的摘要（沒有學號）；自己的點數從自己的帳本算
+      if (rankBoard && !T) {
+        const own = (await myLedger(a.id, classId)).filter(e => e.status === 'confirmed' && (mode === 'all' || rankWeek(e.confirmedAt) === week)).reduce((n, e) => n + e.amount, 0), d = await store.get('vm_class_rank', classId);
+        const b = (mode === 'all' ? d?.all : d?.week === week ? d.weekly : null) || { names: [], pts: [] }, others = b.pts.slice(), names = b.names.slice(), masked = rankName(a.name), i = others.findIndex((p, j) => p === own && names[j] === masked), k = i >= 0 ? i : others.indexOf(own);
+        if (own && k >= 0) { others.splice(k, 1); if (k < names.length) names.splice(k, 1); }
+        const place = p => 1 + others.filter(x => x > p).length + (own > p ? 1 : 0), rows = names.map((name, j) => ({ name, pts: others[j], pos: place(others[j]), isMe: false })), me = { name: a.name, pts: own, pos: own ? 1 + others.filter(x => x > own).length : null, isMe: true };
+        const at = own ? rows.findIndex(r => r.pts <= own) : -1; rows.splice(at < 0 ? rows.length : at, 0, me); return rows;
+      }
+      const led = await store.query('vm_reward_ledger', [['classId', '==', classId], ['status', '==', 'confirmed']]), sums = m => { const out = {}; for (const e of led) if (m === 'all' || rankWeek(e.confirmedAt) === week) out[e.studentId] = (out[e.studentId] || 0) + e.amount; return out; }, pts = sums(mode);
+      if (rankBoard && mode === 'all') await publishBoard(classId, a, week, sums);
       const L = students(classId).map(s => ({ s, pts: pts[s.id] || 0 })).sort((x, y) => y.pts - x.pts || x.s.id.localeCompare(y.s.id)), pos = x => (x.pts ? 1 + L.filter(y => y.pts > x.pts).length : null);
       if (T) return L.map(x => ({ id: x.s.id, name: x.s.name, pts: x.pts, pos: pos(x) }));
       return L.filter((x, i) => x.s.id === a.id || (x.pts && i < 10)).map(x => ({ name: x.s.id === a.id ? x.s.name : rankName(x.s.name), pts: x.pts, pos: pos(x), isMe: x.s.id === a.id }));
@@ -139,7 +157,7 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
         const live = all.find(k => k.status === 'open' && !ticketExpired(k, at)); if (live) return { ticket: live, plan: planQuiz(words, live.seed), resumed: true };
         const used = all.filter(k => k.date === day).length; if (used >= QUIZ.perDay) throw no(`今天已經測驗 ${QUIZ.perDay} 次，明天再來`, 'daily-limit');
         const k = { studentId: a.id, classId, lessonId, date: day, n: used + 1, seed: Math.floor(rand() * 4294967296), startedAt: at, status: 'open' }, id = ticketId(a.id, classId, lessonId, day, k.n);
-        t.set('vm_quiz_tickets', id, k); return { ticket: { id, ...k }, plan: planQuiz(words, k.seed), resumed: false };
+        t.set('vm_quiz_tickets', id, { ...k, startedAt: SERVER_TIME }); return { ticket: { id, ...k }, plan: planQuiz(words, k.seed), resumed: false };
       });
     },
     // 交卷：收作答內容，在這裡批改；一張只能交一次
@@ -149,8 +167,8 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
         const k = await t.get('vm_quiz_tickets', id); if (!k || k.studentId !== a.id || k.classId !== classId) throw no('沒有這一張測驗', 'no-ticket');
         if (k.status !== 'open') throw no('這一張已經交卷了', 'done'); if (ticketExpired(k, at)) throw no(`超過 ${QUIZ.maxMinutes} 分鐘，這一次不算`, 'expired');
         const words = lexicon(k.lessonId), plan = planQuiz(words, k.seed), g = gradeQuiz(plan, words, answers); if (!g) throw no('作答內容不完整', 'bad-answers');
-        const durationSec = Math.max(0, Math.round((at - k.startedAt) / 1000)), counted = !tooFast(plan.length, durationSec), x = { ...k, status: 'done', rate: g.rate, wrongIds: g.wrongIds, count: plan.length, durationSec, counted, finishedAt: at };
-        t.set('vm_quiz_tickets', id, x); return { ...x, ok: g.ok, plan };
+        const durationSec = Math.max(0, Math.round((at - k.startedAt) / 1000)), counted = !tooFast(plan.length, durationSec), x = { status: 'done', rate: g.rate, wrongIds: g.wrongIds, count: plan.length, durationSec, counted };
+        t.update('vm_quiz_tickets', id, { ...x, finishedAt: SERVER_TIME }); return { ...k, ...x, finishedAt: at, ok: g.ok, plan };
       });
       if (!r.counted) return { ...r, reward: { ok: false, reason: 'too-fast' } };
       return { ...r, reward: await settle(a, classId, r) };

@@ -11,14 +11,14 @@ const BHP=(()=>{
   {id:'t1',name:'吳老師',role:'teacher',assignedClasses:['c3a']},{id:'t2',name:'李老師',role:'teacher',assignedClasses:['c3b']},{id:'t3',name:'許老師',role:'teacher',assignedClasses:['j2a','h1a']},
   {id:'a1',name:'主管',role:'admin',isSuper:true}];
  // 一個班打開同學部的全部教材：國小看不到國高中的書
- const CLASSES={c3a:{name:'三年甲班',level:'國小'},c3b:{name:'三年乙班',level:'國小'},j2a:{name:'國二甲班',level:'國中'},h1a:{name:'高一甲班',level:'高中'}};
+ const FX=FORMAL&&FORMAL.f,CLASSES=FX?FX.classes:{c3a:{name:'三年甲班',level:'國小'},c3b:{name:'三年乙班',level:'國小'},j2a:{name:'國二甲班',level:'國中'},h1a:{name:'高一甲班',level:'高中'}};
   const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  // 資料換過格式，用新的前綴存，舊試用版留下的紀錄不會混進來
- const LS={getItem:k=>localStorage.getItem('bhu4.'+k),setItem:(k,v)=>localStorage.setItem('bhu4.'+k,v),removeItem:k=>localStorage.removeItem('bhu4.'+k)};
- let id=null;try{id=LS.getItem('user')}catch(e){}
+ const LP=FX?'bhf.'+FX.actor().id+'.':'bhu4.',LS={getItem:k=>localStorage.getItem(LP+k),setItem:(k,v)=>localStorage.setItem(LP+k,v),removeItem:k=>localStorage.removeItem(LP+k)};
+ let id=null;try{id=FX?FX.actor().id:LS.getItem('user')}catch(e){}
  // 老師、主管新增的帳號和教材：存在同一個地方，開啟時一起放進名單和書架
- let data=null;const manage=BHD.createManage({storage:LS,students:SEED.filter(a=>a.role==='student'),staff:SEED.filter(a=>a.role!=='student'),classes:CLASSES,getActor:()=>data&&data.actor()});
- const ACCOUNTS=manage.accounts(),syncAccounts=()=>{ACCOUNTS.splice(0,ACCOUNTS.length,...manage.accounts())};
+ let data=null;const manage=FX?FX.manage:BHD.createManage({storage:LS,students:SEED.filter(a=>a.role==='student'),staff:SEED.filter(a=>a.role!=='student'),classes:CLASSES,getActor:()=>data&&data.actor()});
+ const ACCOUNTS=FX?FX.accounts:manage.accounts(),syncAccounts=c=>{if(FX)return FX.roster(c,true);ACCOUNTS.splice(0,ACCOUNTS.length,...manage.accounts())};
  {const own=manage.books();DATA.books.unshift(...own.books);DATA.units.push(...own.units)}
  const keyOf=u=>[u.b,u.u,u.l].join('-'),BK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
  // 自己新增的教材看指定的班；原本的教材照學部
@@ -39,11 +39,11 @@ const BHP=(()=>{
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
  const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
  const audio=AUD_OK===true;
- data=BHD.createUnifiedData({storage:LS,accounts:ACCOUNTS,classes:CLASSES,
+ data=BHD.createUnifiedData({...(FX?{store:FX.store,getActor:FX.actor,now:FX.now}:{}),storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
   limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
   lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:UN[l].b,unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
- const me=data.signIn(id),clsId=me&&me.role==='student'?me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
+ const me=data.signIn(id),clsId=me&&me.role==='student'?FX?FORMAL.myClass(me):me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
  /* 書架：同一套很多冊的收成一格（書的 fold），點進去再選冊；DATA.views 是從另一本教材的角度看同一本書（例如 Fast Phonics 看自然拼讀） */
  const src=t=>t.code.split(' ')[0],num=t=>t.code+t.loc.replace(/\d+/g,x=>x.padStart(3,'0')),split=v=>{const i=v.indexOf('@');return i<0?[v,'']:[v.slice(0,i),v.slice(i+1)]};
  const shelfOf=B=>{const out=[],seen=new Set();for(const b of B){if(!b.fold){out.push(b);for(const v of DATA.views||[])if(v.b===b.id)out.push({...v,id:v.b+'@'+v.src,view:1});continue}if(seen.has(b.series))continue;seen.add(b.series);const vs=B.filter(x=>x.fold&&x.series===b.series);out.push({id:'>'+b.series,series:b.series,vol:'共 '+vs.length+' 冊',code:b.series,color:b.color,cover:(vs[1]||b).cover,vols:vs})}return out};
@@ -56,8 +56,8 @@ const BHP=(()=>{
  const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
-  booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,dirty:false,
+ return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
+  booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,formal:!!FX,roster:c=>FX?FX.roster(c):null,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},
   wordFrom:it=>safe(it.t),srcBar(){return ''},

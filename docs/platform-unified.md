@@ -64,7 +64,7 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 ```
 
 ## 還沒做
-- 正式登入、Firestore 儲存、規則發布。`vm_word_skills`、`vm_quiz_tickets` 還沒有 Firestore 規則，沒寫好、沒測過之前不能開。現在的帳號隔離只在同一個瀏覽器裡示範，不是資安保證。
+- 接正式 Firebase、規則發布（見「正式登入」）。試用版的帳號隔離只在同一個瀏覽器裡示範，不是資安保證。
 - 公開示範的國中、高中是自編字；正式單字（VocabMaster 的課程）只在本機打包，不進 repo。國中 2000 單、高頻字跨學年，各自單獨一本；書的 `fold` 是同一套很多冊收成一格，`tabs` 是可以照某一本教材的順序看，`views` 是書架上另開一格直接照那本教材看（不複製單字），`moved` 是課搬家時把舊紀錄一起改過去；Smart English 七本和 Hand in Hand 一樣照原本的課。單字的 `us` 是完整用法，只在認識單字時顯示。
 - 一個學生在多個班時只顯示第一個班。
 - 真的手機還沒驗收。
@@ -106,7 +106,7 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 來源：官網學習資源「英文文法填空練習」44 個主題和會考題 36 題，原樣放在 `platform/unified/grammar-lib/`（說明見該資料夾 README）。會考的五篇短文克漏字還沒接。
 - 學生：看重點（一次一條）→ 看例句 → 試一試兩題（不計分）→ 練習 10 題。玩法有選一選、判斷對錯再改、排句子、打字（中級以上）。答錯會亮出那一條重點，最後同句型換一題新的再試。每級答對八成得一顆星。
 - `gtopics.mjs`：同一個種子一定出同一份題目，所以學生只送種子和答案，資料層重出題目再批改。錯的選項都經過官網的批改程式確認是錯的；時間不明、過去式也說得通的句子，不拿過去式當錯的選項。官網標「自行核對」的句型電腦批不準，不出。改官網題庫時，做到一半的那一輪要重來。
-- 資料：成績和題組一樣放 `vm_grammar_runs`（題組代號 `topic-<主題>-<級>`）；老師指定的主題放 `vm_grammar_plans`，一班一份。都還沒有 Firestore 規則。
+- 資料：成績和題組一樣放 `vm_grammar_runs`（題組代號 `topic-<主題>-<級>`）；老師指定的主題放 `vm_grammar_plans`，一班一份。規則草稿見「正式登入」。
 - 測試：`node test/unified.e2e.cjs <html> <寬> gtop`。
 
 ## 排名
@@ -114,3 +114,31 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 學生按上方「點數・排名」：這個星期、全部，只列前 10 名和自己；同學名字遮住（`rankName`），沒有點數的人不列、不公布。老師在「獎勵點數」看全班全名。
 - `rewards.rank(班, week|all)`：只算老師確認過的點數，依確認時間歸週，星期一（台灣時間）換週；同分同名次。
 - VocabMaster 的全校前 30 名還沒搬：要用主管產生的摘要，不能讓學生端掃全校，等接正式資料庫一起做。正式版的班級排名也要改讀摘要文件，學生不能直接讀別人的點數帳本。
+
+## 正式登入（只在本機模擬器）
+
+**還沒接正式 Firebase，也沒發布任何規則。** `openFormal` 只接受 `demo-` 開頭的專案和本機位址，換成正式專案會直接拒絕。
+
+- 打包：`node tools/build-unified.cjs <html> [教材.js] --formal`。沒有加 `--formal` 的試用版不含登入和 Firebase。
+- `platform/data/firestore/unified.mjs`：沿用 VocabMaster 的登入、第一次改密碼、主管重設、老師建學生，換成整合平台的資料介面。`platform/unified/formal.js`：登入、改密碼、帳號視窗、換班。
+- 登入後直接到書架。帳號密碼錯和沒有這個帳號，說法一樣。密碼不存在裝置或資料庫。重設後，舊密碼和還開著的舊登入都失效，學習紀錄和點數不變。
+- 忘記密碼由主管重設，老師不能重設。
+- 規則草稿在 `platform/unified/rules/unified.rules`，測試時由 `tools/unified-rules.cjs` 併進 bhcs-system 規則的複本；複本和 bhcs-system 都沒有改。新增：`vm_word_skills`、`vm_quiz_tickets`、`vm_grammar_packs`、`vm_grammar_runs`、`vm_grammar_plans`、`vm_class_rank`，並替 `vm_practice_attempts` 加上測驗單檢查。
+- 任務規則改寫：Firestore 一次最多算 1000 個運算式，原本的活動檢查太耗，老師派 4 種活動加點數就會被擋。`tools/unified-rules.cjs` 換成條件相同、較省的寫法。最重的組合（60 位指定學生、3 個單元、有點數）量到 8 種活動可以、10 種不行；介面最多派 4 種。
+- 文法題組在正式庫放 `vm_grammar_packs`，不碰舊的 `vm_grammar_sets`。
+- 排名：學生只讀 `vm_class_rank/{班級}` 摘要，前 10 名、名字遮住、沒有學號；老師打開「獎勵點數」時更新。
+
+測試（要 Java 和 Firebase 模擬器，Firestore 8086、Auth 9099，專案 `demo-bhcs-platform`）：
+
+- `test/unified-firestore.emu.cjs`：登入、學習、點數、測驗、排名、文法、越權讀寫、造假。
+- `test/unified-formal.e2e.cjs <--formal 的 html>`：真的瀏覽器，390、1280，登入和帳號視窗另看 320。
+
+限制：對錯在學生的瀏覽器批改，免費方案沒有伺服器程式，懂程式的人可以造假答案，所以點數一律要老師確認。
+
+上線前還要做（每一項都要當下同意）：
+
+1. 規則草稿放進 bhcs-system 審查，再發布。
+2. 核對查詢需要的索引；模擬器不檢查索引。
+3. 教材登記到正式資料庫（`vm_bundles/courses` 的班級權限）；新增教材目前在正式模式只能看。
+4. 刪除／還原學生、舊紀錄轉換、全校前 30 名、考試紀錄。
+5. 解除 `openFormal` 只准模擬器的限制，接正式專案；一個班試用。

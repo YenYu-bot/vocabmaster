@@ -22,10 +22,11 @@ export { GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題
-export function createUnifiedData({ storage, accounts, classes, pool, limits, lexicon = () => [], lessonMeta = () => ({ courseId: 'x', unitIds: [] }), now = () => Date.now() }) {
-  let actor = null, clock = now;
+export function createUnifiedData({ storage, accounts, classes, pool, limits, lexicon = () => [], lessonMeta = () => ({ courseId: 'x', unitIds: [] }), now = () => Date.now(), store: outer = null, getActor = null }) {
+  // outer：正式資料庫的 store（data/firestore/unified.mjs）；登入由 Firebase 管，這裡不能自己換人
+  let actor = null, clock = now; const FM = !!outer;
   const students = classId => accounts.filter(a => a.role === 'student' && a.classes.includes(classId)).map(a => ({ id: a.id, name: a.name }));
-  const store = syntheticStore({ storage, now: () => clock() });
+  const store = outer || syntheticStore({ storage, now: () => clock() });
   const lessonOpen = (classId, l) => !!classes[classId] && classes[classId].open.includes(l);
   const base = contractMethods({
     store, getActor: () => actor, now: () => clock(), practiceValidator: quizValidator,
@@ -38,10 +39,10 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       return out;
     },
   });
-  const rewards = rewardMethods({ store, contract: base, getActor: () => actor, now: () => clock(), lexicon, lessonOpen, lessonMeta, students }), contract = rewards.contract;
+  const rewards = rewardMethods({ store, contract: base, getActor: () => actor, now: () => clock(), lexicon, lessonOpen, lessonMeta, students, rankBoard: FM }), contract = rewards.contract;
   return {
     contract, rewards, grammar: grammarMethods({ store, getActor: () => actor, now: () => clock(), classes }),
-    signIn(id) { actor = accounts.find(a => a.id === id) || null; return actor; },
+    signIn(id) { actor = FM ? getActor() : accounts.find(a => a.id === id) || null; return actor; },
     actor: () => actor,
     // 老師看得到的班；學生名單先檢查是不是自己的班
     myClasses() { return isStaff(actor) ? Object.keys(classes).filter(c => canReadClass(actor, c)) : []; },
