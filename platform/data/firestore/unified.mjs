@@ -52,6 +52,8 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   /* 教材：網頁裡不放字表，登入後才從資料庫讀自己班有開的。擋不擋得住看 Firestore 規則，這裡的篩選只是不去讀讀不到的 */
   let packs = [], own = []; const cache = packCache(), cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const bySort = (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0) || cmp(a.id, b.id);
+  // 舊版 VocabMaster 的課程先不列（國高中課本和共用教材重複），也不去讀它的單字；老師要用哪一門再打開（uni:true）
+  const shown = c => !c.shared && c.uni === true;
   // 借來的字（家在別的課程）也列進這門課，但只能在家那邊改
   const withWords = async c => ({ ...c, words: (await ad.getWords([c.id])).map(w => ({ ...w, cid: c.id, home: w.cid })).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || cmp(a.id, b.id)) });
   async function packJson(c, uid) {
@@ -61,7 +63,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   async function loadMaterial() {
     const a = actor(); if (!a) return; const mine = isAdmin(a) ? null : new Set(a.role === 'student' ? a.classes : a.assignedClasses);
     const L = (await watch(ad.getCourses())).sort(bySort), see = L.filter(c => !mine || c.classIds.some(k => mine.has(k)));
-    const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(c => !c.shared).map(withWords))]));
+    const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(shown).map(withWords))]));
     if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O; mediaOf = {};
   }
   // 每次重畫都給一份新的，畫面改它不會影響下一次
@@ -105,8 +107,11 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     updateStudent: (id, x) => ad.updateStudent(id, x), updateStaff: (id, x) => ad.updateStaff(id, x),
     async resetPassword(id, password, force = true) { const a = actor(); requireAdmin(a, '重設密碼'); const p = await ad.prepareStudentPasswordReset(id), r = await ad.resetStudentPassword({ id, expectedUid: p.expectedUid, password, force }); if (r.status !== 'reset') throw oops(r.status === 'failed' ? '沒有重設成功，原本的密碼還能用。' : '不確定有沒有成功。請先不要再按，試試看新密碼能不能登入。', r.status); return r; },
     /* 教材：自己新增的課程用 VocabMaster 原本的方法；共用教材（shared）只有主管能動 */
-    async listCourses() { const a = actor(); own = await watch(Promise.all((await ad.getCourses()).filter(c => !c.shared && canEditCourse(a, c)).sort(bySort).map(withWords))); return own.map(c => ({ ...c, words: c.words.filter(w => w.home === c.id) })); },
-    createCourse: x => watch(ad.createCourse(x)), updateCourse: (id, x) => watch(notShared(id).then(() => ad.updateCourse(id, x))), importWords: (id, rows) => watch(ad.importWords(id, rows)),
+    async listCourses() { const a = actor(); own = await watch(Promise.all((await ad.getCourses()).filter(c => shown(c) && canEditCourse(a, c)).sort(bySort).map(withWords))); return own.map(c => ({ ...c, words: c.words.filter(w => w.home === c.id) })); },
+    // 收起來的課程：只列名稱，不讀單字
+    async hiddenCourses(classId) { const a = actor(); return (await watch(ad.getCourses())).filter(c => !c.shared && !shown(c) && c.classIds.includes(classId) && canEditCourse(a, c)).sort(bySort).map(c => ({ id: c.id, name: c.name || c.id, classIds: c.classIds })); },
+    showCourse: (id, on) => watch(notShared(id).then(() => ad.setCourseShown(id, on))),
+    createCourse: x => watch(ad.createCourse({ ...x, uni: true })), updateCourse: (id, x) => watch(notShared(id).then(() => ad.updateCourse(id, x))), importWords: (id, rows) => watch(ad.importWords(id, rows)),
     saveWord: (id, w) => watch(ad.saveWord(id, w)), deleteWord: (wid, id) => watch(ad.deleteWord(wid, id)), setCourseClasses: (id, ids) => watch(notShared(id).then(() => ad.setCourseClasses(id, ids))),
     ownCourses: () => own,
     async sharedBooks() { return (await watch(ad.getCourses())).filter(c => c.shared).sort(bySort).map(c => ({ id: c.id, name: c.name, level: c.gradeLevel, classIds: c.classIds })); },

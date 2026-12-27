@@ -17,11 +17,22 @@ function unifiedRules() {
     }
 `);
   s = swap(s, /v\.activities\.size\(\) >= 1 && v\.activities\.size\(\) <= 10\n[\s\S]*?vmActivityOk\(v\.activities, 9\)/.exec(s)[0], 'vmActivitiesOk(v.activities)');
-  // 共用教材（shared:true）只有主管能改內容、開給哪些班；老師自己的課程照舊
-  s = swap(s, '    function vmTeacherCourseOk(b, a, mine) {\n', `    function vuShared(c) { return c != null && c.get('shared', false) == true; }
-    function vmTeacherCourseOk(b, a, mine) { return !vuShared(b) && !vuShared(a) && vuTeacherCourseOk(b, a, mine); }
-    function vuTeacherCourseOk(b, a, mine) {
+  // 共用教材只有主管能改內容、開給哪些班；老師自己的課程照舊。共用教材的代號是大寫字母開頭、最多 16 字（和 vm_lesson_packs 一樣），
+  // 老師的課程是小寫 c 開頭（更早的是 20 字的亂數）。整份 touched 一次比對：逐門課比對時，老師一次改很多門會超過 1000 個運算式的上限
+  s = swap(s, '      return t is list && t.size() <= 10\n        && request.resource.data.diff(old)', `      return t is list && t.size() <= 10 && !t.join('/').matches('(.*/)?[A-Z][A-Za-z0-9]{0,15}(/.*)?')
+        && request.resource.data.diff(old)`);
+  // 新增、刪除、修改三種情形分開算（條件和原本一樣，多了「不能自己標成共用」），一次改 10 門也不會超過上限
+  s = swap(s, /    function vmTeacherCourseOk\(b, a, mine\) \{[\s\S]*?\n    \}\n/.exec(s)[0], `    function vmTeacherCourseOk(b, a, mine) {
+      return b == null ? (a != null && !('shared' in a) && vuOnlyMine(vmCourseClasses(a), mine))
+        : a == null ? vuOnlyMine(vmCourseClasses(b), mine)
+        : !('shared' in a) && vuKeepOthers(vmCourseClasses(b).toSet(), vmCourseClasses(a).toSet(), mine);
+    }
+    function vuOnlyMine(c, mine) { return c.size() > 0 && mine.hasAll(c); }
+    function vuKeepOthers(bc, ac, mine) { return mine.hasAny(bc) && ac.difference(mine) == bc.difference(mine); }
 `);
+  s = swap(s, /        && vmTouchedOk\(t, 0, before, after, mine\)[\s\S]*?vmTouchedOk\(t, 9, before, after, mine\);/.exec(s)[0],
+    `        && ${Array.from({ length: 10 }, (_, i) => `(t.size() <= ${i} || (vmTeacherCourseOk(before.get(t[${i}], null), after.get(t[${i}], null), mine)`).join(' && ')}${'))'.repeat(10)};`);
+  s = swap(s, /    function vmTouchedOk\(t, i, before, after, mine\) \{[\s\S]*?\n    \}\n/.exec(s)[0], '');
   return swap(s, '      allow create: if vmAttemptOk(id);', "      allow create: if vmAttemptOk(id) && (!request.resource.data.activityId.matches('^quiz-.*') || vuQuizEvidence());");
 }
 module.exports = { unifiedRules };

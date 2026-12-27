@@ -28,10 +28,11 @@ export function courseAdminMethods(c){
        if(old)throw new AccessError('課程ID重複，請重試',{code:'already-exists',reason:'course-exists'});
        const classIds=newCourseClasses(a,form.classId);
        for(const cid of classIds){const snap=await tx.get(io.ref('vm_classes',cid));if(!snap.exists())throw bad('不存在的班級','unknown-class');}
-       patch={name:nameOf(form.name,'課程名稱'),classIds,units:[],sortOrder:50,createdAt:now()};next=patch;
+       patch={name:nameOf(form.name,'課程名稱'),classIds,units:[],sortOrder:50,createdAt:now(),...(form.uni?{uni:true}:{})};next=patch;
      }else{
        const course=old?entry(id,old):null;requireEditCourse(a,course);
        patch={};next={...old};
+       if(form.uni!==undefined&&(old.uni===true)!==form.uni)next.uni=patch.uni=form.uni;
        if(form.name!==undefined)next.name=patch.name=nameOf(form.name,'課程名稱');
        if(form.addUnit!==undefined){const unit={id:form.unitId,name:nameOf(form.addUnit,'單元名稱')};next.units=patch.units=[...(old.units||[]),unit];}
        if(form.meta!==undefined){
@@ -50,7 +51,9 @@ export function courseAdminMethods(c){
    changed();return result;
  }
  return {
-   async createCourse({name,classId}={}){return writeCourse(makeId('c-'),{name,classId},true);},
+   // uni:true＝在三站整合的新書架上。舊版 VocabMaster 的課程沒有這個欄位，新版預設不列
+   async createCourse({name,classId,uni=false}={}){return writeCourse(makeId('c-'),{name,classId,uni:uni===true},true);},
+   async setCourseShown(id,on){return writeCourse(id,{uni:on===true});},
    async updateCourse(id,{name,addUnit,meta,expectedMeta}={}){
      return writeCourse(id,{name,addUnit,meta,expectedMeta,unitId:addUnit!==undefined?makeId('u-'):null});
    }
