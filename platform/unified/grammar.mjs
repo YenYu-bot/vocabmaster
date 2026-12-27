@@ -2,10 +2,12 @@
 // 題組指定班級才看得到；先看重點再練；批改在資料層做，學生只能送選了哪個選項，不能自己報分數。沒有點數。
 import { isStaff, isAdmin, canEditCourse, requireClass, requireStaff, AccessError } from '../features/access.mjs';
 import { cleanGrammarQuestion, grammarImportPlan, grammarSetFields, grammarError, newGrammarId, reviewGrammarText, GRAMMAR_MAX } from '../features/grammar-authoring.mjs';
+import { gtopic, makeRound, gradeQuestion, LEVEL_NAMES, PASS } from './gtopics.mjs';
 import { twDate } from '../features/contract/tasks.mjs';
 
 export const GRAMMAR = { perRound: 10, noteMax: 2000, max: GRAMMAR_MAX };
-const SETS = 'vm_grammar_sets', RUNS = 'vm_grammar_runs', stale = () => new AccessError('題組剛剛被改過，請重新打開', { code: 'aborted', reason: 'stale-grammar' });
+const SETS = 'vm_grammar_sets', RUNS = 'vm_grammar_runs', PLANS = 'vm_grammar_plans', stale = () => new AccessError('題組剛剛被改過，請重新打開', { code: 'aborted', reason: 'stale-grammar' });
+export const topicSetId = (id, level) => `topic-${id}-${level}`;
 export const grammarRunId = (uid, classId, setId) => [uid, classId, setId].join('__');
 
 // 常見的考卷寫法先換成同一種格式：「1. 題目」「(B) 1. 題目」「A. 選項」「答案：B」
@@ -63,6 +65,16 @@ export function grammarMethods({ store, getActor, now, classes }) {
         const r = { date: twDate(now()), ok, n: answers.length }, live = new Set(s.questions.map(q => q.id));
         const next = { studentId: a.id, classId, setId, name: s.name, tries: (p?.tries || 0) + 1, first: p?.first || r, last: r, qs, wrong: [...wrong].filter(q => live.has(q)), ops: [...(p?.ops || []), opId].slice(-20) }; t.set(RUNS, id, next); return next;
       });
+    },
+    // 官網文法主題：老師指定這一班先做哪些；沒指定的學生也能自己練
+    async plan(classId) { inClass(getActor(), classId); return { topics: [], rev: 0, ...(await store.get(PLANS, classId)) }; },
+    async setPlan(classId, topics, rev) { const a = getActor(); requireStaff(a); requireClass(a, classId); const ids = [...new Set(topics)]; if (!Array.isArray(topics) || ids.length > 20 || ids.some(x => !gtopic(x))) throw grammarError('一班最多指定 20 個主題', 'bad-topics'); return store.tx(async t => { const p = await t.get(PLANS, classId); if ((p?.rev || 0) !== rev) throw stale(); const d = { topics: ids, rev: rev + 1, updatedBy: a.id, updatedAt: now() }; t.set(PLANS, classId, d); return d; }); },
+    // 主題練習：學生送「種子＋每題答了什麼」，這裡用同一個種子重出題目再批改，不信畫面算的分數
+    async commitTopic(classId, { opId, topic, level, seed, answers }) {
+      const a = getActor(); if (!a || a.role !== 'student') throw new AccessError('只有學生能記自己的練習', { reason: 'not-self' }); inClass(a, classId);
+      const g = gtopic(topic), Q = g && makeRound(topic, level, seed); if (!Q || !/^[\w-]{4,64}$/.test(opId || '') || !Array.isArray(answers) || answers.length !== Q.length) throw grammarError('作答紀錄不對', 'bad-answers');
+      const ok = Q.map((q, i) => gradeQuestion(q, answers[i])), r = { date: twDate(now()), ok: ok.filter(Boolean).length, n: Q.length }, setId = topicSetId(topic, level), id = grammarRunId(a.id, classId, setId);
+      return store.tx(async t => { const p = await t.get(RUNS, id); if (p?.ops.includes(opId)) return { ...p, again: true }; const next = { studentId: a.id, classId, setId, topic, level, name: g.title + (g.levels.length > 1 ? `（${LEVEL_NAMES[level]}）` : ''), tries: (p?.tries || 0) + 1, first: p?.first || r, last: r, best: Math.max(p?.best || 0, r.ok / r.n), passed: !!p?.passed || r.ok / r.n >= PASS, weak: [...new Set(Q.filter((q, i) => !ok[i] && q.mode).map(q => q.mode))], qs: {}, wrong: [], ops: [...(p?.ops || []), opId].slice(-20) }; t.set(RUNS, id, next); return next; });
     },
     async myRuns(classId) { const a = getActor(); if (!a || a.role !== 'student') throw new AccessError('只能看自己的', { reason: 'not-self' }); inClass(a, classId); return Object.fromEntries((await store.query(RUNS, [['studentId', '==', a.id], ['classId', '==', classId]])).map(r => [r.setId, r])); },
     async classRuns(classId) { const a = getActor(); if (!isStaff(a)) throw new AccessError('只有老師和主管能看', { reason: 'not-staff' }); requireClass(a, classId); return store.query(RUNS, [['classId', '==', classId]]); },

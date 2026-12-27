@@ -57,7 +57,7 @@
 
 ## 測試
 ```
-node --test test/unified.test.cjs test/unified-grammar.test.cjs test/unified-rewards.test.cjs test/unified-manage.test.cjs
+node --test test/unified.test.cjs test/unified-grammar.test.cjs test/unified-gtopics.test.cjs test/unified-rewards.test.cjs test/unified-manage.test.cjs
 node tools/build-unified.cjs dist/unified-demo.html
 node test/unified.e2e.cjs dist/unified-demo.html 390
 node test/unified.e2e.cjs dist/unified-demo.html 1280
@@ -100,3 +100,11 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 資料：`vm_grammar_sets`（題目直接放在題組裡，多了 `note`、`classIds`、`rev`，和 VocabMaster 現有的全校共用、題目分開存的格式不同，正式搬家要轉換）、`vm_grammar_runs`（一位學生一班一題組一份）。兩個都還沒有 Firestore 規則。學生讀得到題目答案，這是練習，不是保密考試。
 - 匯出（`export.mjs`、老師「看成果」）：學生總表、每天明細，CSV（Excel 可開），一次最多三個月，只有自己班；= + - @ 開頭的字前面加 '。私人網頁用它的 `downloads` 功能，不能下載時給文字複製。
 - 測試：`node test/unified.e2e.cjs <html> <寬> gram`。
+
+## 官網文法主題
+
+- 來源：官網學習資源「英文文法填空練習」44 個主題和會考題 36 題，原樣放在 `platform/unified/grammar-lib/`（說明見該資料夾 README）。會考的五篇短文克漏字還沒接。
+- 學生：看重點（一次一條）→ 看例句 → 試一試兩題（不計分）→ 練習 10 題。玩法有選一選、判斷對錯再改、排句子、打字（中級以上）。答錯會亮出那一條重點，最後同句型換一題新的再試。每級答對八成得一顆星。
+- `gtopics.mjs`：同一個種子一定出同一份題目，所以學生只送種子和答案，資料層重出題目再批改。錯的選項都經過官網的批改程式確認是錯的；時間不明、過去式也說得通的句子，不拿過去式當錯的選項。官網標「自行核對」的句型電腦批不準，不出。改官網題庫時，做到一半的那一輪要重來。
+- 資料：成績和題組一樣放 `vm_grammar_runs`（題組代號 `topic-<主題>-<級>`）；老師指定的主題放 `vm_grammar_plans`，一班一份。都還沒有 Firestore 規則。
+- 測試：`node test/unified.e2e.cjs <html> <寬> gtop`。
