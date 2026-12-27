@@ -56,3 +56,64 @@ export function wordProblem(r, have = new Set()) {
   if (en.length > 60 || zh.length > 60) return '太長了，最多 60 個字'; if (/[/／]/.test(en)) return '斜線請拆成兩個字'; if (have.has(en.toLowerCase())) return '已經有這個字';
   return '';
 }
+
+/* ---- 上傳字表：全部在自己的裝置上讀，不會傳出去 ---- */
+const HEAD = [['en', /^(英文|單字|英文單字|字彙|word|english|vocabulary)$/i], ['zh', /^(中文|中譯|中文意思|意思|解釋|中文解釋|翻譯|chinese|meaning|definition)$/i], ['pos', /^(詞性|pos|part of speech)$/i], ['ex', /^(例句|英文例句|example|sentence)$/i]];
+// 表格的每一列 → 單字。有標題列就照標題；沒有就自己認：先是英文，再找詞性、中文、例句；編號、音標略過
+export function cellsToRows(table) {
+  const T = table.map(r => r.map(c => String(c ?? '').replace(/\s+/g, ' ').trim())).filter(r => r.some(Boolean));
+  const map = r => { const m = {}; r.forEach((c, i) => { const h = HEAD.find(([k, re]) => !(k in m) && re.test(c)); if (h) m[h[0]] = i; }); return 'en' in m && 'zh' in m ? m : null; };
+  const at = T.slice(0, 5).findIndex(map);
+  if (at >= 0) { const m = map(T[at]); return T.slice(at + 1).map(r => ({ en: r[m.en] || '', zh: r[m.zh] || '', pos: r[m.pos] || '', ex: r[m.ex] || '' })).filter(r => r.en || r.zh); }
+  return T.flatMap(r => {
+    const c = r.filter(x => x && !/^\d+[.、)）]?$/.test(x) && !/^[[/].*[\]/]$/.test(x)); if (c.length < 2) return c.length ? parseWordLines(c[0]) : [];
+    const take = f => { const i = c.findIndex(f); return i < 0 ? '' : c.splice(i, 1)[0]; }, pos = take(x => POS.test(x)), en = take(x => /[a-z]/i.test(x) && !ZH.test(x)), zh = take(x => ZH.test(x));
+    return en || zh ? [{ en, zh, pos, ex: c.find(x => /[a-z]+ +[a-z]/i.test(x)) || '' }] : [];
+  });
+}
+function csvCells(t) {
+  const out = [[]]; let s = '', q = false; const cell = () => { out.at(-1).push(s); s = ''; };
+  for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c !== '"') s += c; else if (t[i + 1] === '"') { s += c; i++; } else q = false; } else if (c === '"' && !s) q = true; else if (c === ',') cell(); else if (c === '\n') { cell(); out.push([]); } else if (c !== '\r') s += c; }
+  cell(); return out;
+}
+// xlsx、docx 都是 zip：只解開要用的那幾個檔
+const MAX_XML = 30e6;
+async function unzip(buf, want) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), out = {}; let e = buf.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('檔案壞了，或不是真的 Excel、Word 檔。');
+  let p = v.getUint32(e + 16, true);
+  for (let n = v.getUint16(e + 10, true); n > 0; n--) {
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true), name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); if (!want.test(name)) continue;
+    const d = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = u8.subarray(d, d + size);
+    if (!method) { out[name] = new TextDecoder().decode(raw); continue; }
+    const rd = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), dec = new TextDecoder(); let s = '';
+    for (;;) { const { done, value } = await rd.read(); if (done) break; s += dec.decode(value, { stream: true }); if (s.length > MAX_XML) { rd.cancel(); throw new Error('檔案內容太大，請分成幾個檔案。'); } }
+    out[name] = s;
+  }
+  return out;
+}
+const xml = s => new DOMParser().parseFromString(s, 'application/xml'), tags = (n, t) => [...n.getElementsByTagNameNS('*', t)], textOf = n => tags(n, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+async function xlsxCells(buf) {
+  const z = await unzip(buf, /^xl\/(sharedStrings|workbook|worksheets\/sheet\d+)\.xml$/), S = z['xl/sharedStrings.xml'] ? tags(xml(z['xl/sharedStrings.xml']), 'si').map(textOf) : [];
+  const sheets = Object.keys(z).filter(k => /sheet\d+\.xml$/.test(k)).sort((a, b) => /\d+/.exec(a)[0] - /\d+/.exec(b)[0]);
+  for (const k of sheets) { // 第一張有內容的工作表
+    const rows = tags(xml(z[k]), 'row').map(r => { const out = []; tags(r, 'c').forEach((c, i) => { const ref = /^[A-Z]+/.exec(c.getAttribute('r') || ''), col = ref ? [...ref[0]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1 : i, t = c.getAttribute('t'), v = tags(c, 'v')[0]; if (col < 60) out[col] = t === 'inlineStr' ? textOf(c) : v ? t === 's' ? S[+v.textContent] : v.textContent : ''; }); return Array.from(out, x => x || ''); });
+    if (rows.some(r => r.some(Boolean))) return rows;
+  }
+  return [];
+}
+async function docxRows(buf) {
+  const z = await unzip(buf, /^word\/document\.xml$/); if (!z['word/document.xml']) throw new Error('這不是 Word 檔。');
+  const d = xml(z['word/document.xml']), tables = tags(d, 'tbl').map(t => tags(t, 'tr').map(r => tags(r, 'tc').map(c => tags(c, 'p').map(textOf).join(' '))));
+  return tables.length ? tables.flatMap(cellsToRows) : parseWordLines(tags(d, 'p').map(p => [...p.getElementsByTagNameNS('*', '*')].map(n => n.localName === 't' ? n.textContent : n.localName === 'tab' && n.parentNode.localName === 'r' ? '\t' : '').join('')).join('\n'));
+}
+export async function readWordFile(file) {
+  const ext = file.name.toLowerCase().split('.').pop(); if (!file.size || file.size > 10485760) throw new Error('請選 10 MB 以內、不是空白的檔案。');
+  if (ext === 'xls' || ext === 'doc') throw new Error(`這是舊格式。請在 ${ext === 'xls' ? 'Excel' : 'Word'} 另存成 .${ext}x 再上傳。`);
+  if (ext === 'pdf') throw new Error('目前還不能讀 PDF。請先轉成 Word 或 Excel，或直接複製貼上。');
+  const buf = await file.arrayBuffer(); if (ext === 'xlsx') return cellsToRows(await xlsxCells(buf)); if (ext === 'docx') return docxRows(buf);
+  if (ext !== 'csv' && ext !== 'txt') throw new Error('請選 Excel、Word、CSV 或文字檔。');
+  let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('big5').decode(buf); } // 台灣的 Excel 存 CSV 常是 Big5
+  return ext === 'csv' ? cellsToRows(csvCells(t)) : parseWordLines(t);
+}

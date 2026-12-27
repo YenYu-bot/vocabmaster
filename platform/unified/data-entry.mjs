@@ -6,7 +6,7 @@ import { isStaff, isAdmin, canReadClass, requireClass, AccessError } from '../fe
 import { mergeWordSkills, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
 import { rewardMethods, quizValidator, CONDS, MAX_POINTS } from './rewards.mjs';
 import { gradeBooks } from './grade-books.mjs';
-import { createManage, toBooks, parseWordLines, wordProblem } from './manage.mjs';
+import { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile } from './manage.mjs';
 import { QUIZ } from '../features/contract/lesson-quiz.mjs';
 import { hasHomophone, sameSound } from '../features/homophones.mjs';
 import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProblems } from '../features/contract/tasks.mjs';
@@ -14,7 +14,7 @@ import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProb
 // 一次派的主教材和額外練習是兩項任務：編號 t＋16 碼、x＋同樣 16 碼，成績分開算，契約不用改
 export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
-export { createManage, toBooks, parseWordLines, wordProblem, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
+export { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題

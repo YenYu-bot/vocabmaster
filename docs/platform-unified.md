@@ -57,7 +57,7 @@
 
 ## 測試
 ```
-node --test test/unified.test.cjs test/unified-rewards.test.cjs
+node --test test/unified.test.cjs test/unified-rewards.test.cjs test/unified-manage.test.cjs
 node tools/build-unified.cjs dist/unified-demo.html
 node test/unified.e2e.cjs dist/unified-demo.html 390
 node test/unified.e2e.cjs dist/unified-demo.html 1280
@@ -71,8 +71,9 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 
 ## 跨課練習、字母課、教材和帳號管理
 
-- 字母課把「字母的名字」和「常見的發音」分成兩張卡、兩種題目；一張卡只自動唸一個聲音，最後有一題分辨聽到的是哪一種。
+- 字母課先教完才練：課程頁最上面有字母表（名字、發音各一個按鈕）；開始後先看完每個字母的名字卡、發音卡，再分辨，最後在單字裡找。一張卡只自動唸一個聲音；每個字母一次練 2 個字。
 - 學生可以勾選最多 10 課一起練（`LES.mix`）；勾選時打開某一課只是看，不會改到勾選。自己練習沒有點數。
 - 老師端「教材」「帳號」（`manage.mjs`、`manage.js`）：接平台既有的 `synthetic-content`、`synthetic-staff`，權限檢查不另寫。老師只能動自己班；新增老師、改名、換班只有主管能做。正式版改接 `data/firestore` 的同名方法，其中建立學生帳號的 `provisioning.mjs` 目前只准在本機模擬器執行。
 - 新增的教材沒有錄音時，借用其他教材錄過的同一個字，其餘用裝置的語音。
 - 取代 VocabMaster 之前還要搬的：刪帳號、重設密碼、升班和批次轉班、PDF／Word 匯入、文法題庫、排名、成績匯出，以及現有學生的紀錄轉換。
+- 放單字三種方式：一個一個輸入、貼上、上傳 xlsx／docx／csv／txt（`readWordFile`，在自己的裝置上讀，不連外）。PDF 還不能讀，正式版沿用 VocabMaster 的讀檔程式。

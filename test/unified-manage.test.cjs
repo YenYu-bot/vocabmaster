@@ -27,3 +27,9 @@ test('帳號：老師只能加自己班的學生，只有主管能加老師', as
   as('s1'); await assert.rejects(M.createStudents({ names: ['x'], classId: 'ca' })); await assert.rejects(M.listAccounts());
   as('a1'); const t = await M.createStaff({ name: '新老師', assignedClasses: ['cb'] }); assert(M.accounts().some(a => a.id === t.id && a.role === 'teacher')); await assert.rejects(M.updateStaff('a1', { name: 'x' }));
 });
+test('表格：有標題照標題，沒標題自己認；編號、音標略過', async () => {
+  const { cellsToRows: c } = await load();
+  assert.deepEqual(c([['第一課', ''], ['編號', '中文', '英文', '例句'], ['1', '貓', 'cat', 'My cat.']]), [{ en: 'cat', zh: '貓', pos: '', ex: 'My cat.' }]);
+  assert.deepEqual(c([['1', 'hat', '[hæt]', 'n.', '帽子', 'It is a hat.'], ['', ''], ['2', 'red', 'adj.', '紅色的']]), [{ en: 'hat', zh: '帽子', pos: 'n.', ex: 'It is a hat.' }, { en: 'red', zh: '紅色的', pos: 'adj.', ex: '' }]);
+  assert.deepEqual(c([['cat 貓']]), [{ en: 'cat', zh: '貓', pos: '', ex: '' }]);
+});

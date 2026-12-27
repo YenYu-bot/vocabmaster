@@ -4,7 +4,7 @@
    主題單字、國高中：看圖或例句認識 → 拼出來（片語排順序）→ 聽、讀、意思 → 寫一寫。
    每個字只有一份學習狀況（聽 h、讀 r、意思 m、拼 p），任務、自己練、遊戲、考試都記在同一份。 */
 const LES=(()=>{
- const PART={learn:'認識單字',check:'練一練',write:'寫一寫',new:'挑戰新字',one:'加強練習'};
+ const PART={abc:'學字母',ear:'分辨',learn:'認識單字',check:'練一練',write:'寫一寫',new:'挑戰新字',one:'加強練習'};
  const SK={h:'聽',r:'讀',m:'意思',p:'拼'};
  const ITEM=Object.fromEntries([...UNITS.filter(u=>!BHP.unitOpen(u.key)).reverse(),...UNITS.filter(u=>BHP.unitOpen(u.key)).reverse()].flatMap(u=>u.items.slice().reverse()).map(i=>[i.id,i])); // 同一個字在好幾課：用自己有開放的、最前面那一課的
  const at=(id,k)=>k&&UKEY[k]&&UKEY[k].by[id]||ITEM[id],kindOf=u=>u.kind||BHP.BK[u.b].kind;
@@ -99,6 +99,10 @@ const LES=(()=>{
  // 一張卡只教一件事：先認名字，再認常見的發音。單字不自動唸，想聽再點
  const abcHTML=its=>{const l=letOf(its[0]);return `${TAG.n}<button class="abc w" data-say="@${l[1]}" aria-label="聽字母 ${l[0]} 的名字"><b>${l[0]}</b><b>${l[1]}</b>${SPK}</button><p class="ask">大寫 ${l[0]}、小寫 ${l[1]}。這個字母的名字這樣唸。</p>`};
  const absHTML=its=>{const s=spot(its[0]),l=s.l,has=!!AUD.f['#'+l];return `${TAG.s}<button class="abc snd w" data-say="${has?'#'+l:esc(its[0].t)}" aria-label="聽 ${l} 的發音"><b>${l}</b>${SPK}</button><p class="ask">${has?`在單字裡，${l} 常常這樣唸。`:`聽單字${s.where}，${l} 的發音。`}</p><p class="note">點單字聽聽看，找出 ${l} 的發音。</p><div class="rws">${its.map(i=>{const k=spot(i).i;return `<button class="rw w pw" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${thumb(i)}<span>${esc(i.t.slice(0,k))}</span><b>${esc(i.t[k])}</b><span>${esc(i.t.slice(k+1))}</span></button>`}).join('')}</div>`};
+ // 一批字母都學完，先自己點來聽，準備好了才練
+ const allHTML=(its,v)=>`${v==='@'?TAG.n:TAG.s}<p class="ask">${v==='@'?'這幾個字母的名字，再點來聽一次。':'這幾個字母的發音，再點來聽一次。'}</p><div class="allb">${its.map(it=>{const s=spot(it),L=s.l.toUpperCase();return v==='@'?`<button class="abc w" data-say="@${s.l}" aria-label="聽字母 ${L} 的名字"><b>${L}</b><b>${s.l}</b>${SPK}</button>`:`<button class="abc snd w" data-say="${AUD.f['#'+s.l]?'#'+s.l:esc(it.t)}" aria-label="聽 ${s.l} 的發音"><b>${s.l}</b>${SPK}</button>`}).join('')}</div><p class="note">都記得了，就開始練。</p>`;
+ // 課程頁最上面的字母表：不用開始練習，點了就能聽
+ const lettersHTML=(u,t)=>{const its=t.groups.map(([l,ws])=>u.by[ws[0]]).filter(Boolean);return kindOf(u)!=='letters'?'':`<section class="ltp"><h3>先學字母</h3><p class="note">每個字母有自己的名字，在單字裡又有常見的發音，兩個不一樣。</p><div class="ltl">${its.map(it=>{const l=spot(it).l;return `<div class="lt1"><div class="w"><b>${l.toUpperCase()}</b> <b>${l}</b></div><button class="btn sm n" data-say="@${l}" aria-label="聽 ${l} 的名字">${SPK}名字</button>${DATA.snd?`<button class="btn sm s" data-say="#${l}" aria-label="聽 ${l} 的發音">${SPK}發音</button>`:''}</div>`}).join('')}</div><button class="btn go" id="ltgo">開始學這幾個字母</button></section>`};
  const meetHTML=it=>`${picBoxIf(it)}<div class="big w ${it.t.length>12?'bigs':''}">${esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.us?`<p class="note">${esc(it.us)}</p>`:''}${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>`;
  const picBoxIf=it=>it.img>=0?picBox(it,'s'):'';
  // 分組照教材原本的組別
@@ -108,7 +112,9 @@ const LES=(()=>{
  const S=(p,k,it,s,x)=>({p,k,id:it.id,u:it.u.key,...(s?{s}:{}),...x});
  const phrase=it=>core(it.t).includes(' ');
  const learnSteps=words=>{const kd=kindOf(words[0].u);
-  if(kd==='letters')return groups(words).flatMap(g=>[{p:'learn',k:'abc',ids:g.map(i=>i.id),u:g[0].u.key},S('learn','case',g[0]),{p:'learn',k:'abs',ids:g.map(i=>i.id),u:g[0].u.key},...(DATA.snd?[S('learn','snd',g[0]),S('learn','which',g[0],null,{v:Math.random()<.5?'@':'#'})]:[]),...g.map(it=>S('learn','first',it))]);
+  if(kd==='letters'){ // 先全部學完（名字 → 發音），才開始分辨；最後在單字裡找
+   const G=groups(words),A=G.map(g=>g[0]),u=A[0].u.key,all=v=>A.length>1?[{p:'abc',k:'all',v,ids:A.map(i=>i.id),u}]:[],card=(k,g)=>({p:'abc',k,ids:g.map(i=>i.id),u}),ask=(k,x)=>shuffle(A).map(it=>S('ear',k,it,null,x&&x()));
+   return[...G.map(g=>card('abc',g)),...all('@'),...G.map(g=>card('abs',g)),...all('#'),...ask('case'),...ask('nm'),...(DATA.snd?[...ask('snd'),...ask('which',()=>({v:Math.random()<.5?'@':'#'}))]:[]),...words.map(it=>S('learn','first',it))]}
   if(kd!=='phonics')return words.flatMap(it=>[{p:'learn',k:'meet',ids:[it.id],u:it.u.key},S('learn',phrase(it)?'order':'train',it)]);
   return groups(words).flatMap(g=>{const L=[{p:'learn',k:'rule',ids:g.map(i=>i.id),u:g[0].u.key,g:g[0].gl,gs:g[0].gs}];g.forEach((it,j)=>{const f=g.slice(0,j).reverse().find(x=>diff1(x,it));L.push(f?S('learn','swap',it,null,{f:f.id}):S('learn','train',it))});return L})};
  const pics=it=>it.img>=0&&it.u.items.filter(i=>i.img>=0).length>3;
@@ -145,7 +151,7 @@ const LES=(()=>{
   let K=null,phase=0,missed=false;
   const next=()=>{if(s.i>=s.steps.length){flush();playing=false;return s.done()}
    const x=s.steps[s.i];if(s.i&&s.steps[s.i-1].p!==x.p)flush();phase=0;missed=false;$('#bd').classList.remove('done');setP(s.i+1,s.steps.length);$('#pth').innerHTML=paths();
-   if(x.ids){const its=x.ids.map(i=>at(i,x.u));paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:[...(x.k==='rule'?(x.gs||[]).filter(k=>AUD.f['#'+k]).map(k=>'#'+k):[]),...its.map(i=>i.t)],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();foot([[x.k==='abc'||x.k==='abs'?'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
+   if(x.ids){const its=x.ids.map(i=>at(i,x.u));paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?(x.gs||[]).filter(k=>AUD.f['#'+k]).map(k=>'#'+k):[]),...its.map(i=>i.t)],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&x.p==='abc'?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(x.p==='abc'&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[x.p==='abc'?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
    const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{}),...(x.v?{v:x.v}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
    foot([['看答案',()=>finishQ(it,x,false)],...(K.extra||[]),...(K.check?[['檢查',()=>K.check(),'go']]:[])])};
   const adv=()=>{timers.forEach(clearTimeout);timers=[];hush();s.i++;keep();next()};
@@ -172,7 +178,7 @@ const LES=(()=>{
    const box=$('#saved'),go=()=>BHP.data.contract.commitTaskProgress(rid,BHP.me.id,{type:'correct',ids:good}).then(x=>{box.innerHTML=x.progress&&x.progress.fullyDone?'<p class="msg ok">任務全部完成了！</p><div id="pts"></div>':'<p class="note">訂正存好了，還有字要再訂正。</p>';if(x.progress&&x.progress.fullyDone)points(rid)}).catch(e=>{box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go});go()});open(s)}
  const tagged=items=>{const t=BHP.curText();return items.map(i=>inText([i.id],[t.key])[0])};
  // 自己學：從勾選的字裡，先學還沒學過的
- function free(items){if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),w=(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length)),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
+ function free(items){if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),abc=kindOf(items[0].u)==='letters',w=abc?groups(items).flatMap(g=>{const b=g.filter(i=>seen.includes(i));return(b.length?b:g).slice(0,2)}):(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length)),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
  // 很多課一起練：每一課輪流出字，還不熟的先出；只練聽、讀、意思、寫，不重教
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
  const labelOf=items=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc(BHP.curText().full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
@@ -208,5 +214,5 @@ const LES=(()=>{
    try{await chain.catch(()=>{});const x=await BHP.data.contract.commitTaskProgress(s.run.id,BHP.me.id,{type:'complete',firstTryRate:rate(s),wrongIds:bad,completedActivities:sp.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);drop(s);
     if($('#saved')!==box)return;box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${x.progress.late?'（逾期補做）':''}</p>${x.progress.passed===false?`<p class="note">老師設定的標準是 ${sp.pass.minAccuracy}%，這次還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}<div id="pts"></div>`;btns();if(x.progress.fullyDone)points(s.run.id)}
    catch(e){if($('#saved')===box){box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}。作答都還在，請再按一次。</p>`;foot([['回書架',home],['重新存成績',go,'go']])}}};await go()}
- return{SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,mark,weak,lv,fresh,reveal,playing:()=>playing}
+ return{lettersHTML,SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,mark,weak,lv,fresh,reveal,playing:()=>playing}
 })();
