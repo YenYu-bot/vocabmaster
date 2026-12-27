@@ -3,7 +3,7 @@
 // 執行：npm i -D playwright && node test/auth.e2e.cjs   （可用 CHROME_PATH 指定瀏覽器）
 let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const fs = require('fs'), path = require('path'), assert = require('assert');
-const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
+const HTML = process.argv[2] || path.join(__dirname, '..', 'old.html');
 (async () => {
   const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 420, height: 900 }, reducedMotion: 'reduce' });   // 闖關畫面的氣球會一直飄，關掉動畫按鈕才會停穩給 Playwright 點
@@ -2995,7 +2995,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     await page.evaluate(() => { delete window.__FAKE.stores['[DEFAULT]'].vm_classes['國中-國一'].displayName; });
   });
   await step('HTML 上每個 onclick／oninput 呼叫的函式都叫得到', async () => {
-    const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/index.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
+    const root = require('path').join(__dirname, '..'), html = fs.readFileSync(root + '/old.html', 'utf8') + fs.readFileSync(root + '/app.js', 'utf8');
     const calls = new Set();
     for (const h of html.matchAll(/\bon(?:click|input|change|keydown|keyup|blur|focus|error)="([^"]*)"/g))
       for (const m of h[1].matchAll(/(?<![\w.$'])([A-Za-z_$][\w$]*)\s*\(/g)) calls.add(m[1]);
@@ -3005,7 +3005,7 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'index.html');
     assert.deepEqual(missing.filter(n => !new RegExp('window\\.' + n + '\\s*=').test(html)), []);
   });
   await step('index.html 裡 app.js／styles.css 的版本戳和檔案內容一致', async () => {
-    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'old.html'), 'utf8');
     assert.equal(require('../tools/stamp.cjs').stamp(html), html, '改過 app.js 或 styles.css 之後要執行 node tools/stamp.cjs');
   });
   if(!process.env.VM_PRIVATE_IMPORT_FILES)await testPdfCoverage();

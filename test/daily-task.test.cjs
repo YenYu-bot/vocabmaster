@@ -99,7 +99,7 @@ test('automatic daily quantities 1, 17 and 30 do not override a manual selection
 test('the app imports the current stamped module and index.html pins the current app', () => {
   const root = path.join(__dirname, '..');
   const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'old.html'), 'utf8');
   assert.match(app, /from "\.\/modules\/daily-task\.js\?v=[0-9a-f]{10}"/);
   const staleApp = app.replace(/daily-task\.js\?v=[0-9a-f]+/, 'daily-task.js?v=0');
   assert.notEqual(app, staleApp);

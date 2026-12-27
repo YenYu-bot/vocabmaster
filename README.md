@@ -1,5 +1,7 @@
 # VocabMaster
 
+> **2026-12-27 起**：首頁 `index.html` 是要密碼的新版「百宏英文」（內容加密放在 `d/`，由 `feat/unified-lesson1-adventure` 分支的 `tools/lock-site.cjs` 產生）。原本的 VocabMaster 原封不動在 `old.html`，下面說明的都是它。要換回去：刪掉新的 `index.html` 和 `d/`，把 `old.html` 改名回 `index.html`。
+
 百宏文教的英文單字學習系統（GitHub Pages 靜態站，無建置步驟）。
 
 ## 帳號與資料
@@ -105,7 +107,7 @@ bhcs-system 是免費方案（每天 5 萬次讀取，和教室日誌共用）�
 
 | 檔案 | 內容 |
 |---|---|
-| `index.html` | 版面（各畫面的 HTML） |
+| `old.html` | 版面（各畫面的 HTML） |
 | `styles.css` | 樣式 |
 | `app.js` | 主程式（ES module） |
 | `modules/daily-task.js` | 台灣日期、任務狀態和出字判定；不讀寫資料庫 |

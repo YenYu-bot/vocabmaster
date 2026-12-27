@@ -16,7 +16,7 @@ if (require.main === module) {
   }
   const app = path.join(root, 'app.js'), beforeApp = fs.readFileSync(app, 'utf8'), afterApp = stampApp(beforeApp);
   if (afterApp !== beforeApp) fs.writeFileSync(app, afterApp);
-  const p = path.join(root, 'index.html'), before = fs.readFileSync(p, 'utf8'), after = stamp(before);
+  const p = path.join(root, 'old.html'), before = fs.readFileSync(p, 'utf8'), after = stamp(before);
   if (after !== before) fs.writeFileSync(p, after);
   console.log(after !== before || afterApp !== beforeApp ? '已更新版本戳' : '版本戳已是最新');
 }
