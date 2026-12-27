@@ -2,11 +2,11 @@
 //   firebase emulators:exec … "node test/unified-formal.e2e.cjs <--formal 打包好的 html>"；Firebase 程式從本機 npm 套件供應，不連外網。
 const path = require('path'), http = require('http'), F = require('fs'), assert = require('assert/strict'), seed = require('./unified-emu-seed.cjs'); let pw; try { pw = require('playwright'); } catch { pw = require('playwright-core'); }
 const file = path.resolve(process.argv[2]), dir = path.dirname(file), sdk = path.dirname(require.resolve('firebase/package.json')), shots = process.env.VM_UI_SCREENSHOTS;
-const src = F.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), DATA = JSON.parse(/const DATA=(\{.*?\});\nconst ZH/s.exec(src)[1]), ok = m => console.log('PASS ' + m);
+const src = F.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), PACKS = require('../tools/make-packs.cjs').packsOf(path.join(__dirname, '../platform/unified/demo/material.js')), ok = m => console.log('PASS ' + m);
 const people = [390, 1280].flatMap((w, i) => { const c = [`F${i}甲`, `F${i}乙`], n = 83000 + i * 100; return [{ id: 'bhcs' + (n + 1), name: '王小明', role: 'student', classes: c }, { id: 'bhcs' + (n + 2), name: '林小華', role: 'student', classes: [c[0]], must: true }, { id: 'bhcs' + (n + 3), name: '陳小美', role: 'student', classes: [] }, { id: 'ft' + i, name: '吳老師', role: 'teacher', classes: [c[0]] }]; }).concat({ id: 'fadm', name: '主管', role: 'admin' });
 const classes = Object.fromEntries([0, 1].flatMap(i => [[`F${i}甲`, { name: '三年甲班', level: '國小' }], [`F${i}乙`, { name: '三年乙班', level: '國小' }]]));
 (async () => {
-  const X = await seed({ people, classes, courses: Object.fromEntries(DATA.books.map(b => [b.id, { name: b.series, classIds: Object.keys(classes) }])) });
+  const X = await seed({ people, classes, packs: PACKS, open: () => Object.keys(classes) });
   const srv = http.createServer((q, r) => { const p = path.join(dir, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (!p.startsWith(dir) || !F.existsSync(p) || !F.statSync(p).isFile()) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', p.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8'); F.createReadStream(p).pipe(r); }); await new Promise(f => srv.listen(0, '127.0.0.1', f));
   const url = `http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, br = await pw.chromium.launch({ channel: process.env.VM_BROWSER_CHANNEL || undefined });
   const run = async (width, i) => {

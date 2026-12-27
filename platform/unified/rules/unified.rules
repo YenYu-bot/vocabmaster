@@ -144,3 +144,16 @@
       allow delete: if false;
     }
 
+    // vm_lesson_packs/{書代號}：共用教材的內容（字表、課的安排）。只有這本書現在開給自己班的學生、老師讀得到；只有主管能放、能改。
+    // 哪些班能用，看 vm_bundles/courses.items[書代號].classIds，和老師自己新增的課程同一個地方、同一套判斷。
+    match /vm_lesson_packs/{id} {
+      allow get: if isAdmin() || (isTeacher() && vmWordsVisible(id, vmMyClasses())) || (isVmStudent() && vmWordsVisible(id, vmStudentClasses()));
+      allow list: if false;
+      allow create, update: if isAdmin() && id.matches('^[A-Z][A-Za-z0-9]{0,15}$')
+        && request.resource.data.keys().hasOnly(['courseId','hash','json','updatedBy','updatedAt']) && request.resource.data.keys().hasAll(['courseId','hash','json','updatedBy','updatedAt'])
+        && request.resource.data.courseId == id && request.resource.data.hash is string && request.resource.data.hash.matches('^[0-9a-f]{32}$')
+        && request.resource.data.json is string && request.resource.data.json.size() <= 1000000
+        && request.resource.data.updatedBy == 'admin' && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+

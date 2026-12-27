@@ -244,7 +244,8 @@ export function contentMethods(c) {
     },
     async importWords(home,rows) {
       if(!Array.isArray(rows)||!rows.length||rows.length>300)throw new AccessError('一次請匯入1～300筆',{code:'invalid-argument',reason:'bad-batch'});
-      const ids=rows.map(()=> 'w-'+globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24));
+      // Firestore 讀回來照 ID 排：ID 前面放時間和第幾個，才會是老師貼上的順序（教材順序）
+      const at=now().toString(36).padStart(9,'0'),ids=rows.map((_,i)=>'w-'+at+i.toString(36).padStart(3,'0')+globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,12));
       const result=await homeWordsTx(home,{authored:{kind:'import',ids,rows}});
       return {added:result.authorResult.added,duplicates:result.authorResult.duplicates};
     },

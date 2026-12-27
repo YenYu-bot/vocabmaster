@@ -2,8 +2,10 @@
 const crypto = require('crypto'), { initializeTestEnvironment } = require('@firebase/rules-unit-testing'), { doc, setDoc, getDoc, collection, getDocs } = require('firebase/firestore');
 const { unifiedRules } = require('../tools/unified-rules.cjs'), PROJECT = 'demo-bhcs-platform', FS = process.env.FIRESTORE_EMULATOR_HOST, AU = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 if (!/^(127\.0\.0\.1|localhost):8086$/.test(FS || '') || !/^(127\.0\.0\.1|localhost):9099$/.test(AU || '')) throw Error('只能在本機模擬器跑');
-module.exports = async function seed({ people, classes, courses }) {
-  const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { rules: unifiedRules() } }); await env.clearFirestore();
+module.exports = async function seed({ people, classes, courses = {}, packs = null, open = null }) {
+  // packs：教材包（tools/make-packs.cjs），open(書)＝開給哪些班；直接放進資料庫，等於主管已經放好
+  const P = packs ? await (await import('../platform/data/firestore/packs.mjs')).readPacks(packs) : []; for (const p of P) courses = { ...courses, [p.id]: { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, classIds: open(p), units: [] } };
+  const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { rules: unifiedRules() } }); await env.clearFirestore().catch(() => new Promise(r => setTimeout(r, 1500)).then(() => env.clearFirestore()));   // 前一支測試剛關連線時，模擬器偶爾會取消第一次
   await fetch(`http://${AU}/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE', headers: { authorization: 'Bearer owner' } });
   const pw = {}, uid = {};
   for (const p of people) {
@@ -20,7 +22,8 @@ module.exports = async function seed({ people, classes, courses }) {
       else { await put('teachers', uid[p.id], { name: p.name, userId: p.id }); await put('vm_accounts', p.id, { role: 'admin', name: p.name, assignedClasses: p.classes }); }
     }
     for (const [id, c] of Object.entries(classes)) await put('vm_classes', id, c);
-    await put('vm_bundles', 'courses', { items: courses, ver: 1 });
+    await put('vm_bundles', 'courses', { items: courses, ver: 1 }); await put('vm_bundles', '_index', { c: 1, w: {}, r: {}, s: {} });
+    for (const p of P) await put('vm_lesson_packs', p.id, { courseId: p.id, hash: p.hash, json: p.json, updatedBy: 'admin', updatedAt: new Date() });
     await put('vm_settings', 'class_progress_rollout', { teacherSummariesOnly: true, strictStudentWrites: true, rewardConfirm: true });
     await put('vm_settings', 'account_counter', { studentNext: 81001 });
   });

@@ -11,16 +11,25 @@ const FORMAL=(cfg=>{if(!cfg)return null;
   submit('#pf1',async()=>{const[a,b,c]=['#p0','#p1','#p2'].map(q=>$(q).value);if(b.length<8)throw Error('新密碼要 8 個字以上。');if(b!==c)throw Error('兩次打的新密碼不一樣。');if(a===b)throw Error('新密碼不能和現在的一樣。');await enter(await f.firstPassword(a,b))})};
  const enter=a=>{if(!a)return login();uid=a.uid;if(a.mustChangePassword)return first();
   if(a.role==='student'&&!a.classes.length){page('還沒有班級','<p>請老師把你加到班級，再重新登入。</p><button class="btn go" id="out">登出</button>');$('#out').onclick=()=>out();return}
+  go()};
+ const classBtns=(a,cls)=>a.classes.filter(c=>f.classes[c]).map(c=>`<button class="btn ${c===cls?'go':''}" data-mc="${E(c)}">${E(f.classes[c].name)}</button>`).join('');
+ const pickClass=(r,a,then)=>r.querySelectorAll('[data-mc]').forEach(b=>b.onclick=()=>{localStorage.setItem('bhf.cls.'+a.id,b.dataset.mc);then();go()});
+ // 這一班還沒有教材的學生，先說明，不進空的書架
+ const go=()=>{const a=f.actor(),c=a&&a.role==='student'&&myClass(a);if(c&&!f.inClass(c)){page('還沒有教材',`<p>${E(f.classes[c].name)}還沒有教材。老師放好以後，再按「重新整理」。</p><div class="row"><button class="btn go" id="ag">重新整理</button><button class="btn" id="out">登出</button></div>${a.classes.length>1?`<h3>換班級</h3><div class="row">${classBtns(a,c)}</div>`:''}`);$('#ag').onclick=()=>reload(true);$('#out').onclick=()=>out();pickClass(document,a,()=>{});return}
   document.documentElement.classList.remove('nostage');run()};
+ const myClass=a=>{const c=localStorage.getItem('bhf.cls.'+a.id);return a.classes.includes(c)?c:a.classes[0]};
+ // 教材改過：重讀教材再重畫（內容沒變就不會再讀資料庫）
+ const reload=async fresh=>{try{if(fresh)f.ad.clearCache();await f.loadMaterial();go()}catch(e){down(e)}};
+ const down=e=>{page('現在連不上',`<p>${E(f?f.say(e):'請檢查網路，再試一次。')}</p><button class="btn go" id="ag">再試一次</button>`);$('#ag').onclick=start};
  const out=async()=>{await f.logout().catch(()=>{});login()};
  const start=async()=>{page('連線中',' <p class="note">請稍等…</p>');try{if(!f){f=await BHF.openFormal(cfg);
     // 被擋下來時，確認一次身分：登入失效就回登入頁
     let checking=null;f.onDenied(()=>{checking=checking||f.recheck().then(a=>{if(!a)return f.logout().catch(()=>{}).then(()=>login('登入已經失效，可能是密碼重設了。請用新密碼登入。'))}).catch(()=>{}).finally(()=>{setTimeout(()=>{checking=null},3000)})});
     f.watchSession(u=>{if(!busy&&uid&&u!==uid)start()})}
-   await enter(await f.restore())}catch(e){page('現在連不上',`<p>${E(f?f.say(e):'請檢查網路，再試一次。')}</p><button class="btn go" id="ag">再試一次</button>`);$('#ag').onclick=start}};
+   await enter(await f.restore())}catch(e){down(e)}};
  // 帳號視窗：換班級、改密碼、登出
- const account=(dialog,cls)=>{const a=f.actor(),st=a.role==='student',d=dialog(`<div class="row"><h2 style="flex:1">${E(a.name)}</h2><button class="btn sm" data-close>關閉</button></div><p class="note">${E(a.id)}</p>${st&&a.classes.length>1?`<h3>我的班級</h3><div class="row">${a.classes.filter(c=>f.classes[c]).map(c=>`<button class="btn ${c===cls?'go':''}" data-mc="${E(c)}">${E(f.classes[c].name)}</button>`).join('')}</div>`:''}${st?`<form id="cpf"><h3>改密碼</h3>${field('c0','現在的密碼','current-password')}${field('c1','新密碼（8 個字以上）','new-password')}<div id="fmsg" role="alert"></div><button class="btn go">改密碼</button></form>`:'<p class="note">老師的密碼請在原本的系統改。</p>'}<div class="row"><button class="btn" id="out">登出</button></div>`);
-  eyes(d);$('#out').onclick=()=>{d.close();out()};d.querySelectorAll('[data-mc]').forEach(b=>b.onclick=()=>{localStorage.setItem('bhf.cls.'+a.id,b.dataset.mc);d.close();run()});
+ const account=(dialog,cls)=>{const a=f.actor(),st=a.role==='student',d=dialog(`<div class="row"><h2 style="flex:1">${E(a.name)}</h2><button class="btn sm" data-close>關閉</button></div><p class="note">${E(a.id)}</p>${st&&a.classes.length>1?`<h3>我的班級</h3><div class="row">${classBtns(a,cls)}</div>`:''}${st?`<form id="cpf"><h3>改密碼</h3>${field('c0','現在的密碼','current-password')}${field('c1','新密碼（8 個字以上）','new-password')}<div id="fmsg" role="alert"></div><button class="btn go">改密碼</button></form>`:'<p class="note">老師的密碼請在原本的系統改。</p>'}<div class="row"><button class="btn" id="out">登出</button></div>`);
+  eyes(d);$('#out').onclick=()=>{d.close();out()};pickClass(d,a,()=>d.close());
   if(st)submit('#cpf',async()=>{await f.changePassword($('#c0').value,$('#c1').value);$('#c0').value=$('#c1').value='';$('#fmsg').innerHTML='<p class="msg ok">改好了，下次用新密碼登入。</p>';const b=$('#cpf .go');b.disabled=false;b.textContent='改密碼'})};
- return{start,account,onReady:g=>{run=g},get f(){return f},myClass:a=>{const c=localStorage.getItem('bhf.cls.'+a.id);return a.classes.includes(c)?c:a.classes[0]}}
+ return{start,account,reload,onReady:g=>{run=g},get f(){return f},myClass}
 })(FORMAL_CONFIG);

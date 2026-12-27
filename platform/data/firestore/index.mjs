@@ -19,6 +19,7 @@ import { contentMethods } from './content.mjs';
 import { studentMethods } from './student.mjs';
 import { recordMethods } from './records.mjs';
 import { staffMethods } from './staff.mjs';
+import { packMethods } from './packs.mjs';
 import { firestoreContractMethods } from './contract.mjs';
 import { todayStr } from '../../../modules/daily-task.js';
 
@@ -38,6 +39,7 @@ export function createFirestoreAdapter({ sdk, db, auth, emulator = false, produc
     ...contentApi,
     ...formalClassSettingsMethods(c),
     ...formalCourseOrderMethods(c),
+    ...packMethods(c),
     ...studentMethods(c),
     ...recordMethods(c),
     ...staffMethods(c, content),

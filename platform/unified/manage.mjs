@@ -37,7 +37,7 @@ export function toBooks(courses, words, classes = {}) {
   const books = [], units = [];
   courses.forEach((c, n) => {
     const b = 'C' + c.id.replace(/[^a-z0-9]/gi, ''), color = COLORS[n % COLORS.length], code = [...c.name.replace(/\s+/g, '')].slice(0, 6).join('');
-    const us = (c.units || []).map((u, i) => ({ u, i, w: words.filter(x => x.cid === c.id && x.unit === u.id) })).filter(x => x.w.length); if (!us.length) return;
+    const us = (c.units || []).map((u, i) => ({ u, i, w: words.filter(x => x.cid === c.id && (x.unit === u.id || (u.groups || []).some(g => (g.wordIds || []).includes(x.id)))) })).filter(x => x.w.length); if (!us.length) return;
     books.push({ id: b, series: c.name, vol: '', code, color, kind: 'grade', level: c.gradeLevel || classes[c.classIds[0]]?.level || '國小', classIds: c.classIds.slice(), course: c.id });
     for (const { u, i, w } of us) units.push({ b, u: i + 1, l: 0, title: u.name, code: 'L' + (i + 1), rule: '', own: 1,
       texts: [{ id: 'M', name: c.name, code, loc: u.name, color, groups: [['', w.map(x => x.en)]] }],

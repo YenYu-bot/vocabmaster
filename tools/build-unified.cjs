@@ -10,7 +10,8 @@ if (!out) { console.error('用法：node tools/build-unified.cjs <輸出.html> [
 const pack = (f, name) => buildSync({ entryPoints: [path.join(dir, f)], bundle: true, format: 'iife', globalName: name, write: false, charset: 'utf8', target: 'es2020', logLevel: 'error' }).outputFiles[0].text, bhd = pack('data-entry.mjs', 'BHD');
 const config = formal ? { projectId: 'demo-bhcs-platform', apiKey: 'demo-key', authDomain: 'demo-bhcs-platform.firebaseapp.com', emulatorHost: '127.0.0.1', firestorePort: 8086, authPort: 9099 } : null;
 // 切換帳號要整個重來：在 claude.ai 的框裡不能重新整理，所以程式放在 RUN 裡重跑；localStorage 不能用時改放記憶體
-const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('manage.js'), r('gtopic.js'), r('grammar.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
+// 正式版的網頁檔不放字表：登入後才讀自己班有開的教材（教材包由 tools/make-packs.cjs 產生、主管放進資料庫）
+const js = [formal ? `const DATA=FORMAL.f.material();\nconst ZH={},IMG={},AUD={i:{},d:"",f:{}},AUD_OK=true,AUD_NOTE="";` : fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('manage.js'), r('gtopic.js'), r('grammar.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
 const html = `<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合試用版</title><meta name="claude:search" content="百宏英文三站整合試用版：字母、拼讀、主題單字和國高中單字，一課一課練。用示範帳號登入，學生看規則、拼單字，再練聽、讀、意思和拼寫，還有過關測驗；老師可以跨書派任務、看全班成果、設定每課獎勵點數並確認。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
 <style>
@@ -26,7 +27,7 @@ ${r('formal.js')}
 let stop=null;
 const boot=()=>{if(stop)stop.abort();stop=new AbortController();document.querySelectorAll('.dlg').forEach(e=>e.remove());
  document.getElementById('app').outerHTML='<div id="app"></div>';document.getElementById('tool').outerHTML='<div class="tool" id="tool"><button id="tbtn">工具</button></div>';
- const sig=stop.signal;window.__bhu=RUN(CLOUD.store,{hash:'',pathname:'',search:'',reload(){setTimeout(boot,0)}},{replaceState(){}},(k,f,o)=>window.addEventListener(k,f,typeof o==='object'?{...o,signal:sig}:{capture:!!o,signal:sig}));window.scrollTo(0,0);CLOUD.stale=false;CLOUD.note()};
+ const sig=stop.signal;window.__bhu=RUN(CLOUD.store,{hash:'',pathname:'',search:'',reload(){setTimeout(FORMAL?FORMAL.reload:boot,0)}},{replaceState(){}},(k,f,o)=>window.addEventListener(k,f,typeof o==='object'?{...o,signal:sig}:{capture:!!o,signal:sig}));window.scrollTo(0,0);CLOUD.stale=false;CLOUD.note()};
 function RUN(localStorage,location,history,addEventListener){
 ${js}
 return BHP.ready}

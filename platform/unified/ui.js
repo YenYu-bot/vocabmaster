@@ -2,7 +2,7 @@
 (()=>{
 const me=BHP.me,C=BHP.data.contract,day=t=>BHD.twDate(t||Date.now()),{ITEM}=LES,stu=me&&me.role==='student';
 /* 學生現在看的課和教材：字照那本教材的順序排。view＝這本書正在看哪一課（沒有就列出全部課） */
-let cur=store.get('text',null);if(!BHP.TEXT[cur]||!BHP.unitOpen(BHP.TEXT[cur].lesson)){const b=BHP.books.find(x=>x.id==='PL')||BHP.books[0];cur=(Object.values(BHP.TEXT).find(t=>b&&t.lesson.startsWith(b.id+'-'))||Object.values(BHP.TEXT)[0]).key}
+let cur=store.get('text',null);if(!BHP.TEXT[cur]||!BHP.unitOpen(BHP.TEXT[cur].lesson)){const b=BHP.books.find(x=>x.id==='PL')||BHP.books[0];cur=(Object.values(BHP.TEXT).find(t=>b&&t.lesson.startsWith(b.id+'-'))||Object.values(BHP.TEXT)[0]||{key:''}).key}
 const les=()=>BHP.TEXT[cur].lesson;let view=null;
 BHP.curText=()=>BHP.TEXT[cur];
 const pick=ids=>{const on=new Set(ids),u=UKEY[les()];if(multi)u.items.forEach(i=>off.delete(offK(u,i)));else{sel.clear();off.clear()}if(ids.length)sel.add(u.key);else sel.delete(u.key);if(ids.length||!multi)u.items.forEach(i=>on.has(i.id)||off.add(offK(u,i)));save()};
@@ -22,12 +22,14 @@ start=ready(start);exam=ready(exam);wordList=ready(wordList);
 
 /* 任務 */
 let runs=null;
-const taskRows=()=>!runs?[]:[...runs.overdue.map(x=>({...x,late:true})),...runs.runs].sort((a,b)=>!!b.late-!!a.late||a.run.date.localeCompare(b.run.date)||(role(a.run)==='額外練習')-(role(b.run)==='額外練習'));
+// 教材被收起來的任務先不列（開不了），再開放就會回來
+const shut=x=>x.run.spec.scope.unitIds.some(k=>!BHP.TEXT[k]||!BHP.unitOpen(BHP.TEXT[k].lesson)),shutN=()=>runs?[...runs.overdue,...runs.runs].filter(x=>x.status!=='done'&&shut(x)).length:0;
+const taskRows=()=>!runs?[]:[...runs.overdue.map(x=>({...x,late:true})),...runs.runs].filter(x=>!shut(x)).sort((a,b)=>!!b.late-!!a.late||a.run.date.localeCompare(b.run.date)||(role(a.run)==='額外練習')-(role(b.run)==='額外練習'));
 const textNames=s=>s.unitIds.map(k=>BHP.TEXT[k]?BHP.TEXT[k].full:k).join('、'),lesOf=r=>(BHP.TEXT[r.spec.scope.unitIds[0]]||{}).lesson,lesName=r=>UKEY[lesOf(r)]?UKEY[lesOf(r)].name:'';
 // 今天的任務 → 今天複習 → 逾期的（兩項以上收成一行，不要把書架擠下去）
 const bar=()=>{const[a,late,k]=tbar();return a+revBar()+(k>1?`<button class="bhp-task late" data-late><b>還有 ${k} 項逾期的任務</b><span>按這裡打開</span></button>`:late)};
 const revBar=()=>{const n=dueNow();return n.length?`<button class="bhp-task rev" data-rev><b>今天複習 ${n.length} 個字</b><span>${esc(n.slice(0,8).map(i=>ITEM[i].t).join('、'))}${n.length>8?'…':''}</span></button>`:''};
-const tbar=()=>{if(!runs)return['<div class="bhp-task none"><b>今日任務</b><span>讀取中…</span></div>','',0];const L=taskRows();if(!L.length)return['<div class="bhp-task none"><b>今日任務</b><span>老師還沒有派任務，可以自己選教材練習。</span></div>','',0];
+const tbar=()=>{if(!runs)return['<div class="bhp-task none"><b>今日任務</b><span>讀取中…</span></div>','',0];const L=taskRows(),sn=shutN();if(!L.length)return[`<div class="bhp-task none"><b>今日任務</b><span>${sn?`有 ${sn} 項任務的教材收起來了，先不用做。`:'老師還沒有派任務，可以自己選教材練習。'}</span></div>`,'',0];
  const H=L.map((x,i)=>{const s=x.run.spec,p=x.progress,left=p?(p.wrongIds||[]).filter(w=>!(p.corrected||[]).includes(w)).length:0;
   const t=x.status==='done'?`完成了，第一次就答對 ${p.firstTryRate}%`:x.status==='needsCorrection'?`還有 ${left} 個字要訂正，按這裡開始`:x.status==='inProgress'?'做到一半，按這裡接著做':`${s.wordIds.length} 個字：${s.wordIds.map(w=>ITEM[w]?ITEM[w].t:'').join('、')}`;
   return `<button class="bhp-task ${x.status==='done'?'done':x.late?'late':''} ${role(x.run)==='主教材'?'':'extra'}" data-task="${i}" ${x.status==='done'?'disabled':''}><b><i class="rl">${role(x.run)}</i>${x.late?`逾期補做 ${x.run.date.slice(5).replace('-','/')}　`:''}${esc(lesName(x.run))}</b><span>${esc(textNames(s.scope))}</span><span>${esc(t)}</span></button>`}),lt=H.filter((h,i)=>L[i].late);return[H.filter((h,i)=>!L[i].late).join(''),lt.join(''),lt.length]};

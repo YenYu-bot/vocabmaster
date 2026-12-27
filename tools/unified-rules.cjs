@@ -17,6 +17,11 @@ function unifiedRules() {
     }
 `);
   s = swap(s, /v\.activities\.size\(\) >= 1 && v\.activities\.size\(\) <= 10\n[\s\S]*?vmActivityOk\(v\.activities, 9\)/.exec(s)[0], 'vmActivitiesOk(v.activities)');
+  // 共用教材（shared:true）只有主管能改內容、開給哪些班；老師自己的課程照舊
+  s = swap(s, '    function vmTeacherCourseOk(b, a, mine) {\n', `    function vuShared(c) { return c != null && c.get('shared', false) == true; }
+    function vmTeacherCourseOk(b, a, mine) { return !vuShared(b) && !vuShared(a) && vuTeacherCourseOk(b, a, mine); }
+    function vuTeacherCourseOk(b, a, mine) {
+`);
   return swap(s, '      allow create: if vmAttemptOk(id);', "      allow create: if vmAttemptOk(id) && (!request.resource.data.activityId.matches('^quiz-.*') || vuQuizEvidence());");
 }
 module.exports = { unifiedRules };

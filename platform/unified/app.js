@@ -44,7 +44,7 @@ const sel=new Set(store.get('sel',[]).filter(k=>UKEY[k])),off=new Set(store.get(
 const offK=(u,i)=>u.key+'|'+i.id,isOff=(u,i)=>off.has(offK(u,i));
 const opt=Object.assign({shuffle:false,n:0,rate:.85,first:'pic',beat:'',tab:'practice',zh:'after'},store.get('opt',{}));
 const ex=Object.assign({n:20,sec:0,types:['choose','listen','mean','spell','beat'],name:''},store.get('ex',{}));
-let curBook=store.get('book',(BHP.books[0]||DATA.books[0]).id);if(curBook[0]==='>'?!BHP.shelf.some(b=>b.id===curBook):!BHP.books.some(b=>b.id===curBook))curBook=(BHP.books[0]||DATA.books[0]).id;let curSrc=store.get('src','');if(!BHP.srcs(BHP.BK[curBook]).includes(curSrc))curSrc='';
+const BK0=(BHP.books[0]||DATA.books[0]||{id:''}).id;let curBook=store.get('book',BK0);if(curBook[0]==='>'?!BHP.shelf.some(b=>b.id===curBook):!BHP.books.some(b=>b.id===curBook))curBook=BK0;let curSrc=store.get('src','');if(!BHP.srcs(BHP.BK[curBook]).includes(curSrc))curSrc='';
 const save=()=>{store.set('sel',[...sel]);store.set('off2',[...off]);store.set('opt',opt);store.set('ex',ex);store.set('book',curBook);store.set('src',curSrc)};
 const selUnits=()=>UNITS.filter(u=>sel.has(u.key));
 /* 同一張字卡出現在多課時合併，並列出每一課的來源 */

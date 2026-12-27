@@ -5,8 +5,9 @@ import { loadBrowserSdk } from './sdk.mjs';
 import { createFirestoreAdapter } from './index.mjs';
 import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
+import { readPacks, packCache } from './packs.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
-import { isAdmin, isStaff, requireClass, requireAdmin, AccessError } from '../../features/access.mjs';
+import { isAdmin, isStaff, requireClass, requireAdmin, canEditCourse, AccessError } from '../../features/access.mjs';
 
 const LEVELS = ['國小', '國中', '高中'], COL = { vm_grammar_sets: 'vm_grammar_packs' };   // 舊版也有 vm_grammar_sets，格式不同，另外放
 const oops = (m, reason) => new AccessError(m, { code: 'failed-precondition', reason });
@@ -40,8 +41,30 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     const list = isAdmin(a) ? (await io.list(io.col('vm_classes'), 'vm_classes')).docs.map(d => ({ id: d.id, ...d.data() })) : await ad.getClasses(a.role === 'student' ? a.classes : a.assignedClasses);
     for (const c of list) classes[c.id] = { name: c.name || [c.level, c.grade].filter(Boolean).join(' ') || c.id, level: LEVELS.includes(c.level) ? c.level : '國小' };
     if (a.role === 'student') { a.classes = a.classes.filter(c => classes[c]); accounts.push(a); }
-    return a;
+    await loadMaterial(); return a;
   }
+  /* 教材：網頁裡不放字表，登入後才從資料庫讀自己班有開的。擋不擋得住看 Firestore 規則，這裡的篩選只是不去讀讀不到的 */
+  let packs = [], own = []; const cache = packCache(), cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const bySort = (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0) || cmp(a.id, b.id);
+  // 借來的字（家在別的課程）也列進這門課，但只能在家那邊改
+  const withWords = async c => ({ ...c, words: (await ad.getWords([c.id])).map(w => ({ ...w, cid: c.id, home: w.cid })).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || cmp(a.id, b.id)) });
+  async function packJson(c, uid) {
+    const k = `${uid}|${c.id}|${c.pack}`, had = await cache.get(k); if (had) return had;
+    const d = await ad.readPack(c.id); if (!d) return null; if (d.hash === c.pack) await cache.set(k, d.json); return d.json;
+  }
+  async function loadMaterial() {
+    const a = actor(); if (!a) return; const mine = isAdmin(a) ? null : new Set(a.role === 'student' ? a.classes : a.assignedClasses);
+    const L = (await watch(ad.getCourses())).sort(bySort), see = L.filter(c => !mine || c.classIds.some(k => mine.has(k)));
+    const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(c => !c.shared).map(withWords))]));
+    if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O;
+  }
+  // 每次重畫都給一份新的，畫面改它不會影響下一次
+  function material() {
+    const D = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: '' };
+    for (const { c, json } of packs) { const p = JSON.parse(json); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...p.units); D.views.push(...p.views); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit; }
+    return D;
+  }
+  const inClass = c => packs.some(p => p.c.classIds.includes(c)) || own.some(x => x.classIds.includes(c) && x.words.length);
   // 一班的名單，用到才讀
   async function roster(classId, fresh) {
     if (!classId || (loaded.has(classId) && !fresh)) return; const L = await watch(ad.listClassStudents(classId));
@@ -51,6 +74,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   const FAIL = { 'auth/invalid-credential': '帳號或密碼不對，請再試一次。', 'auth/wrong-password': '帳號或密碼不對，請再試一次。', 'auth/user-not-found': '帳號或密碼不對，請再試一次。', 'auth/invalid-email': '帳號或密碼不對，請再試一次。', 'auth/too-many-requests': '試太多次了，請等幾分鐘再試。', 'auth/network-request-failed': '現在連不上，請檢查網路再試一次。', unavailable: '現在連不上，請檢查網路再試一次。' };
   const say = e => FAIL[e?.code] || (/[\u3400-\u9fff]/.test(e?.message || '') ? e.message : '現在做不到，請再試一次。');
 
+  const notShared = async id => { if ((await ad.getCourses()).find(c => c.id === id)?.shared) throw oops('共用教材只有主管能從「共用教材」那裡改', 'shared'); };
   const manage = {
     formal: true, canReset: () => ad.canResetStudentPassword(),
     // 只讀這一班，不掃全校
@@ -68,10 +92,18 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     },
     updateStudent: (id, x) => ad.updateStudent(id, x), updateStaff: (id, x) => ad.updateStaff(id, x),
     async resetPassword(id, password, force = true) { const a = actor(); requireAdmin(a, '重設密碼'); const p = await ad.prepareStudentPasswordReset(id), r = await ad.resetStudentPassword({ id, expectedUid: p.expectedUid, password, force }); if (r.status !== 'reset') throw oops(r.status === 'failed' ? '沒有重設成功，原本的密碼還能用。' : '不確定有沒有成功。請先不要再按，試試看新密碼能不能登入。', r.status); return r; },
-    books: () => ({ books: [], units: [] }),
+    /* 教材：自己新增的課程用 VocabMaster 原本的方法；共用教材（shared）只有主管能動 */
+    async listCourses() { const a = actor(); own = await watch(Promise.all((await ad.getCourses()).filter(c => !c.shared && canEditCourse(a, c)).sort(bySort).map(withWords))); return own.map(c => ({ ...c, words: c.words.filter(w => w.home === c.id) })); },
+    createCourse: x => watch(ad.createCourse(x)), updateCourse: (id, x) => watch(notShared(id).then(() => ad.updateCourse(id, x))), importWords: (id, rows) => watch(ad.importWords(id, rows)),
+    saveWord: (id, w) => watch(ad.saveWord(id, w)), deleteWord: (wid, id) => watch(ad.deleteWord(wid, id)), setCourseClasses: (id, ids) => watch(notShared(id).then(() => ad.setCourseClasses(id, ids))),
+    ownCourses: () => own,
+    async sharedBooks() { return (await watch(ad.getCourses())).filter(c => c.shared).sort(bySort).map(c => ({ id: c.id, name: c.name, level: c.gradeLevel, classIds: c.classIds })); },
+    setClassBooks: (classId, ids) => watch(ad.setClassPacks(classId, ids)),
+    // 主管選的教材檔：先比對給主管看，按了才寫
+    async planBooks(text) { let j; try { j = JSON.parse(text); } catch { throw oops('讀不懂這個檔案，請選教材檔（.json）', 'bad-pack'); } const P = await readPacks(j), d = await watch(ad.planPacks(P)); return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), save: () => watch(ad.savePacks(P)) }; },
   };
   return {
-    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, clockOff: () => offset,
+    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, loadMaterial, material, inClass, clockOff: () => offset,
     onDenied(f) { onDenied = f; }, watchSession: cb => ad.watchSession(cb),
     async restore() { if (auth.authStateReady) await auth.authStateReady(); const a = await ad.restoreSession(); if (a) await syncClock(true).catch(() => {}); return a ? prepare() : null; },
     // 還登得進去嗎？（密碼被重設、帳號停用、老師被換班之後）
@@ -83,6 +115,6 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
       if (typeof next !== 'string' || next.length < 8 || next.length > 128) throw oops('新密碼要 8 個字以上', 'bad-password'); if (next === old) throw oops('新密碼不能和現在的一樣', 'bad-password');
       await F.reauthenticateWithCredential(u, F.EmailAuthProvider.credential(u.email, old)); await F.updatePassword(u, next);
     },
-    logout: () => ad.signOutAsync(), isStaff: () => isStaff(actor()),
+    async logout() { packs = []; own = []; await cache.clear(); return ad.signOutAsync(); }, isStaff: () => isStaff(actor()),
   };
 }
