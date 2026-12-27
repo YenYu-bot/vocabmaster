@@ -3,6 +3,7 @@
 import { QUIZ, planQuiz, gradeQuiz, ticketId, ticketExpired, tooFast, quizActivityId, parseQuizActivity } from '../features/contract/lesson-quiz.mjs';
 import { rewardSettingId, ledgerId } from '../features/contract/rewards.mjs';
 import { isStaff, requireClass, AccessError } from '../features/access.mjs';
+import { rankName, rankWeek } from '../features/rank.mjs';
 import { twDate, addDays, progressId } from '../features/contract/tasks.mjs';
 import { weakSkills } from '../features/contract/word-skills.mjs';
 
@@ -20,7 +21,7 @@ export const quizValidator = async (attempt, t) => {
 };
 
 // lexicon(課)＝這一課的 [{id,t,zh}]；lessonOpen(班,課)；lessonMeta(課)＝{courseId, unitIds}
-export function rewardMethods({ store, contract, getActor, now, lexicon, lessonOpen, lessonMeta, rand = Math.random }) {
+export function rewardMethods({ store, contract, getActor, now, lexicon, lessonOpen, lessonMeta, students = () => [], rand = Math.random }) {
   const student = classId => { const a = getActor(); if (!a || a.role !== 'student') throw new AccessError('只有學生能做', { reason: 'not-self' }); if (!a.classes.includes(classId)) throw new AccessError('不在這一班', { reason: 'other-class' }); return a; };
   const staff = classId => { const a = getActor(); if (!isStaff(a)) throw new AccessError('只有老師和主管能做', { reason: 'not-staff' }); requireClass(a, classId); return a; };
   const open = (classId, l) => { if (!lessonOpen(classId, l)) throw no('這一課還沒開放', 'lesson-closed'); };
@@ -104,6 +105,15 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
     },
     // ── 學生 ──
     // 這一班我每一課的點數狀態
+    // 班級排名：只算老師確認過的點數；week＝這個星期入帳的（週一換週，算法和 VocabMaster 一樣）。同分同名次。
+    // 學生拿到的是前 10 名加自己：別人的名字遮住、沒有學號；還沒有點數的人不列出來。老師看得到全班全名。
+    async rank(classId, mode = 'week') {
+      const a = getActor(), T = isStaff(a); if (T) requireClass(a, classId); else student(classId); if (!['week', 'all'].includes(mode)) throw no('沒有這種排名', 'bad-mode');
+      const week = rankWeek(now()), pts = {}; for (const e of await store.query('vm_reward_ledger', [['classId', '==', classId], ['status', '==', 'confirmed']])) if (mode === 'all' || rankWeek(e.confirmedAt) === week) pts[e.studentId] = (pts[e.studentId] || 0) + e.amount;
+      const L = students(classId).map(s => ({ s, pts: pts[s.id] || 0 })).sort((x, y) => y.pts - x.pts || x.s.id.localeCompare(y.s.id)), pos = x => (x.pts ? 1 + L.filter(y => y.pts > x.pts).length : null);
+      if (T) return L.map(x => ({ id: x.s.id, name: x.s.name, pts: x.pts, pos: pos(x) }));
+      return L.filter((x, i) => x.s.id === a.id || (x.pts && i < 10)).map(x => ({ name: x.s.id === a.id ? x.s.name : rankName(x.s.name), pts: x.pts, pos: pos(x), isMe: x.s.id === a.id }));
+    },
     async mine(classId) {
       const a = student(classId), [sets, led] = [await this.settings(classId), await myLedger(a.id, classId)], out = {};
       for (const [l, s] of Object.entries(sets)) out[l] = { enabled: s.enabled, cap: s.cap, conds: Object.keys(CONDS).filter(id => s.conditions[id]).map(id => [id, s.conditions[id]]).map(([id, c]) => { const e = led.find(x => x.id === ledgerId(a.id, classId, l, id)); return { id, points: e && e.status !== 'rejected' ? e.amount : c.points, minAccuracy: c.minAccuracy, status: e ? e.status : 'open', reason: e?.rejectReason }; }) };

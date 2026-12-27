@@ -93,3 +93,12 @@ test('國高中課程照班級的學年分本，不靠課名；跨學年的交�
 test('同音字表：新教材的同音字兩個方向都認得', async () => {
   const { sameSound, hasHomophone } = await load(); for (const [a, b] of [['deer', 'dear'], ['peer', 'pier'], ['brake', 'break'], ['hair', 'hare'], ['wrap', 'rap'], ['ate', 'eight']]) { assert(sameSound(a, b) && sameSound(b, a), a + b); assert(hasHomophone(a) && hasHomophone(b)); } assert(!hasHomophone('cat'));
 });
+
+test('排名：只算確認過的、週一換週、同分同名次，學生看不到別人的全名、學號和零分', async () => {
+  const x = await make(), acc = ACC; for (const a of acc) a.name = { s1: '王小明', s2: '林小華', s3: '陳小美' }[a.id] || a.name; const rank = (id, m, c = 'ca') => x.as(id, r => r.rank(c, m));
+  await x.take('s1'); assert.deepEqual((await rank('s2', 'all')).map(r => r.name), ['林小華'], '還沒確認不算');
+  const e = (await ledger(x))[0]; await x.as('t1', (r, c) => c.confirmReward(e.id)); const L = await rank('s2', 'week'); assert.deepEqual(L.map(r => [r.name, r.pts, r.pos, r.isMe]), [['王○明', 10, 1, false], ['林小華', 0, null, true]]); assert(!JSON.stringify(L).includes('s1')); assert.equal((await rank('s1', 'week')).length, 1, '不公布零分的同學');
+  await x.take('s2'); const e2 = (await ledger(x)).find(k => k.studentId === 's2'); await x.as('t1', (r, c) => c.confirmReward(e2.id)); assert.deepEqual((await rank('t1', 'all')).map(r => [r.name, r.pos]), [['王小明', 1], ['林小華', 1]]);
+  x.clock.t = Date.parse('2027-01-03T15:59:00Z'); assert.equal((await rank('s1', 'week'))[0].pts, 10); x.clock.t = Date.parse('2027-01-03T16:01:00Z'); assert.equal((await rank('s1', 'week'))[0].pts, 0); assert.equal((await rank('s1', 'all'))[0].pts, 10);
+  await denied(rank('s3', 'week'), 'other-class'); await denied(rank('t2', 'all'), 'other-class'); await denied(rank('s1', 'school'), 'bad-mode');
+});

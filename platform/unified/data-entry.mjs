@@ -38,7 +38,7 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       return out;
     },
   });
-  const rewards = rewardMethods({ store, contract: base, getActor: () => actor, now: () => clock(), lexicon, lessonOpen, lessonMeta }), contract = rewards.contract;
+  const rewards = rewardMethods({ store, contract: base, getActor: () => actor, now: () => clock(), lexicon, lessonOpen, lessonMeta, students }), contract = rewards.contract;
   return {
     contract, rewards, grammar: grammarMethods({ store, getActor: () => actor, now: () => clock(), classes }),
     signIn(id) { actor = accounts.find(a => a.id === id) || null; return actor; },
