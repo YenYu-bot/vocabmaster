@@ -117,7 +117,7 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 
 ## 正式登入（只在本機模擬器）
 
-**還沒接正式 Firebase，也沒發布任何規則。** `openFormal` 只接受 `demo-` 開頭的專案和本機位址，換成正式專案會直接拒絕。
+**還沒接正式 Firebase。** 規則已於 2026-12-28 發布。 `openFormal` 只接受 `demo-` 開頭的專案和本機位址，換成正式專案會直接拒絕。
 
 - 打包：`node tools/build-unified.cjs <html> [教材.js] --formal`。沒有加 `--formal` 的試用版不含登入和 Firebase。
 - `platform/data/firestore/unified.mjs`：沿用 VocabMaster 的登入、第一次改密碼、主管重設、老師建學生，換成整合平台的資料介面。`platform/unified/formal.js`：登入、改密碼、帳號視窗、換班。
@@ -137,8 +137,8 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 
 上線前還要做（每一項都要當下同意）：
 
-1. 規則核對、發布：見 `platform-unified-rules-review.md`。
-2. 核對查詢需要的索引；模擬器不檢查索引。
+1. （2026-12-28 完成）規則核對、發布：見 `platform-unified-rules-review.md`。
+2. 查詢索引：程式裡的查詢都是等於、包含或單一欄位排序，照 Firestore 規則不用另建索引；接上正式專案時再實際確認。
 3. 主管把教材包放進正式資料庫、逐班開放（見「教材和班級權限」）。
 4. 刪除／還原學生、全校前 30 名、考試紀錄。
 5. 解除 `openFormal` 只准模擬器的限制，接正式專案；一個班試用。
