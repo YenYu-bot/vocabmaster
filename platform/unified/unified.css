@@ -37,7 +37,7 @@ html.noaud [data-say],html.noaud [data-hear]{display:none!important}
 .bk.lock .cv:after{content:'未開放';position:absolute;bottom:14px;left:16px;right:8px;text-align:center;font:700 .78rem var(--ui);color:#fff;background:rgba(22,35,63,.55);border-radius:8px;padding:1px 0}
 .modes{padding-top:6px}
 /* ===== 三站整合：來源標示、闖關、老師端 ===== */
-.books{grid-template-columns:repeat(var(--nb,10),minmax(0,1fr))}
+.books{grid-template-columns:repeat(var(--nb,10),minmax(0,150px))}
 .tasks{display:flex;flex-wrap:wrap;gap:8px}.tasks .bhp-task{flex:1 1 320px;opacity:1}
 .bhp-task.late{background:#fde6e3;box-shadow:inset 0 0 0 2px var(--bad)}
 .from{display:inline-flex;border-radius:7px;overflow:hidden;font-size:.8rem;line-height:1.7;background:#fff;box-shadow:inset 0 0 0 1.5px var(--c);color:var(--c);padding-right:7px;gap:6px;white-space:nowrap}.from b{background:var(--c);color:#fff;padding:0 7px}
@@ -143,3 +143,8 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 @media(max-width:560px){.txs:has(:nth-child(4)){grid-auto-flow:row;grid-template-columns:1fr 1fr}}
 .tw1{grid-template-columns:auto minmax(0,1fr)}.tw1 .w{overflow-wrap:anywhere;line-height:1.25}.tw1 .w small,.pickw label>small{white-space:normal}.tw1 .w small{display:inline-block;line-height:1.35}
 @media(max-width:560px){.tws{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* 分冊、照教材看 */
+.bk.set{box-shadow:inset 7px 0 0 rgba(0,0,0,.2),inset 9px 0 0 rgba(255,255,255,.22),5px -5px 0 -1px color-mix(in srgb,var(--c) 60%,#fff)}
+.vols{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.vl{border:0;border-radius:16px;background:var(--c);color:#fff;padding:12px;display:grid;gap:4px;text-align:left}.vl .cv{height:104px;background:#fff;border-radius:10px;padding:8px;display:flex}.vl .cv img{width:100%;height:100%;object-fit:contain}.vl .nocv{margin:auto;font-weight:800;color:var(--c)}.vl b{font:700 1.25rem var(--word)}
+.srcs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.srcs button{border:2px solid var(--line,#d5dbe8);background:#fff;color:var(--ink);border-radius:999px;padding:8px 16px;min-height:44px;font-weight:700}.srcs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+@media(max-width:560px){.vols{grid-template-columns:1fr 1fr}.srcs button{padding:8px 12px}}

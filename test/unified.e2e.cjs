@@ -23,7 +23,7 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
     const shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.waitForTimeout(250); await page.screenshot({ path: path.join(shots, `u-${width}-${n}.png`) }); } };
     const fits = async n => { const x = await page.evaluate(() => { const x = document.documentElement.scrollWidth - innerWidth; return x > 0 ? x + 'px ' + [...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(-3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30)).join(' | ') : ''; }); assert(!x, `${n} 左右溢出 ${x}`); };
     const login = async id => { if (await page.locator('#bwho').count()) await page.click('#bwho'); await page.click(`[data-u="${id}"]:visible`); await page.waitForSelector(id[0] === 's' ? '#tasks [class*=bhp-task] b' : '#stm .stcard'); await page.waitForTimeout(150); };
-    const close = () => page.click('.dlg [data-close]'), openLesson = async k => { await page.click(`#books [data-b="${k.split('-')[0]}"]`); if (await page.locator('#lback').count()) await page.click('#lback'); await page.click(`[data-l="${k}"]`); await page.waitForSelector('#lback'); };
+    const close = () => page.click('.dlg [data-close]'), openLesson = async k => { const bk = DATA.books.find(b => b.id === k.split('-')[0]); if (bk.fold) { await page.click(`#books [data-b=">${bk.series}"]`); await page.click(`#ulist [data-b="${bk.id}"]`); } else await page.click(`#books [data-b="${bk.id}"]`); if (await page.locator('#lback').count()) await page.click('#lback'); await page.click(`[data-l="${k}"]`); await page.waitForSelector('#lback'); };
     const seen = {}; let miss = () => false;
     // 做一題：照畫面上的題型作答；miss(題型,字) 傳回 true 就故意答錯。回傳題型
     const answer = async () => {
@@ -60,9 +60,15 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
     }
     await page.waitForSelector('[data-u="s1"]'); await shot('0login'); await fits('登入');
     const L1 = 'PL-1-0', TX = U(L1).texts, K8 = DATA.books.filter(b => b.level === '國小');
-    await login('s1'); await page.waitForSelector('[data-task]'); await shot('1shelf'); await fits('書架'); assert.equal(await page.locator('#books .bk').count(), K8.length); ok(width + ' 國小學生只看到國小的書');
+    await login('s1'); await page.waitForSelector('[data-task]'); await shot('1shelf'); await fits('書架'); assert.equal(await page.locator('#books .bk').count(), K8.filter(b => !b.fold).length + new Set(K8.filter(b => b.fold).map(b => b.series)).size + (DATA.views || []).length); ok(width + ' 國小學生只看到國小的書');
     const cards = await page.locator('.bhp-task').allInnerTexts(); assert.equal(cards.length, 1); assert.match(cards[0], new RegExp('主教材\\s*' + U(L1).title));
     await page.click('#books [data-b="PL"]'); assert.equal(await page.locator('.lsn').count(), DATA.units.filter(u => u.b === 'PL').length); assert.match(await page.locator(`[data-l="${L1}"]`).innerText(), /可得 25 點/); await shot('1lessons'); await fits('每一課');
+    // 照某一本教材看：只列有那本的課，照那本的順序，打開就是那本的字表；分冊先選冊
+    const V = DATA.views[0], num = s => +/\d+/.exec(s)[0], VT = DATA.units.filter(u => u.b === V.b).map(u => [KEY(u), u.texts.find(t => t.code.split(' ')[0] === V.src)]).filter(x => x[1]); await page.click(`#books [data-b="${V.b}@${V.src}"]`); assert.equal(await page.locator('.lsn').count(), VT.length); const vn = (await page.locator('.lsn > b').allInnerTexts()).map(num); assert.deepEqual(vn, [...vn].sort((a, b) => a - b)); await shot('1view'); await fits('照教材看');
+    const last = await page.locator('.lsn').last().getAttribute('data-l'); await page.locator('.lsn').last().click(); assert.deepEqual((await page.locator('.tw1 .w').allInnerTexts()).map(x => x.trim()), order(VT.find(x => x[0] === last)[1]));
+    await page.click('#lback'); await page.click('[data-src=""]'); assert.equal(await page.locator('.lsn').count(), DATA.units.filter(u => u.b === V.b).length);
+    for (const s of new Set(K8.filter(b => b.fold).map(b => b.series))) { await page.click(`#books [data-b=">${s}"]`); assert.equal(await page.locator('.vl').count(), K8.filter(b => b.series === s).length); await shot('1vols' + s.length); await fits('分冊'); await page.locator('.vl').nth(1).click(); assert(await page.locator('.lsn').count()); await page.click('#fback'); assert(await page.locator('.vl').count()); }
+    ok(width + ' 照教材看、分冊先選冊'); await page.click('#books [data-b="PL"]');
     for (const k of DATA.units.filter(u => u.b === 'PL').slice(0, 3).map(KEY)) { await openLesson(k); const T = U(k).texts; for (let i = 0; i < T.length; i++) { await page.locator('[data-tx]').nth(i).click(); assert.deepEqual((await page.locator('.tw1 .w').allInnerTexts()).map(x => x.trim()), order(T[i])); } }
     await openLesson(L1); await shot('2source'); await fits('教材字表'); ok(width + ' 每一課、每本教材的字都照那本的順序排'); await page.locator('.tw1').first().click(); await page.waitForSelector('.wcard .froms'); await shot('2card'); await close();
 

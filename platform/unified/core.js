@@ -1,5 +1,8 @@
 /* 三站整合，第 1 段（在原版 app.js 之前載入）：示範帳號、班級、每課每本教材的字表、圖音分課載入。全部是假帳號，沒有密碼。 */
 const BHP=(()=>{
+ // 課搬到另一本時（DATA.moved），把這個瀏覽器裡的舊紀錄一起改過去，只做一次
+ try{const R=window.localStorage,mv=Object.entries(DATA.moved||{});if(mv.length&&!R.getItem('bhu4.moved1')){const fix=s=>mv.reduce((x,[a,[b,n]])=>x.replace(new RegExp('(?<![A-Za-z])'+a+'-(\\d+)-0','g'),(m,u)=>b+'-'+(+u+n)+'-0'),s);
+  for(const k of Object.keys(R).filter(k=>/^(bhu4\.|bhw-v4-)/.test(k))){const v=R.getItem(k),k2=fix(k),v2=fix(v);if(k2!==k)R.removeItem(k);if(k2!==k||v2!==v)R.setItem(k2,v2)}R.setItem('bhu4.moved1','1')}}catch(e){}
  const ACCOUNTS=[
   {id:'s1',name:'王小明',role:'student',classes:['c3a']},{id:'s2',name:'林小華',role:'student',classes:['c3a']},
   {id:'s4',name:'張小宇',role:'student',classes:['c3a']},{id:'s5',name:'李小安',role:'student',classes:['c3a']},
@@ -32,10 +35,20 @@ const BHP=(()=>{
   limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
   lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:UN[l].b,unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
  const me=data.signIn(id),clsId=me&&me.role==='student'?me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
+ /* 書架：同一套很多冊的收成一格（書的 fold），點進去再選冊；DATA.views 是從另一本教材的角度看同一本書（例如 Fast Phonics 看自然拼讀） */
+ const src=t=>t.code.split(' ')[0],num=t=>t.code+t.loc.replace(/\d+/g,x=>x.padStart(3,'0')),split=v=>{const i=v.indexOf('@');return i<0?[v,'']:[v.slice(0,i),v.slice(i+1)]};
+ const shelfOf=B=>{const out=[],seen=new Set();for(const b of B){if(!b.fold){out.push(b);for(const v of DATA.views||[])if(v.b===b.id)out.push({...v,id:v.b+'@'+v.src,view:1});continue}if(seen.has(b.series))continue;seen.add(b.series);const vs=B.filter(x=>x.fold&&x.series===b.series);out.push({id:'>'+b.series,series:b.series,vol:'共 '+vs.length+' 冊',code:b.series,color:b.color,cover:(vs[1]||b).cover,vols:vs})}return out};
+ // 這本書的課；指定教材時只留有那本教材的課，照那本教材的順序
+ const srcText=(k,s)=>Object.values(TEXT).find(t=>t.lesson===k&&src(t)===s);
+ const lessons=(v,open)=>{const[b,s]=split(v),L=open.filter(k=>k.startsWith(b+'-'));return s?L.filter(k=>srcText(k,s)).sort((x,y)=>num(srcText(x,s)).localeCompare(num(srcText(y,s)))):L};
+ const srcs=b=>b&&b.tabs?[...new Set(Object.values(TEXT).filter(t=>t.lesson.startsWith(b.id+'-')).map(src))]:[];
+ const unitName=(k,s)=>{const n=UN[k].title,t=s&&srcText(k,s);return t?t.loc+'　'+n.replace(/^第 \d+ 課 /,''):n};
+ // 老師的選書清單：同一套的冊數放在一組
+ const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>b.level===CLASSES[c].level)).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{chip,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},load,has:k=>!!C[k],
-  booksFor:c=>DATA.books.filter(b=>c&&b.level===CLASSES[c].level),books:cls?DATA.books.filter(b=>b.level===cls.level):[],
+ return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},load,has:k=>!!C[k],
+  booksFor:c=>DATA.books.filter(b=>c&&b.level===CLASSES[c].level),books:cls?DATA.books.filter(b=>b.level===cls.level):[],shelf:cls?shelfOf(DATA.books.filter(b=>b.level===cls.level)):[],
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},
   wordFrom:it=>safe(it.t),srcBar(){return ''},
