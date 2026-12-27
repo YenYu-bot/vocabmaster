@@ -12,6 +12,8 @@ export function sessionMethods(c) {
   let revision=0, changingPassword=false;
   function clear(){revision++;c.actor=null;c.resetCache();}
   const live=()=>c.actor&&auth.currentUser?.uid===c.actor.uid?c.actor:null;
+  // 只有規則不給讀才當成「不是這種身分」；斷線要照實丟出去，不能說成帳號不能用，也不能把人登出
+  const mine=r=>io.get(r).catch(e=>{if(e?.code==='permission-denied')return null;throw e;});
   // 把 Firebase Auth 使用者對回平台的身分；對不到回傳 null（照 resolveAccount）
   async function resolve(user) {
     const email = user.email || '';
@@ -25,12 +27,12 @@ export function sessionMethods(c) {
       if(a.uid && a.uid!==user.uid)return null;
       return { id, role: 'student', name: a.name || id, classes: (a.classes || []).slice(), uid: user.uid, mustChangePassword: a.mustChangePassword === true };
     }
-    const t = await io.get(io.ref('teachers', user.uid)).catch(() => null);
+    const t = await mine(io.ref('teachers', user.uid));
     if (t && t.exists()) {
-      const td = t.data(), acct = await io.get(io.ref('vm_accounts', td.userId)).catch(() => null);
+      const td = t.data(), acct = await mine(io.ref('vm_accounts', td.userId));
       return { id: td.userId, role: 'teacher', name: (acct?.exists() && acct.data().role === 'admin' && acct.data().name) || td.name || td.userId, assignedClasses: (acct?.exists() ? acct.data().assignedClasses || [] : []).slice(), isSuper: false, uid: user.uid, mustChangePassword: td.mustChangePassword === true };
     }
-    const ad = await io.get(io.ref('admins', user.uid)).catch(() => null);
+    const ad = await mine(io.ref('admins', user.uid));
     if (ad && ad.exists()) return { id: 'admin', role: 'admin', name: '主管', isSuper: true, uid: user.uid };
     return null;
   }
@@ -48,7 +50,7 @@ export function sessionMethods(c) {
       }
       if (auth.currentUser) { clear(); await authFns.signOut(auth); }
       const cred = await authFns.signInWithEmailAndPassword(auth, email, password);
-      const who = await resolve(cred.user);
+      const who = await resolve(cred.user).catch(async e => { if (auth.currentUser?.uid === cred.user.uid) await authFns.signOut(auth).catch(() => {}); throw e; });
       if(auth.currentUser?.uid!==cred.user.uid)throw Object.assign(new Error('登入已切換'),{code:'session-changed'});
       if (!who) { await authFns.signOut(auth).catch(() => {}); throw Object.assign(new Error('這個帳號無法使用 VocabMaster，請聯絡老師'), { code: 'permission-denied' }); }
       c.actor = who; c.resetCache();
