@@ -7,9 +7,9 @@ ant🐜螞蟻 apple🍎蘋果 ax🪓斧頭 bed🛏️床 bus🚌公車 bear🐻�
 const A = (id, name, code, loc, color, groups) => ({ id, name, code, loc, color, groups }), a = (loc, g) => A('T1', '測試教材甲', '甲', loc, '#2563c9', g), b = (loc, g) => A('T2', '測試教材乙', '乙', loc, '#0878a8', g);
 const L = [
   ['AZ', 1, '第 1 課 Aa、Bb、Cc', '認大寫、小寫，再聽單字開頭的聲音。', [b('第 1 課', [['Aa', ['ant', 'apple', 'ax']], ['Bb', ['bed', 'bus', 'bear']], ['Cc', ['cup', 'cow', 'car']]])]],
-  ['PL', 1, '第 1 課 短母音 a', 'a 在中間，嘴巴張大，唸 cat 裡的 a。', [a('第 2 課', [['-at', ['bat', 'cat', 'hat']], ['-an', ['can', 'man']], ['-ap', ['cap', 'map']], ['-ag', ['bag']]]), b('第 5 課', [['a', ['cab', 'can', 'cat', 'dam', 'nap', 'pan', 'ram', 'van'], ['a']]])]],
-  ['PL', 2, '第 2 課 長母音 a', 'a_e、ai 都唸字母 A 的名字。', [a('第 6 課', [['a_e', ['cake', 'lake', 'rake', 'tape']]]), b('第 7 課', [['a_e', ['lake', 'whale']], ['ai', ['rain', 'train', 'tail', 'sail', 'snail'], ['ai']]])]],
-  ['PL', 3, '第 3 課 sh、ch', '兩個字母合起來唸一個音。', [b('第 8 課', [['sh', ['ship', 'shell', 'fish', 'brush']], ['ch', ['chick', 'chip', 'bench', 'lunch']]])]],
+  ['PL', 1, '第 1 課 短母音 a', 'a 在中間，嘴巴張大，唸 cat 裡的 a。', [a('第 2 課', [['-at', ['bat', 'cat', 'hat'], [['-at', '-at']]], ['-an', ['can', 'man'], [['-an', '-an']]], ['-ap', ['cap', 'map'], [['-ap', '-ap']]], ['-ag', ['bag'], [['-ag', '-ag']]]]), b('第 5 課', [['a', ['cab', 'can', 'cat', 'dam', 'nap', 'pan', 'ram', 'van'], [['a', 'a']]]])]],
+  ['PL', 2, '第 2 課 長母音 a', 'a_e、ai 都唸字母 A 的名字。', [a('第 6 課', [['a_e', ['cake', 'lake', 'rake', 'tape']]]), b('第 7 課', [['a_e', ['lake', 'whale']], ['ai', ['rain', 'train', 'tail', 'sail', 'snail'], [['ai', 'ai']]]])]],
+  ['PL', 3, '第 3 課 sh、ch', '兩個字母合起來唸一個音。', [b('第 8 課', [['sh', ['ship', 'shell', 'fish', 'brush'], [['sh', 'sh']]], ['ch', ['chick', 'chip', 'bench', 'lunch'], [['ch', 'ch']]]])]],
   ['PL', 4, '第 4 課 兩個音節', '一塊一塊唸，再合起來。', [a('第 9 課', [['兩個字合成一個字', ['sunhat', 'raincoat', 'catfish', 'starfish', 'lunchbox', 'hatbox']]])]],
   ['TP', 1, 'Unit 1', '', [A('H', '測試主題', '丙', 'Unit 1', '#23843c', [['', ['a dog', 'ride a bike', 'read a book', 'go to bed', 'eat an egg', 'play the drum']]])]],
   ['TQ', 1, 'Unit 1', '', [A('H', '測試主題 2', '丁', 'Unit 1', '#2e7d4f', [['', ['a dog', 'read a book', 'eat an egg']]])]]];
@@ -22,7 +22,7 @@ for (const g of G.books) g.units.forEach((un, i) => units.push({ b: g.id, u: i +
 const DATA = { books: [book('AZ', '字母', '入門', '字母', '#c93a3a', 'letters', '國小', 'apple'), { ...book('PL', '自然拼讀', '', '拼讀', '#2563c9', 'phonics', '國小', 'cat'), tabs: 1 }, { ...book('TP', '測試主題', '1', '丙', '#23843c', 'topic', '國小', 'a dog'), fold: 1 }, { ...book('TQ', '測試主題', '2', '丁', '#2e7d4f', 'topic', '國小', 'read a book'), fold: 1 }, ...G.books.map(g => ({ ...book(g.id, g.level, g.grade, g.grade, g.color, 'grade', g.level), demo: true }))], units, views: [{ b: 'PL', src: '甲', series: '測試教材甲', vol: '', code: '甲', color: '#1f7a8c', cover: svg(E.map[0]) }], syl: {}, snd: 1 };
 // 0.25 秒測試音（8 kHz、8 位元 WAV），每個字音高不同
 const tone = k => { const n = 2000, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); for (let i = 0; i < n; i++) b[44 + i] = 128 + 50 * Math.sin(2 * Math.PI * (300 + k * 17) * i / 8000); return b.toString('base64'); };
-const SND = [...'abc', 'ai', 'sh', 'ch'];
+const SND = [...'abc', 'ai', 'sh', 'ch', '-at', '-an', '-ap', '-ag'];
 const all = [...new Set(units.flatMap(u => u.w.map(w => w[0])).concat([...'abc'].map(c => '@' + c), SND.map(c => '#' + c)))];
 fs.rmSync(path.join(__dirname, 'a'), { recursive: true, force: true }); fs.mkdirSync(path.join(__dirname, 'a'));
 for (const u of units) { const f = Object.fromEntries(u.w.map(w => [w[0], tone(all.indexOf(w[0]))])); if (u.b === 'AZ') for (const c of 'abc') f['@' + c] = tone(all.indexOf('@' + c)); const k = `${u.b}-${u.u}-0`; fs.writeFileSync(path.join(__dirname, 'a', k + '.js'), 'BHA(' + JSON.stringify({ k, g: Object.fromEntries(u.w.filter(w => w[1] >= 0).map(w => [w[1], svg(E[w[0]][0])])), f }) + ');\n'); }

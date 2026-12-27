@@ -93,8 +93,10 @@ const LES=(()=>{
   // 例句裡把答案挖空（seize 也要挖掉 seized）；找不到就不放例句，免得答案露出來
   gapEx=it=>exHit(it).test(it.ex)?esc(it.ex).replace(new RegExp(exHit(it).source,'gi'),'<u class="gap">&nbsp;&nbsp;&nbsp;&nbsp;</u>'):'';
  // 規則卡：把一樣的地方標出來
- const ruleHTML=(its,l,gs)=>{const p=lab(l||'')[0]||'',sfx=p[0]==='-',big=/Expand/.test(l)||!p?'':l.replace(/\(.*?\)|（.*?）/g,'').trim(),how=(/（(.*?)）/.exec(l)||[])[1],snd=(gs||[]).filter(k=>AUD.f['#'+k]);
-  return `${big?`<div class="rule w ${big.length>7?'long':''}">${esc([...new Set(big.split('/').map(x=>x.trim()))].join('、'))}</div>`:''}${snd.length?`<div class="sndb">${snd.map((k,j)=>`<button class="btn sm" data-say="#${k}">${SPK} 聽這個音${snd.length>1?' '+(j+1):''}</button>`).join('')}</div>`:''}${how?`<p class="note">${esc(how)}</p>`:''}<p class="ask">${big?its.every(i=>i.sp)?'一塊一塊唸，再合起來':sfx&&its.length>1?'看一看、聽一聽，這些字後面都一樣':'看一看、聽一聽，找出一樣的地方':'這些字也用一樣的規則'}</p>${its[0].u.rule?`<p class="note rl2">${esc(its[0].u.rule)}</p>`:''}
+ // 每個音＝[音檔, 按鈕上寫的字]：-an 就播整段 an，不可只播母音 a
+ const sndOf=gs=>(gs||[]).filter(([k])=>AUD.f['#'+k]);
+ const ruleHTML=(its,l,gs)=>{const p=lab(l||'')[0]||'',sfx=p[0]==='-',big=/Expand/.test(l)||!p?'':l.replace(/\(.*?\)|（.*?）/g,'').trim(),how=(/（(.*?)）/.exec(l)||[])[1],snd=sndOf(gs);
+  return `${big?`<div class="rule w ${big.length>7?'long':''}">${esc([...new Set(big.split('/').map(x=>x.trim()))].join('、'))}</div>`:''}${snd.length?`<div class="sndb">${snd.map(([k,l])=>`<button class="btn sm" data-say="#${k}" aria-label="聽 ${esc(l)} 的音">${SPK} 聽 ${esc(l)}</button>`).join('')}</div>`:''}${how?`<p class="note">${esc(how)}</p>`:''}<p class="ask">${big?its.every(i=>i.sp)?'一塊一塊唸，再合起來':sfx&&its.length>1?'看一看、聽一聽，這些字後面都一樣':'看一看、聽一聽，找出一樣的地方':'這些字也用一樣的規則'}</p>${its[0].u.rule?`<p class="note rl2">${esc(its[0].u.rule)}</p>`:''}
   <div class="rws">${its.map(i=>`<button class="rw w" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${hl(i,l)}${SPK}</button>`).join('')}</div>`};
  // 一張卡只教一件事：先認名字，再認常見的發音。單字不自動唸，想聽再點
  const abcHTML=its=>{const l=letOf(its[0]);return `${TAG.n}<button class="abc w" data-say="@${l[1]}" aria-label="聽字母 ${l[0]} 的名字"><b>${l[0]}</b><b>${l[1]}</b>${SPK}</button><p class="ask">大寫 ${l[0]}、小寫 ${l[1]}。這個字母的名字這樣唸。</p>`};
@@ -155,7 +157,7 @@ const LES=(()=>{
   let K=null,phase=0,missed=false;
   const next=()=>{if(s.i>=s.steps.length){flush();playing=false;return s.done()}
    const x=s.steps[s.i];if(s.i&&s.steps[s.i-1].p!==x.p)flush();phase=0;missed=false;$('#bd').classList.remove('done');setP(s.i+1,s.steps.length);$('#pth').innerHTML=paths();
-   if(x.ids){const its=x.ids.map(i=>x.gl?{...at(i,x.u),gl:x.gl}:at(i,x.u)),cd=x.p==='abc'||x.p==='card';paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?(x.gs||[]).filter(k=>AUD.f['#'+k]).map(k=>'#'+k):[]),...(x.k==='rule'&&x.p==='card'?[]:its.map(i=>i.t))],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&cd?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(cd&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[cd?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
+   if(x.ids){const its=x.ids.map(i=>x.gl?{...at(i,x.u),gl:x.gl}:at(i,x.u)),cd=x.p==='abc'||x.p==='card';paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?sndOf(x.gs).map(([k])=>'#'+k):[]),...(x.k==='rule'&&x.p==='card'?[]:its.map(i=>i.t))],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&cd?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(cd&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[cd?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
    const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{}),...(x.v?{v:x.v}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
    foot([['看答案',()=>finishQ(it,x,false)],...(K.extra||[]),...(K.check?[['檢查',()=>K.check(),'go']]:[])])};
   const adv=()=>{const c=s.steps[s.i];if(c&&c.ids&&(c.p==='abc'||c.p==='card'&&c.k==='meet'))see(c.ids);timers.forEach(clearTimeout);timers=[];hush();s.i++;keep();next()};
@@ -176,7 +178,7 @@ const LES=(()=>{
  const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0&&typeof k0==='object'?k0[id]:k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
  // 先把用到的課的圖音載好再開始
  async function open(s){st=s;st.sid=st.sid||BHD.newTaskId();const need=[...new Set(s.steps.map(x=>x.u))];if(need.some(k=>!BHP.has(k))){leave();stage(esc(s.title));$('#bd').innerHTML='<p class="ask">圖片和聲音載入中…</p>'}try{await BHP.load(need)}catch(e){home();return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(st===s)play()}
- const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:3});
+ const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:4});
  // 今天看過的字卡：接著練就不用再看一次
  const seenKey=()=>'cards'+BHD.twDate(Date.now()),seen=()=>new Set(store.get(seenKey(),[])),see=ids=>store.set(seenKey(),[...new Set([...seen(),...ids])]),unseen=L=>{const s=seen();return L.filter(x=>!(x.p==='abc'||x.p==='card')||x.ids.some(i=>!s.has(i)))};
  function fix(rid,ids,k0){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
@@ -214,7 +216,7 @@ const LES=(()=>{
   if(w.some(x=>!x))return say_('這項任務的教材有變','請告訴老師重新派。');
   const skip=[...new Set([...sp.wordIds,...(sp.scope.wordIds||[])])],old=store.get('ses-'+run.id,null);
   try{await C.commitTaskProgress(run.id,BHP.me.id,{type:'start'})}catch(e){return say_('現在不能做這項任務',e.message)}
-  const s=old&&old.v===3&&old.words.join()===sp.wordIds.join()?old:mk(role,`<b>${role}</b> ${sp.scope.unitIds.map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,lessonSteps(w,skip,sp.activities),sp.wordIds);
+  const s=old&&old.v===4&&old.words.join()===sp.wordIds.join()?old:mk(role,`<b>${role}</b> ${sp.scope.unitIds.map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,lessonSteps(w,skip,sp.activities),sp.wordIds);
   s.run=run;s.done=()=>finishTask(s);open(s)}
  const lessonOf=r=>r.spec.lessonId||BHP.TEXT[r.spec.scope.unitIds[0]].lesson;
  // 任務做完：這一課有設點數就試著領。領不到要說清楚還差什麼

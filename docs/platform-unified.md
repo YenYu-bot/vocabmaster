@@ -53,7 +53,7 @@
 - 字母音、拼法聲音：Phonicademy（Phonicademy Audio License 2.1，https://phonicademy.com/audio-license）。可以放進自己的網站和課程，**每個產品都要標示「Phonics sounds: Phonicademy (phonicademy.com)」**；教材檔的 `credit` 會顯示在登入頁和書架頁尾。音檔不可單獨提供下載或做成音檔包，也不可用來訓練 AI，所以不放進這個公開 repo，公開示範用測試音。
 - 整個單字：Windows 語音 Zira。
 
-教材格式：`DATA.snd` 為 1 時會多載 `a/snd.js`（`#a`＝字母音）；每組 `[標題, 單字, 聲音]` 的第 3 項是規則卡「聽這個音」；單字最後的 `sp` 是長字的分塊；單元可用 `kind` 改變學法。
+教材格式：`DATA.snd` 為 1 時會多載 `a/snd.js`（`#a`＝字母音）；每組 `[標題, 單字, 聲音]` 的第 3 項是規則卡的聲音按鈕 `[[音檔代號, 按鈕上寫的字], …]`；字尾要給整段的音（`-an` 播 an，不可只播 a），一組有兩種唸法就放兩個按鈕並各寫例字；單字最後的 `sp` 是長字的分塊；單元可用 `kind` 改變學法。
 
 ## 測試
 ```

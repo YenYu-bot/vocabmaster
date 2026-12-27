@@ -33,7 +33,10 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
       const card = await page.evaluate(() => document.querySelector('.allb') ? 'all' : document.querySelector('.abc.snd') ? 'abs' : document.querySelector('.abc') ? 'abc' : document.querySelector('.rws') ? 'rule' : document.querySelector('.wcd') ? 'meet' : '');
       if (card === 'rule') { // 這一組有字母音，規則卡就要有「聽這個音」
         const n = await page.locator('.sndb button').count(), ws = await page.locator('.rws .rw').evaluateAll(e => e.map(x => x.dataset.say)), g = U(lesson).texts.flatMap(t => t.groups).filter(g => ws.every(w => g[1].includes(w)));
-        if (DATA.snd && g.length && g.every(x => x[2])) assert(n > 0, `${lesson} 規則卡沒有「聽這個音」：${ws}`); }
+        if (DATA.snd && g.length && g.every(x => x[2])) assert(n > 0, `${lesson} 規則卡沒有「聽這個音」：${ws}`);
+        // 按鈕要播教材指定的音，字也要寫對；-an、-ake 這種字尾要整段唸，不可以只播母音
+        const bs = await page.locator('.sndb button').evaluateAll(e => e.map(x => [x.dataset.say.slice(1), x.textContent.trim().replace(/^聽 /, '')]));
+        if (DATA.snd && bs.length) { assert(g.some(x => JSON.stringify(x[2]) === JSON.stringify(bs)), `${lesson} 規則卡的音不對：${JSON.stringify(bs)}`); for (const [k, l] of bs) if (/^-[aeiou][a-z]+$/.test(l)) assert(k.length > 2, `${lesson} ${l} 只播了 ${k}`); } }
       if (card === 'abc' || card === 'abs') { // 一張卡只自動唸一個聲音，而且標明是名字還是發音
         assert.match(await page.locator('.ltag').innerText(), card === 'abc' ? /字母的名字/ : /常見的發音/); if (!seen[card]) { await page.waitForTimeout(1300); const p = (await page.evaluate(() => Promise.all(window.__played.slice(-2)))).map(h => [...(hash[h] || ['?'])][0]); assert(/^[@#]/.test(p.at(-1)) && p.at(-1)[0] === (card === 'abc' ? '@' : '#'), card + ' 自動唸了 ' + p); assert.equal(await page.locator('.rws').count(), card === 'abc' ? 0 : 1); } }
       if (card) { assert(!learned || card === 'rule' || card === 'meet' && taught >= 8, '練習開始後不能才教'); if (card === 'meet') { if (learned) { learned = 0; taught = 0; } taught++; } else if (learned) { learned = 0; taught = 0; } } else learned = 1;

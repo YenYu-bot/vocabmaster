@@ -1,5 +1,6 @@
 // 三站整合資料層入口：班級隔離、關卡題數上限、學生改不了成績。用記憶體儲存，不連網路。
 const test = require('node:test'), assert = require('node:assert');
+const fs = require('node:fs'), path = require('node:path');
 const load = () => import('../platform/unified/data-entry.mjs');
 const DAY = 86400000, NOW = Date.parse('2026-12-28T02:00:00Z'), W = ['u-1', 'u-2', 'u-3', 'u-4', 'u-5'];
 const ACC = [{ id: 's1', name: 'A', role: 'student', classes: ['ca'] }, { id: 's2', name: 'B', role: 'student', classes: ['ca'] }, { id: 's3', name: 'C', role: 'student', classes: ['cb'] },
@@ -84,4 +85,11 @@ test('每天複習有上限；停下來的字學生可以重新開始；老師�
   for (let i = 0; i < 5; i++) { clock.t = NOW + (3 + i) * DAY; await D.saveSkills('ca', { opId: 'x' + i, marks: [['u-1', 'h', false]] }); } assert.deepEqual((await D.myReview('ca')).stuck, ['u-1']); assert(!(await D.myReview('ca')).due.includes('u-1'));
   D.signIn('t1'); assert.deepEqual((await D.classReview('ca')).s1.stuck, ['u-1']); await assert.rejects(D.restartWord('ca', 'u-1')); D.signIn('t2'); await assert.rejects(D.classReview('ca')); D.signIn('s2'); await assert.rejects(D.classReview('ca')); assert.equal(await D.restartWord('ca', 'u-1'), false);
   D.signIn('s1'); assert.equal(await D.restartWord('ca', 'u-1'), true); assert.deepEqual((await D.myReview('ca')).stuck, []);
+});
+test('字尾的聲音要整段唸：-an 不可以只播 a；每個按鈕都要有音檔和文字', () => {
+  const dir = path.join(__dirname, '..', 'platform', 'unified', 'demo'), src = fs.readFileSync(path.join(dir, 'material.js'), 'utf8'), DATA = new Function(src + ';return DATA')();
+  let f; new Function('BHA', fs.readFileSync(path.join(dir, 'a', 'snd.js'), 'utf8'))(x => { f = x.f; }); let n = 0;
+  for (const u of DATA.units) for (const t of u.texts) for (const [l, , s] of t.groups) { if (/^-[aeiou]/.test(l)) { n++; assert(s && s.length, l + ' 沒有聲音'); }
+    for (const [k, label] of s || []) { assert(f['#' + k], k); assert(label); if (/^-[aeiou][a-z]+$/.test(l)) assert(k.length > 2, `${l} 只播 ${k}`); } }
+  assert(n >= 4);
 });
