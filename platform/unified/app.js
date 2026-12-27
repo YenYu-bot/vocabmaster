@@ -39,21 +39,23 @@ const zhClash=(a,b)=>zhKeys(a).some(x=>zhKeys(b).some(y=>x.includes(y)||y.includ
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 /* ===== 設定儲存 ===== */
 const store={get(k,d){try{const v=localStorage.getItem('bhw-'+BHP.ns+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('bhw-'+BHP.ns+k,JSON.stringify(v))}catch(e){}}};
-const sel=new Set(store.get('sel',[]).filter(k=>UKEY[k])),off=new Set(store.get('off',[]));
+const sel=new Set(store.get('sel',[]).filter(k=>UKEY[k])),off=new Set(store.get('off2',[]));
+/* 沒選的字記成「課|字」，同一個字在別課不受影響 */
+const offK=(u,i)=>u.key+'|'+i.id,isOff=(u,i)=>off.has(offK(u,i));
 const opt=Object.assign({shuffle:false,n:0,rate:.85,first:'pic',beat:'',tab:'practice',zh:'after'},store.get('opt',{}));
 const ex=Object.assign({n:20,sec:0,types:['choose','listen','mean','spell','beat'],name:''},store.get('ex',{}));
 let curBook=store.get('book',(BHP.books[0]||DATA.books[0]).id);if(curBook[0]==='>'?!BHP.shelf.some(b=>b.id===curBook):!BHP.books.some(b=>b.id===curBook))curBook=(BHP.books[0]||DATA.books[0]).id;let curSrc=store.get('src','');if(!BHP.srcs(BHP.BK[curBook]).includes(curSrc))curSrc='';
-const save=()=>{store.set('sel',[...sel]);store.set('off',[...off]);store.set('opt',opt);store.set('ex',ex);store.set('book',curBook);store.set('src',curSrc)};
+const save=()=>{store.set('sel',[...sel]);store.set('off2',[...off]);store.set('opt',opt);store.set('ex',ex);store.set('book',curBook);store.set('src',curSrc)};
 const selUnits=()=>UNITS.filter(u=>sel.has(u.key));
 /* 同一張字卡出現在多課時合併，並列出每一課的來源 */
 // 整課：清掉這課之前取消的字。單字組：只改那一組
-const setUnit=(k,on)=>{UKEY[k].items.forEach(i=>off.delete(i.id));on?sel.add(k):sel.delete(k)};
-const setGrp=(u,j,on)=>{const g=grpOf(u);if(!sel.has(u.key)){sel.add(u.key);u.items.forEach(i=>off.add(i.id))}g[j][1].forEach(i=>on?off.delete(i.id):off.add(i.id));if(u.items.every(i=>off.has(i.id)))setUnit(u.key,false)};
-const onN=(u,its=u.items)=>sel.has(u.key)?its.filter(i=>!off.has(i.id)).length:0;
+const setUnit=(k,on)=>{UKEY[k].items.forEach(i=>off.delete(offK(UKEY[k],i)));on?sel.add(k):sel.delete(k)};
+const setGrp=(u,j,on)=>{const g=grpOf(u);if(!sel.has(u.key)){sel.add(u.key);u.items.forEach(i=>off.add(offK(u,i)))}g[j][1].forEach(i=>on?off.delete(offK(u,i)):off.add(offK(u,i)));if(u.items.every(i=>isOff(u,i)))setUnit(u.key,false)};
+const onN=(u,its=u.items)=>sel.has(u.key)?its.filter(i=>!isOff(u,i)).length:0;
 // 只選一部分時的說明，例如「-ag、-at」
 const partOf=u=>{const n=onN(u);if(!n||n===u.items.length)return'';const g=grpOf(u).filter(([,w])=>onN(u,w));return u.g&&g.every(([,w])=>onN(u,w)===w.length)&&g.length<5?g.map(x=>x[0]).join('、'):`${n}／${u.items.length} 字`};
 function syncCards(){$$('.unit').forEach(e=>{const u=UKEY[e.dataset.uk],n=onN(u),c=$('[data-k]',e);c.checked=n>0&&n===u.items.length;c.indeterminate=n>0&&n<u.items.length;e.classList.toggle('on',n>0);$('em',e).textContent=n&&n<u.items.length?`已選 ${n}／${u.items.length} 字`:u.items.length+' 字';$$('[data-grp]',e).forEach(x=>{const w=grpOf(u)[+x.dataset.grp][1],m=onN(u,w);x.checked=m===w.length;x.indeterminate=m>0&&m<w.length})})}
-function pool(){const m=new Map();for(const u of selUnits())for(const it of u.items){if(off.has(it.id))continue;const k=it.t+'|'+(it.img<0?it.id:it.img);const o=m.get(k);o?o.srcs.push(it):m.set(k,{...it,srcs:[it]})}return[...m.values()]}
+function pool(){const m=new Map();for(const u of selUnits())for(const it of u.items){if(isOff(u,it))continue;const k=it.t+'|'+(it.img<0?it.id:it.img);const o=m.get(k);o?o.srcs.push(it):m.set(k,{...it,srcs:[it]})}return[...m.values()]}
 const tag=u=>`<span class="tag" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b><span>${esc(u.short)}</span></span>`;
 const bname=b=>b.series+(b.vol?' '+b.vol:'');
 const srcLine=it=>it.from.length?BHP.srcLine(it):`${tag(it.u)}<b>${esc(bname(it.u.book))}｜${esc(it.u.name)}｜第 ${it.n} 字${it.c?`（字卡 ${it.c}）`:''}</b>`+(it.srcs&&it.srcs.length>1?`<span class="also">也出現在 ${it.srcs.slice(1).map(s=>tag(s.u)).join(' ')}</span>`:'');
@@ -61,8 +63,10 @@ const srcLine=it=>it.from.length?BHP.srcLine(it):`${tag(it.u)}<b>${esc(bname(it.
 /* 發音已預先錄好放在檔案裡（每格 96 bytes、24 毫秒），不靠裝置的語音功能，離線也能播 */
 let bytes=null,curURL='';const AU=new Audio();AU.preload='auto';
 const clip=t=>{if(AUD.f&&AUD.f[t]){const b=atob(AUD.f[t]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
-function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return;AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
-const hush=()=>AU.pause();
+function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return tts(t,rate);hush();AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
+// 沒有錄音的字（老師自己新增的教材）用裝置的語音
+const tts=(t,rate)=>{const T=window.speechSynthesis;if(/^[@#]/.test(t)||!T||!window.SpeechSynthesisUtterance)return;hush();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=(rate||opt.rate)/.85*.9;T.speak(u)};
+const hush=()=>{AU.pause();const T=window.speechSynthesis;T&&T.speaking&&T.cancel()};
 const SPK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zM13.5 3.6v2.1a6.5 6.5 0 0 1 0 12.6v2.1a8.5 8.5 0 0 0 0-16.8z"/></svg>';
 /* ===== 首頁 ===== */
 const app=$('#app');let ctl=null,timers=[];
@@ -106,10 +110,10 @@ function drawSide(){const us=selUnits(),p=pool(),s=$('#side'),no=!p.length,n=us.
 /* ===== 對話框 ===== */
 function dialog(html){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;document.body.append(d);const back=document.activeElement;const close=()=>{d.remove();back&&back.focus&&back.focus()};d.close=close;d.onclick=e=>{if(e.target===d||e.target.closest('[data-close]'))close()};($('[data-close]',d)||d).focus();return d}
 function wordList(){const d=dialog(`<div class="row"><h2 style="flex:1">字表／挑單字</h2><button class="btn go sm" data-close>完成</button></div><p class="note">取消勾選的字，練習和考試都不會出現。${BHP.audio?'點單字右邊可以聽發音。':''}</p><div id="wl"></div>`),box=$('#wl',d);
- box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${i.id}" ${off.has(i.id)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> <button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button></label>`).join('')).join('')}</div>`).join('');
+ box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${esc(offK(u,i))}" ${isOff(u,i)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> <button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button></label>`).join('')).join('')}</div>`).join('');
  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.src=BHP.img(e.target.dataset.i);io.unobserve(e.target)}}),{root:d.firstChild,rootMargin:'300px'});$$('img',box).forEach(i=>io.observe(i));
  box.onchange=e=>{const id=e.target.dataset.id;if(id){e.target.checked?off.delete(id):off.add(id);save();drawSide()}};
- box.addEventListener('click',e=>{const s=e.target.closest('[data-say]'),u=e.target.closest('[data-u]');if(s){e.preventDefault();say(s.dataset.say)}if(u){const U=UKEY[u.dataset.u],its=u.dataset.j?grpOf(U)[+u.dataset.j][1]:U.items,on=its.some(i=>off.has(i.id));its.forEach(i=>{on?off.delete(i.id):off.add(i.id);$(`[data-id="${i.id}"]`,box).checked=on});save();drawSide()}})}
+ box.addEventListener('click',e=>{const s=e.target.closest('[data-say]'),u=e.target.closest('[data-u]');if(s){e.preventDefault();say(s.dataset.say)}if(u){const U=UKEY[u.dataset.u],its=u.dataset.j?grpOf(U)[+u.dataset.j][1]:U.items,on=its.some(i=>isOff(U,i));its.forEach(i=>{on?off.delete(offK(U,i)):off.add(offK(U,i));$(`[data-id="${offK(U,i)}"]`,box).checked=on});save();drawSide()}})}
 function help(){dialog(`<div class="row"><h2 style="flex:1">操作說明</h2><button class="btn go sm" data-close>關閉</button></div><div class="tw"><table><tr><th>動作</th><th>鍵盤</th><th>簡報筆</th></tr><tr><td>下一步／看答案／檢查</td><td>→、PageDown、Enter、空白鍵</td><td>下一頁</td></tr><tr><td>上一張（圖卡、考試）</td><td>←、PageUp</td><td>上一頁</td></tr><tr><td>選答案</td><td>1、2、3、4</td><td></td></tr><tr><td>再聽一次</td><td>Ctrl + 空白鍵</td><td></td></tr><tr><td>離開畫筆、關視窗</td><td>Esc</td><td></td></tr></table></div>
  <p>右下角「工具」有計時器、畫筆、抽號碼、分組計分和全螢幕。</p><p>打字時大小寫、空格、連字號都不計較；開頭的 a／an 可以不打。</p><p>中文意思依每張字卡的圖來寫。同一個字在不同教材的圖不同時，中文也會不同，例如 bat 是蝙蝠或球棒。練習設定可以選「看答案時才出現」、「一直顯示」或「不顯示」；考試作答時不會出現，交卷後的回顧才有。</p><p>音節切法以美式字典為準。少數字有兩種唸法（例如 tired、family），練習時會註明，考試不會拿來考拍數。</p><p>發音已經放在網頁裡，不用網路也能聽。勾選的單元和考試紀錄只存在這台裝置的瀏覽器裡。</p>`)}
 function history_(){const h=store.get('hist',[]);const d=dialog(`<div class="row"><h2 style="flex:1">考試紀錄</h2>${h.length?'<button class="btn sm" id="hc">清除紀錄</button>':''}<button class="btn go sm" data-close>關閉</button></div>${h.length?`<div class="tw"><table><tr><th>時間</th><th>姓名</th><th>分數</th><th>範圍</th><th>錯的字</th></tr>${h.map(r=>`<tr><td>${esc(r.d)}</td><td>${esc(r.name||'—')}</td><td><b>${r.s}</b>（${r.ok}/${r.n}）</td><td>${esc(r.u)}</td><td>${esc(r.w||'全對')}</td></tr>`).join('')}</table></div>`:'<p>還沒有紀錄。考完試會自動記在這台裝置。</p>'}`);

@@ -3,21 +3,27 @@ const BHP=(()=>{
  // 課搬到另一本時（DATA.moved），把這個瀏覽器裡的舊紀錄一起改過去，只做一次
  try{const R=window.localStorage,mv=Object.entries(DATA.moved||{});if(mv.length&&!R.getItem('bhu4.moved1')){const fix=s=>mv.reduce((x,[a,[b,n]])=>x.replace(new RegExp('(?<![A-Za-z])'+a+'-(\\d+)-0','g'),(m,u)=>b+'-'+(+u+n)+'-0'),s);
   for(const k of Object.keys(R).filter(k=>/^(bhu4\.|bhw-v4-)/.test(k))){const v=R.getItem(k),k2=fix(k),v2=fix(v);if(k2!==k)R.removeItem(k);if(k2!==k||v2!==v)R.setItem(k2,v2)}R.setItem('bhu4.moved1','1')}}catch(e){}
- const ACCOUNTS=[
+ const SEED=[
   {id:'s1',name:'王小明',role:'student',classes:['c3a']},{id:'s2',name:'林小華',role:'student',classes:['c3a']},
   {id:'s4',name:'張小宇',role:'student',classes:['c3a']},{id:'s5',name:'李小安',role:'student',classes:['c3a']},
   {id:'s3',name:'陳小美',role:'student',classes:['c3b']},{id:'s6',name:'黃小樂',role:'student',classes:['c3b']},
   {id:'s7',name:'周小杰',role:'student',classes:['j2a']},{id:'s8',name:'鄭小雅',role:'student',classes:['h1a']},
   {id:'t1',name:'吳老師',role:'teacher',assignedClasses:['c3a']},{id:'t2',name:'李老師',role:'teacher',assignedClasses:['c3b']},{id:'t3',name:'許老師',role:'teacher',assignedClasses:['j2a','h1a']},
   {id:'a1',name:'主管',role:'admin',isSuper:true}];
- const keyOf=u=>[u.b,u.u,u.l].join('-'),BK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
  // 一個班打開同學部的全部教材：國小看不到國高中的書
  const CLASSES={c3a:{name:'三年甲班',level:'國小'},c3b:{name:'三年乙班',level:'國小'},j2a:{name:'國二甲班',level:'國中'},h1a:{name:'高一甲班',level:'高中'}};
- for(const c of Object.values(CLASSES))c.open=DATA.units.filter(u=>BK[u.b].level===c.level).map(keyOf);
- const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  // 資料換過格式，用新的前綴存，舊試用版留下的紀錄不會混進來
  const LS={getItem:k=>localStorage.getItem('bhu4.'+k),setItem:(k,v)=>localStorage.setItem('bhu4.'+k,v),removeItem:k=>localStorage.removeItem('bhu4.'+k)};
  let id=null;try{id=LS.getItem('user')}catch(e){}
+ // 老師、主管新增的帳號和教材：存在同一個地方，開啟時一起放進名單和書架
+ let data=null;const manage=BHD.createManage({storage:LS,students:SEED.filter(a=>a.role==='student'),staff:SEED.filter(a=>a.role!=='student'),classes:CLASSES,getActor:()=>data&&data.actor()});
+ const ACCOUNTS=manage.accounts(),syncAccounts=()=>{ACCOUNTS.splice(0,ACCOUNTS.length,...manage.accounts())};
+ {const own=manage.books();DATA.books.push(...own.books);DATA.units.push(...own.units)}
+ const keyOf=u=>[u.b,u.u,u.l].join('-'),BK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
+ // 自己新增的教材看指定的班；原本的教材照學部
+ const vis=(b,c)=>b.classIds?b.classIds.includes(c):b.level===CLASSES[c].level;
+ for(const c in CLASSES)CLASSES[c].open=DATA.units.filter(u=>vis(BK[u.b],c)).map(keyOf);
  // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序；同一個字在每一課都是同一個字號
  const TEXT={},UN={},WHERE={};
  for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;
@@ -25,12 +31,15 @@ const BHP=(()=>{
    for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
  /* 圖片和錄音一課一個檔，打開那一課才下載 */
  const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
- window.BHA=o=>{C[o.k]=o};Object.keys(C).forEach(put);
+ window.BHA=o=>{C[o.k]=o};for(const u of DATA.units)if(u.own)C[keyOf(u)]={g:{},f:{}};Object.keys(C).forEach(put);
+ // 新增的教材沒有自己的錄音：其他教材錄過的字就借來用（最多多載 4 課），剩下的用裝置的語音
+ const REC={};for(const u of DATA.units)if(!u.own)for(const w of u.w)(REC[w[0]]=REC[w[0]]||[]).push(keyOf(u));
+ const borrow=k=>{if(!UN[k]||!UN[k].own)return[];let left=UN[k].w.map(w=>w[0]).filter(t=>REC[t]&&!AUD.f[t]);const out=[];while(left.length&&out.length<4){const n={};for(const t of left)for(const x of REC[t])n[x]=(n[x]||0)+1;const b=Object.keys(n).sort((x,y)=>n[y]-n[x])[0];out.push(b);left=left.filter(t=>!REC[t].includes(b))}return out};
  const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)})).then(()=>put(k));
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
- const load=keys=>Promise.all([...[...new Set(keys)].map(one),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
+ const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
  const audio=AUD_OK===true;
- const data=BHD.createUnifiedData({storage:LS,accounts:ACCOUNTS,classes:CLASSES,
+ data=BHD.createUnifiedData({storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
   limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
   lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:UN[l].b,unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
@@ -44,11 +53,11 @@ const BHP=(()=>{
  const srcs=b=>b&&b.tabs?[...new Set(Object.values(TEXT).filter(t=>t.lesson.startsWith(b.id+'-')).map(src))]:[];
  const unitName=(k,s)=>{const n=UN[k].title,t=s&&srcText(k,s);return t?t.loc+'　'+n.replace(/^第 \d+ 課 /,''):n};
  // 老師的選書清單：同一套的冊數放在一組
- const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>b.level===CLASSES[c].level)).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
+ const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
  return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},load,has:k=>!!C[k],
-  booksFor:c=>DATA.books.filter(b=>c&&b.level===CLASSES[c].level),books:cls?DATA.books.filter(b=>b.level===cls.level):[],shelf:cls?shelfOf(DATA.books.filter(b=>b.level===cls.level)):[],
+  booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},
   wordFrom:it=>safe(it.t),srcBar(){return ''},

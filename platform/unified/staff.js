@@ -2,13 +2,14 @@
 const STAFF=(()=>{
  const me=BHP.me,D=BHP.data,C=D.contract,{ITEM,SK}=LES,ST={notStarted:['未開始','n'],inProgress:['進行中','p'],needsCorrection:['待訂正','c'],done:['完成','d'],overdue:['逾期','o']};
  const mine=D.myClasses();let cls=store.get('cls',mine[0]);if(!mine.includes(cls))cls=mine[0];
- let tab='result',preset=null,editing=null,aKey=null,aBk=null,pBook=null;const today=()=>BHD.twDate(Date.now()),md=d=>d.slice(5).replace('-','/'),wk=d=>'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
+ let tab=store.get('tab','result'),preset=null,editing=null,aKey=null,aBk=null,pBook=null;const today=()=>BHD.twDate(Date.now()),md=d=>d.slice(5).replace('-','/'),wk=d=>'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
  const fail=(el,e)=>{if(el&&el.isConnected)el.innerHTML=`<p class="msg bad">${esc(e.message)}</p>`},isX=t=>BHD.taskRole(t.taskId||t.id)==='extra',T=k=>BHP.TEXT[k],RWD=D.rewards,lesOf=s=>T(s.unitIds[0])&&T(s.unitIds[0]).lesson,lesName=k=>UKEY[k]?UKEY[k].name:k,bookName=k=>{const b=BHP.BK[k.split('-')[0]];return bname(b)},nameOf=s=>`${lesName(lesOf(s))}｜${s.unitIds.map(k=>T(k)?T(k).full:k).join('、')}`,wn=ids=>ids.map(i=>ITEM[i]?ITEM[i].t:i).join('、');
+ const go=t=>{tab=t;store.set('tab',t);if(BHP.dirty&&t!=='books')return location.reload();home()};
  function home(){leave();scrollTo(0,0);document.documentElement.classList.add('nostage');app.innerHTML=`<header class="top st"><div class="hl"><h1>百宏英文　老師</h1><button class="btn sm bhp-who" id="bwho">${esc(me.name)}</button></div>
   <div class="sttabs"><div class="clsb" role="group" aria-label="班級">${mine.map(c=>`<button data-cls="${c}" aria-pressed="${c===cls}">${esc(BHP.CLASSES[c].name)}</button>`).join('')}</div>
-  <div class="vw" role="tablist"><button role="tab" data-v="result" aria-selected="${tab==='result'}">看成果</button><button role="tab" data-v="assign" aria-selected="${tab==='assign'}">派任務</button><button role="tab" data-v="points" aria-selected="${tab==='points'}">獎勵點數</button></div></div></header><main class="stm" id="stm"><p class="note">讀取中…</p></main>`;
-  $('#bwho').onclick=BHP.switchUser;$$('[data-cls]').forEach(b=>b.onclick=()=>{cls=b.dataset.cls;store.set('cls',cls);home()});$$('[data-v]').forEach(b=>b.onclick=()=>{tab=b.dataset.v;home()});
-  const el=$('#stm');(tab==='assign'?assign(el):tab==='points'?points(el):results(el)).catch(e=>fail(el,e))}
+  <div class="vw" role="tablist"><button role="tab" data-v="result" aria-selected="${tab==='result'}">看成果</button><button role="tab" data-v="assign" aria-selected="${tab==='assign'}">派任務</button><button role="tab" data-v="points" aria-selected="${tab==='points'}">獎勵點數</button><button role="tab" data-v="books" aria-selected="${tab==='books'}">教材</button><button role="tab" data-v="people" aria-selected="${tab==='people'}">帳號</button></div></div></header><main class="stm" id="stm"><p class="note">讀取中…</p></main>`;
+  $('#bwho').onclick=BHP.switchUser;$$('[data-cls]').forEach(b=>b.onclick=()=>{cls=b.dataset.cls;store.set('cls',cls);home()});$$('[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));if(!cls){$('.sttabs').remove();$('#stm').innerHTML='<div class="stcard"><h2>還沒有負責的班級</h2><p>請主管到「帳號」指定班級。</p></div>';return}
+  const el=$('#stm');(tab==='assign'?assign(el):tab==='points'?points(el):tab==='books'?MANAGE.courses(el,cls):tab==='people'?MANAGE.accounts(el,cls):results(el)).catch(e=>fail(el,e))}
 
  const NM={main:'主教材任務',extra:'額外練習',quiz:'過關測驗'};
  /* 看成果：一天一格，主教材和額外練習分開兩欄 */

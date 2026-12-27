@@ -6,9 +6,9 @@ const fs = require('fs'), path = require('path'), { buildSync } = require('esbui
 const dir = path.join(__dirname, '..', 'platform', 'unified'), r = f => fs.readFileSync(path.join(dir, f), 'utf8');
 const [out, material = path.join(dir, 'demo', 'material.js')] = process.argv.slice(2);
 if (!out) { console.error('用法：node tools/build-unified.cjs <輸出.html> [教材.js]'); process.exit(1); }
-const bhd = buildSync({ entryPoints: [path.join(dir, 'data-entry.mjs')], bundle: true, format: 'iife', globalName: 'BHD', write: false, charset: 'utf8', target: 'es2020' }).outputFiles[0].text;
+const bhd = buildSync({ entryPoints: [path.join(dir, 'data-entry.mjs')], bundle: true, format: 'iife', globalName: 'BHD', write: false, charset: 'utf8', target: 'es2020', logLevel: 'error' }).outputFiles[0].text;
 // 切換帳號要整個重來：在 claude.ai 的框裡不能重新整理，所以程式放在 RUN 裡重跑；localStorage 不能用時改放記憶體
-const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
+const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('manage.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
 const html = `<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合試用版</title><meta name="claude:search" content="百宏英文三站整合試用版：字母、拼讀、主題單字和國高中單字，一課一課練。用示範帳號登入，學生看規則、拼單字，再練聽、讀、意思和拼寫，還有過關測驗；老師可以跨書派任務、看全班成果、設定每課獎勵點數並確認。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
 <style>

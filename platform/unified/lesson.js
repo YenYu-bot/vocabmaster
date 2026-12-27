@@ -6,7 +6,7 @@
 const LES=(()=>{
  const PART={learn:'認識單字',check:'練一練',write:'寫一寫',new:'挑戰新字',one:'加強練習'};
  const SK={h:'聽',r:'讀',m:'意思',p:'拼'};
- const ITEM=Object.fromEntries(UNITS.flatMap(u=>u.items).reverse().map(i=>[i.id,i])); // 同一個字在好幾課：預設用最前面那一課的
+ const ITEM=Object.fromEntries([...UNITS.filter(u=>!BHP.unitOpen(u.key)).reverse(),...UNITS.filter(u=>BHP.unitOpen(u.key)).reverse()].flatMap(u=>u.items.slice().reverse()).map(i=>[i.id,i])); // 同一個字在好幾課：用自己有開放的、最前面那一課的
  const at=(id,k)=>k&&UKEY[k]&&UKEY[k].by[id]||ITEM[id],kindOf=u=>u.kind||BHP.BK[u.b].kind;
  const lv=(id,k)=>BHD.level(BHP.skills,id,k),weak=id=>BHD.weakSkills(BHP.skills,id),fresh=id=>BHD.SKILLS.every(k=>!lv(id,k));
  const dots=(id,words=BHP.skills)=>`<span class="sk4">${BHD.SKILLS.map(k=>{const l=BHD.level(words,id,k);return `<i class="k${l}" title="${SK[k]}：${['還沒練','要加強','會了'][l]}">${SK[k]}</i>`}).join('')}</span>`;
@@ -69,10 +69,16 @@ const LES=(()=>{
  const pickL=(it,api,head,os,show,up)=>{let tries=0;$('#bd').innerHTML=head+`<div class="opts lets">${os.map((c,j)=>`<button class="opt" data-j="${j}" data-l="${c}"><span class="w">${up?c.toUpperCase():c}</span></button>`).join('')}</div>`;bindHear(it);const l=spot(it).l;
   const go=j=>{const b=$(`[data-j="${j}"]`);if(!b||b.disabled)return;if(os[j]===l)return api.done(true);b.disabled=true;b.classList.add('bad');api.miss();if(++tries>1)return api.done(false);api.hint('不是這個，再試一次。')};$$('[data-j]').forEach(b=>b.onclick=()=>go(+b.dataset.j));
   return{own:true,key(e){const j=os.indexOf(e.key.toLowerCase());if(j>=0)go(j)},show}};
- KIND.case=(it,api)=>{const{l}=spot(it),K=pickL(it,api,`<div class="rule w">${l.toUpperCase()}</div><p class="ask">這個大寫字母，小寫是哪一個？</p>`,letters(l,4),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`});say('@'+l);return K};
+ // 字母的名字（A 唸 ay）和常見的發音（apple 開頭的音）分開教，每張卡、每一題都標明是哪一種
+ const TAG={n:'<p class="ltag n">字母的名字</p>',s:'<p class="ltag s">常見的發音</p>'};
+ KIND.case=(it,api)=>{const{l}=spot(it),K=pickL(it,api,`${TAG.n}<div class="rule w">${l.toUpperCase()}</div><p class="ask">這個大寫字母，小寫是哪一個？</p>`,letters(l,4),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`});say('@'+l);return K};
  // 聽字母音選字母
- KIND.snd=(it,api)=>{const{l}=spot(it),K=pickL(it,api,`${hearBtn('data-snd','字母音')}<p class="ask">這是哪個字母的聲音？</p>`,letters(l,4,MIXL[l]),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`});$('[data-snd]').onclick=()=>say('#'+l);say('#'+l);return K};
- KIND.first=(it,api)=>{const{l,where}=spot(it);const K=pickL(it,api,`${hearBtn('data-hear','聽')}${picBox(it,'s')}<p class="ask">聽單字，${where}是哪個字母的聲音？</p>`,letters(l,4,MIXL[l]),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`+reveal(it)},true);say(it.t);return K};
+ KIND.snd=(it,api)=>{const{l}=spot(it),K=pickL(it,api,`${TAG.s}${hearBtn('data-snd','聽發音')}<p class="ask">這是哪個字母的發音？</p>`,letters(l,4,MIXL[l]),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`});$('[data-snd]').onclick=()=>say('#'+l);say('#'+l);return K};
+ KIND.nm=(it,api)=>{const{l}=spot(it),K=pickL(it,api,`${TAG.n}${hearBtn('data-snd','聽名字')}<p class="ask">這是哪個字母的名字？</p>`,letters(l,4),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`});$('[data-snd]').onclick=()=>say('@'+l);say('@'+l);return K};
+ // 剛才聽到的是名字，還是發音？
+ KIND.which=(it,api)=>{const{l}=spot(it),s=it.v+l,L=[['@','字母的名字'],['#','常見的發音']];$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>${hearBtn('data-snd','再聽一次')}<p class="ask">剛才聽到的，是字母的名字，還是它的發音？</p><div class="opts one which">${L.map(([k,t],j)=>`<button class="opt" data-j="${j}" data-v="${k}"><em>${j+1}</em><span>${t}</span></button>`).join('')}</div>`;$('[data-snd]').onclick=()=>say(s);say(s);
+  const go=j=>{if(L[j][0]===it.v)return api.done(true);api.miss();api.done(false)};$$('[data-j]').forEach(b=>b.onclick=()=>go(+b.dataset.j));return{own:true,key(e){if(/^[12]$/.test(e.key))go(e.key-1)},show(){$('#bd').innerHTML=`${it.v==='@'?TAG.n:TAG.s}<div class="rule w">${l.toUpperCase()} ${l}</div><div class="row two2"><button class="btn sm" data-say="@${l}">${SPK} 聽名字</button><button class="btn sm" data-say="#${l}">${SPK} 聽發音</button></div>`;bindSay()}}};
+ KIND.first=(it,api)=>{const{l,where}=spot(it);const K=pickL(it,api,`${TAG.s}${hearBtn('data-hear','聽')}${picBox(it,'s')}<p class="ask">聽單字，${where}是哪個字母的發音？</p>`,letters(l,4,MIXL[l]),()=>{$('#bd').innerHTML=`<div class="rule w">${l.toUpperCase()} ${l}</div>`+reveal(it)},true);say(it.t);return K};
  KIND.fill=(it,api)=>{const{l,i}=spot(it),w=it.t;const K=pickL(it,api,`${hearBtn('data-hear','聽')}${picBox(it,'s')}<p class="ask">聽單字，補上少掉的字母。</p><div class="big w">${esc(w.slice(0,i))}<u class="gap">&nbsp;&nbsp;</u>${esc(w.slice(i+1))}</div>`,letters(l,6,MIXL[l]).sort(),()=>{$('#bd').innerHTML=reveal(it)});say(it.t);return K};
  const writer=(it,api,head,after)=>{let tries=0;
   $('#bd').innerHTML=`${head}${hearBtn('data-hear','聽')}<input id="inp" class="spin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="打出聽到的字" placeholder="在這裡打字">`;bindHear(it);say(it.t);
@@ -90,7 +96,9 @@ const LES=(()=>{
  const ruleHTML=(its,l,gs)=>{const p=lab(l||'')[0]||'',sfx=p[0]==='-',big=/Expand/.test(l)||!p?'':l.replace(/\(.*?\)|（.*?）/g,'').trim(),how=(/（(.*?)）/.exec(l)||[])[1],snd=(gs||[]).filter(k=>AUD.f['#'+k]);
   return `${big?`<div class="rule w ${big.length>7?'long':''}">${esc([...new Set(big.split('/').map(x=>x.trim()))].join('、'))}</div>`:''}${snd.length?`<div class="sndb">${snd.map((k,j)=>`<button class="btn sm" data-say="#${k}">${SPK} 聽這個音${snd.length>1?' '+(j+1):''}</button>`).join('')}</div>`:''}${how?`<p class="note">${esc(how)}</p>`:''}<p class="ask">${big?its.every(i=>i.sp)?'一塊一塊唸，再合起來':sfx&&its.length>1?'看一看、聽一聽，這些字後面都一樣':'看一看、聽一聽，找出一樣的地方':'這些字也用一樣的規則'}</p>${its[0].u.rule?`<p class="note rl2">${esc(its[0].u.rule)}</p>`:''}
   <div class="rws">${its.map(i=>`<button class="rw w" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${hl(i,l)}${SPK}</button>`).join('')}</div>`};
- const abcHTML=its=>{const l=letOf(its[0]),s=spot(its[0]);return `<button class="abc w" data-say="@${l[1]}" aria-label="聽字母 ${l[0]} 的名字"><b>${l[0]}</b><b>${l[1]}</b>${SPK}</button><p class="ask">大寫 ${l[0]}、小寫 ${l[1]}。點字母聽名字，再聽單字${s.where}的聲音。</p>${AUD.f['#'+l[1]]?`<button class="btn sm" data-say="#${l[1]}">${SPK} 聽 ${l[1]} 的字母音</button>`:''}<div class="rws">${its.map(i=>{const k=spot(i).i;return `<button class="rw w pw" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${thumb(i)}<span>${esc(i.t.slice(0,k))}</span><b>${esc(i.t[k])}</b><span>${esc(i.t.slice(k+1))}</span></button>`}).join('')}</div>`};
+ // 一張卡只教一件事：先認名字，再認常見的發音。單字不自動唸，想聽再點
+ const abcHTML=its=>{const l=letOf(its[0]);return `${TAG.n}<button class="abc w" data-say="@${l[1]}" aria-label="聽字母 ${l[0]} 的名字"><b>${l[0]}</b><b>${l[1]}</b>${SPK}</button><p class="ask">大寫 ${l[0]}、小寫 ${l[1]}。這個字母的名字這樣唸。</p>`};
+ const absHTML=its=>{const s=spot(its[0]),l=s.l,has=!!AUD.f['#'+l];return `${TAG.s}<button class="abc snd w" data-say="${has?'#'+l:esc(its[0].t)}" aria-label="聽 ${l} 的發音"><b>${l}</b>${SPK}</button><p class="ask">${has?`在單字裡，${l} 常常這樣唸。`:`聽單字${s.where}，${l} 的發音。`}</p><p class="note">點單字聽聽看，找出 ${l} 的發音。</p><div class="rws">${its.map(i=>{const k=spot(i).i;return `<button class="rw w pw" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${thumb(i)}<span>${esc(i.t.slice(0,k))}</span><b>${esc(i.t[k])}</b><span>${esc(i.t.slice(k+1))}</span></button>`}).join('')}</div>`};
  const meetHTML=it=>`${picBoxIf(it)}<div class="big w ${it.t.length>12?'bigs':''}">${esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.us?`<p class="note">${esc(it.us)}</p>`:''}${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>`;
  const picBoxIf=it=>it.img>=0?picBox(it,'s'):'';
  // 分組照教材原本的組別
@@ -100,7 +108,7 @@ const LES=(()=>{
  const S=(p,k,it,s,x)=>({p,k,id:it.id,u:it.u.key,...(s?{s}:{}),...x});
  const phrase=it=>core(it.t).includes(' ');
  const learnSteps=words=>{const kd=kindOf(words[0].u);
-  if(kd==='letters')return groups(words).flatMap(g=>[{p:'learn',k:'abc',ids:g.map(i=>i.id),u:g[0].u.key},S('learn','case',g[0]),...(DATA.snd?[S('learn','snd',g[0])]:[]),...g.map(it=>S('learn','first',it))]);
+  if(kd==='letters')return groups(words).flatMap(g=>[{p:'learn',k:'abc',ids:g.map(i=>i.id),u:g[0].u.key},S('learn','case',g[0]),{p:'learn',k:'abs',ids:g.map(i=>i.id),u:g[0].u.key},...(DATA.snd?[S('learn','snd',g[0]),S('learn','which',g[0],null,{v:Math.random()<.5?'@':'#'})]:[]),...g.map(it=>S('learn','first',it))]);
   if(kd!=='phonics')return words.flatMap(it=>[{p:'learn',k:'meet',ids:[it.id],u:it.u.key},S('learn',phrase(it)?'order':'train',it)]);
   return groups(words).flatMap(g=>{const L=[{p:'learn',k:'rule',ids:g.map(i=>i.id),u:g[0].u.key,g:g[0].gl,gs:g[0].gs}];g.forEach((it,j)=>{const f=g.slice(0,j).reverse().find(x=>diff1(x,it));L.push(f?S('learn','swap',it,null,{f:f.id}):S('learn','train',it))});return L})};
  const pics=it=>it.img>=0&&it.u.items.filter(i=>i.img>=0).length>3;
@@ -132,13 +140,13 @@ const LES=(()=>{
   if(to===s.sent)return Promise.resolve();const op={opId:`${s.sid}-${s.sent}-${to}`,marks:m};s.sent=to;keep();return m.length?send(op).catch(e=>console.warn(e.message)):Promise.resolve()}
  const partsOf=s=>[...new Set(s.steps.map(x=>x.p))];
  const paths=()=>{const P=partsOf(st),now=(st.steps[st.i]||{}).p;return P.length<2?'':`<ol class="path">${P.map(p=>`<li class="${p===now?'now':P.indexOf(p)<P.indexOf(now)||!now?'done':''}">${PART[p]}</li>`).join('')}</ol>`};
- const sayOf=(x,it)=>x.k==='case'?'@'+spot(it).l:x.k==='snd'?'#'+spot(it).l:it.t;
+ const sayOf=(x,it)=>x.k==='case'||x.k==='nm'?'@'+spot(it).l:x.k==='which'?x.v+spot(it).l:x.k==='snd'?'#'+spot(it).l:it.t;
  function play(){leave();playing=true;const s=st;stage(esc(s.title));$('#src').insertAdjacentHTML('beforebegin','<div id="pth"></div>');$('#quit').textContent='先離開';$('#quit').onclick=()=>{keep();flush();playing=false;home()};
   let K=null,phase=0,missed=false;
   const next=()=>{if(s.i>=s.steps.length){flush();playing=false;return s.done()}
    const x=s.steps[s.i];if(s.i&&s.steps[s.i-1].p!==x.p)flush();phase=0;missed=false;$('#bd').classList.remove('done');setP(s.i+1,s.steps.length);$('#pth').innerHTML=paths();
-   if(x.ids){const its=x.ids.map(i=>at(i,x.u));paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l,...(AUD.f['#'+spot(its[0]).l]?['#'+spot(its[0]).l]:[]),...its.map(i=>i.t)]:[...(x.k==='rule'?(x.gs||[]).filter(k=>AUD.f['#'+k]).map(k=>'#'+k):[]),...its.map(i=>i.t)],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();foot([[x.k==='abc'?'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
-   const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
+   if(x.ids){const its=x.ids.map(i=>at(i,x.u));paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:[...(x.k==='rule'?(x.gs||[]).filter(k=>AUD.f['#'+k]).map(k=>'#'+k):[]),...its.map(i=>i.t)],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();foot([[x.k==='abc'||x.k==='abs'?'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
+   const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{}),...(x.v?{v:x.v}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
    foot([['看答案',()=>finishQ(it,x,false)],...(K.extra||[]),...(K.check?[['檢查',()=>K.check(),'go']]:[])])};
   const adv=()=>{timers.forEach(clearTimeout);timers=[];hush();s.i++;keep();next()};
   const finishQ=(it,x,ok)=>{if(phase)return;phase=1;const good=ok&&!missed;$('#bd').classList.add('done');s.ok[s.i]=good;
@@ -151,11 +159,11 @@ const LES=(()=>{
   ctl={next(){phase?next():K&&K.check&&K.check()},prev(){},hear:()=>{const x=s.steps[phase?s.i-1:s.i];x&&x.id&&say(sayOf(x,at(x.id,x.u)))},key(e){if(!phase&&K&&K.key)K.key(e)},end(){}};next()}
  const rate=s=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g);return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
  const wrongOf=s=>[...new Set(s.steps.filter((x,i)=>x.g&&s.ok[i]===false).map(x=>x.id))];
- const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、');
+ const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、')||'聽字母';
  const summary=(s,big,msg)=>{const bad=wrongOf(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
   stage(big);setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="score">${ring(rate(s),rate(s)+'<i>%</i>','首次答對')}<div class="sc"><b>${bad.length?'學完了，還有幾個字要加強':'學完了，全部都會！'}</b>${nw.length?`沒教過的字，自己拼對 ${nw.filter(x=>x[1]).length} / ${nw.length} 個`:''}</div></div><div id="saved" role="status"></div>${msg||''}${bad.length?`<div class="rvs">${bad.map(i=>review(ITEM[i],`<p class="note need">要加強：${why(s,i)}</p>`)).join('')}</div>`:''}`;bindSay();ctl={next(){},prev(){}};return bad};
  // 加強：這些字弱在哪一項就練哪一項，都沒有就練寫
- const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
+ const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0&&typeof k0==='object'?k0[id]:k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
  // 先把用到的課的圖音載好再開始
  async function open(s){st=s;st.sid=st.sid||BHD.newTaskId();const need=[...new Set(s.steps.map(x=>x.u))];if(need.some(k=>!BHP.has(k))){leave();stage(esc(s.title));$('#bd').innerHTML='<p class="ask">圖片和聲音載入中…</p>'}try{await BHP.load(need)}catch(e){home();return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(st===s)play()}
  const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done});
@@ -165,16 +173,23 @@ const LES=(()=>{
  const tagged=items=>{const t=BHP.curText();return items.map(i=>inText([i.id],[t.key])[0])};
  // 自己學：從勾選的字裡，先學還沒學過的
  function free(items){if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),w=(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length)),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
+ // 很多課一起練：每一課輪流出字，還不熟的先出；只練聽、讀、意思、寫，不重教
+ const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
+ const labelOf=items=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc(BHP.curText().full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
+ function mix(items,n,done=[]){if(!items.length)return;const no=new Set(done),rank=i=>(no.has(i.id)?9:0)+(weak(i.id).length?0:fresh(i.id)?1:2),by=new Map();for(const i of shuffle(items).sort((a,b)=>rank(a)-rank(b)))by.has(i.u.key)?by.get(i.u.key).push(i):by.set(i.u.key,[i]);
+  const Q=[...by.values()],w=[];while(w.length<Math.min(n,items.length))for(const q of Q)if(q.length&&w.length<n)w.push(q.shift());
+  const s=mk('一起練',labelOf(items),[...checkSteps(w),...writeSteps(w)],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'練完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[['換一批字再練',()=>mix(items,n,no.size+w.length>=items.length?[]:[...no,...w.map(i=>i.id)]),'go']])])});open(s)}
  // 單項：聽、拼、換、寫
  function one(k,items){const w=shuffle(items).sort((a,b)=>(lv(a.id,k==='h'?'h':'p')===2)-(lv(b.id,k==='h'?'h':'p')===2)).slice(0,10);let L;
-  if(k==='h')L=[...w.map(i=>S('one',pics(i)?'listen':'hear',i,'h',{g:1})),...w.slice(0,5).map(i=>S('one','hear',i,'h',{g:1}))];
+  if(k==='nm'||k==='sd'){const o=new Set();L=shuffle(items).filter(i=>!o.has(spot(i).l)&&o.add(spot(i).l)).map(i=>S('one',k==='nm'?'nm':'snd',i,null,{g:1}))}
+  else if(k==='h')L=[...w.map(i=>S('one',pics(i)?'listen':'hear',i,'h',{g:1})),...w.slice(0,5).map(i=>S('one','hear',i,'h',{g:1}))];
   else if(k==='swap'){L=[];for(const i of w){const f=shuffle(i.u.items.filter(x=>diff1(x,i)))[0];if(f)L.push(S('one','swap',i,'p',{f:f.id,g:1}))}}
   else L=w.map(i=>S('one',k==='train'?phrase(i)?'order':'train':k==='first'?'first':Q.p(i),i,k==='first'?'r':'p',{g:1}));
   if(!L.length)return dialog('<h2>這幾個字不能換音</h2><p>多選幾個字再試試看。</p><div class="row"><button class="btn go" data-close>知道了</button></div>');
-  const s=mk(ONE.find(o=>o[0]===k)[1],`<b>${esc(BHP.curText().full)}</b>`,L,w.map(i=>i.id),()=>{drop(s);const bad=summary(s,s.title+'：完成');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,items[0].u.key),'go']]:[['再練一次',()=>one(k,items),'go']])])});open(s)}
- const ONE=[['h','聽一聽','聽單字選圖，再分辨很像的字','listen'],['train','拼一拼','聽單字，用字母列車拼','train'],['swap','換一換','換一個字母，變成新的字','swap'],['write','寫一寫','先看圖寫，熟了只聽音寫','spell'],['first','找字母','聽單字，找出是哪個字母的聲音','train']];
+  const s=mk(ONE.find(o=>o[0]===k)[1],labelOf(items),L,w.map(i=>i.id),()=>{drop(s);const bad=summary(s,s.title+'：完成');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(items)),'go']]:[['再練一次',()=>one(k,items),'go']])])});open(s)}
+ const ONE=[['h','聽一聽','聽單字選圖，再分辨很像的字','listen'],['train','拼一拼','聽單字，用字母列車拼','train'],['swap','換一換','換一個字母，變成新的字','swap'],['write','寫一寫','先看圖寫，熟了只聽音寫','spell'],['nm','聽名字','聽字母的名字，找出字母','listen'],['sd','聽發音','聽字母常見的發音，找出字母','listen'],['first','找字母','聽單字，找出是哪個字母的發音','train']];
  // 換音只有拼讀課有；字母課不拼整個字
- const oneFor=u=>ONE.filter(([k])=>({letters:['h','first','write'],phonics:['h','train','swap','write']}[kindOf(u)]||['h','train','write']).includes(k));
+ const oneFor=u=>ONE.filter(([k])=>({letters:[...(DATA.snd?['nm','sd']:['nm']),'h','first','write'],phonics:['h','train','swap','write']}[kindOf(u)]||['h','train','write']).includes(k));
  ICO.train='<rect x="2" y="8" width="9" height="8" rx="1.5"/><rect x="13" y="8" width="9" height="8" rx="1.5"/><circle cx="6.500" cy="18.500" r="1.500"/><circle cx="17.500" cy="18.500" r="1.500"/>';ICO.swap='<path d="M4 8h13l-3-3M20 16H7l3 3"/>';
  // 任務：字、題數照派出那天的設定；做到一半離開可以接著做
  async function task(run,role){const C=BHP.data.contract,sp=run.spec,w=inText(sp.wordIds,sp.scope.unitIds),say_=(t,m)=>dialog(`<h2>${t}</h2><p>${esc(m)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);
@@ -193,5 +208,5 @@ const LES=(()=>{
    try{await chain.catch(()=>{});const x=await BHP.data.contract.commitTaskProgress(s.run.id,BHP.me.id,{type:'complete',firstTryRate:rate(s),wrongIds:bad,completedActivities:sp.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);drop(s);
     if($('#saved')!==box)return;box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${x.progress.late?'（逾期補做）':''}</p>${x.progress.passed===false?`<p class="note">老師設定的標準是 ${sp.pass.minAccuracy}%，這次還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}<div id="pts"></div>`;btns();if(x.progress.fullyDone)points(s.run.id)}
    catch(e){if($('#saved')===box){box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}。作答都還在，請再按一次。</p>`;foot([['回書架',home],['重新存成績',go,'go']])}}};await go()}
- return{SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mark,weak,lv,fresh,reveal,playing:()=>playing}
+ return{SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,mark,weak,lv,fresh,reveal,playing:()=>playing}
 })();
