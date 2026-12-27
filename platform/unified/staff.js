@@ -40,26 +40,31 @@ const STAFF=(()=>{
   const t0=today(),E=editing&&tasks.find(t=>t.id===editing),EX=E&&tasks.find(t=>t.id===BHD.pairId(E.id,'extra')&&t.dueDate>=t0);editing=null;
   const key=BHP.CLASSES[cls].open[0],TX=BHP.texts(key),u=UKEY[key],span=E?BHD.dayIndex(E.startDate,E.dueDate)+1:0;
   const best=preset&&[...TX].sort((a,b)=>b.ids.filter(i=>preset.includes(i)).length-a.ids.filter(i=>preset.includes(i)).length)[0];
-  const F=E?{main:E.scope.unitIds[0],mw:new Set(E.scope.wordIds),xs:new Set(EX?EX.scope.unitIds:[]),xw:EX?new Set(EX.scope.wordIds):new Set(),aud:E.audience.includes('*')?null:new Set(E.audience),start:E.startDate,days:span,min:E.pass.minAccuracy,fix:E.requireCorrection}
-   :{main:(best||TX[0]).key,mw:new Set(best?best.ids.filter(i=>preset.includes(i)):TX[0].ids),xs:new Set(),xw:new Set(),aud:null,start:t0,days:best?1:3,min:80,fix:true};
-  if(best){const left=preset.filter(i=>!F.mw.has(i));for(const t of TX){const w=t.ids.filter(i=>left.includes(i)&&!F.xw.has(i));if(w.length&&t.key!==F.main){F.xs.add(t.key);w.forEach(i=>F.xw.add(i))}}}preset=null;
-  const main=()=>T(F.main).ids.filter(i=>F.mw.has(i));
+  const F=E?{ms:new Set(E.scope.unitIds),mw:new Set(E.scope.wordIds),xs:new Set(EX?EX.scope.unitIds:[]),xw:EX?new Set(EX.scope.wordIds):new Set(),aud:E.audience.includes('*')?null:new Set(E.audience),start:E.startDate,days:span,min:E.pass.minAccuracy,fix:E.requireCorrection}
+   :{ms:new Set([(best||TX[0]).key]),mw:new Set(best?preset:TX[0].ids),xs:new Set(),xw:new Set(),aud:null,start:t0,days:best?1:3,min:80,fix:true};
+  if(best){let left=preset.filter(i=>!best.ids.includes(i));for(const t of TX)if(t.ids.some(i=>left.includes(i))){F.ms.add(t.key);left=left.filter(i=>!t.ids.includes(i))}}preset=null;
+  // 跨書選字：照書的順序接起來，後面的書和前面重複的字只算一次
+  const inMs=()=>TX.filter(t=>F.ms.has(t.key)),first=w=>inMs().find(t=>t.ids.includes(w));
+  const main=()=>[...new Set(inMs().flatMap(t=>t.ids))].filter(i=>F.mw.has(i));
+  const mainKeys=()=>inMs().filter(t=>t.ids.some(i=>F.mw.has(i)&&first(i)===t)).map(t=>t.key);
   // 額外練習照各本教材的順序；主教材已經有的字不重複派
   const extra=()=>[...new Set(TX.filter(t=>F.xs.has(t.key)).flatMap(t=>t.ids))].filter(i=>F.xw.has(i)&&!F.mw.has(i));
   const pairs=tasks.filter(t=>!isX(t)||!tasks.some(m=>m.id===BHD.pairId(t.id,'main'))).sort((a,b)=>b.dueDate.localeCompare(a.dueDate));
   el.innerHTML=`<form class="stcard" id="fm"><h2>${E?'修改任務':'派新任務'}：${esc(u.name)}</h2>${E?'<p class="note">今天和以前的任務不會變，從明天開始用新的設定。</p>':''}
-   <fieldset><legend>1. 主教材</legend><div class="bks" id="bm"></div><div class="wbox" id="wm"></div></fieldset>
+   <fieldset><legend>1. 主教材（可以跨書一起選）</legend><div class="bks" id="bm"></div><div class="wbox" id="wm"></div></fieldset>
    <fieldset><legend>2. 額外練習教材（可以不選）</legend><div class="bks" id="bx"></div><div class="wbox" id="wx"></div></fieldset>
    <fieldset><legend>3. 派給誰</legend><label class="ck"><input type="radio" name="aud" value="all" ${F.aud?'':'checked'}>全班（${studs.length} 人）</label><label class="ck"><input type="radio" name="aud" value="some" ${F.aud?'checked':''}>選學生</label><div class="studs" id="studs" ${F.aud?'':'hidden'}>${studs.map(s=>`<label class="ck"><input type="checkbox" data-s="${s.id}" ${F.aud&&F.aud.has(s.id)?'checked':''}>${esc(s.name)}</label>`).join('')}</div></fieldset>
    <fieldset><legend>4. 日期和標準</legend><label class="ck">開始 <input type="date" id="d1" value="${F.start}" min="${E?'':t0}" ${E&&F.start<=t0?'disabled':''}></label><label class="ck">練 <input type="number" id="dn" inputmode="numeric" min="1" max="31" value="${F.days}"> 天</label><label class="ck">第一次就答對 <select id="min">${[...new Set([60,70,80,90,100,F.min])].sort((a,b)=>a-b).map(v=>`<option ${v===F.min?'selected':''} value="${v}">${v}%</option>`).join('')}</select></label><label class="ck"><input type="checkbox" id="fix" ${F.fix?'checked':''}>錯的字要訂正完才算完成</label></fieldset>
-   <div class="pv" id="pv"></div><div id="fmsg" role="status"></div><div class="row"><button class="btn go" id="sv">${E?'儲存修改':'派出任務'}</button>${E?'<button type="button" class="btn" id="cx">不改了</button>':''}</div></form>
+   ${(u.pending||[]).length?`<p class="note">自然拼讀還有 ${esc(u.pending.join('、'))}，其他教材沒有，也還沒有錄音，補好錄音才能派。</p>`:''}<div class="pv" id="pv"></div><div id="fmsg" role="status"></div><div class="row"><button class="btn go" id="sv">${E?'儲存修改':'派出任務'}</button>${E?'<button type="button" class="btn" id="cx">不改了</button>':''}</div></form>
    <section class="stcard"><h2>已經派的任務</h2>${pairs.length?pairs.map(t=>{const x=isX(t)?null:tasks.find(y=>y.id===BHD.pairId(t.id,'extra'));return `<div class="tk ${t.dueDate<t0?'old':''}"><div><b>${isX(t)?'額外練習':'主教材'}：${esc(nameOf(t.scope))}</b>${x?`<b>額外練習：${esc(nameOf(x.scope))}</b>`:''}<span>${md(t.startDate)}～${md(t.dueDate)}，每天 ${t.dailyCount}${x?`＋${x.dailyCount}`:''} 個字・${t.audience.includes('*')?'全班':t.audience.length+' 人'}</span></div>${t.dueDate>=t0?`${isX(t)?'':`<button class="btn sm" data-ed="${t.id}">修改</button>`}${t.dueDate>t0?`<button class="btn sm" data-stop="${t.id}">明天起停止</button>`:''}`:'<span class="note">已結束</span>'}</div>`}).join(''):'<p class="note">還沒有派過任務。</p>'}</section>`;
-  const words=(t,set,isMain)=>`<h4 style="color:${t.color}">${esc(t.full)}</h4>${t.groups.map(([l,ws])=>`<div class="g" style="--c:${t.color}"><b>${esc(l)}</b><div class="pickw">${ws.map(w=>!isMain&&F.mw.has(w)?`<label class="dup">${esc(ITEM[w].t)} <small>主教材有了</small></label>`:`<label class="${set.has(w)?'on':''}"><input type="checkbox" data-${isMain?'mw':'xw'}="${w}" ${set.has(w)?'checked':''}>${esc(ITEM[w].t)}</label>`).join('')}</div></div>`).join('')}`;
+  // 重複的字不再列一次，只留一行說明
+  const words=(t,set,isMain)=>{const dup=w=>isMain?first(w)!==t:F.mw.has(w)||TX.some(x=>x!==t&&F.xs.has(x.key)&&TX.indexOf(x)<TX.indexOf(t)&&x.ids.includes(w)),d=t.ids.filter(dup);
+   return `<h4 style="color:${t.color}">${esc(t.full)}</h4>${t.groups.map(([l,ws])=>{const L=ws.filter(w=>!dup(w));return !L.length?'':`<div class="g" style="--c:${t.color}"><b>${esc(l)}</b><div class="pickw">${L.map(w=>`<label class="${set.has(w)?'on':''}"><input type="checkbox" data-${isMain?'mw':'xw'}="${w}" ${set.has(w)?'checked':''}>${esc(ITEM[w].t)}${t.at?` <small>${esc(t.at[ITEM[w].t])}</small>`:''}</label>`).join('')}</div></div>`}).join('')}${d.length?`<p class="note dupn">重複的 ${d.length} 個字不再列：${esc(wn(d))}</p>`:''}`};
   const draw=()=>{
-   $('#bm').innerHTML=TX.map(t=>`<label style="--c:${t.color}"><input type="radio" name="bm" value="${t.key}" ${t.key===F.main?'checked':''}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・${t.ids.length} 字</small></span></label>`).join('');
-   $('#bx').innerHTML=TX.filter(t=>t.key!==F.main).map(t=>{const n=t.ids.filter(i=>!F.mw.has(i)).length;return `<label style="--c:${t.color}"><input type="checkbox" name="bx" value="${t.key}" ${F.xs.has(t.key)?'checked':''} ${n?'':'disabled'}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・主教材沒有的 ${n} 字</small></span></label>`}).join('');
-   $('#wm').innerHTML=words(T(F.main),F.mw,true);$('#wx').innerHTML=TX.filter(t=>F.xs.has(t.key)).map(t=>words(t,F.xw,false)).join('');
-   $$('[name=bm]').forEach(r=>r.onchange=()=>{F.main=r.value;F.mw=new Set(T(r.value).ids);F.xs.delete(r.value);draw()});
+   $('#bm').innerHTML=TX.map(t=>`<label style="--c:${t.color}"><input type="checkbox" name="bm" value="${t.key}" ${F.ms.has(t.key)?'checked':''}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・${t.ids.length} 字</small></span></label>`).join('');
+   $('#bx').innerHTML=TX.filter(t=>!F.ms.has(t.key)).map(t=>{const n=t.ids.filter(i=>!F.mw.has(i)).length;return `<label style="--c:${t.color}"><input type="checkbox" name="bx" value="${t.key}" ${F.xs.has(t.key)?'checked':''} ${n?'':'disabled'}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・主教材沒有的 ${n} 字</small></span></label>`}).join('');
+   $('#bx').insertAdjacentHTML('beforeend',F.ms.size===TX.length?'<p class="note">這一課的教材都選成主教材了。</p>':'');$('#wm').innerHTML=inMs().map(t=>words(t,F.mw,true)).join('');$('#wx').innerHTML=TX.filter(t=>F.xs.has(t.key)).map(t=>words(t,F.xw,false)).join('');
+   $$('[name=bm]').forEach(r=>r.onchange=()=>{const t=T(r.value);if(r.checked){F.ms.add(t.key);F.xs.delete(t.key);t.ids.forEach(i=>F.mw.add(i))}else{F.ms.delete(t.key);t.ids.forEach(i=>first(i)||F.mw.delete(i))}draw()});
    $$('[name=bx]').forEach(r=>r.onchange=()=>{r.checked?(F.xs.add(r.value),T(r.value).ids.forEach(i=>F.xw.add(i))):F.xs.delete(r.value);draw()});
    $$('[data-mw]').forEach(x=>x.onchange=()=>{x.checked?F.mw.add(x.dataset.mw):F.mw.delete(x.dataset.mw);draw()});$$('[data-xw]').forEach(x=>x.onchange=()=>{x.checked?F.xw.add(x.dataset.xw):F.xw.delete(x.dataset.xw);draw()});pv()};
   const pv=()=>{const M=main(),X=extra(),a=perDay(M.length,F.days,4),b=perDay(X.length,F.days,3),row=i=>`<tr><th>第 ${i+1} 天</th><td>${esc(wn(BHD.dailyWords(M,a,i)))}</td>${X.length?`<td>${esc(wn(BHD.dailyWords(X,b,i)))}</td>`:''}</tr>`;
@@ -75,9 +80,9 @@ const STAFF=(()=>{
    const bad=!M.length?'先選主教材要練的字。':a>30?'一天最多 30 個字，請多排幾天。':F.xs.size&&!X.length?'額外練習還沒選字；不需要的話，把額外教材取消勾選。':F.aud&&!F.aud.size?'先選學生。':!F.start||!E&&F.start<t0?'開始日不能早於今天。':due<t0?'練到的日期已經過了，請多排幾天。':'';
    if(bad){msg.innerHTML=`<p class="msg bad">${bad}</p>`;return}busy=true;$('#sv').disabled=true;msg.innerHTML='<p class="note">儲存中…</p>';
    const mk=(id,keys,w,n,others,start)=>({id,classId:cls,audience:F.aud?[...F.aud]:['*'],scope:{type:'words',courseId:u.b,unitIds:keys,wordIds:w},dailyCount:n,activities:LES.acts(n,others),pass:{minAccuracy:F.min,needAllRequired:true},startDate:start,dueDate:due,requireCorrection:F.fix,reward:false,repeat:'daily'});
-   try{await C.saveTask(mk(id,[F.main],M,a,u.items.length-M.length,F.start));
+   try{await C.saveTask(mk(id,mainKeys(),M,a,u.items.length-M.length,F.start));
     if(X.length){const xs=EX?EX.startDate:E&&F.start<=t0?BHD.addDays(t0,1):F.start;if(xs<=due)await C.saveTask(mk(BHD.pairId(id,'extra'),TX.filter(t=>F.xs.has(t.key)&&t.ids.some(i=>X.includes(i))).map(t=>t.key),X,b,0,xs))}else if(EX&&EX.dueDate>t0)await stop(EX);
-    dialog(`<h2>${E?'改好了':'派出去了'}</h2><p>${E?'從明天開始用新的設定。':`${esc(BHP.CLASSES[cls].name)}${F.aud?` ${F.aud.size} 位學生`:'全班'}，${F.days} 天。`}</p><p>主教材：${esc(T(F.main).full)}，每天 ${a} 字${X.length?`<br>額外練習：${esc(TX.filter(t=>F.xs.has(t.key)).map(t=>t.full).join('、'))}，每天 ${b} 字`:''}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);home()}
+    dialog(`<h2>${E?'改好了':'派出去了'}</h2><p>${E?'從明天開始用新的設定。':`${esc(BHP.CLASSES[cls].name)}${F.aud?` ${F.aud.size} 位學生`:'全班'}，${F.days} 天。`}</p><p>主教材：${esc(mainKeys().map(k=>T(k).full).join('、'))}，每天 ${a} 字${X.length?`<br>額外練習：${esc(TX.filter(t=>F.xs.has(t.key)).map(t=>t.full).join('、'))}，每天 ${b} 字`:''}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);home()}
    catch(err){busy=false;$('#sv').disabled=false;msg.innerHTML=`<p class="msg bad">沒有存成功：${esc(err.message)}</p>`}}}
  return{home}
 })();

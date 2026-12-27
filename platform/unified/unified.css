@@ -113,3 +113,5 @@ fieldset input[type=date]{width:160px;min-width:160px;flex:none}
 .k2{background:#177245;color:#fff}
 @media(max-width:560px){.txs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.txs button{padding:8px 8px;font-size:.92rem}.txs small{font-size:.78rem;display:block;line-height:1.35}.tws{grid-template-columns:1fr 1fr}.tw1{padding:7px 9px}}
 .pv{overflow:hidden}.pv table{table-layout:fixed;min-width:0;background:none}.pv th:first-child{width:4.6em}.pv th{white-space:normal}.pv td{overflow-wrap:anywhere}.pv p{margin:6px 0 0}
+.dupn{margin:4px 0 8px}
+.tw1 .w small,.pickw label>small{font:400 .76rem var(--ui);color:var(--mute);margin-left:5px;white-space:nowrap}

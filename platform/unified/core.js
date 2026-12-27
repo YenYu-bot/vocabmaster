@@ -9,7 +9,7 @@ const BHP=(()=>{
  const CLASSES={c3a:{name:'三年甲班',open:['PL-1-0']},c3b:{name:'三年乙班',open:['PL-1-0']}};
  const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  // 資料換過格式，用新的前綴存，舊試用版留下的紀錄不會混進來
- const LS={getItem:k=>localStorage.getItem('bhu2.'+k),setItem:(k,v)=>localStorage.setItem('bhu2.'+k,v),removeItem:k=>localStorage.removeItem('bhu2.'+k)};
+ const LS={getItem:k=>localStorage.getItem('bhu3.'+k),setItem:(k,v)=>localStorage.setItem('bhu3.'+k,v),removeItem:k=>localStorage.removeItem('bhu3.'+k)};
  let id=null;try{id=LS.getItem('user')}catch(e){}
  // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序
  const TEXT={};
