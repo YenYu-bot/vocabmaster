@@ -6,6 +6,7 @@ import { createFirestoreAdapter } from './index.mjs';
 import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
 import { readPacks, packCache } from './packs.mjs';
+import { openPackFile, unpackMedia } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
 import { isAdmin, isStaff, requireClass, requireAdmin, canEditCourse, AccessError } from '../../features/access.mjs';
 
@@ -56,13 +57,19 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     const a = actor(); if (!a) return; const mine = isAdmin(a) ? null : new Set(a.role === 'student' ? a.classes : a.assignedClasses);
     const L = (await watch(ad.getCourses())).sort(bySort), see = L.filter(c => !mine || c.classIds.some(k => mine.has(k)));
     const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(c => !c.shared).map(withWords))]));
-    if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O;
+    if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O; mediaOf = {};
   }
   // 每次重畫都給一份新的，畫面改它不會影響下一次
   function material() {
     const D = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: '' };
     for (const { c, json } of packs) { const p = JSON.parse(json); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...p.units); D.views.push(...p.views); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit; }
     return D;
+  }
+  // 一課的圖片和錄音：打開那一課才讀；讀過就放在這台裝置
+  const refOf = k => { for (const { json } of packs) { const r = (mediaOf[json] ||= JSON.parse(json).media || {})[k]; if (r) return r; } return null; }; let mediaOf = {};
+  async function media(key) {
+    const a = actor(), r = refOf(key); if (!r) return { g: {}, f: {} }; const k = `${a.uid}|m|${key}|${r[0]}`, had = await cache.get(k); if (had) return unpackMedia(had);
+    const u = await watch(ad.readMedia(key, r)); if (actor()?.uid === a.uid) await cache.set(k, u); return unpackMedia(u);
   }
   const inClass = c => packs.some(p => p.c.classIds.includes(c)) || own.some(x => x.classIds.includes(c) && x.words.length);
   // 一班的名單，用到才讀
@@ -100,10 +107,22 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     async sharedBooks() { return (await watch(ad.getCourses())).filter(c => c.shared).sort(bySort).map(c => ({ id: c.id, name: c.name, level: c.gradeLevel, classIds: c.classIds })); },
     setClassBooks: (classId, ids) => watch(ad.setClassPacks(classId, ids)),
     // 主管選的教材檔：先比對給主管看，按了才寫
-    async planBooks(text) { let j; try { j = JSON.parse(text); } catch { throw oops('讀不懂這個檔案，請選教材檔（.json）', 'bad-pack'); } const P = await readPacks(j), d = await watch(ad.planPacks(P)); return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), save: () => watch(ad.savePacks(P)) }; },
+    // 一本一本放：先圖音、再字表。中途斷線，已經放好的書不受影響，再選一次同一個檔會從沒放好的那一本接著放
+    async planBooks(file) {
+      const X = await openPackFile(file).catch(e => { throw oops(e.message, 'bad-pack'); }), P = await readPacks(X.packs, X.media), d = await watch(ad.planPacks(P)), todo = [...d.added, ...d.changed];
+      const old = {}; for (const p of d.changed) old[p.id] = JSON.parse((await watch(ad.readPack(p.id)))?.json || '{}').media || {};
+      const refs = p => JSON.parse(p.json).media, jobs = todo.map(p => ({ p, up: Object.entries(refs(p)).filter(([k, r]) => k !== 'snd' && old[p.id]?.[k]?.[0] !== r[0]), gone: Object.entries(old[p.id] || {}).filter(([k, r]) => k !== 'snd' && refs(p)[k]?.[0] !== r[0]) }));
+      const snd = X.media.snd && todo.length && !Object.values(old).some(m => m.snd?.[0] === X.media.snd[2]) && !d.same.length ? 1 : 0, total = snd + jobs.reduce((n, j) => n + j.up.length, 0), size = (snd ? X.media.snd[1] : 0) + jobs.reduce((n, j) => n + j.up.reduce((s, [k]) => s + X.media[k][1], 0), 0);
+      return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), total, size,
+        async save(tell = () => {}) {
+          let n = 0; const put = async (id, k) => { await watch(ad.putMedia(id, k, X.media[k][2], await X.read(k))); tell(++n, total); };
+          if (snd) await put('snd', 'snd');
+          for (const j of jobs) { const q = j.up.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await put(j.p.id, q.shift()[0]); })); await watch(ad.savePacks([j.p])); for (const [k, r] of j.gone) await watch(ad.dropMedia(k, r)); }
+        } };
+    },
   };
   return {
-    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, loadMaterial, material, inClass, clockOff: () => offset,
+    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, loadMaterial, material, media, inClass, clockOff: () => offset,
     onDenied(f) { onDenied = f; }, watchSession: cb => ad.watchSession(cb),
     async restore() { if (auth.authStateReady) await auth.authStateReady(); const a = await ad.restoreSession(); if (a) await syncClock(true).catch(() => {}); return a ? prepare() : null; },
     // 還登得進去嗎？（密碼被重設、帳號停用、老師被換班之後）
@@ -115,6 +134,6 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
       if (typeof next !== 'string' || next.length < 8 || next.length > 128) throw oops('新密碼要 8 個字以上', 'bad-password'); if (next === old) throw oops('新密碼不能和現在的一樣', 'bad-password');
       await F.reauthenticateWithCredential(u, F.EmailAuthProvider.credential(u.email, old)); await F.updatePassword(u, next);
     },
-    async logout() { packs = []; own = []; await cache.clear(); return ad.signOutAsync(); }, isStaff: () => isStaff(actor()),
+    async logout() { packs = []; own = []; mediaOf = {}; await cache.clear(); return ad.signOutAsync(); }, isStaff: () => isStaff(actor()),
   };
 }

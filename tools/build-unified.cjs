@@ -36,5 +36,5 @@ let rt=null;CLOUD.onRemote(()=>{CLOUD.stale=true;clearTimeout(rt);rt=setTimeout(
 if(FORMAL){FORMAL.onReady(boot);FORMAL.start()}else CLOUD.open().catch(()=>{}).then(boot);
 }
 </script></body></html>`;
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); if (!formal) { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
 console.log(out, (html.length / 1e6).toFixed(2) + ' MB');

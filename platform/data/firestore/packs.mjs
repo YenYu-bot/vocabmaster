@@ -1,26 +1,28 @@
 // 三站整合的共用教材（字母、自然拼讀、主題單字、國高中課本…）：一本一份 vm_lesson_packs/{書代號}＝{courseId, hash, json}。
 //   哪些班能用，記在 vm_bundles/courses.items[書代號]（shared:true、classIds、pack＝內容的指紋），和老師自己新增的課程同一個地方。
 //   Firestore 規則：學生、老師只讀得到自己班有開的書；內容和班級都只有主管能改。
+//   圖片和錄音：一課一份 vm_lesson_media/{課}_{指紋}_{第幾段}，太大就切段；讀取權限和那本書一樣。
 //   內容用一段 JSON 文字存：Firestore 不收陣列裡的陣列，一本一次讀完也比較省。
 import { AccessError, requireAdmin, courseClasses } from '../../features/access.mjs';
 import { courseVersion } from './course-admin.mjs';
 import { rethrow } from './base.mjs';
+import { sha, join } from './media.mjs';
 
-export const PACK_FORMAT = 'bhcs-packs/1', PACK_MAX = 1000000;
+export const PACK_FORMAT = 'bhcs-packs/1', PACK_MAX = 1000000, PART = 900000;
 const ID = /^[A-Z][A-Za-z0-9]{0,15}$/, LEVELS = ['國小', '國中', '高中'];
 const bad = m => new AccessError(m, { code: 'invalid-argument', reason: 'bad-pack' });
-const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
 
 // 教材檔 → 一本一筆，格式不對就整批不收
-export async function readPacks(file) {
+// media：{課:[位置,長度,指紋]}（教材包檔案的標頭）；沒有圖音的課就不列
+export async function readPacks(file, media = {}) {
   if (!file || file.format !== PACK_FORMAT || !Array.isArray(file.books) || !file.books.length || file.books.length > 100) throw bad('這不是教材檔，或格式不對');
-  const out = [], seen = new Set();
+  const out = [], seen = new Set(), ref = k => (media[k] ? [media[k][2], Math.ceil(media[k][1] / PART)] : null);
   for (const [i, x] of file.books.entries()) {
     const b = x?.book, name = b && [b.series, b.vol].filter(Boolean).join(' ');
     if (!b || !ID.test(b.id || '') || seen.has(b.id) || !name || name.length > 60 || !LEVELS.includes(b.level)) throw bad(`第 ${i + 1} 本的資料不對`);
     if (!Array.isArray(x.units) || !x.units.length || x.units.some(u => u?.b !== b.id || !Array.isArray(u.w) || !Array.isArray(u.texts))) throw bad(`「${name}」的課不完整`);
     if ((x.views || []).some(v => v.b !== b.id)) throw bad(`「${name}」的資料不對`);
-    seen.add(b.id); const json = JSON.stringify({ book: b, units: x.units, views: x.views || [], syl: x.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || '') });
+    seen.add(b.id); const json = JSON.stringify({ book: b, units: x.units, views: x.views || [], syl: x.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ''), media: Object.fromEntries([...x.units.map(u => [u.b, u.u, u.l].join('-')), 'snd'].map(k => [k, ref(k)]).filter(m => m[1])) });
     if (new TextEncoder().encode(json).length > PACK_MAX) throw bad(`「${name}」太大，放不進資料庫`);
     out.push({ id: b.id, name, level: b.level, order: i - 1000, json, hash: await sha(json) });
   }
@@ -51,6 +53,16 @@ export function packMethods(c) {
       }).catch(e => rethrow(e, 'lesson packs'));
       fresh(); return r;
     },
+    // 一課的圖音：切段存。檔名帶指紋，換新的不會動到學生正在用的舊的
+    async putMedia(courseId, key, hash, bytes) {
+      admin('更新共用教材'); const parts = Math.ceil(bytes.length / PART);
+      for (let i = 0; i < parts; i++) await io.set(io.ref('vm_lesson_media', `${key}_${hash}_${i}`), { courseId, data: c.fs.Bytes.fromUint8Array(bytes.slice(i * PART, (i + 1) * PART)) }).catch(e => rethrow(e, 'lesson media'));
+    },
+    async readMedia(key, [hash, parts]) {
+      const L = await Promise.all(Array.from({ length: parts }, (_, i) => io.get(io.ref('vm_lesson_media', `${key}_${hash}_${i}`)))).catch(e => rethrow(e, 'lesson media'));
+      if (L.some(s => !s.exists())) throw new AccessError('這一課的教材剛更新，請重新整理再試。還是不行，請告訴老師。', { code: 'not-found', reason: 'no-media' }); return join(L.map(s => s.data().data.toUint8Array()));
+    },
+    async dropMedia(key, [hash, parts]) { admin('更新共用教材'); await io.tx(async t => { for (let i = 0; i < parts; i++) t.delete(io.ref('vm_lesson_media', `${key}_${hash}_${i}`)); }).catch(e => rethrow(e, 'lesson media')); },
     // 這一班用哪幾本共用教材（別班不動）
     async setClassPacks(classId, ids) {
       const a = admin('指定共用教材'), want = new Set(ids);

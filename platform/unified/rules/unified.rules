@@ -157,3 +157,17 @@
       allow delete: if false;
     }
 
+    // vm_lesson_media/{課}_{指紋}_{第幾段}：共用教材的圖片和錄音。讀取權限和那本書一樣；字母讀音（snd）給有班級的學生和老師。只有主管能放、能刪。
+    function vuMediaSee(cid) {
+      return isAdmin() || (cid == 'snd' ? (isTeacher() && vmMyClasses().size() > 0) || (isVmStudent() && vmStudentClasses().size() > 0)
+        : (isTeacher() && vmWordsVisible(cid, vmMyClasses())) || (isVmStudent() && vmWordsVisible(cid, vmStudentClasses())));
+    }
+    match /vm_lesson_media/{id} {
+      allow get: if signedIn() && vuMediaSee(resource.data.courseId);
+      allow list: if false;
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['courseId','data']) && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000
+        && request.resource.data.courseId is string && id.matches('^(snd|[A-Z][A-Za-z0-9]{0,15}-[0-9]{1,3}-[0-9]{1,3})_[0-9a-f]{32}_[0-9]{1,2}$')
+        && id.matches('^' + request.resource.data.courseId + '[-_].*');
+      allow delete: if isAdmin();
+    }
+

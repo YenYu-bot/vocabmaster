@@ -17,7 +17,7 @@ if(stu&&!store.get('book',null))curBook=les().split('-')[0];
 pool=function(){if(multi){const seen=new Set();return selUnits().flatMap(u=>u.items.filter(i=>!isOff(u,i)&&!seen.has(i.id)&&seen.add(i.id)))}const l=les();return chosen().map(i=>LES.at(i,l))};
 const role=r=>BHD.taskRole(r.taskId||r.id)==='extra'?'額外練習':'主教材';
 // 遊戲、考試、字表都要先有圖和聲音
-const ready=f=>async(...a)=>{try{await BHP.load([...sel])}catch(e){return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}return f(...a)};
+const ready=f=>async(...a)=>{const h=app.firstElementChild,p=app.dataset.pg,gone=()=>app.firstElementChild!==h||app.dataset.pg!==p;try{await BHP.load([...sel])}catch(e){if(gone())return;return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(!gone())return f(...a)};
 start=ready(start);exam=ready(exam);wordList=ready(wordList);
 
 /* 任務 */

@@ -36,7 +36,7 @@ const BHP=(()=>{
  // 新增的教材沒有自己的錄音：其他教材錄過的字就借來用（最多多載 4 課），剩下的用裝置的語音
  const REC={};for(const u of DATA.units)if(!u.own)for(const w of u.w)(REC[w[0]]=REC[w[0]]||[]).push(keyOf(u));
  const borrow=k=>{if(!UN[k]||!UN[k].own)return[];let left=UN[k].w.map(w=>w[0]).filter(t=>REC[t]&&!AUD.f[t]);const out=[];while(left.length&&out.length<4){const n={};for(const t of left)for(const x of REC[t])n[x]=(n[x]||0)+1;const b=Object.keys(n).sort((x,y)=>n[y]-n[x])[0];out.push(b);left=left.filter(t=>!REC[t].includes(b))}return out};
- const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)})).then(()=>put(k));
+ const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||(FX?FX.media(k).then(o=>{delete W[k];C[k]={k,...o}},e=>{delete W[k];throw Error(e.reason==='no-media'?e.message:'圖片和聲音下載失敗，請檢查網路再試一次')}):new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)}))).then(()=>put(k));
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
  const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
  const audio=AUD_OK===true;

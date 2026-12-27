@@ -68,7 +68,7 @@ html.noaud [data-say],html.noaud [data-hear]{display:none!important}
 .lh{font-size:1.15rem;font-weight:800;margin:22px 0 0}.bhp-av{background:#1c4fa3}.bhp-av.teacher,.bhp-av.admin{background:#177245}
 /* 老師端 */
 header.top.st{padding-bottom:0}.sttabs{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-end;padding-top:18px}
-.clsb{display:flex;gap:8px;padding-bottom:12px}.clsb button{border:0;border-radius:19px;padding:6px 16px;min-height:40px;font-weight:700;background:rgba(255,255,255,.55)}.clsb [aria-pressed=true]{background:var(--ink);color:#fff}
+.clsb{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:12px}.clsb button{white-space:nowrap;border:0;border-radius:19px;padding:6px 16px;min-height:40px;font-weight:700;background:rgba(255,255,255,.55)}.clsb [aria-pressed=true]{background:var(--ink);color:#fff}
 .vw{display:flex;gap:6px}.vw button{border:0;background:rgba(255,255,255,.45);border-radius:14px 14px 0 0;padding:11px 24px;font-weight:800;font-size:1.05rem}.vw [aria-selected=true]{background:#fff}
 .stm{max-width:1080px;margin:0 auto;padding:22px 16px 70px;display:grid;gap:18px}.stcard{background:#fff;border-radius:20px;box-shadow:var(--sh);padding:18px 20px;min-width:0}.stcard h2{margin:0 0 6px;font-size:1.25rem;font-weight:800}
 .runs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px}.runs button{flex:none;border:0;border-radius:14px;background:var(--soft);padding:8px 14px;text-align:left;display:grid}.runs [aria-pressed=true]{background:var(--ink);color:#fff}.runs small{opacity:.85}

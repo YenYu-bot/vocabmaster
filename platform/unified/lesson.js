@@ -177,7 +177,9 @@ const LES=(()=>{
  // 加強：這些字弱在哪一項就練哪一項，都沒有就練寫
  const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0&&typeof k0==='object'?k0[id]:k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
  // 先把用到的課的圖音載好再開始
- async function open(s){st=s;st.sid=st.sid||BHD.newTaskId();const need=[...new Set(s.steps.map(x=>x.u))];if(need.some(k=>!BHP.has(k))){leave();stage(esc(s.title));$('#bd').innerHTML='<p class="ask">圖片和聲音載入中…</p>'}try{await BHP.load(need)}catch(e){home();return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(st===s)play()}
+ async function open(s){st=s;st.sid=st.sid||BHD.newTaskId();const need=[...new Set(s.steps.map(x=>x.u))];let wait=null;if(need.some(k=>!BHP.has(k))){leave();stage(esc(s.title));$('#bd').innerHTML='<p class="ask">圖片和聲音載入中…</p>';wait=$('#bd .ask');$('#quit').onclick=()=>{st=null;home()}}
+  // 下載時已經離開，就不要再把人拉回來
+  const gone=()=>st!==s||wait&&!wait.isConnected;try{await BHP.load(need)}catch(e){if(gone())return;home();return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(!gone())play()}
  const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:4});
  // 今天看過的字卡：接著練就不用再看一次
  const seenKey=()=>'cards'+BHD.twDate(Date.now()),seen=()=>new Set(store.get(seenKey(),[])),see=ids=>store.set(seenKey(),[...new Set([...seen(),...ids])]),unseen=L=>{const s=seen();return L.filter(x=>!(x.p==='abc'||x.p==='card')||x.ids.some(i=>!s.has(i)))};
