@@ -4,7 +4,7 @@ const CHECK=(()=>{
  const ROLE={student:'學生',teacher:'老師',admin:'主管'};
  return{page({a,f,page,E,$,go,out}){
   const root=()=>document.getElementById('app'),ids=Object.keys(f.classes),sup=a.role==='admin',stu=a.role==='student',must=!!a.mustChangePassword,cn=c=>f.classes[c]?f.classes[c].name:c;
-  const foot=()=>{const n=$('#ckn'),s=f.ad.readStats();if(n)n.textContent=`這次登入讀了 ${s.reads} 份資料，存了 ${s.writes} 次。`};
+  const foot=()=>{const n=$('#ckn'),s=f.ad.readStats();if(n)n.textContent=`打開這個檔案到現在，讀了 ${s.reads} 份資料，存了 ${s.writes} 次。`};
   const people=L=>L.length?`<ul class="ckp">${L.map(s=>`<li><b>${E(s.name)}</b> <small>${E(s.id)}</small></li>`).join('')}</ul>`:'<p class="note">沒有學生。</p>';
   // 按了才讀；讀完留著，再按一次收起來
   const reveal=(b,read)=>{b.onclick=async()=>{const x=b.closest('li,section').querySelector('.ckb');if(b.dataset.on){x.hidden=!x.hidden;return}b.disabled=true;x.innerHTML='<p class="note">讀取中…</p>';try{x.innerHTML=await read();b.dataset.on='1'}catch(e){x.innerHTML=`<p class="msg bad">${E(f.say(e))}</p>`}finally{b.disabled=false;foot()}}};
@@ -12,7 +12,7 @@ const CHECK=(()=>{
   page('登入成功，請核對',`<dl class="ckd"><dt>身分</dt><dd id="ckrole">${ROLE[a.role]}</dd><dt>姓名</dt><dd id="ckname">${E(a.name)}</dd><dt>帳號</dt><dd>${E(a.id)}</dd></dl>
    ${must?`<p class="msg bad">這個帳號還沒換過第一次密碼。正式版會先請${stu?'學生換密碼':'老師到教室日誌換密碼'}；檢查版不能換，只看資料。</p>`:''}
    <h3>${sup?'全部班級':stu?'我的班級':'負責的班級'}（${ids.length} 班）</h3>
-   ${ids.length?`<ul class="ckc">${ids.map(c=>`<li><div class="row"><span style="flex:1"><b>${E(cn(c))}</b><small>${f.bare(c)?'這一班沒有設定檔，照代號顯示':E(f.classes[c].level)}</small></span>${stu?'':`<button class="btn sm" data-ros="${E(c)}">看名單</button>`}</div><div class="ckb"></div></li>`).join('')}</ul>`:`<p class="note">${stu?'這個學生沒有班級。':'這個帳號沒有負責的班級。'}</p>`}
+   ${ids.length?`<ul class="ckc">${ids.map(c=>`<li><div class="row"><span style="flex:1"><b>${E(cn(c))}</b>${f.bare(c)?'<small>這一班沒有設定檔，照代號顯示</small>':''}</span>${stu?'':`<button class="btn sm" data-ros="${E(c)}">看名單</button>`}</div><div class="ckb"></div></li>`).join('')}</ul>`:`<p class="note">${stu?'這個學生沒有班級。':'這個帳號沒有負責的班級。'}</p>`}
    ${sup?'<section id="ckt"><h3>老師和負責的班</h3><div class="ckb"></div></section><section><div class="row"><h3 style="flex:1">沒有班級的學生</h3><button class="btn sm" id="cknone">看名單</button></div><div class="ckb"></div></section>':''}
    <p class="note">教材：${f.bookCount()} 本${f.bookCount()?'':'（還沒放進資料庫，現在是 0 本才對）'}</p>
    <div class="row">${must?'':'<button class="btn go" id="ckgo">看新版畫面</button>'}<button class="btn" id="out">登出，換下一個帳號</button></div><p class="note" id="ckn"></p>`);
