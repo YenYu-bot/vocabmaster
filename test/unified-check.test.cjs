@@ -4,9 +4,13 @@ test('唯讀介面：沒列在白名單的一律擋，還會記下被擋的名�
   const { readOnlySdk, READ } = await import('../platform/data/firestore/readonly.mjs'), hit = [], all = n => Object.fromEntries(n.map(k => [k, () => 'real ' + k]));
   const W = { firestore: ['setDoc', 'updateDoc', 'deleteDoc', 'addDoc', 'writeBatch', 'runTransaction', 'onSnapshot', 'deleteField', 'serverTimestamp', '還沒發明的寫法'], auth: ['updatePassword', 'updateEmail', 'updateProfile', 'deleteUser', 'createUserWithEmailAndPassword', 'reauthenticateWithCredential', 'sendPasswordResetEmail', 'confirmPasswordReset', 'setPersistence'] };
   const s = readOnlySdk({ firestore: all([...READ.firestore, ...W.firestore]), auth: all([...READ.auth, ...W.auth]) }, n => hit.push(n));
-  for (const m of ['firestore', 'auth']) { for (const k of READ[m]) assert.equal(s[m][k](), 'real ' + k); for (const k of W[m]) assert.throws(() => s[m][k](), e => e.reason === 'read-only' && /只能看，不能存/.test(e.message), k); }
+  const to = { getDoc: 'getDocFromServer', getDocs: 'getDocsFromServer' }; for (const m of ['firestore', 'auth']) { for (const k of READ[m]) assert.equal(await s[m][k](), 'real ' + (to[k] || k)); for (const k of W[m]) assert.throws(() => s[m][k](), e => e.reason === 'read-only' && /只能看，不能存/.test(e.message), k); }
   assert.deepEqual(hit, [...W.firestore, ...W.auth]); assert.throws(() => s.auth.EmailAuthProvider.credential('a', 'b'), e => e.reason === 'read-only'); assert.throws(() => { 'use strict'; s.firestore.getDoc = 1; });
   for (const k of [...READ.firestore, ...READ.auth]) assert(!/^(set|update|delete|add|write|create|run|send|confirm|link|unlink|reauth)/.test(k), k);
+});
+test('斷線：不拿空的快取當結果，自己再試兩次；還是不行就照實說，規則擋的不重試', async () => {
+  const { readOnlySdk } = await import('../platform/data/firestore/readonly.mjs'); let n = 0, code = 'unavailable', okAt = 3; const s = readOnlySdk({ firestore: { getDocs: () => 'cache', getDocsFromServer: async () => { if (++n < okAt) throw Object.assign(new Error('x'), { code }); return 'server'; } }, auth: {} }, () => {}, 1);
+  assert.equal(await s.firestore.getDocs('q'), 'server'); assert.equal(n, 3); n = 0; okAt = 99; await assert.rejects(s.firestore.getDocs('q'), e => e.code === 'unavailable'); assert.equal(n, 3); n = 0; code = 'permission-denied'; await assert.rejects(s.firestore.getDocs('q'), e => e.code === code); assert.equal(n, 1);
 });
 test('打包：檢查版只准連讀取和登入的網址；能存資料的正式版仍然只連模擬器', () => {
   const b = fs.readFileSync(path.join(root, 'tools/build-unified.cjs'), 'utf8'), c = /'connect-src ([^']*)'/.exec(b)[1].split(' ');
