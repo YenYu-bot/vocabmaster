@@ -69,3 +69,19 @@ test('複習：答對往後排、答錯隔天、同一天不多跳；複習本�
   await D.setBook('ca', 'u-3', true); await D.setBook('ca', 'u-3', true); assert.deepEqual((await D.myReview('ca')).book, ['u-3']); await assert.rejects(D.setBook('cb', 'u-3', true)); await assert.rejects(D.myReview('cb')); await assert.rejects(D.carrySkills('s1', 'ca', 'cb'));
   D.signIn('t1'); await assert.rejects(D.carrySkills('s1', 'ca', 'cb')); await assert.rejects(D.setBook('ca', 'u-3', true)); D.signIn('a1'); assert.equal(await D.carrySkills('s1', 'ca', 'cb'), true); assert.equal(await D.carrySkills('s1', 'ca', 'cb'), false); assert.equal(Object.keys((await D.classSkills('cb')).s1).length, 2);
 });
+test('複習一定會結束：答對 6 次畢業；一直錯就先停；時對時錯也不會沒完沒了', async () => {
+  const { mergeReview, dueWords, toGrad } = await import('../platform/features/contract/word-skills.mjs'), day = i => new Date(NOW + i * DAY).toISOString().slice(0, 10);
+  const run = f => { let sr = {}, n = 0, last = -1; for (let i = 0; i < 1500; i++) if (!i || dueWords({}, sr, day(i)).length) { sr = mergeReview(sr, [['u-1', 'h', f(n)]], day(i)); n++; last = i; } return { r: sr['u-1'], n, last }; };
+  const a = run(() => true); assert.equal(a.n, 6); assert(a.r.grad); assert.equal(a.last, 58); assert.equal(toGrad(a.r), 0);
+  const b = run(() => false); assert.equal(b.n, 5); assert(b.r.stuck);
+  for (let seed = 1; seed <= 200; seed++) { let x = seed; const c = run(() => (x = x * 16807 % 2147483647) % 10 < 6); assert(c.r.grad || c.r.stuck, '沒有結束'); assert(c.n <= 35, '次數太多 ' + c.n); }
+  const g = { 'u-1': a.r }; assert.deepEqual(mergeReview(g, [['u-1', 'h', true]], day(900)), g); const back = mergeReview(g, [['u-1', 'h', false]], day(900)); assert(!back['u-1'].grad); assert.deepEqual(dueWords({}, back, day(904)), ['u-1']);
+});
+test('每天複習有上限；停下來的字學生可以重新開始；老師只看得到自己班的畢業數', async () => {
+  const { D, clock } = await make(); D.signIn('s1'); const many = Array.from({ length: 60 }, (_, i) => 'w-' + i);
+  await D.saveSkills('ca', { opId: 'm1', marks: many.map(w => [w, 'h', true]) }); clock.t = NOW + 2 * DAY; const r = await D.myReview('ca'); assert(r.due.length > 0 && r.due.length < 60); assert.equal(r.due.length + r.later, 60);
+  await D.saveSkills('ca', { opId: 'm2', marks: r.due.map(w => [w, 'h', true]) }); const r2 = await D.myReview('ca'); assert.equal(r2.due.length, 0); assert.equal(r2.later, 60 - r.due.length);
+  for (let i = 0; i < 5; i++) { clock.t = NOW + (3 + i) * DAY; await D.saveSkills('ca', { opId: 'x' + i, marks: [['u-1', 'h', false]] }); } assert.deepEqual((await D.myReview('ca')).stuck, ['u-1']); assert(!(await D.myReview('ca')).due.includes('u-1'));
+  D.signIn('t1'); assert.deepEqual((await D.classReview('ca')).s1.stuck, ['u-1']); await assert.rejects(D.restartWord('ca', 'u-1')); D.signIn('t2'); await assert.rejects(D.classReview('ca')); D.signIn('s2'); await assert.rejects(D.classReview('ca')); assert.equal(await D.restartWord('ca', 'u-1'), false);
+  D.signIn('s1'); assert.equal(await D.restartWord('ca', 'u-1'), true); assert.deepEqual((await D.myReview('ca')).stuck, []);
+});

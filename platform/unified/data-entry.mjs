@@ -3,12 +3,13 @@
 import { contractMethods } from '../data/contract-methods.mjs';
 import { syntheticStore } from '../data/synthetic-collections.mjs';
 import { isStaff, isAdmin, canReadClass, requireClass, AccessError } from '../features/access.mjs';
-import { mergeWordSkills, mergeReview, dueWords, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
+import { mergeWordSkills, mergeReview, dueWords, toGrad, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
 import { rewardMethods, quizValidator, CONDS, MAX_POINTS } from './rewards.mjs';
 import { gradeBooks } from './grade-books.mjs';
 import { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile } from './manage.mjs';
 import { QUIZ } from '../features/contract/lesson-quiz.mjs';
 import { hasHomophone, sameSound } from '../features/homophones.mjs';
+import { LEVEL_PLANS } from '../../modules/daily-task.js';
 import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProblems } from '../features/contract/tasks.mjs';
 
 // 一次派的主教材和額外練習是兩項任務：編號 t＋16 碼、x＋同樣 16 碼，成績分開算，契約不用改
@@ -48,11 +49,19 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       if (!actor.classes.includes(classId)) throw new AccessError('不在這一班', { reason: 'other-class' });
       const bad = skillOpProblem(op); if (bad) throw new AccessError(bad, { code: 'invalid-argument', reason: 'bad-skill' });
       const me = actor.id, id = wordSkillsId(me, classId);
-      return store.tx(async t => { const prev = await t.get('vm_word_skills', id), x = mergeWordSkills(prev, op); if (x.applied) t.set('vm_word_skills', id, { studentId: me, classId, words: x.words, ops: x.ops, sr: mergeReview(prev?.sr, op.marks, twDate(clock())), src: { ...prev?.src, ...op.src }, book: prev?.book || [] }); return x.words; });
+      return store.tx(async t => { const prev = await t.get('vm_word_skills', id), x = mergeWordSkills(prev, op); if (x.applied) { const day = twDate(clock()), due = new Set(dueWords(prev?.words, prev?.sr, day)), n = new Set(op.marks.map(m => m[0]).filter(w => due.has(w))).size, rv = { d: day, n: (prev?.rv?.d === day ? prev.rv.n : 0) + n }; t.set('vm_word_skills', id, { rv, studentId: me, classId, words: x.words, ops: x.ops, sr: mergeReview(prev?.sr, op.marks, twDate(clock())), src: { ...prev?.src, ...op.src }, book: prev?.book || [] }); } return x.words; });
     },
     async mySkills(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); return (await store.get('vm_word_skills', wordSkillsId(actor.id, classId)))?.words || {}; },
     // 複習：排程和自己加進複習本的字，和學習狀況放在同一份
-    async myReview(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); const d = await store.get('vm_word_skills', wordSkillsId(actor.id, classId)); return { due: dueWords(d?.words, d?.sr, twDate(clock())), book: d?.book || [], src: d?.src || {} }; },
+    async myReview(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); const d = await store.get('vm_word_skills', wordSkillsId(actor.id, classId)); const day = twDate(clock()), all = dueWords(d?.words, d?.sr, day), cap = Math.max(0, (LEVEL_PLANS[classes[classId].level] || LEVEL_PLANS['國小']).total - (d?.rv?.d === day ? d.rv.n : 0)), sr = Object.entries(d?.sr || {});
+      return { due: all.slice(0, cap), later: Math.max(0, all.length - cap), grad: sr.filter(([, r]) => r.grad).map(([w]) => w), stuck: sr.filter(([, r]) => r.stuck).map(([w]) => w), going: sr.filter(([, r]) => !r.grad && !r.stuck).map(([w, r]) => ({ w, left: toGrad(r), next: r.nextDate })), book: d?.book || [], src: d?.src || {} }; },
+    // 停下來的字，學生想再試就重新排進今天
+    async restartWord(classId, wordId) {
+      if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能改自己的', { reason: 'not-self' }); const id = wordSkillsId(actor.id, classId);
+      return store.tx(async t => { const p = await t.get('vm_word_skills', id); if (!p?.sr?.[wordId]?.stuck) return false; t.set('vm_word_skills', id, { ...p, sr: { ...p.sr, [wordId]: { level: 0, nextDate: twDate(clock()) } } }); return true; });
+    },
+    // 老師看自己班每個學生：畢業幾個、複習中幾個、哪些字一直學不會
+    async classReview(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return Object.fromEntries((await store.query('vm_word_skills', [['classId', '==', classId]])).map(d => { const r = Object.entries(d.sr || {}); return [d.studentId, { grad: r.filter(([, x]) => x.grad).length, going: r.filter(([, x]) => !x.grad && !x.stuck).length, stuck: r.filter(([, x]) => x.stuck).map(([w]) => w) }]; })); },
     async setBook(classId, wordId, on) {
       if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能改自己的', { reason: 'not-self' });
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(wordId || '')) throw new AccessError('沒有這個字', { code: 'invalid-argument', reason: 'bad-word' });

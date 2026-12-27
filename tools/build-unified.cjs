@@ -14,19 +14,20 @@ const html = `<!DOCTYPE html>
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 ${r('app.css')}
-${r('unified.css')}</style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><footer id="cred" class="cred"></footer>
+${r('unified.css')}</style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><p id="sync" class="sync" role="status"></p><footer id="cred" class="cred"></footer>
 <script>
 {
-const mem={};
-const lstore={getItem(k){try{const v=window.localStorage.getItem(k);if(v!=null)return v}catch(e){}return k in mem?mem[k]:null},setItem(k,v){mem[k]=String(v);try{window.localStorage.setItem(k,v)}catch(e){}},removeItem(k){delete mem[k];try{window.localStorage.removeItem(k)}catch(e){}}};
+${r('cloud.js')}
 let stop=null;
 const boot=()=>{if(stop)stop.abort();stop=new AbortController();document.querySelectorAll('.dlg').forEach(e=>e.remove());
  document.getElementById('app').outerHTML='<div id="app"></div>';document.getElementById('tool').outerHTML='<div class="tool" id="tool"><button id="tbtn">工具</button></div>';
- const sig=stop.signal;window.__bhu=RUN(lstore,{hash:'',pathname:'',search:'',reload(){setTimeout(boot,0)}},{replaceState(){}},(k,f,o)=>window.addEventListener(k,f,typeof o==='object'?{...o,signal:sig}:{capture:!!o,signal:sig}));window.scrollTo(0,0)};
+ const sig=stop.signal;window.__bhu=RUN(CLOUD.store,{hash:'',pathname:'',search:'',reload(){setTimeout(boot,0)}},{replaceState(){}},(k,f,o)=>window.addEventListener(k,f,typeof o==='object'?{...o,signal:sig}:{capture:!!o,signal:sig}));window.scrollTo(0,0);CLOUD.stale=false;CLOUD.note()};
 function RUN(localStorage,location,history,addEventListener){
 ${js}
 return BHP.ready}
-boot();
+// 別台裝置改了資料：正在做題、開著視窗或正在打字就先不動
+let rt=null;CLOUD.onRemote(()=>{CLOUD.stale=true;clearTimeout(rt);rt=setTimeout(function go(){if(!CLOUD.stale)return;const a=document.activeElement;if(document.querySelector('#app[data-pg=shelf] #lback,.stage,.dlg,[data-v][aria-selected=true]:not([data-v=result])')||a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){rt=setTimeout(go,3000);return}boot()},700)});
+CLOUD.open().catch(()=>{}).then(boot);
 }
 </script></body></html>`;
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
