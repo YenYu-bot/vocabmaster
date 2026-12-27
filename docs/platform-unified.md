@@ -65,6 +65,6 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 
 ## 還沒做
 - 正式登入、Firestore 儲存、規則發布。`vm_word_skills`、`vm_quiz_tickets` 還沒有 Firestore 規則，沒寫好、沒測過之前不能開。現在的帳號隔離只在同一個瀏覽器裡示範，不是資安保證。
-- 公開示範的國中、高中是自編字；正式單字（VocabMaster 的課程）只在本機打包，不進 repo。國中 2000 單、龍騰高頻字跨學年，還沒決定放哪裡。
+- 公開示範的國中、高中是自編字；正式單字（VocabMaster 的課程）只在本機打包，不進 repo。國中 2000 單、高頻字跨學年，各自單獨一本；Smart English 七本和 Hand in Hand 一樣照原本的課。單字的 `us` 是完整用法，只在認識單字時顯示。
 - 一個學生在多個班時只顯示第一個班。
 - 真的手機還沒驗收。

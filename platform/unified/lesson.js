@@ -85,13 +85,13 @@ const LES=(()=>{
  // 例句：練寫字時把這個字挖空
  const exRe=t=>new RegExp('\\b'+t.replace(/[^a-z ]/gi,'')+'\\b','i'),exHit=it=>{const x=exRe(it.t);if(x.test(it.ex))return x;const b=it.t.replace(/[ey]$/i,'');return b.length>2&&/^[a-z]+$/i.test(b)?new RegExp('\\b'+b+'[a-z]{0,5}\\b','i'):x},
   // 例句裡把答案挖空（seize 也要挖掉 seized）；找不到就不放例句，免得答案露出來
-  gapEx=it=>exHit(it).test(it.ex)?esc(it.ex).replace(exHit(it),'<u class="gap">&nbsp;&nbsp;&nbsp;&nbsp;</u>'):'';
+  gapEx=it=>exHit(it).test(it.ex)?esc(it.ex).replace(new RegExp(exHit(it).source,'gi'),'<u class="gap">&nbsp;&nbsp;&nbsp;&nbsp;</u>'):'';
  // 規則卡：把一樣的地方標出來
  const ruleHTML=(its,l,gs)=>{const p=lab(l||'')[0]||'',sfx=p[0]==='-',big=/Expand/.test(l)||!p?'':l.replace(/\(.*?\)|（.*?）/g,'').trim(),how=(/（(.*?)）/.exec(l)||[])[1],snd=(gs||[]).filter(k=>AUD.f['#'+k]);
   return `${big?`<div class="rule w ${big.length>7?'long':''}">${esc([...new Set(big.split('/').map(x=>x.trim()))].join('、'))}</div>`:''}${snd.length?`<div class="sndb">${snd.map((k,j)=>`<button class="btn sm" data-say="#${k}">${SPK} 聽這個音${snd.length>1?' '+(j+1):''}</button>`).join('')}</div>`:''}${how?`<p class="note">${esc(how)}</p>`:''}<p class="ask">${big?its.every(i=>i.sp)?'一塊一塊唸，再合起來':sfx&&its.length>1?'看一看、聽一聽，這些字後面都一樣':'看一看、聽一聽，找出一樣的地方':'這些字也用一樣的規則'}</p>${its[0].u.rule?`<p class="note rl2">${esc(its[0].u.rule)}</p>`:''}
   <div class="rws">${its.map(i=>`<button class="rw w" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${hl(i,l)}${SPK}</button>`).join('')}</div>`};
  const abcHTML=its=>{const l=letOf(its[0]),s=spot(its[0]);return `<button class="abc w" data-say="@${l[1]}" aria-label="聽字母 ${l[0]} 的名字"><b>${l[0]}</b><b>${l[1]}</b>${SPK}</button><p class="ask">大寫 ${l[0]}、小寫 ${l[1]}。點字母聽名字，再聽單字${s.where}的聲音。</p>${AUD.f['#'+l[1]]?`<button class="btn sm" data-say="#${l[1]}">${SPK} 聽 ${l[1]} 的字母音</button>`:''}<div class="rws">${its.map(i=>{const k=spot(i).i;return `<button class="rw w pw" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}">${thumb(i)}<span>${esc(i.t.slice(0,k))}</span><b>${esc(i.t[k])}</b><span>${esc(i.t.slice(k+1))}</span></button>`}).join('')}</div>`};
- const meetHTML=it=>`${picBoxIf(it)}<div class="big w ${it.t.length>12?'bigs':''}">${esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>`;
+ const meetHTML=it=>`${picBoxIf(it)}<div class="big w ${it.t.length>12?'bigs':''}">${esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.us?`<p class="note">${esc(it.us)}</p>`:''}${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>`;
  const picBoxIf=it=>it.img>=0?picBox(it,'s'):'';
  // 分組照教材原本的組別
  const groups=words=>{const out=[];for(const w of words){const g=w.tg||'',l=out.at(-1);l&&l.g===g?l.w.push(w):out.push({g,w:[w]})}return out.map(x=>x.w)};

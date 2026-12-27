@@ -9,7 +9,7 @@ for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t
 // 依發音規則分組：標籤和該組單字
 const grpOf=u=>{let p=0;return u.g?u.g.map(([l,n])=>[l,u.items.slice(p,p+=n)]):[['',u.items]]};
 const UKEY=Object.fromEntries(UNITS.map(u=>[u.key,u]));
-const norm=s=>s.toLowerCase().normalize('NFKC').replace(/[^a-z]/g,'');
+const norm=s=>s.toLowerCase().normalize('NFKD').replace(/[^a-z]/g,'');
 const art=t=>(t.match(/^(a|an) (?!few |little |lot )/)||[''])[0];
 const core=t=>t.slice(art(t).length);
 const right=(it,s)=>{const n=norm(s);return n!==''&&(n===norm(it.t)||n===norm(core(it.t)))};
