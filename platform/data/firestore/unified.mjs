@@ -33,6 +33,9 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   // 用登入憑證上的伺服器時間校正，裝置時間不準也不會算錯日期、測驗時間
   async function syncClock(fresh) { const u = auth.currentUser; if (!u) return; const t0 = Date.now(), r = await F.getIdTokenResult(u, fresh), t1 = Date.now(), iat = Date.parse(r.issuedAtTime); if (fresh) offset = iat < t0 - 1500 || iat > t1 + 1500 ? iat - t0 : 0; }
 
+  // 班名：新平台的 name，或舊版的「階段＋自訂名稱或年級」（舊版 classLabel）
+  const classOf = (id, c) => { const [l, ...g] = id.split('-'), level = c.level || (LEVELS.includes(l) ? l : ''), own = c.displayName || c.grade || (level === l ? g.join('-') : '');
+    return { name: c.name || (own.startsWith(level) ? own : [level, own].filter(Boolean).join(' ')) || id, level: LEVELS.includes(level) ? level : '國小' }; };
   const accounts = [], classes = {}, loaded = new Set();
   const actor = () => ad.whoami();
   // 登入後：自己的班（主管是全部的班名，名單等選了班才讀）
@@ -40,7 +43,9 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     const a = actor(); accounts.length = 0; loaded.clear(); for (const k in classes) delete classes[k]; if (!a) return null;
     if (a.mustChangePassword) return a;
     const list = isAdmin(a) ? (await io.list(io.col('vm_classes'), 'vm_classes')).docs.map(d => ({ id: d.id, ...d.data() })) : await ad.getClasses(a.role === 'student' ? a.classes : a.assignedClasses);
-    for (const c of list) classes[c.id] = { name: c.name || [c.level, c.grade].filter(Boolean).join(' ') || c.id, level: LEVELS.includes(c.level) ? c.level : '國小' };
+    for (const c of list) classes[c.id] = classOf(c.id, c);
+    // 舊版的班級不一定有設定檔（班級代號就是「國中-七年級」）；帳號上有這一班就照代號列出來，學生才不會變成沒有班級
+    if (!isAdmin(a)) for (const id of a.role === 'student' ? a.classes : a.assignedClasses) classes[id] ||= classOf(id, {});
     if (a.role === 'student') { a.classes = a.classes.filter(c => classes[c]); accounts.push(a); }
     await loadMaterial(); return a;
   }

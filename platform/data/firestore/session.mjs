@@ -40,7 +40,8 @@ export function sessionMethods(c) {
       const id = String(login || '').trim().toLowerCase();
       if (!id || !password) throw Object.assign(new Error('請輸入帳號和密碼'), { code: 'invalid-argument' });
       let email = id;
-      if (!id.includes('@')) {
+      if (id === 'admin') email = ADMIN_EMAIL;   // 主管打 admin 就能登入（照舊版 doLogin）
+      else if (!id.includes('@')) {
         const ls = await io.get(io.ref('logins', id));
         if (!ls.exists()) throw Object.assign(new Error('帳號或密碼錯誤'), { code: 'auth/invalid-credential' });
         email = ls.data().authEmail;

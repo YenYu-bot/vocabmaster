@@ -165,7 +165,7 @@ export function contentMethods(c) {
         const snap = await io.get(io.ref('vm_classes', id)).catch(e => rethrow(e, 'class ' + id));
         if (!snap.exists()) continue;
         const d = snap.data();
-        out.push({ id, level: d.level || '', grade: d.grade || '', name: d.name || [d.level, d.grade].filter(Boolean).join(' ') || id });
+        out.push({ id, level: d.level || '', grade: d.grade || '', ...(d.displayName ? { displayName: d.displayName } : {}), name: d.name || [d.level, d.displayName || d.grade].filter(Boolean).join(' ') || id });
       }
       return out;
     },

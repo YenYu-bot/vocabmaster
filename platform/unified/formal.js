@@ -9,7 +9,7 @@ const FORMAL=(cfg=>{if(!cfg)return null;
   submit('#lf',async()=>{const p=$('#lpw');const a=await f.login($('#lid').value,p.value);p.value='';await enter(a)})};
  const first=()=>{page('先換成自己的密碼',`<p>這是第一次登入，或密碼剛重設過。請設一個自己記得住、別人猜不到的密碼。</p><form id="pf1">${field('p0','現在的密碼','current-password')}${field('p1','新密碼（8 個字以上）','new-password')}${field('p2','再打一次新密碼','new-password')}<div id="fmsg" role="alert"></div><button class="btn go">換密碼</button></form><button class="btn" id="out">登出</button>`);eyes();$('#out').onclick=()=>out();
   submit('#pf1',async()=>{const[a,b,c]=['#p0','#p1','#p2'].map(q=>$(q).value);if(b.length<8)throw Error('新密碼要 8 個字以上。');if(b!==c)throw Error('兩次打的新密碼不一樣。');if(a===b)throw Error('新密碼不能和現在的一樣。');await enter(await f.firstPassword(a,b))})};
- const enter=a=>{if(!a)return login();uid=a.uid;if(a.mustChangePassword)return first();
+ const enter=a=>{if(!a)return login();uid=a.uid;if(a.mustChangePassword&&a.role!=='student'){page('請先到教室日誌改密碼','<p>這個老師帳號還沒換過密碼。老師的密碼和教室日誌共用，請先在教室日誌登入、改好密碼，再用新密碼登入這裡。</p><button class="btn go" id="out">回到登入</button>');$('#out').onclick=()=>out();return}if(a.mustChangePassword)return first();
   if(a.role==='student'&&!a.classes.length){page('還沒有班級','<p>請老師把你加到班級，再重新登入。</p><button class="btn go" id="out">登出</button>');$('#out').onclick=()=>out();return}
   go()};
  const classBtns=(a,cls)=>a.classes.filter(c=>f.classes[c]).map(c=>`<button class="btn ${c===cls?'go':''}" data-mc="${E(c)}">${E(f.classes[c].name)}</button>`).join('');
