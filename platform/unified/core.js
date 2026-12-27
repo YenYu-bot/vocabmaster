@@ -56,7 +56,7 @@ const BHP=(()=>{
  const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},load,has:k=>!!C[k],
+ return{chip,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],book:[],src:{}},load,has:k=>!!C[k],
   booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},

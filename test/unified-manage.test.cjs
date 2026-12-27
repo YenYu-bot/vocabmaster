@@ -33,3 +33,9 @@ test('表格：有標題照標題，沒標題自己認；編號、音標略過',
   assert.deepEqual(c([['1', 'hat', '[hæt]', 'n.', '帽子', 'It is a hat.'], ['', ''], ['2', 'red', 'adj.', '紅色的']]), [{ en: 'hat', zh: '帽子', pos: 'n.', ex: 'It is a hat.' }, { en: 'red', zh: '紅色的', pos: 'adj.', ex: '' }]);
   assert.deepEqual(c([['cat 貓']]), [{ en: 'cat', zh: '貓', pos: '', ex: '' }]);
 });
+test('刪除學生：只有主管，或學生只在自己班的老師；可以還原', async () => {
+  const { M, as } = await make(); as('t2'); await assert.rejects(M.removeStudent('s1')); as('s1'); await assert.rejects(M.removeStudent('s1')); await assert.rejects(M.listRemoved());
+  as('a1'); await M.updateStudent('s1', { classes: ['ca', 'cb'] }); as('t1'); await assert.rejects(M.removeStudent('s1'), /別的老師/); as('a1'); await M.updateStudent('s1', { classes: ['ca'] });
+  as('t1'); await M.removeStudent('s1'); assert(!M.accounts().some(a => a.id === 's1')); assert(!(await M.listAccounts()).students.some(s => s.id === 's1')); assert.equal((await M.listRemoved()).length, 1); as('t2'); assert.equal((await M.listRemoved()).length, 0); await assert.rejects(M.restoreStudent('s1'));
+  as('t1'); await M.restoreStudent('s1'); assert(M.accounts().some(a => a.id === 's1'));
+});

@@ -3,7 +3,7 @@
 import { contractMethods } from '../data/contract-methods.mjs';
 import { syntheticStore } from '../data/synthetic-collections.mjs';
 import { isStaff, isAdmin, canReadClass, requireClass, AccessError } from '../features/access.mjs';
-import { mergeWordSkills, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
+import { mergeWordSkills, mergeReview, dueWords, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
 import { rewardMethods, quizValidator, CONDS, MAX_POINTS } from './rewards.mjs';
 import { gradeBooks } from './grade-books.mjs';
 import { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile } from './manage.mjs';
@@ -14,7 +14,7 @@ import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProb
 // 一次派的主教材和額外練習是兩項任務：編號 t＋16 碼、x＋同樣 16 碼，成績分開算，契約不用改
 export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
-export { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
+export { dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題
@@ -48,9 +48,22 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       if (!actor.classes.includes(classId)) throw new AccessError('不在這一班', { reason: 'other-class' });
       const bad = skillOpProblem(op); if (bad) throw new AccessError(bad, { code: 'invalid-argument', reason: 'bad-skill' });
       const me = actor.id, id = wordSkillsId(me, classId);
-      return store.tx(async t => { const prev = await t.get('vm_word_skills', id), x = mergeWordSkills(prev, op); if (x.applied) t.set('vm_word_skills', id, { studentId: me, classId, words: x.words, ops: x.ops }); return x.words; });
+      return store.tx(async t => { const prev = await t.get('vm_word_skills', id), x = mergeWordSkills(prev, op); if (x.applied) t.set('vm_word_skills', id, { studentId: me, classId, words: x.words, ops: x.ops, sr: mergeReview(prev?.sr, op.marks, twDate(clock())), src: { ...prev?.src, ...op.src }, book: prev?.book || [] }); return x.words; });
     },
     async mySkills(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); return (await store.get('vm_word_skills', wordSkillsId(actor.id, classId)))?.words || {}; },
+    // 複習：排程和自己加進複習本的字，和學習狀況放在同一份
+    async myReview(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); const d = await store.get('vm_word_skills', wordSkillsId(actor.id, classId)); return { due: dueWords(d?.words, d?.sr, twDate(clock())), book: d?.book || [], src: d?.src || {} }; },
+    async setBook(classId, wordId, on) {
+      if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能改自己的', { reason: 'not-self' });
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(wordId || '')) throw new AccessError('沒有這個字', { code: 'invalid-argument', reason: 'bad-word' });
+      const me = actor.id, id = wordSkillsId(me, classId);
+      return store.tx(async t => { const p = await t.get('vm_word_skills', id) || { studentId: me, classId, words: {}, ops: [], sr: {} }, book = (p.book || []).filter(w => w !== wordId); if (on) book.push(wordId); if (book.length > 300) throw new AccessError('複習本最多 300 個字', { code: 'invalid-argument', reason: 'book-full' }); t.set('vm_word_skills', id, { ...p, book }); return book; });
+    },
+    // 轉班時把學習狀況帶到新班。新班已經有紀錄就不動；原班那份保留
+    async carrySkills(uid, from, to) {
+      if (!isAdmin(actor)) throw new AccessError('只有主管能轉班', { reason: 'not-admin' }); if (!classes[from] || !classes[to]) throw new AccessError('有不存在的班級', { code: 'invalid-argument', reason: 'unknown-class' });
+      return store.tx(async t => { const a = await t.get('vm_word_skills', wordSkillsId(uid, from)), b = await t.get('vm_word_skills', wordSkillsId(uid, to)); if (!a || b) return false; t.set('vm_word_skills', wordSkillsId(uid, to), { ...a, classId: to }); return true; });
+    },
     async classSkills(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return Object.fromEntries((await store.query('vm_word_skills', [['classId', '==', classId]])).map(d => [d.studentId, d.words])); },
     isStaff: () => isStaff(actor), isAdmin: () => isAdmin(actor),
     // 示範用：打開老師確認獎勵的總開關（正式站預設關，要主管同意才開）

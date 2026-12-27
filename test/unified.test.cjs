@@ -61,3 +61,11 @@ test('單字學習狀況：一個字一份，重送不重複；只能寫自己�
   D.signIn('s2'); assert.deepEqual(await D.mySkills('ca'), {}); D.signIn('t2'); await denied(D.classSkills('ca'), 'other-class'); await denied(D.saveSkills('ca', { opId: 'c', marks: [['u-1', 'h', true]] }), 'not-self');
   D.signIn('t1'); assert.deepEqual(Object.keys(await D.classSkills('ca')), ['s1']); D.signIn(null); await denied(D.classSkills('ca'));
 });
+test('複習：答對往後排、答錯隔天、同一天不多跳；複習本和轉班', async () => {
+  const { D, as, clock } = await make(), save = (w, ok, n) => D.saveSkills('ca', { opId: 'r-' + n, marks: [[w, 'h', ok]] }), due = async () => (await D.myReview('ca')).due;
+  D.signIn('s1'); await save('u-1', true, 1); await save('u-2', false, 2); await save('u-1', true, 3); assert.deepEqual(await due(), []);
+  clock.t = NOW + DAY; assert.deepEqual(await due(), ['u-2']); await save('u-1', true, 4); clock.t = NOW + 2 * DAY; assert.deepEqual(await due(), ['u-2', 'u-1']);
+  await save('u-1', true, 5); clock.t = NOW + 5 * DAY; assert.deepEqual(await due(), ['u-2']); clock.t = NOW + 6 * DAY; assert.deepEqual(await due(), ['u-2', 'u-1']);
+  await D.setBook('ca', 'u-3', true); await D.setBook('ca', 'u-3', true); assert.deepEqual((await D.myReview('ca')).book, ['u-3']); await assert.rejects(D.setBook('cb', 'u-3', true)); await assert.rejects(D.myReview('cb')); await assert.rejects(D.carrySkills('s1', 'ca', 'cb'));
+  D.signIn('t1'); await assert.rejects(D.carrySkills('s1', 'ca', 'cb')); await assert.rejects(D.setBook('ca', 'u-3', true)); D.signIn('a1'); assert.equal(await D.carrySkills('s1', 'ca', 'cb'), true); assert.equal(await D.carrySkills('s1', 'ca', 'cb'), false); assert.equal(Object.keys((await D.classSkills('cb')).s1).length, 2);
+});

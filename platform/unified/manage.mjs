@@ -2,8 +2,8 @@
 // 並把老師新增的課程換成書架看得懂的「書」。正式版改接 data/firestore 的同名方法，畫面不用改。
 import { createContent } from '../data/synthetic-content.mjs';
 import { staffMethods } from '../data/synthetic-staff.mjs';
-import { readJSON, courseClassesKey } from '../data/store.mjs';
-import { canEditCourse } from '../features/access.mjs';
+import { readJSON, writeJSON, PREFIX, courseClassesKey } from '../data/store.mjs';
+import { canEditCourse, isAdmin, requireStaff, AccessError } from '../features/access.mjs';
 
 // students：[{id,name,classes}]；staff：[{id,name,role,assignedClasses,isSuper?}]；classes：{班級ID:{name,level}}
 export function createManage({ storage, students, staff, classes, getActor, now = () => Date.now() }) {
@@ -12,12 +12,20 @@ export function createManage({ storage, students, staff, classes, getActor, now 
   const courses = () => { const over = readJSON(storage, courseClassesKey(), {}); return content.mergeCourses([]).map(c => ({ ...c, classIds: over[c.id] || c.classIds })); };
   const m = content.methods(courses);
   const s = staffMethods({ storage, now, getActor, accounts: content.accounts, staffList: content.staffList, courses, classes });
+  // 刪除的學生帳號先收起來，可以還原；學習紀錄不動。規則照 VocabMaster：老師只能刪「只在自己班」的學生
+  const removedKey = `${PREFIX}.synthetic.removed`, removed = () => readJSON(storage, removedKey, {}) || {}, live = () => { const r = removed(); return content.accounts().filter(a => !r[a.id]); };
+  const mayRemove = (a, s) => isAdmin(a) || (s.classes.length > 0 && s.classes.every(c => (a.assignedClasses || []).includes(c)));
+  const target = id => { const a = getActor(); requireStaff(a); const s = content.accounts().find(x => x.id === id); if (!s) throw new AccessError('沒有這個學生', { code: 'not-found', reason: 'no-account' }); if (!mayRemove(a, s)) throw new AccessError('學生也在別的老師的班，請主管處理', { reason: 'other-class' }); return s; };
+  const save = r => { if (!writeJSON(storage, removedKey, r)) throw new Error('沒有存好，請再試一次'); };
   return {
-    accounts: () => [...content.accounts().map(a => ({ ...a, role: 'student' })), ...content.staffList()],
+    async removeStudent(id) { const s = target(id), r = removed(); r[id] = { at: now(), by: getActor().id }; save(r); return { id, name: s.name }; },
+    async restoreStudent(id) { const s = target(id), r = removed(); delete r[id]; save(r); return { id, name: s.name }; },
+    async listRemoved() { const a = getActor(); requireStaff(a); const r = removed(); return content.accounts().filter(s => r[s.id] && mayRemove(a, s)).map(s => ({ id: s.id, name: s.name, classes: s.classes.slice(), at: r[s.id].at })); },
+    accounts: () => [...live().map(a => ({ ...a, role: 'student' })), ...content.staffList()],
     // 自己改得到的課程，附上單字
     async listCourses() { const a = getActor(), w = content.words(); return courses().filter(c => canEditCourse(a, c)).map(c => ({ ...c, words: w.filter(x => x.cid === c.id) })); },
     createCourse: m.createCourse, updateCourse: m.updateCourse, saveWord: m.saveWord, deleteWord: m.deleteWord, importWords: m.importWords,
-    setCourseClasses: s.setCourseClasses, listAccounts: m.listManagedAccounts, createStudents: m.createStudents, updateStudent: m.updateStudent, createStaff: m.createStaff, updateStaff: m.updateStaff,
+    setCourseClasses: s.setCourseClasses, async listAccounts() { const x = await m.listManagedAccounts(), r = removed(); return { ...x, students: x.students.filter(s => !r[s.id]) }; }, createStudents: m.createStudents, updateStudent: m.updateStudent, createStaff: m.createStaff, updateStaff: m.updateStaff,
     books: () => toBooks(courses(), content.words(), classes),
   };
 }
