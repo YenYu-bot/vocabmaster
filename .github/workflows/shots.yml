@@ -1,0 +1,22 @@
+name: shots
+on: { push: { branches: [tmp/check-shots] } }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-save --no-audit --no-fund firebase-tools@14 firebase@10.12.0 @firebase/rules-unit-testing@3 playwright@1 esbuild@0
+      - run: npx playwright install --with-deps chromium
+      - run: node tools/build-unified.cjs dist/c.html --check
+      - run: |
+          npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-x "for i in 1 2 3 4; do node test/unified-check.e2e.cjs dist/c.html || exit 1; done"
+        env: { VM_EMU_PROJECT: demo-bhcs-x, VM_UI_SCREENSHOTS: shots }
+      - if: always()
+        run: |
+          for f in shots/*.png; do convert "$f" -resize 60% -quality 55 /tmp/x.jpg; echo "IMG $(basename $f .png) $(base64 -w0 /tmp/x.jpg)"; done
