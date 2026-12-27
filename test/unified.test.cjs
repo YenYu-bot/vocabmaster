@@ -1,0 +1,50 @@
+// 三站整合資料層入口：班級隔離、關卡題數上限、學生改不了成績。用記憶體儲存，不連網路。
+const test = require('node:test'), assert = require('node:assert');
+const load = () => import('../platform/unified/data-entry.mjs');
+const DAY = 86400000, NOW = Date.parse('2026-12-28T02:00:00Z'), W = ['u-1', 'u-2', 'u-3', 'u-4', 'u-5'];
+const ACC = [{ id: 's1', name: 'A', role: 'student', classes: ['ca'] }, { id: 's2', name: 'B', role: 'student', classes: ['ca'] }, { id: 's3', name: 'C', role: 'student', classes: ['cb'] },
+  { id: 't1', name: 'T1', role: 'teacher', assignedClasses: ['ca'] }, { id: 't2', name: 'T2', role: 'teacher', assignedClasses: ['cb'] }, { id: 't0', name: 'T0', role: 'teacher', assignedClasses: [] }, { id: 'a1', name: 'AD', role: 'admin', isSuper: true }];
+const acts = [{ id: 'hear', count: 3 }, { id: 'dict', count: 3 }];
+const task = x => ({ id: 'task-0001', classId: 'ca', audience: ['*'], scope: { type: 'unit', courseId: 'P', unitIds: ['P1'] }, dailyCount: 3, activities: acts, pass: { minAccuracy: 80, needAllRequired: true }, startDate: '2026-12-28', dueDate: '2026-12-30', requireCorrection: true, reward: false, repeat: 'daily', ...x });
+async function make() {
+  const m = new Map(), storage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }, clock = { t: NOW };
+  const D = (await load()).createUnifiedData({ storage, accounts: ACC, classes: { ca: { open: ['P1'] }, cb: { open: [] } }, now: () => clock.t,
+    pool: s => (s.type === 'words' ? (s.wordIds.every(i => W.includes(i)) ? s.wordIds : []) : W), limits: (k, n) => (k === 'rescue' ? 4 : ['hear', 'dict'].includes(k) ? n : 0) });
+  const as = async (id, fn) => { D.signIn(id); return fn(D.contract); };
+  return { D, as, clock };
+}
+const denied = (p, reason) => assert.rejects(p, e => { if (reason) assert.equal(e.reason, reason); return true; });
+const RID = 'task-0001_2026-12-28', done = { type: 'complete', firstTryRate: 67, wrongIds: ['u-2'], completedActivities: acts };
+
+test('別班老師、沒分班的老師、學生都不能派任務，也讀不到成績和名單', async () => {
+  const { D, as } = await make(); await as('t1', c => c.saveTask(task()));
+  for (const id of ['t2', 't0']) { await denied(as(id, c => c.saveTask(task({ id: 'task-0002' }))), 'other-class'); await denied(as(id, c => c.listRunProgress(RID)), 'other-class'); await denied(as(id, c => c.listClassTaskRuns('ca')), 'other-class'); D.signIn(id); assert.throws(() => D.classStudents('ca')); assert(!D.myClasses().includes('ca')); }
+  await denied(as('s1', c => c.saveTask(task({ id: 'task-0003' }))), 'not-staff'); await denied(as('s1', c => c.listRunProgress(RID)), 'not-staff'); D.signIn('s1'); assert.deepEqual(D.myClasses(), []); assert.throws(() => D.classStudents('ca'));
+  assert.equal((await as('a1', c => c.listRunProgress(RID))).length, 2);
+});
+test('學生只能寫自己的進度，別班學生看不到也不能做', async () => {
+  const { as } = await make(); await as('t1', c => c.saveTask(task()));
+  await denied(as('s1', c => c.commitTaskProgress(RID, 's2', done)), 'not-self'); await denied(as('s3', c => c.commitTaskProgress(RID, 's3', done)), 'other-class'); await denied(as('s3', c => c.myTaskRuns('s3', 'ca')), 'other-class');
+  await denied(as(null, c => c.commitTaskProgress(RID, 's1', done)));
+});
+test('指定學生的任務，同班其他人看不到；不能派給別班學生', async () => {
+  const { as } = await make(); await as('t1', c => c.saveTask(task({ audience: ['s1'] })));
+  assert.equal((await as('s1', c => c.myTaskRuns('s1', 'ca'))).runs.length, 1); assert.equal((await as('s2', c => c.myTaskRuns('s2', 'ca'))).runs.length, 0);
+  await denied(as('s2', c => c.commitTaskProgress(RID, 's2', done)), 'not-assigned'); await denied(as('t1', c => c.saveTask(task({ id: 'task-0004', audience: ['s3'] }))));
+});
+test('關卡、題數、單字範圍不對就派不出去', async () => {
+  const { as } = await make();
+  for (const x of [{ activities: [{ id: 'hear', count: 4 }] }, { activities: [{ id: 'nope', count: 1 }] }, { activities: [{ id: 'rescue', count: 5 }] }, { scope: { type: 'words', courseId: 'P', unitIds: ['P1'], wordIds: ['zz'] } }, { scope: { type: 'unit', courseId: 'P', unitIds: ['P9'] } }]) await denied(as('t1', c => c.saveTask(task(x))));
+  await denied(as('t2', c => c.saveTask(task({ classId: 'cb' }))));
+});
+test('成績送出後改不了；少做一關不收；訂正只收原本的錯字，訂正完才算完成', async () => {
+  const { as } = await make(); await as('t1', c => c.saveTask(task())); const put = e => as('s1', c => c.commitTaskProgress(RID, 's1', e)), row = async () => (await as('t1', c => c.listRunProgress(RID)))[0];
+  assert.equal((await put({ ...done, completedActivities: acts.slice(0, 1) })).applied, false); assert.equal((await put({ ...done, wrongIds: ['u-5'] })).applied, false);
+  assert.equal((await put(done)).applied, true); assert.equal((await put({ ...done, firstTryRate: 100, wrongIds: [] })).applied, false); assert.equal((await row()).firstTryRate, 67); assert.equal((await row()).status, 'needsCorrection');
+  assert.equal((await put({ type: 'correct', ids: ['u-1'] })).applied, false); await put({ type: 'correct', ids: ['u-2'] }); assert.equal((await row()).status, 'done');
+});
+test('老師改任務不影響今天；逾期補做算在原來那一天', async () => {
+  const { as, clock } = await make(); await as('t1', c => c.saveTask(task())); await as('t1', c => c.saveTask(task({ dailyCount: 2, activities: [{ id: 'dict', count: 2 }] })));
+  const runs = Object.fromEntries((await as('t1', c => c.listClassTaskRuns('ca'))).map(r => [r.date, r.spec.wordIds.length])); assert.deepEqual(runs, { '2026-12-28': 3, '2026-12-29': 2, '2026-12-30': 2 });
+  clock.t = NOW + DAY; assert.deepEqual((await as('s1', c => c.myTaskRuns('s1', 'ca'))).overdue.map(x => x.run.date), ['2026-12-28']); const r = await as('s1', c => c.commitTaskProgress(RID, 's1', { ...done, wrongIds: [] })); assert.equal(r.progress.late, true); assert.equal(r.progress.date, '2026-12-28');
+});
