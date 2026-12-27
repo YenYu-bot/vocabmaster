@@ -1,10 +1,12 @@
 // 三站整合：正式登入和資料庫（Firebase Auth＋Firestore）。帳號、登入、重設密碼、名單都用平台既有的正式資料層（data/firestore），這裡只負責接起來。
-// 安全閥：目前只准連本機模擬器的 demo- 專案。要連正式專案，得先審過規則、由 YenYu 當下同意，再改這裡。
+// 安全閥：能存資料的版本只准連本機模擬器的 demo- 專案。要連正式專案，得先審過規則、由 YenYu 當下同意，再改這裡。
+//   唯一例外是 readOnly（check.mjs 的帳號檢查版）：可以連正式專案，但寫入、改密碼、建帳號都在這裡先擋掉（readonly.mjs）。
 // 密碼只在登入、改密碼、重設密碼那一刻經過，不存、不記、不寫進任何地方。
 import { loadBrowserSdk } from './sdk.mjs';
 import { createFirestoreAdapter } from './index.mjs';
 import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
+import { readOnlySdk } from './readonly.mjs';
 import { readPacks, packCache } from './packs.mjs';
 import { openPackFile, unpackMedia } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
@@ -19,10 +21,11 @@ export async function openFormal(config) {
   return createFormal(await loadBrowserSdk({ config, emulatorHost: config.emulatorHost, firestorePort: config.firestorePort, authPort: config.authPort, name: 'bhcs-unified', secondary: 'accounts' }));
 }
 
-export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
-  if (!emulator) throw new Error('目前只能連本機模擬器');
+export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly = false }) {
+  if (!emulator && readOnly !== true) throw new Error('目前只能連本機模擬器');
+  const stopped = []; if (readOnly) { sdk = readOnlySdk(sdk, name => stopped.push(name)); secondaryAuth = null; }
   let offset = 0; const now = () => Date.now() + offset;
-  const ad = createFirestoreAdapter({ sdk, db, auth, secondaryAuth, emulator, now }), F = sdk.auth, fs = sdk.firestore, io = createIo(fs, db), base = firestoreStore({ io, fs });
+  const ad = createFirestoreAdapter({ sdk, db, auth, secondaryAuth, emulator, production: readOnly, now }), F = sdk.auth, fs = sdk.firestore, io = createIo(fs, db), base = firestoreStore({ io, fs });
   let onDenied = () => {};
   // 被規則擋下來：可能是密碼被重設、帳號停用。請畫面重新確認身分，錯誤照樣丟出去
   const watch = p => p.catch(e => { if (e?.reason === 'rules') { onDenied(); e.message = '資料庫不允許這個動作。請重新登入再試一次；還是不行，請告訴主管。'; } else if (!/[\u3400-\u9fff]/.test(e?.message || '')) throw Object.assign(new Error(say(e)), { code: e?.code, reason: e?.reason, cause: e }); throw e; }), C = c => COL[c] || c;
@@ -36,16 +39,16 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   // 班名：新平台的 name，或舊版的「階段＋自訂名稱或年級」（舊版 classLabel）
   const classOf = (id, c) => { const [l, ...g] = id.split('-'), level = c.level || (LEVELS.includes(l) ? l : ''), own = c.displayName || c.grade || (level === l ? g.join('-') : '');
     return { name: c.name || (own.startsWith(level) ? own : [level, own].filter(Boolean).join(' ')) || id, level: LEVELS.includes(level) ? level : '國小' }; };
-  const accounts = [], classes = {}, loaded = new Set();
+  const accounts = [], classes = {}, loaded = new Set(), bare = new Set();
   const actor = () => ad.whoami();
   // 登入後：自己的班（主管是全部的班名，名單等選了班才讀）
   async function prepare() {
-    const a = actor(); accounts.length = 0; loaded.clear(); for (const k in classes) delete classes[k]; if (!a) return null;
-    if (a.mustChangePassword) return a;
+    const a = actor(); accounts.length = 0; loaded.clear(); bare.clear(); for (const k in classes) delete classes[k]; if (!a) return null;
+    if (a.mustChangePassword && !readOnly) return a;
     const list = isAdmin(a) ? (await io.list(io.col('vm_classes'), 'vm_classes')).docs.map(d => ({ id: d.id, ...d.data() })) : await ad.getClasses(a.role === 'student' ? a.classes : a.assignedClasses);
     for (const c of list) classes[c.id] = classOf(c.id, c);
     // 舊版的班級不一定有設定檔（班級代號就是「國中-七年級」）；帳號上有這一班就照代號列出來，學生才不會變成沒有班級
-    if (!isAdmin(a)) for (const id of a.role === 'student' ? a.classes : a.assignedClasses) classes[id] ||= classOf(id, {});
+    if (!isAdmin(a)) for (const id of a.role === 'student' ? a.classes : a.assignedClasses) if (!classes[id]) { classes[id] = classOf(id, {}); bare.add(id); }
     if (a.role === 'student') { a.classes = a.classes.filter(c => classes[c]); accounts.push(a); }
     await loadMaterial(); return a;
   }
@@ -88,6 +91,10 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
   const FAIL = { 'auth/invalid-credential': '帳號或密碼不對，請再試一次。', 'auth/wrong-password': '帳號或密碼不對，請再試一次。', 'auth/user-not-found': '帳號或密碼不對，請再試一次。', 'auth/invalid-email': '帳號或密碼不對，請再試一次。', 'auth/too-many-requests': '試太多次了，請等幾分鐘再試。', 'auth/network-request-failed': '現在連不上，請檢查網路再試一次。', unavailable: '現在連不上，請檢查網路再試一次。' };
   const say = e => FAIL[e?.code] || (/[\u3400-\u9fff]/.test(e?.message || '') ? e.message : '現在做不到，請再試一次。');
 
+  // 主管：還沒有班級的學生、全部老師和負責的班（不讀其他學生）
+  const noClass = async () => (await io.list(fs.query(io.col('vm_accounts'), fs.where('classes', '==', [])), 'vm_accounts?none').catch(e => rethrow(e, 'roster'))).docs.filter(d => d.data().role === 'student').map(d => ({ id: d.id, name: d.data().name || d.id, classes: [] }));
+  const staffList = async () => { const [T, S] = await Promise.all([io.list(io.col('teachers'), 'teachers'), io.list(fs.query(io.col('vm_accounts'), fs.where('role', '==', 'admin')), 'vm_accounts?staff')]), on = Object.fromEntries(S.docs.map(d => [d.id, d.data()]));
+    return T.docs.map(d => d.data()).filter(t => t.userId).map(t => ({ id: t.userId, name: on[t.userId]?.name || t.name || t.userId, role: 'teacher', assignedClasses: (on[t.userId]?.assignedClasses || []).slice() })); };
   const notShared = async id => { if ((await ad.getCourses()).find(c => c.id === id)?.shared) throw oops('共用教材只有主管能從「共用教材」那裡改', 'shared'); };
   const manage = {
     formal: true, canReset: () => ad.canResetStudentPassword(),
@@ -96,8 +103,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
       const a = actor(); requireClass(a, classId); await roster(classId, true);
       const mine = new Set(isAdmin(a) ? Object.keys(classes) : a.assignedClasses), students = accounts.filter(s => s.role === 'student' && s.classes.includes(classId)).map(s => ({ ...s, otherClasses: s.classes.some(c => !mine.has(c)) }));
       if (!isAdmin(a)) return { students, staff: [] };
-      const none = await io.list(fs.query(io.col('vm_accounts'), fs.where('classes', '==', [])), 'vm_accounts?none').catch(e => rethrow(e, 'roster')), [T, S] = await Promise.all([io.list(io.col('teachers'), 'teachers'), io.list(fs.query(io.col('vm_accounts'), fs.where('role', '==', 'admin')), 'vm_accounts?staff')]), on = Object.fromEntries(S.docs.map(d => [d.id, d.data()]));
-      return { students: [...students, ...none.docs.filter(d => d.data().role === 'student').map(d => ({ id: d.id, name: d.data().name || d.id, classes: [] }))], staff: T.docs.map(d => d.data()).filter(t => t.userId).map(t => ({ id: t.userId, name: on[t.userId]?.name || t.name || t.userId, role: 'teacher', assignedClasses: (on[t.userId]?.assignedClasses || []).slice() })) };
+      const [none, staff] = await Promise.all([noClass(), staffList()]); return { students: [...students, ...none], staff };
     },
     async listRemoved() { return []; },
     async createStudents({ names, classId, password, force = true }) {
@@ -132,7 +138,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator }) {
     },
   };
   return {
-    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, loadMaterial, material, media, inClass, clockOff: () => offset,
+    ad, io, store, accounts, classes, manage, actor, roster, now, say, prepare, loadMaterial, material, media, inClass, clockOff: () => offset, bare: id => bare.has(id), stopped: () => stopped.slice(), staffList: () => { requireAdmin(actor(), '看全部老師'); return watch(staffList()); }, noClass: () => { requireAdmin(actor(), '看沒有班級的學生'); return watch(noClass()); }, bookCount: () => packs.length + own.length,
     onDenied(f) { onDenied = f; }, watchSession: cb => ad.watchSession(cb),
     async restore() { if (auth.authStateReady) await auth.authStateReady(); const a = await ad.restoreSession(); if (a) await syncClock(true).catch(() => {}); return a ? prepare() : null; },
     // 還登得進去嗎？（密碼被重設、帳號停用、老師被換班之後）

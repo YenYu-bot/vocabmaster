@@ -172,3 +172,39 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Data layer on the emulator with the real rules (P0 concurrency, idempotent commits, exams, cross-class refusals, tasks, rewards, borrowed words r_, list denials, read counts)
         run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/platform-firestore.emu.cjs && node test/platform-firestore-ui.emu.cjs"
+
+  # 三站整合的帳號檢查版：打包好的檔案用 file:// 直接打開，所有網址都轉進本機模擬器，跑完主管、老師、學生，並比對資料庫前後完全一樣。
+  # 順便重跑正式登入的畫面測試（同一份 formal.js）。
+  unified-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install --no-save --no-audit --no-fund firebase-tools@14 firebase@10.12.0 @firebase/rules-unit-testing@3 playwright@1 esbuild@0
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          node tools/build-unified.cjs dist/unified-check.html --check
+          node tools/build-unified.cjs dist/unified-formal.html --formal
+          sha256sum dist/unified-check.html
+      - run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/unified-check.emu.cjs && node test/unified-oldaccounts.emu.cjs"
+      - name: The delivered file, opened from disk, against the emulator only
+        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-x "node test/unified-check.e2e.cjs dist/unified-check.html"
+        env:
+          VM_EMU_PROJECT: demo-bhcs-x
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - if: always()
+        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/unified-formal.e2e.cjs dist/unified-formal.html"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-check-screenshots
+          path: ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14

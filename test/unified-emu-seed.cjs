@@ -1,7 +1,7 @@
 // 三站整合模擬器測試共用：假帳號、假班級。密碼每次隨機、只在記憶體，不印出來。只准連本機 demo- 專案。
 const crypto = require('crypto'), { initializeTestEnvironment } = require('@firebase/rules-unit-testing'), { doc, setDoc, getDoc, collection, getDocs, Bytes } = require('firebase/firestore');
-const { unifiedRules } = require('../tools/unified-rules.cjs'), PROJECT = 'demo-bhcs-platform', FS = process.env.FIRESTORE_EMULATOR_HOST, AU = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-if (!/^(127\.0\.0\.1|localhost):8086$/.test(FS || '') || !/^(127\.0\.0\.1|localhost):9099$/.test(AU || '')) throw Error('只能在本機模擬器跑');
+const { unifiedRules } = require('../tools/unified-rules.cjs'), PROJECT = process.env.VM_EMU_PROJECT || 'demo-bhcs-platform', FS = process.env.FIRESTORE_EMULATOR_HOST, AU = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+if (!/^(127\.0\.0\.1|localhost):8086$/.test(FS || '') || !/^(127\.0\.0\.1|localhost):9099$/.test(AU || '')) throw Error('只能在本機模擬器跑'); if (!PROJECT.startsWith('demo-')) throw Error('只能用 demo- 專案');
 const HASH = u => crypto.createHash('sha256').update(u).digest('hex').slice(0, 32);
 module.exports = async function seed({ people, classes, courses = {}, packs = null, open = null }) {
   // packs：教材包（tools/make-packs.cjs），open(書)＝開給哪些班；直接放進資料庫，等於主管已經放好
@@ -29,5 +29,8 @@ module.exports = async function seed({ people, classes, courses = {}, packs = nu
     await put('vm_settings', 'class_progress_rollout', { teacherSummariesOnly: true, strictStudentWrites: true, rewardConfirm: true });
     await put('vm_settings', 'account_counter', { studentNext: 81001 });
   });
-  return { count: c => raw(async db => (await getDocs(collection(db, c))).size), env, pw, uid, PROJECT, FS, AU, raw, peek: (c, id) => raw(async db => { const s = await getDoc(doc(db, c, id)); return s.exists() ? s.data() : null; }), all: c => raw(async db => (await getDocs(collection(db, c))).docs.map(d => ({ id: d.id, ...d.data() }))), put: (c, id, d) => raw(db => setDoc(doc(db, c, id), d)) };
+  // 整個資料庫（含子集合）和登入帳號的內容，用來比對「前後完全一樣」；登入時間本來就會變，不算
+  const own = { authorization: 'Bearer owner', 'content-type': 'application/json' }, dump = async () => { const q = await (await fetch(`http://${FS}/v1/projects/${PROJECT}/databases/(default)/documents:runQuery`, { method: 'POST', headers: own, body: JSON.stringify({ structuredQuery: { from: [{ allDescendants: true }] } }) })).json(), a = await (await fetch(`http://${AU}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:query`, { method: 'POST', headers: own, body: '{}' })).json();
+    const docs = q.filter(x => x.document).map(x => x.document); if (!docs.length || !a.userInfo?.length) throw Error('讀不到比對用的資料'); return JSON.stringify([docs.sort((x, y) => (x.name < y.name ? -1 : 1)), a.userInfo.map(u => [u.localId, u.email, u.passwordHash, u.passwordUpdatedAt, u.disabled]).sort()]); };
+  return { dump, count: c => raw(async db => (await getDocs(collection(db, c))).size), env, pw, uid, PROJECT, FS, AU, raw, peek: (c, id) => raw(async db => { const s = await getDoc(doc(db, c, id)); return s.exists() ? s.data() : null; }), all: c => raw(async db => (await getDocs(collection(db, c))).docs.map(d => ({ id: d.id, ...d.data() }))), put: (c, id, d) => raw(db => setDoc(doc(db, c, id), d)) };
 };
