@@ -18,13 +18,14 @@ const BHP=(()=>{
  // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序；同一個字在每一課都是同一個字號
  const TEXT={},UN={},WHERE={};
  for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;
-  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws])=>[l,ws.map(w=>wid[w])]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
+  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
    for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
  /* 圖片和錄音一課一個檔，打開那一課才下載 */
  const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
  window.BHA=o=>{C[o.k]=o};Object.keys(C).forEach(put);
  const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)})).then(()=>put(k));
- const load=keys=>Promise.all([...new Set(keys)].map(one));
+ // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
+ const load=keys=>Promise.all([...[...new Set(keys)].map(one),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
  const audio=AUD_OK===true;
  const data=BHD.createUnifiedData({storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},

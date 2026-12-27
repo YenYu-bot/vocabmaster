@@ -138,3 +138,8 @@ fieldset input[type=date]{width:160px;min-width:160px;flex:none}
 @media(max-width:560px){.txs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
 summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}details[open]>summary::after{content:"－"}
 #pmsg .msg{margin-bottom:10px}
+.cred{text-align:center;color:var(--mute);font-size:.86rem;padding:14px 16px 96px}.cred:empty,body:has(.stage) .cred{display:none}
+.sndb{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.sndb svg,.btn.sm svg{width:20px;height:20px;vertical-align:-4px}.dotc{font-style:normal;color:#ff8a00;margin:0 1px}.ptn:empty{display:none}
+@media(max-width:560px){.txs:has(:nth-child(4)){grid-auto-flow:row;grid-template-columns:1fr 1fr}}
+.tw1{grid-template-columns:auto minmax(0,1fr)}.tw1 .w{overflow-wrap:anywhere;line-height:1.25}.tw1 .w small,.pickw label>small{white-space:normal}.tw1 .w small{display:inline-block;line-height:1.35}
+@media(max-width:560px){.tws{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -49,6 +49,12 @@
 ## 教材不可公開
 出版社字表、圖片、錄音不可放進這個公開 repo。真教材只在本機打包：`node tools/build-unified.cjs <輸出.html> <教材.js>`，教材檔旁邊的 `a/` 會一起複製。
 
+## 發音出處
+- 字母音、拼法聲音：Phonicademy（Phonicademy Audio License 2.1，https://phonicademy.com/audio-license）。可以放進自己的網站和課程，**每個產品都要標示「Phonics sounds: Phonicademy (phonicademy.com)」**；教材檔的 `credit` 會顯示在登入頁和書架頁尾。音檔不可單獨提供下載或做成音檔包，也不可用來訓練 AI，所以不放進這個公開 repo，公開示範用測試音。
+- 整個單字：Windows 語音 Zira。
+
+教材格式：`DATA.snd` 為 1 時會多載 `a/snd.js`（`#a`＝字母音）；每組 `[標題, 單字, 聲音]` 的第 3 項是規則卡「聽這個音」；單字最後的 `sp` 是長字的分塊；單元可用 `kind` 改變學法。
+
 ## 測試
 ```
 node --test test/unified.test.cjs test/unified-rewards.test.cjs
@@ -59,7 +65,6 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 
 ## 還沒做
 - 正式登入、Firestore 儲存、規則發布。`vm_word_skills`、`vm_quiz_tickets` 還沒有 Firestore 規則，沒寫好、沒測過之前不能開。現在的帳號隔離只在同一個瀏覽器裡示範，不是資安保證。
-- 國中、高中目前是自編示範字；正式單字在 VocabMaster 資料庫。
-- 字母單獨的發音、長字與音節沒有可用的錄音，還沒做。
+- 公開示範的國中、高中是自編字；正式單字（VocabMaster 的課程）只在本機打包，不進 repo。國中 2000 單、龍騰高頻字跨學年，還沒決定放哪裡。
 - 一個學生在多個班時只顯示第一個班。
 - 真的手機還沒驗收。

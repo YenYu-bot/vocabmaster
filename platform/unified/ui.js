@@ -42,7 +42,7 @@ const _drawBooks=drawBooks;drawBooks=function(){_drawBooks();$$('#books .bk').fo
 const learned=u=>u.items.filter(i=>!LES.fresh(i.id)).length;
 const KD={letters:'認大寫、小寫、字母名，聽單字裡的聲音。',phonics:'先看規則，再拼、再聽讀寫。',topic:'看圖認識單字，再聽、讀、寫。',grade:'單字、例句、聽讀寫。'};
 BHP.lessonView=b=>{const B=BHP.BK[b],us=UNITS.filter(u=>u.b===b&&BHP.unitOpen(u.key)),box=$('#ulist');if(!us.length)return false;
- if(!view||!view.startsWith(b+'-')){box.innerHTML=`<div class="bkhead"><h2>${esc(bname(B))}<span class="note">　${us.length} 課</span></h2></div><p class="note">${B.kind==='grade'?'示範單字，正式單字會從 VocabMaster 的課程帶進來。':KD[B.kind]}</p><div class="lsl" style="--c:${B.color}">${us.map(u=>{const n=learned(u);return `<button class="lsn ${u.key===les()?'on':''}" data-l="${u.key}"><b>${esc(u.name)}</b><span class="lst">${u.texts.map(t=>`<i style="--c:${t.color}">${esc(t.code)} ${esc(t.loc)}</i>`).join('')}</span><small>${u.items.length} 個字${n?`・練過 ${n} 個`:''}</small>${RW.badge(u.key)}</button>`}).join('')}</div>`;
+ if(!view||!view.startsWith(b+'-')){box.innerHTML=`<div class="bkhead"><h2>${esc(bname(B))}<span class="note">　${us.length} 課</span></h2></div><p class="note">${B.demo?'示範單字，正式單字會從 VocabMaster 的課程帶進來。':KD[B.kind]}</p><div class="lsl" style="--c:${B.color}">${us.map(u=>{const n=learned(u);return `<button class="lsn ${u.key===les()?'on':''}" data-l="${u.key}"><b>${esc(u.name)}</b><span class="lst">${u.texts.map(t=>`<i style="--c:${t.color}">${esc(t.code)} ${esc(t.loc)}</i>`).join('')}</span><small>${u.items.length} 個字${n?`・練過 ${n} 個`:''}</small>${RW.badge(u.key)}</button>`}).join('')}</div>`;
   $$('[data-l]',box).forEach(x=>x.onclick=()=>{view=x.dataset.l;if(les()!==view)useText(BHP.texts(view)[0].key);drawUnits();drawSide();scrollTo(0,Math.max(0,box.getBoundingClientRect().top+scrollY-12))});return true}
  const u=UKEY[view],TX=BHP.texts(view);if(les()!==view)useText(TX[0].key);const t=BHP.curText(),on=new Set(chosen()),j0=us.indexOf(u);let n=0;
  BHP.load([view]).catch(()=>{});
@@ -77,6 +77,7 @@ function myPoints(){const m=RW.mine,L=Object.entries(m.lessons).filter(([l,r])=>
 /* 登入（示範帳號，沒有密碼） */
 const group=(t,l)=>`<h2 class="lh">${t}</h2><div class="bhp-login">${l.map(a=>`<button class="mode" data-u="${a.id}" ${me&&me.id===a.id?'disabled':''}><span class="ic bhp-av ${a.role}">${esc(a.name[0])}</span><span><b>${esc(a.name)}</b><small>${a.role==='admin'?'看全部班級':esc((a.classes||a.assignedClasses).map(c=>BHP.CLASSES[c].name).join('、'))}</small></span></button>`).join('')}</div>`;
 const login=()=>group('學生',BHP.ACCOUNTS.filter(a=>a.role==='student'))+group('老師',BHP.ACCOUNTS.filter(a=>a.role!=='student'))+(AUD_NOTE?`<p class="note">${esc(AUD_NOTE)}</p>`:'');
+$('#cred').textContent=DATA.credit||'';
 const bind=root=>$$('[data-u]',root).forEach(b=>b.onclick=()=>{BHP.LS.setItem('user',b.dataset.u);location.reload()});
 BHP.switchUser=()=>bind(dialog(`<div class="row"><h2 style="flex:1">切換帳號</h2><button class="btn sm" data-close>取消</button></div>${login()}`));
 

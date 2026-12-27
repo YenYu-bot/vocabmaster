@@ -7,7 +7,7 @@ const file = path.resolve(process.argv[2] || 'dist/unified-demo.html'), shots = 
 const ok = m => console.log('PASS ' + m), sum = a => a.reduce((h, x) => (h * 31 + x) >>> 0, 7);
 const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), DATA = JSON.parse(/const DATA=(\{.*?\});\nconst ZH/s.exec(src)[1]), KEY = u => [u.b, u.u, u.l].join('-'), U = k => DATA.units.find(u => KEY(u) === k), order = t => [...new Set(t.groups.flatMap(g => g[1]))];
 const hash = {}, PIC = {}; // 聲音 → 哪個字；圖片 → 圖號
-for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'a', f), 'utf8').trim().replace(/^BHA\(/, '').replace(/\);$/, '')); for (const [w, b] of Object.entries(o.f)) { const h = sum([...Buffer.from(b, 'base64')]); (hash[h] = hash[h] || new Set()).add(w); } for (const [i, s] of Object.entries(o.g)) PIC[s] = +i; }
+for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'a', f), 'utf8').trim().replace(/^\/\*.*?\*\/\s*/s, '').replace(/^BHA\(/, '').replace(/\);$/, '')); for (const [w, b] of Object.entries(o.f)) { const h = sum([...Buffer.from(b, 'base64')]); (hash[h] = hash[h] || new Set()).add(w); } for (const [i, s] of Object.entries(o.g)) PIC[s] = +i; }
 (async () => {
   const browser = await pw.chromium.launch({ channel: process.env.VM_BROWSER_CHANNEL || undefined });
   for (const width of process.argv[3] ? [+process.argv[3]] : [390, 1280]) {
@@ -21,7 +21,7 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
       const s = await page.evaluate(() => ({ t: document.querySelector('#bd').innerText, o: [...document.querySelectorAll('.opt .w')].map(x => x.textContent), i: [...document.querySelectorAll('.opt img')].map(x => x.src) })), here = U(lesson).w.filter(w => c.includes(w[0])), one = here.length === 1 ? here : here.filter(w => s.t.includes(w[6]) || s.o.includes(w[0]) || s.i.some(i => PIC[i] === w[1]));
       assert.equal(one.length, 1, `${lesson} 同音字分不出來：${c}`); return one[0][0]; };
     const shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.waitForTimeout(250); await page.screenshot({ path: path.join(shots, `u-${width}-${n}.png`) }); } };
-    const fits = async n => { const x = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert(x <= 0, `${n} 左右溢出 ${x}px`); };
+    const fits = async n => { const x = await page.evaluate(() => { const x = document.documentElement.scrollWidth - innerWidth; return x > 0 ? x + 'px ' + [...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(-3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30)).join(' | ') : ''; }); assert(!x, `${n} 左右溢出 ${x}`); };
     const login = async id => { if (await page.locator('#bwho').count()) await page.click('#bwho'); await page.click(`[data-u="${id}"]:visible`); await page.waitForSelector(id[0] === 's' ? '#tasks [class*=bhp-task] b' : '#stm .stcard'); await page.waitForTimeout(150); };
     const close = () => page.click('.dlg [data-close]'), openLesson = async k => { await page.click(`#books [data-b="${k.split('-')[0]}"]`); if (await page.locator('#lback').count()) await page.click('#lback'); await page.click(`[data-l="${k}"]`); await page.waitForSelector('#lback'); };
     const seen = {}; let miss = () => false;
@@ -30,8 +30,11 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
       const has = s => page.locator(s).count();
       if (await has('.rws') || !(await has('#ft .go')) && await has('#bd .big')) { }
       const card = await page.evaluate(() => document.querySelector('.abc') ? 'abc' : document.querySelector('.rws') ? 'rule' : /換我拼/.test(document.querySelector('#ft')?.innerText || '') ? 'meet' : '');
+      if (card === 'rule') { // 這一組有字母音，規則卡就要有「聽這個音」
+        const n = await page.locator('.sndb button').count(), ws = await page.locator('.rws .rw').evaluateAll(e => e.map(x => x.dataset.say)), g = U(lesson).texts.flatMap(t => t.groups).filter(g => ws.every(w => g[1].includes(w)));
+        if (DATA.snd && g.length && g.every(x => x[2])) assert(n > 0, `${lesson} 規則卡沒有「聽這個音」：${ws}`); }
       if (card) { if (!seen[card]) { seen[card] = 1; await shot('3' + card); await fits(card); } await page.click('#ft .go'); if (seen[card] === 1) { seen[card] = 2; const c = await page.evaluate(() => window.__played.length); await page.waitForTimeout(1300); assert.equal(await page.evaluate(() => window.__played.length), c, '離開卡片後不能再自動唸'); } return card; }
-      const w = await heard(), k = await page.evaluate(() => { const q = s => document.querySelector(s), a = q('#bd .ask')?.textContent || ''; return q('.chest') ? 'rescue' : q('#inp') ? 'write' : q('[data-old]') ? 'swap' : q('.car') ? 'train' : q('.ordl') ? 'order' : q('.lets') ? /小寫是/.test(a) ? 'case' : /補上/.test(a) ? 'fill' : 'first' : q('.opts.one') ? 'hear' : 'mc'; });
+      const w = await heard(), k = await page.evaluate(() => { const q = s => document.querySelector(s), a = q('#bd .ask')?.textContent || ''; return q('.chest') ? 'rescue' : q('#inp') ? 'write' : q('[data-old]') ? 'swap' : q('.car') ? 'train' : q('.ordl') ? 'order' : q('.lets') ? /這是哪個字母/.test(a) ? 'snd' : /小寫是/.test(a) ? 'case' : /補上/.test(a) ? 'fill' : 'first' : q('.opts.one') ? 'hear' : 'mc'; });
       if (seen[k] == null) { seen[k] = 1; await shot('4' + k); await fits(k); } const wrong = miss(k, w), core = String(w).replace(/^(a|an) (?!few |little |lot )/, ''), go = () => page.click('#ft .go');
       if (k === 'rescue' || k === 'write') { assert(!(await page.locator('#bd').innerText()).split(/[\s.,!?]+/).includes(core), `${k} 作答前不能看到答案 ${w}`); if (wrong) for (let i = 0; i < 2; i++) { await page.fill('#inp', 'zzz'); await go(); } else { await page.fill('#inp', w); await go(); } }
       const tiles = () => page.locator('.bank [data-c]').evaluateAll(x => x.map(b => b.dataset.c));
@@ -39,6 +42,7 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
       if (k === 'train') { const T = await tiles(), n = await page.locator('.car').count(), cut = (s, m) => !s ? (m ? null : []) : m ? T.map(t => s.startsWith(t) && cut(s.slice(t.length), m - 1)).map((r, i) => r && [T[i], ...r]).find(Boolean) || null : null, L = cut(core, n); assert(L, `拼不出 ${core}：${T}`); assert(T.length <= 14, '車廂太多'); for (const c of L) await page.evaluate(c => [...document.querySelectorAll('.bank [data-c]')].find(b => b.dataset.c === c).click(), c); await go(); }
       if (k === 'swap') { const T = await page.locator('.car').allInnerTexts(); let hit = null; await page.click('[data-car="0"]'); const B = await tiles(); T.forEach((x, j) => B.forEach(c => { if (c !== x && [...T.slice(0, j), c, ...T.slice(j + 1)].join('') === core) hit = hit || [j, c]; })); assert(hit, `${T.join('')}→${w} 只能換一節`); await page.click(`[data-car="${hit[0]}"]`); await page.evaluate(c => [...document.querySelectorAll('.bank [data-c]')].find(b => b.dataset.c === c).click(), hit[1]); }
       if (k === 'order') { for (const x of w.split(' ')) await page.evaluate(x => [...document.querySelectorAll('[data-o]')].find(b => !b.disabled && b.textContent === x).click(), x); await go(); }
+      if (k === 'snd') await page.click(`.lets [data-l="${w[1]}"]`);
       if (k === 'case' || k === 'first' || k === 'fill') { const u = U(lesson), l = k === 'case' ? w[1] : u.texts[0].groups.find(g => g[1].includes(w))[0][1]; if (k !== 'case') { const opts = await page.locator('.lets [data-l]').evaluateAll(x => x.map(b => b.dataset.l)); assert.equal(new Set(opts).size, opts.length); } await page.click(`.lets [data-l="${l}"]`); }
       if (k === 'mc') { // 看圖選字、聽音選圖、選中文：用圖或中文反查
         const items = DATA.units.flatMap(u => u.w), here = U(lesson).w, S = await page.evaluate(() => ({ big: document.querySelector('#bd .big.w')?.textContent.trim(), zh: document.querySelector('#bd .pic .zh')?.textContent, pic: document.querySelector('#bd .pic img')?.src, os: [...document.querySelectorAll('.opt')].map(o => ({ s: o.querySelector('img')?.src, t: o.querySelector('.w')?.textContent.trim(), z: o.querySelector('span:not(.w)')?.textContent })) }));
@@ -49,9 +53,9 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
     };
     const run = async (l, bad = () => false) => { lesson = l; miss = bad; let g = 0; const ks = new Set(); while (!(await page.locator('.ring').count())) { assert(g++ < 120, '一直做不完'); ks.add(await answer()); } miss = () => false; return ks; };
     if (only.length) { // 逐課檢查
-      const need = { letters: ['abc', 'case', 'first', 'fill'], phonics: ['rule', 'train', 'write'], topic: ['meet'], grade: ['meet', 'train', 'write'] };
+      const need = { letters: ['abc', 'case', 'snd', 'first', 'fill'], phonics: ['rule', 'write'], topic: ['meet'], grade: ['meet', 'train', 'write'] };
       for (const lv of ['s1', 's7', 's8']) { const L = only.filter(k => { const b = DATA.books.find(b => b.id === k.split('-')[0]); return { 國小: 's1', 國中: 's7', 高中: 's8' }[b.level] === lv; }); if (!L.length) continue; await login(lv);
-        for (const k of L) { await openLesson(k); await fits(k); await page.click('#learn'); await page.waitForSelector('#ft .btn'); const ks = await run(k); for (const n of need[DATA.books.find(b => b.id === k.split('-')[0]).kind]) assert(ks.has(n), `${k} 沒有出現 ${n}`); await page.click('#ft button'); ok(`${width} ${k} ${U(k).title}：${[...ks].join('、')}`); } }
+        for (const k of L) { await openLesson(k); await fits(k); await page.click('#learn'); await page.waitForSelector('#ft .btn'); const ks = await run(k); for (const n of need[U(k).kind || DATA.books.find(b => b.id === k.split('-')[0]).kind]) assert(ks.has(n), `${k} 沒有出現 ${n}`); await page.click('#ft button'); ok(`${width} ${k} ${U(k).title}：${[...ks].join('、')}`); } }
       assert.deepEqual(errs, []); await ctx.close(); continue;
     }
     await page.waitForSelector('[data-u="s1"]'); await shot('0login'); await fits('登入');
@@ -82,10 +86,11 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
 
     // 字母課、片語課
     const az = KEY(DATA.units.find(u => u.b === 'AZ')), tp = KEY(DATA.units.find(u => DATA.books.find(b => b.id === u.b).kind === 'topic' && u.w.some(w => w[0].split(' ').length > 2)));
-    await openLesson(az); await shot('8letters'); await page.click('#learn'); await page.waitForSelector('.abc'); const kz = await run(az); for (const k of ['abc', 'case', 'first', 'fill']) assert(kz.has(k), '字母課沒有 ' + k); await page.click('#ft button'); ok(width + ' 字母課：大小寫、字母名、開頭的聲音、補字母');
+    await openLesson(az); await shot('8letters'); await page.click('#learn'); await page.waitForSelector('.abc'); const kz = await run(az); for (const k of ['abc', 'case', 'snd', 'first', 'fill']) assert(kz.has(k), '字母課沒有 ' + k); await page.click('#ft button'); ok(width + ' 字母課：大小寫、字母名、開頭的聲音、補字母');
     await openLesson(tp); await page.click('#learn'); await page.waitForSelector('#ft .go'); const kt = await run(tp); assert(kt.has('order') && kt.has('meet')); await page.click('#ft button'); ok(width + ' 主題單字：看圖認識、片語排順序');
 
     // 老師看成果
+    if (DATA.credit) assert((await page.locator('#cred').innerText()).includes('Phonicademy'), '沒有標示發音出處');
     await login('t1'); await page.waitForSelector('.rtab'); await shot('8result'); await fits('看成果'); const row = page.locator('.rtab tr', { hasText: '王小明' }); assert.match(await row.innerText(), /完成/); assert.match(await row.innerText(), new RegExp(missed)); assert.equal(await row.locator('.fx').count(), 1);
     assert.equal(await page.locator('.rtab tr', { hasText: '陳小美' }).count(), 0); assert.equal(await page.locator('[data-cls]').count(), 1); await page.click('[data-st="s4"]'); await page.waitForSelector('.dlg .k1'); await shot('8student'); await fits('學生單字狀況'); await close(); ok(width + ' 老師看到自己班的成績，看不到乙班');
     // 獎勵點數：確認、退回、設定很多課
@@ -104,7 +109,7 @@ for (const f of fs.readdirSync(path.join(path.dirname(file), 'a'))) { const o = 
     await login('s3'); await page.waitForTimeout(200); assert.match(await page.locator('#tasks').innerText(), /還沒有派任務/); assert.equal(await page.locator('.ptb').count(), 0); ok(width + ' 乙班看不到甲班的任務和點數');
     await login('t1'); await page.click('[data-v=assign]'); await page.waitForSelector('[data-ed]'); await page.locator('.tk', { hasText: '額外練習' }).locator('[data-ed]').first().click(); await page.waitForSelector('text=修改任務'); await page.locator('[name=bx]').first().uncheck(); await page.click('#sv'); await page.waitForSelector('text=改好了'); await close(); ok(width + ' 修改任務、拿掉額外練習');
     // 國中、高中各學年一本
-    await login('s7'); assert.deepEqual((await page.locator('#books .bk .vo').allInnerTexts()), ['國一', '國二', '國三']); await openLesson('J2-1-0'); await shot('9junior'); await page.click('#learn'); await page.waitForSelector('#ft .go'); const kj = await run('J2-1-0'); assert(kj.has('meet') && kj.has('write')); await page.click('#ft button'); await login('s8'); assert.deepEqual((await page.locator('#books .bk .vo').allInnerTexts()), ['高一', '高二', '高三']); await fits('高中'); await login('t3'); assert.equal(await page.locator('[data-cls]').count(), 2); await page.click('[data-v=assign]'); await page.waitForSelector('#abk'); assert.equal(await page.locator('#abk option').count(), 3); ok(width + ' 國中、高中各三本，各學年一本，老師只看到自己學部的書');
+    const HI = DATA.books.filter(b => b.level === '高中').map(b => b.vol); await login('s7'); assert.deepEqual((await page.locator('#books .bk .vo').allInnerTexts()), ['國一', '國二', '國三']); await openLesson('J2-1-0'); await shot('9junior'); await page.click('#learn'); await page.waitForSelector('#ft .go'); const kj = await run('J2-1-0'); assert(kj.has('meet') && kj.has('write')); await page.click('#ft button'); await login('s8'); assert.deepEqual((await page.locator('#books .bk .vo').allInnerTexts()), HI); await fits('高中'); await login('t3'); assert.equal(await page.locator('[data-cls]').count(), 2); await page.click('[data-v=assign]'); await page.waitForSelector('#abk'); assert.equal(await page.locator('#abk option').count(), DATA.books.filter(b => b.level === '國中').length); ok(width + ' 國中、高中各學年一本，老師只看到自己學部的書');
     assert.deepEqual(errs, [], '畫面沒有程式錯誤'); assert.deepEqual(net, [], '沒有連到網路'); ok(width + ' 沒有程式錯誤、沒有對外連線'); await ctx.close();
   }
   await browser.close(); console.log('ALL PASS');

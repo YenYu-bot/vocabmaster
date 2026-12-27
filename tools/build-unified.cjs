@@ -14,7 +14,7 @@ const html = `<!DOCTYPE html>
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 ${r('app.css')}
-${r('unified.css')}</style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div>
+${r('unified.css')}</style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><footer id="cred" class="cred"></footer>
 <script>
 {
 const mem={};
