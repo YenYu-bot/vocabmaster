@@ -1,4 +1,4 @@
-// 三站整合第一課：學生任務（圖卡＋五關）→ 存檔 → 訂正 → 老師看成果 → 老師派新任務 → 學生收到。
+// 三站整合第一課：主教材任務（認識→練→寫→挑戰）→ 存檔 → 訂正 → 老師看成果 → 派主教材＋額外練習 → 學生收到。
 // node test/unified.e2e.cjs <打包好的 html> [390|1280]（給寬度就只跑那一種，可以兩個同時跑）；VM_BROWSER_CHANNEL=msedge 可以用本機的 Edge；VM_UI_SCREENSHOTS=資料夾 會存圖
 const path = require('path'), fs = require('fs'), assert = require('assert');
 let pw; try { pw = require('playwright'); } catch { pw = require('playwright-core'); }
@@ -7,12 +7,12 @@ const ok = m => console.log('PASS ' + m);
 (async () => {
   const browser = await pw.chromium.launch({ channel: process.env.VM_BROWSER_CHANNEL || undefined });
   for (const width of process.argv[3] ? [+process.argv[3]] : [390, 1280]) {
-    const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 860 }, hasTouch: width === 390 }), page = await ctx.newPage(), errs = [], net = [];
+    const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 860 }, hasTouch: width === 390 }), page = await ctx.newPage(); page.setDefaultTimeout(8000); const errs = [], net = [];
     page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && errs.push(m.text())); page.on('request', q => /^https?:/.test(q.url()) && net.push(q.url()));
     // 記下程式播了哪個字（從聲音內容反查），測試才能像學生一樣「聽」
-    await page.addInitScript(() => { window.__played = []; const o = URL.createObjectURL; URL.createObjectURL = b => { b.arrayBuffer().then(a => window.__played.push(Array.from(new Uint8Array(a)).reduce((h, x) => (h * 31 + x) >>> 0, 7))); return o.call(URL, b); }; });
+    await page.addInitScript(() => { window.__played = []; const o = URL.createObjectURL; URL.createObjectURL = b => { window.__played.push(b.arrayBuffer().then(a => Array.from(new Uint8Array(a)).reduce((h, x) => (h * 31 + x) >>> 0, 7))); return o.call(URL, b); }; });
     await page.goto('file:///' + file.replace(/\\/g, '/'));
-    const src = fs.readFileSync(file, 'utf8'), AUD = JSON.parse(/const AUD=\{i:\{\},d:"",f:(\{.*?\})\};/.exec(src)[1]);
+    const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), AUD = JSON.parse(/const AUD=\{i:\{\},d:"",f:(\{.*?\})\};/.exec(src)[1]);
     const hash = Object.fromEntries(Object.entries(AUD).map(([w, b]) => [[...Buffer.from(b, 'base64')].reduce((h, x) => (h * 31 + x) >>> 0, 7), w]));
     const heard = async () => { await page.waitForTimeout(40); return hash[await page.evaluate(() => window.__played.at(-1))]; };
     const shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.waitForTimeout(250); await page.screenshot({ path: path.join(shots, `u-${width}-${n}.png`) }); } };
@@ -20,58 +20,54 @@ const ok = m => console.log('PASS ' + m);
     const login = async id => { if (await page.locator('#bwho').count()) { await page.click('#bwho'); } await page.click(`[data-u="${id}"]:visible`); await page.waitForSelector(id[0] === 's' ? '#tasks [class*=bhp-task] b' : '#stm .stcard'); await page.waitForTimeout(150); };
     await page.waitForSelector('[data-u="s1"]'); await shot('0login'); await fits('登入');
 
+    const DATA = JSON.parse(/const DATA=(\{.*?\});\nconst ZH/s.exec(src)[1]), TX = DATA.units[0].texts, order = t => t.groups.flatMap(g => g[1]);
     await login('s1'); await page.waitForSelector('[data-task]'); await shot('1shelf'); await fits('書架');
-    assert.match(await page.locator('[data-task]:not([disabled])').innerText(), /今日任務/); assert.equal(await page.locator('.bhp-task').count(), 1, '王小明昨天的已完成，只剩今天的'); ok(width + ' 學生登入直接到書架，看到今天的任務');
-    await page.locator('.srcbar [data-src]').nth(1).click(); const n1 = await page.locator('#side h2').innerText(); await shot('2source'); assert(!/ 0 個/.test(n1)); ok(width + ' 可以只選某一本教材：' + n1);
+    const cards = await page.locator('.bhp-task').allInnerTexts(); assert.equal(cards.length, 2, cards.join('|')); assert.match(cards[0], new RegExp('主教材\\s*' + TX[0].name)); assert.match(cards[1], new RegExp('額外練習\\s*' + TX[1].name)); ok(width + ' 今天的主教材和額外練習分開標示');
+    for (let i = 0; i < TX.length; i++) { await page.locator('[data-tx]').nth(i).click(); assert.deepEqual(await page.locator('.tw1 .w').allInnerTexts(), order(TX[i])); if (i === 1) { await shot('2source'); await fits('教材字表'); } }
+    ok(width + ' 每本教材的字都照那本的順序排'); await page.locator('.tw1').first().click(); await page.waitForSelector('.wcard .froms'); await shot('2card'); await page.click('.dlg [data-close]');
 
-    await page.click('[data-task]'); await page.waitForSelector('.route'); await shot('3route'); await fits('路線圖');
-    assert.equal(await page.locator('.route button:not([disabled])').count(), 1, '只有第一關能進');
-    const stations = ['flash', 'hear', 'train', 'swap', 'dict', 'rescue']; let missed = null, asked = 0;
-    for (const k of stations) {
-      await page.click(`[data-go="${k}"]`); let first = true, guard = 0;
-      while (guard++ < 40) {
-        const t = await page.locator('.bar .t').innerText(); if (/完成/.test(t)) break;
-        if (guard === 1) { await page.waitForTimeout(120); await shot('4' + k); await fits(k); }
-        if (k === 'flash') { await page.click('#ft .go'); continue; }
-        if (!(await page.locator('#bd.done').count())) {
-          const w = await heard(); assert(w, k + ' 沒有播音');
-          if (k !== 'flash' && k !== 'rescue' && first) asked++;
-          const wrong = k === 'dict' && first && !missed;
-          if (k === 'hear') await page.locator('.opt', { hasText: new RegExp(`${w}$`) }).click();
-          if (k === 'train') { for (const c of w) await page.click(`[data-c="${c}"]`); await page.click('#ft .go'); }
-          if (k === 'swap') { const from = await page.locator('.ask .w').innerText(), j = [...w].findIndex((c, i) => c !== from[i]); assert.equal([...w].filter((c, i) => c !== from[i]).length, 1, `${from}→${w} 只差一個字母`); await page.click(`[data-car="${j}"]`); await page.click(`[data-c="${w[j]}"]`); }
-          if (k === 'dict' || k === 'rescue') {
-            assert(!(await page.locator('#bd').innerText()).split(/\s+/).includes(w), k + ' 作答前不能看到答案');
-            if (wrong) { missed = w; for (let i = 0; i < 2; i++) { await page.fill('#inp', 'zzz'); await page.click('#ft .go'); } } else { await page.fill('#inp', w); await page.click('#ft .go'); }
-          }
-          first = false; await page.waitForSelector('#bd.done'); if (guard === 1) await shot('5' + k + '-ans');
-        }
-        await page.click('#ft .go');
-      }
-      ok(`${width} 關卡 ${k} 做完`);
-      if (k === 'train') { // 做到一半離開、重新整理，要能接著做
-        await page.click('#quit'); await page.click('#ft button:has-text("回書架")'); await page.reload(); await page.waitForSelector('[data-task]'); assert.match(await page.locator('[data-task]').first().innerText(), /做到一半/); await page.click('[data-task]'); await page.waitForSelector('.route'); assert.equal(await page.locator('.route li.done').count(), 3); ok(width + ' 重新整理後接著做，前三關還在');
-      } else if (k !== 'rescue') await page.click('#quit');
-    }
-    await page.waitForSelector('text=成績存好了'); await shot('6end'); await fits('完成'); ok(`${width} 成績存好（故意寫錯 ${missed}）`);
-    // 訂正
-    await page.click('#ft .go'); const w2 = await heard(); assert.equal(w2, missed); await page.fill('#inp', w2); await page.click('#ft .go'); await page.click('#ft .go'); await page.waitForSelector('text=任務全部完成了'); ok(width + ' 訂正完，任務才算全部完成');
-    await page.click('#quit'); await page.waitForSelector('.bhp-task.done'); await shot('7shelfdone');
+    // 做題：照畫面上的題型作答；bad(題型) 傳回 true 就故意答錯
+    const answer = async (bad = () => false) => {
+      if (await page.locator('.rule').count()) { await page.click('#ft .go'); const c = await page.evaluate(() => window.__played.length); if (!seen.rule) { seen.rule = 1; await page.waitForTimeout(1300); assert.equal(await page.evaluate(() => window.__played.length), c, '離開規則卡後不能再自動唸'); } return 'rule'; }
+      const w = await heard(); let k = '', wrong = false;
+      if (await page.locator('.chest').count()) k = 'rescue'; else if (await page.locator('#inp').count()) k = 'write'; else if (await page.locator('[data-old]').count()) k = 'swap'; else if (await page.locator('.car').count()) k = 'train'; else if (await page.locator('.opts.one').count()) k = 'hear'; else k = 'mc';
+      if (seen[k] == null) { seen[k] = 1; await shot('4' + k); await fits(k); }
+      if (k === 'rescue' || k === 'write') { assert(!(await page.locator('#bd').innerText()).split(/\s+/).includes(w), k + ' 作答前不能看到答案'); wrong = bad(k, w); if (wrong) for (let i = 0; i < 2; i++) { await page.fill('#inp', 'zzz'); await page.click('#ft .go'); } else { await page.fill('#inp', w); await page.click('#ft .go'); } }
+      if (k === 'hear') await page.locator('.opt', { hasText: new RegExp(`${w}$`) }).click();
+      if (k === 'train') { for (const c of w) await page.click(`[data-c="${c}"]`); await page.click('#ft .go'); }
+      if (k === 'swap') { const from = await page.locator('.ask .w').innerText(), d = [...w].map((c, i) => i).filter(i => w[i] !== from[i]); assert.equal(d.length, 1, `${from}→${w} 只差一個字母`); await page.click(`[data-car="${d[0]}"]`); await page.click(`[data-c="${w[d[0]]}"]`); }
+      if (k === 'mc') { // 看圖選字、聽音選圖、選中文：用圖或中文反查
+        const U = DATA.units[0], IMG = JSON.parse(/const IMG=(\[.*?\]);\n/s.exec(src)[1]), ZH = JSON.parse(/const ZH=(\{.*?\});\n/s.exec(src)[1]), pic = page.locator('#bd > .pic img, #bd .pic.s img');
+        const j = await page.evaluate(({ U, IMG, ZH, w }) => { const os = [...document.querySelectorAll('.opt')], q = document.querySelector('#bd .pic img'), big = document.querySelector('#bd .big.w'), of = s => U.w.find(x => IMG[x[1]] === s)[0], t = big ? big.textContent.trim() : q ? of(q.src) : w; return os.findIndex(o => { const im = o.querySelector('img'), e = o.querySelector('.w'); return im ? of(im.src) === t : e ? e.textContent.trim() === t : o.querySelector('span').textContent === ZH[t]; }); }, { U, IMG, ZH, w });
+        assert(j >= 0, '找不到正確選項'); await page.locator('.opt').nth(j).click(); }
+      await page.waitForSelector('#bd.done'); if (seen[k] === 1) { seen[k] = 2; await shot('5' + k + '-ans'); await fits(k + ' 答案'); }
+      await page.click('#ft .go'); if (wrong) return w; return k;
+    };
+    const seen = {}, run = async bad => { let g = 0; while (!(await page.locator('.ring').count())) { assert(g++ < 90, '一直做不完'); await answer(bad); } return g; };
+    let missed = null; await page.click('[data-task="0"]'); await page.waitForSelector('.rule'); await shot('3rule'); await fits('規則'); assert.equal((await page.locator('.path li').allInnerTexts()).join(), '認識單字,練一練,寫一寫,挑戰新字');
+    for (let i = 0; i < 5; i++) await answer(); const at = await page.locator('#pn').innerText();
+    await page.click('#quit'); await page.reload(); await page.waitForSelector('[data-task]'); assert.match(await page.locator('[data-task="0"]').innerText(), /做到一半/); await page.click('[data-task="0"]'); await page.waitForSelector('#pn'); assert.equal(await page.locator('#pn').innerText(), at); ok(width + ' 離開、重新整理後從同一題接著做：' + at);
+    const n = await run((k, w) => { if (k === 'write' && !missed) { missed = w; return true; } return false; }); assert(missed); await page.waitForSelector('text=成績存好了'); await shot('6end'); await fits('完成');
+    assert.match(await page.locator('.rvs').innerText(), /要加強：拼/); for (const k of ['train', 'swap', 'hear', 'mc', 'write', 'rescue']) assert(seen[k] || k === 'hear', '沒有出現 ' + k); ok(`${width} 一趟學完並存好成績（故意拼錯 ${missed}，共 ${n + 5} 步）`);
+    await page.click('#ft .go'); await page.waitForSelector('#inp'); await run(); await page.waitForSelector('text=任務全部完成了'); ok(width + ' 訂正只練弱的那一項，做完任務才算完成');
+    await page.click('#ft button'); await page.waitForSelector('.bhp-task.done'); await page.click('#bme'); await page.waitForSelector('.lw'); await shot('7learning'); await fits('我的學習'); await page.click('.dlg [data-close]');
+    // 自己學、單項、遊戲、考試都打得開
+    await page.click('#learn'); await page.waitForSelector('.rule'); await page.click('#quit'); for (const k of ['h', 'train', 'swap', 'write']) { await page.click(`[data-one="${k}"]`); await page.waitForSelector('#ft .btn'); await answer(); await page.click('#quit'); } for (const k of ['memory', 'rain', 'guess']) { await page.click(`[data-m="${k}"]`); await page.waitForSelector('.stage'); await page.click('#quit'); } await page.click('[data-t="exam"]'); await page.click('#eg'); await page.waitForSelector('.gridq'); await page.click('#quit'); await page.click('#yes'); await page.click('[data-t="practice"]'); ok(width + ' 自己學、四個單項、三個遊戲、考試都能開始');
 
     // 老師看成果
-    await login('t1'); await page.waitForSelector('.rtab'); await shot('8result'); await fits('看成果');
-    const row = await page.locator('.rtab tr', { hasText: '王小明' }).innerText(); assert.match(row, /完成/); assert.match(row, new RegExp(missed)); assert.equal(await page.locator('.rtab tr', { hasText: '王小明' }).locator('.fx').count(), 1);
-    assert.equal(await page.locator('.rtab tr', { hasText: '陳小美' }).count(), 0); assert.equal(await page.locator('[data-cls]').count(), 1); ok(width + ' 老師看到王小明的成績和錯字；看不到乙班');
-    // 用常錯的字派任務給一位學生
-    await page.click('#again'); await page.waitForSelector('#fm'); await page.waitForTimeout(100); await shot('9assign'); await fits('派任務');
-    assert((await page.locator('#d1').boundingBox()).width > 120, '日期欄看得到'); await page.click('[name=aud][value=some]'); await page.click('[data-s="s5"]'); await page.click('#sv'); await page.waitForSelector('text=派出去了'); await page.click('[data-close]'); ok(width + ' 老師派任務給李小安');
-    await login('s5'); await page.waitForSelector('[data-task]'); const a = await page.locator('.bhp-task').allInnerTexts(); assert.equal(a.length, 3, a.join('|')); assert(a.some(x => /逾期補做/.test(x))); ok(width + ' 李小安看到新任務、今天的任務和昨天的逾期補做');
-    await login('s2'); await page.waitForSelector('[data-task]'); assert(!(await page.locator('.bhp-task').allInnerTexts()).some(x => /逾期/.test(x))); assert.equal(await page.locator('.bhp-task').count(), 1); ok(width + ' 沒被指定的林小華看不到');
+    await login('t1'); await page.waitForSelector('.rtab'); await shot('8result'); await fits('看成果'); const row = page.locator('.rtab tr', { hasText: '王小明' });
+    assert.match(await page.locator('.rtab tr').first().innerText(), /主教材\s+額外練習/); assert.match(await row.innerText(), /完成/); assert.match(await row.innerText(), new RegExp(missed)); assert.equal(await row.locator('.fx').count(), 1);
+    assert.equal(await page.locator('.rtab tr', { hasText: '陳小美' }).count(), 0); assert.equal(await page.locator('[data-cls]').count(), 1); ok(width + ' 老師看到主教材和額外練習分開的成績；看不到乙班');
+    await page.click('[data-st="s4"]'); await page.waitForSelector('.dlg .k1'); await shot('8student'); await fits('學生單字狀況'); await page.click('.dlg [data-close]');
+    // 派任務：主教材選第三本、額外選第二本，只派給李小安
+    await page.click('[data-v=assign]'); await page.waitForSelector('#fm'); await page.check(`[name=bm][value$="_${TX[2].id}"]`); await page.check(`[name=bx][value$="_${TX[1].id}"]`);
+    assert.deepEqual(await page.locator('#wm .pickw label').allInnerTexts(), order(TX[2])); const dup = order(TX[1]).filter(w => order(TX[2]).includes(w)); assert.equal(await page.locator('#wx .dup').count(), dup.length); assert((await page.locator('#d1').boundingBox()).width > 120, '日期欄看得到'); await shot('9assign'); await fits('派任務');
+    await page.click('[name=aud][value=some]'); await page.click('[data-s="s5"]'); await page.locator('#pv').scrollIntoViewIfNeeded(); await shot('9preview'); assert(await page.evaluate(() => { const b = document.querySelector('#pv').getBoundingClientRect(), t = document.querySelector('#pv table').getBoundingClientRect(); return t.right <= b.right; }), '預覽表不能超出框'); await page.click('#sv'); await page.waitForSelector('text=派出去了'); await page.click('.dlg [data-close]'); ok(`${width} 老師指定主教材＋額外練習；重複的 ${dup.length} 個字不重派`);
+    await login('s5'); await page.waitForSelector('[data-task]'); const mine = (await page.locator('.bhp-task').allInnerTexts()).filter(x => x.includes(TX[2].name) || x.includes('額外練習')); assert(mine.some(x => /主教材/.test(x) && x.includes(TX[2].name)), mine.join('|')); const xt = mine.filter(x => /額外練習/.test(x) && !/逾期/.test(x)); assert.equal(xt.length, 2); ok(width + ' 李小安兩項都收到');
+    const ex = order(TX[1]).filter(w => !order(TX[2]).includes(w)); assert(xt.some(x => x.includes(ex.slice(0, Math.min(3, ex.length)).join('、')))); ok(width + ' 額外練習照那本教材的順序');
+    await login('s2'); await page.waitForSelector('[data-task], .bhp-task.none'); assert(!(await page.locator('#tasks').innerText()).includes(TX[2].name)); ok(width + ' 沒被指定的林小華看不到');
     await login('s3'); await page.waitForTimeout(200); assert.match(await page.locator('#tasks').innerText(), /還沒有派任務/); ok(width + ' 乙班學生看不到甲班任務');
-    // 修改任務
-    await login('t1'); await page.click('[data-v=assign]'); await page.waitForSelector('[data-ed]'); await page.locator('.tk', { hasText: '每天' }).locator('[data-ed]').click(); await page.waitForSelector('text=修改任務'); await page.fill('#n', '5'); await page.click('#sv'); await page.waitForSelector('text=改好了'); await page.click('[data-close]'); ok(width + ' 改任務只影響明天以後');
-    // 自由闖關不需要任務
-    await login('s3'); await page.click('.srcbar [data-src=""]'); await page.click('#advgo'); await page.waitForSelector('.route'); ok(width + ' 沒有任務也能自己闖關');
+    await login('t1'); await page.click('[data-v=assign]'); await page.waitForSelector('[data-ed]'); await page.locator('.tk', { hasText: '全班' }).locator('[data-ed]').click(); await page.waitForSelector('text=修改任務'); await page.locator('[name=bx]').first().uncheck(); await page.click('#sv'); await page.waitForSelector('text=改好了'); await page.click('.dlg [data-close]'); ok(width + ' 修改任務、拿掉額外練習');
     assert.deepEqual(errs, [], '畫面沒有程式錯誤'); assert.deepEqual(net, [], '沒有連到網路'); ok(width + ' 沒有程式錯誤、沒有對外連線'); await ctx.close();
   }
   await browser.close(); console.log('ALL PASS');

@@ -4,12 +4,12 @@ const load = () => import('../platform/unified/data-entry.mjs');
 const DAY = 86400000, NOW = Date.parse('2026-12-28T02:00:00Z'), W = ['u-1', 'u-2', 'u-3', 'u-4', 'u-5'];
 const ACC = [{ id: 's1', name: 'A', role: 'student', classes: ['ca'] }, { id: 's2', name: 'B', role: 'student', classes: ['ca'] }, { id: 's3', name: 'C', role: 'student', classes: ['cb'] },
   { id: 't1', name: 'T1', role: 'teacher', assignedClasses: ['ca'] }, { id: 't2', name: 'T2', role: 'teacher', assignedClasses: ['cb'] }, { id: 't0', name: 'T0', role: 'teacher', assignedClasses: [] }, { id: 'a1', name: 'AD', role: 'admin', isSuper: true }];
-const acts = [{ id: 'hear', count: 3 }, { id: 'dict', count: 3 }];
-const task = x => ({ id: 'task-0001', classId: 'ca', audience: ['*'], scope: { type: 'unit', courseId: 'P', unitIds: ['P1'] }, dailyCount: 3, activities: acts, pass: { minAccuracy: 80, needAllRequired: true }, startDate: '2026-12-28', dueDate: '2026-12-30', requireCorrection: true, reward: false, repeat: 'daily', ...x });
+const acts = [{ id: 'check', count: 6 }, { id: 'write', count: 3 }];
+const task = x => ({ id: 'task-0001', classId: 'ca', audience: ['*'], scope: { type: 'unit', courseId: 'P', unitIds: ['P1_A'] }, dailyCount: 3, activities: acts, pass: { minAccuracy: 80, needAllRequired: true }, startDate: '2026-12-28', dueDate: '2026-12-30', requireCorrection: true, reward: false, repeat: 'daily', ...x });
 async function make() {
   const m = new Map(), storage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }, clock = { t: NOW };
   const D = (await load()).createUnifiedData({ storage, accounts: ACC, classes: { ca: { open: ['P1'] }, cb: { open: [] } }, now: () => clock.t,
-    pool: s => (s.type === 'words' ? (s.wordIds.every(i => W.includes(i)) ? s.wordIds : []) : W), limits: (k, n) => (k === 'rescue' ? 4 : ['hear', 'dict'].includes(k) ? n : 0) });
+    pool: s => (s.type === 'words' ? (s.wordIds.every(i => W.includes(i)) ? s.wordIds : []) : W), limits: (k, n) => (k === 'new' ? 3 : k === 'check' ? 2 * n : k === 'write' ? n : 0) });
   const as = async (id, fn) => { D.signIn(id); return fn(D.contract); };
   return { D, as, clock };
 }
@@ -34,7 +34,7 @@ test('指定學生的任務，同班其他人看不到；不能派給別班學�
 });
 test('關卡、題數、單字範圍不對就派不出去', async () => {
   const { as } = await make();
-  for (const x of [{ activities: [{ id: 'hear', count: 4 }] }, { activities: [{ id: 'nope', count: 1 }] }, { activities: [{ id: 'rescue', count: 5 }] }, { scope: { type: 'words', courseId: 'P', unitIds: ['P1'], wordIds: ['zz'] } }, { scope: { type: 'unit', courseId: 'P', unitIds: ['P9'] } }]) await denied(as('t1', c => c.saveTask(task(x))));
+  for (const x of [{ activities: [{ id: 'check', count: 7 }] }, { activities: [{ id: 'nope', count: 1 }] }, { activities: [{ id: 'new', count: 4 }] }, { scope: { type: 'words', courseId: 'P', unitIds: ['P1_A'], wordIds: ['zz'] } }, { scope: { type: 'unit', courseId: 'P', unitIds: ['P9_A'] } }]) await denied(as('t1', c => c.saveTask(task(x))));
   await denied(as('t2', c => c.saveTask(task({ classId: 'cb' }))));
 });
 test('成績送出後改不了；少做一關不收；訂正只收原本的錯字，訂正完才算完成', async () => {
@@ -44,7 +44,20 @@ test('成績送出後改不了；少做一關不收；訂正只收原本的錯�
   assert.equal((await put({ type: 'correct', ids: ['u-1'] })).applied, false); await put({ type: 'correct', ids: ['u-2'] }); assert.equal((await row()).status, 'done');
 });
 test('老師改任務不影響今天；逾期補做算在原來那一天', async () => {
-  const { as, clock } = await make(); await as('t1', c => c.saveTask(task())); await as('t1', c => c.saveTask(task({ dailyCount: 2, activities: [{ id: 'dict', count: 2 }] })));
+  const { as, clock } = await make(); await as('t1', c => c.saveTask(task())); await as('t1', c => c.saveTask(task({ dailyCount: 2, activities: [{ id: 'write', count: 2 }] })));
   const runs = Object.fromEntries((await as('t1', c => c.listClassTaskRuns('ca'))).map(r => [r.date, r.spec.wordIds.length])); assert.deepEqual(runs, { '2026-12-28': 3, '2026-12-29': 2, '2026-12-30': 2 });
   clock.t = NOW + DAY; assert.deepEqual((await as('s1', c => c.myTaskRuns('s1', 'ca'))).overdue.map(x => x.run.date), ['2026-12-28']); const r = await as('s1', c => c.commitTaskProgress(RID, 's1', { ...done, wrongIds: [] })); assert.equal(r.progress.late, true); assert.equal(r.progress.date, '2026-12-28');
+});
+test('主教材和額外練習是兩項任務，編號成對，成績分開', async () => {
+  const { taskRole, pairId } = await load(), { as } = await make(), x = pairId('task-0001', 'extra'); assert.equal(x, 'xask-0001'); assert.equal(pairId(x, 'main'), 'task-0001'); assert.equal(taskRole(x), 'extra'); assert.equal(taskRole('task-0001'), 'main');
+  await as('t1', c => c.saveTask(task())); await as('t1', c => c.saveTask(task({ id: x }))); await as('s1', c => c.commitTaskProgress(RID, 's1', { ...done, wrongIds: [] }));
+  assert.equal((await as('t1', c => c.listRunProgress(RID)))[0].status, 'done'); assert.equal((await as('t1', c => c.listRunProgress(x + '_2026-12-28')))[0].status, 'notStarted');
+});
+test('單字學習狀況：一個字一份，重送不重複；只能寫自己的，老師只看得到自己班', async () => {
+  const { D } = await make(), { level, weakSkills } = await load(); D.signIn('s1');
+  await D.saveSkills('ca', { opId: 'a', marks: [['u-1', 'h', false], ['u-1', 'p', true]] }); const w = await D.saveSkills('ca', { opId: 'a', marks: [['u-1', 'h', false]] });
+  assert.deepEqual(w, { 'u-1': { h: [1, 0, 0], p: [1, 1, 1] } }); assert.equal(level(w, 'u-1', 'p'), 2); assert.deepEqual(weakSkills(w, 'u-1'), ['h']);
+  await denied(D.saveSkills('cb', { opId: 'b', marks: [['u-1', 'h', true]] }), 'other-class'); await denied(D.saveSkills('ca', { opId: 'b', marks: [['u-1', 'z', true]] }), 'bad-skill'); await denied(D.classSkills('ca'));
+  D.signIn('s2'); assert.deepEqual(await D.mySkills('ca'), {}); D.signIn('t2'); await denied(D.classSkills('ca'), 'other-class'); await denied(D.saveSkills('ca', { opId: 'c', marks: [['u-1', 'h', true]] }), 'not-self');
+  D.signIn('t1'); assert.deepEqual(Object.keys(await D.classSkills('ca')), ['s1']); D.signIn(null); await denied(D.classSkills('ca'));
 });

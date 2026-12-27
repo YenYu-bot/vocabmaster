@@ -3,19 +3,24 @@
 import { contractMethods } from '../data/contract-methods.mjs';
 import { syntheticStore } from '../data/synthetic-collections.mjs';
 import { isStaff, isAdmin, canReadClass, requireClass, AccessError } from '../features/access.mjs';
+import { mergeWordSkills, skillOpProblem, wordSkillsId, level, weakSkills, SKILLS } from '../features/contract/word-skills.mjs';
 import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProblems } from '../features/contract/tasks.mjs';
 
-export { twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId };
+// 一次派的主教材和額外練習是兩項任務：編號 t＋16 碼、x＋同樣 16 碼，成績分開算，契約不用改
+export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
+export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
+export { twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題
 export function createUnifiedData({ storage, accounts, classes, pool, limits, now = () => Date.now() }) {
   let actor = null, clock = now;
   const students = classId => accounts.filter(a => a.role === 'student' && a.classes.includes(classId)).map(a => ({ id: a.id, name: a.name }));
+  const store = syntheticStore({ storage, now: () => clock() });
   const contract = contractMethods({
-    store: syntheticStore({ storage, now: () => clock() }), getActor: () => actor, now: () => clock(),
+    store, getActor: () => actor, now: () => clock(),
     classStudents: async id => students(id),
-    wordPool: async (scope, classId) => (classes[classId] && (scope.unitIds || []).length && scope.unitIds.every(u => classes[classId].open.includes(u)) ? pool(scope) : []),
+    wordPool: async (scope, classId) => (classes[classId] && (scope.unitIds || []).length && scope.unitIds.every(u => classes[classId].open.some(l => u.startsWith(l + '_'))) ? pool(scope) : []),
     taskValidator: (task, ids) => {
       const out = [], n = Math.min(task.dailyCount, ids.length);
       for (const a of task.activities) { const max = limits(a.id, n); if (!max) out.push('有不能派的關卡：' + a.id); else if (a.count > max) out.push(`題數太多：${a.id} 最多 ${max} 題`); }
@@ -30,6 +35,16 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, no
     // 老師看得到的班；學生名單先檢查是不是自己的班
     myClasses() { return isStaff(actor) ? Object.keys(classes).filter(c => canReadClass(actor, c)) : []; },
     classStudents(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return students(classId); },
+    // 單字學習狀況：學生只能寫、讀自己的；老師只能讀自己班的（正式版要另外加 vm_word_skills 的 Firestore 規則才能開）
+    async saveSkills(classId, op) {
+      if (!actor || actor.role !== 'student') throw new AccessError('只有學生能記自己的練習', { reason: 'not-self' });
+      if (!actor.classes.includes(classId)) throw new AccessError('不在這一班', { reason: 'other-class' });
+      const bad = skillOpProblem(op); if (bad) throw new AccessError(bad, { code: 'invalid-argument', reason: 'bad-skill' });
+      const me = actor.id, id = wordSkillsId(me, classId);
+      return store.tx(async t => { const prev = await t.get('vm_word_skills', id), x = mergeWordSkills(prev, op); if (x.applied) t.set('vm_word_skills', id, { studentId: me, classId, words: x.words, ops: x.ops }); return x.words; });
+    },
+    async mySkills(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); return (await store.get('vm_word_skills', wordSkillsId(actor.id, classId)))?.words || {}; },
+    async classSkills(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return Object.fromEntries((await store.query('vm_word_skills', [['classId', '==', classId]])).map(d => [d.studentId, d.words])); },
     isStaff: () => isStaff(actor), isAdmin: () => isAdmin(actor),
     // 只給建立示範資料、測試用：把時間換成 ms，做完換回來
     async at(ms, fn) { const c = clock; clock = () => ms; try { return await fn(); } finally { clock = c; } },

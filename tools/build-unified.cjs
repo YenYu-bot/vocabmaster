@@ -7,9 +7,9 @@ const [out, material = path.join(dir, 'demo', 'material.js')] = process.argv.sli
 if (!out) { console.error('用法：node tools/build-unified.cjs <輸出.html> [教材.js]'); process.exit(1); }
 const bhd = buildSync({ entryPoints: [path.join(dir, 'data-entry.mjs')], bundle: true, format: 'iife', globalName: 'BHD', write: false, charset: 'utf8', target: 'es2020' }).outputFiles[0].text;
 // 切換帳號要整個重來：在 claude.ai 的框裡不能重新整理，所以程式放在 RUN 裡重跑；localStorage 不能用時改放記憶體
-const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('adventure.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
+const js = [fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
 const html = `<!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合第一課</title><meta name="claude:search" content="百宏英文三站整合第一課（短母音 a）試用版。用示範帳號登入：學生從書架選教材、看圖卡，再玩聽音辨識、字母列車、換音列車、聽寫、單字救援；老師可以派任務、看全班成果。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>百宏英文｜三站整合第一課</title><meta name="claude:search" content="百宏英文三站整合第一課（短母音 a）試用版。用示範帳號登入：學生照教材順序看規則、拼單字、換音學新字，再練聽、讀、意思和拼寫；老師可以指定主教材和額外練習教材，看全班成果。"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 ${r('app.css')}
