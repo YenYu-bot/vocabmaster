@@ -24,9 +24,20 @@ export async function readPacks(file, media = {}) {
     if ((x.views || []).some(v => v.b !== b.id)) throw bad(`「${name}」的資料不對`);
     seen.add(b.id); const json = JSON.stringify({ book: b, units: x.units, views: x.views || [], syl: x.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ''), media: Object.fromEntries([...x.units.map(u => [u.b, u.u, u.l].join('-')), 'snd'].map(k => [k, ref(k)]).filter(m => m[1])) });
     if (new TextEncoder().encode(json).length > PACK_MAX) throw bad(`「${name}」太大，放不進資料庫`);
-    out.push({ id: b.id, name, level: b.level, order: i - 1000, json, hash: await sha(json) });
+    out.push({ id: b.id, name, level: b.level, order: (Number.isInteger(x.n) && x.n >= 0 && x.n < 1000 ? x.n : i) - 1000, json, hash: await sha(json) });
   }
   return out;
+}
+
+// 一課一課放（試用版）：檔案裡的課加進去或換掉，資料庫裡有、檔案裡沒有的課照舊。was：資料庫現在的內容（沒有就 null）
+export const lessonKey = u => [u.b, u.u, u.l].join('-');
+export async function mergePack(p, was) {
+  const a = was ? JSON.parse(was) : null, b = JSON.parse(p.json), at = new Map((a?.units || []).map(u => [lessonKey(u), u])), added = [], changed = [];
+  for (const u of b.units) { const k = lessonKey(u); if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0]) changed.push(u); at.set(k, u); }
+  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media }, keys = [...units.map(lessonKey), 'snd'].filter(k => M[k]);
+  const json = JSON.stringify({ ...b, units, syl: Object.fromEntries(Object.entries({ ...a?.syl, ...b.syl }).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))), snd: a?.snd || b.snd ? 1 : 0, credit: b.credit || a?.credit || '', media: Object.fromEntries(keys.map(k => [k, M[k]])) });
+  if (new TextEncoder().encode(json).length > PACK_MAX) throw bad(`「${p.name}」太大，放不進資料庫`);
+  return { ...p, json, hash: await sha(json), base: was ? await sha(was) : '', lessons: { added, changed } };
 }
 
 export function packMethods(c) {
@@ -47,6 +58,7 @@ export function packMethods(c) {
       const a = admin('更新共用教材');
       const r = await io.tx(async t => {
         const { items, ver } = await state(t), d = diff(items, packs), put = [...d.added, ...d.changed]; if (!put.length) return d;
+        if (put.some(p => 'base' in p && (items[p.id]?.pack || '') !== p.base)) throw new AccessError('教材剛被別的地方更新過，請重新選一次檔案', { code: 'aborted', reason: 'pack-changed' });
         for (const p of put) t.set(io.ref('vm_lesson_packs', p.id), { courseId: p.id, hash: p.hash, json: p.json, updatedBy: 'admin', updatedAt: c.fs.serverTimestamp() });
         t.set(CR(), { ver, items: Object.fromEntries(put.map(p => [p.id, { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, ...(items[p.id] ? {} : { classIds: [], units: [], createdAt: now() }) }])) }, { merge: true });
         t.set(IX(), { c: ver }, { merge: true }); if (c.actor !== a) throw new AccessError('帳號已切換', { code: 'aborted', reason: 'session-changed' }); return d;
@@ -63,6 +75,12 @@ export function packMethods(c) {
       if (L.some(s => !s.exists())) throw new AccessError('這一課的教材剛更新，請重新整理再試。還是不行，請告訴老師。', { code: 'not-found', reason: 'no-media' }); return join(L.map(s => s.data().data.toUint8Array()));
     },
     async dropMedia(key, [hash, parts]) { admin('更新共用教材'); await io.tx(async t => { for (let i = 0; i < parts; i++) t.delete(io.ref('vm_lesson_media', `${key}_${hash}_${i}`)); }).catch(e => rethrow(e, 'lesson media')); },
+    // 這本書先收起來哪幾課（off）：只改這一個欄位；書的內容、別的課、學生的紀錄都不動
+    async setPackOff(id, keys) {
+      const a = admin('收起或打開一課'), off = [...new Set(keys)].sort(); if (off.length > 300 || off.some(k => !new RegExp(`^${id}-\\d{1,3}-\\d{1,3}$`).test(k))) throw bad('課的代號不對');
+      await io.tx(async t => { const { items, ver } = await state(t); if (!items[id]?.shared) throw bad('沒有這本教材，請重新整理再試'); t.set(CR(), { ver, items: { [id]: { off } } }, { merge: true }); t.set(IX(), { c: ver }, { merge: true }); if (c.actor !== a) throw new AccessError('帳號已切換', { code: 'aborted', reason: 'session-changed' }); }).catch(e => rethrow(e, 'lesson off'));
+      fresh();
+    },
     // 這一班用哪幾本共用教材（別班不動）
     async setClassPacks(classId, ids) {
       const a = admin('指定共用教材'), want = new Set(ids);

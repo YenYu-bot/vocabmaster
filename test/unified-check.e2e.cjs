@@ -1,7 +1,7 @@
 // 帳號檢查版：就是要交出去的那一個 HTML 檔（正式專案設定、一個字都不改），用 file:// 直接打開，跑完主管、老師、學生。
 //   瀏覽器裡所有的網址都改接到這支測試自己的轉接站，再轉進本機模擬器；沒有任何連線會到 Google。專案代號在轉接時換成一樣長的 demo- 代號。
 //   VM_EMU_PROJECT=demo-bhcs-x firebase emulators:exec --project demo-bhcs-x … "node test/unified-check.e2e.cjs <--check 的 html>"
-const path = require('path'), F = require('fs'), os = require('os'), http = require('http'), https = require('https'), assert = require('assert/strict'), { execFileSync } = require('child_process'), seed = require('./unified-emu-seed.cjs'); let pw; try { pw = require('playwright'); } catch { pw = require('playwright-core'); }
+const path = require('path'), F = require('fs'), assert = require('assert/strict'), seed = require('./unified-emu-seed.cjs'), relay = require('./unified-relay.cjs'); let pw; try { pw = require('playwright'); } catch { pw = require('playwright-core'); }
 const file = path.resolve(process.argv[2]), shots = process.env.VM_UI_SCREENSHOTS, ok = m => console.log('PASS ' + m), REAL = 'bhcs-system', J = '國中-七年級', N = '國中-南一加強', H = '高中-一年級', U = '國小-兒美A';
 const people = [{ id: 'bhcs00001', name: '王小明', role: 'student', classes: [J, N] }, { id: 'bhcs00002', name: '林小華', role: 'student', classes: [J], must: true }, { id: 'bhcs00003', name: '陳小美', role: 'student', classes: [] }, { id: 'bhcs00004', name: '周小杰', role: 'student', classes: [U] },
   { id: 'ck1', name: '甲老師', role: 'teacher', classes: [J, U] }, { id: 'ck2', name: '乙老師', role: 'teacher', classes: [] }, { id: 'admin', name: '主管', role: 'admin' }];
@@ -11,18 +11,8 @@ const ALLOW = [/^POST identitytoolkit\.googleapis\.com \/v1\/accounts:(signInWit
     courses: { cold1: { name: '舊課程', classIds: [J, N], units: [{ id: 'u1', name: 'L1' }] }, cnew1: { name: '新講義', classIds: [U], uni: true, gradeLevel: '國小', units: [{ id: 'u1', name: 'L1' }], sortOrder: 1, createdAt: 1 } } });
   await X.put('vm_bundles', 'w_cnew1', { cid: 'cnew1', ver: 1, words: Object.fromEntries(['cat', 'dog', 'pig', 'hen'].map((en, i) => ['x' + i, { en, zh: '字' + i, pos: '', cid: 'cnew1', unit: 'u1', sortOrder: i }])) }); await X.put('vm_bundles', '_index', { c: 1, w: { cnew1: 1 }, r: {}, s: {} });
   assert.equal(X.PROJECT.length, REAL.length, '代號要一樣長，轉接時才不會改到長度'); const before = await X.dump();
-  // 轉接站：只有登入和資料庫三個網域會轉進模擬器，其他一律記下來、回 404
-  const tmp = F.mkdtempSync(path.join(os.tmpdir(), 'ck-')), key = path.join(tmp, 'k.pem'), crt = path.join(tmp, 'c.pem'); execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', crt, '-days', '2', '-subj', '/CN=localhost'], { stdio: 'ignore' });
-  let cut = null; const seen = [], swap = (b, a, z) => Buffer.from(b.toString('latin1').replaceAll(a, z), 'latin1'), cors = q => ({ 'access-control-allow-origin': q.headers.origin || '*', 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'GET,POST', 'access-control-allow-headers': q.headers['access-control-request-headers'] || '*', 'access-control-expose-headers': '*' });
-  // 回來的資料是一段一段的：代號剛好被切成兩半時，先留住前半，和下一段接起來再換
-  const swapper = (r, a, z) => { let hold = Buffer.alloc(0), timer = null; const flush = () => { clearTimeout(timer); if (hold.length && !r.writableEnded) r.write(hold); hold = Buffer.alloc(0); }; return { flush, write(d) { clearTimeout(timer); let b = swap(Buffer.concat([hold, d]), a, z), n = a.length - 1; const s = b.toString('latin1'); while (n && !s.endsWith(a.slice(0, n))) n--; hold = b.subarray(b.length - n); b = b.subarray(0, b.length - n); if (b.length) r.write(b); if (n) timer = setTimeout(flush, 50); } }; };
-  const srv = https.createServer({ key: F.readFileSync(key), cert: F.readFileSync(crt) }, (q, r) => {
-    const host = q.headers.host.split(':')[0], u = new URL(q.url, 'https://x'); if (q.method === 'OPTIONS') { r.writeHead(200, cors(q)); return r.end(); } seen.push(`${q.method} ${host} ${u.pathname}`);
-    const to = host === 'firestore.googleapis.com' ? [X.FS, ''] : /^(identitytoolkit|securetoken)\.googleapis\.com$/.test(host) ? [X.AU, '/' + host] : null; if (!to) { r.writeHead(404, cors(q)); return r.end(); }
-    if (cut !== null && host === 'firestore.googleapis.com' && seen.slice(cut).some(s => /signInWithPassword/.test(s))) return q.socket.destroy(); const parts = []; q.on('data', d => parts.push(d)).on('end', () => { const body = swap(Buffer.concat(parts), REAL, X.PROJECT), [h, port] = to[0].split(':'), head = { ...q.headers, host: to[0] }; delete head['accept-encoding']; if (body.length) head['content-length'] = body.length;
-      const up = http.request({ agent: false, host: h, port, method: q.method, path: to[1] + q.url.replaceAll(REAL, X.PROJECT), headers: head }, a => { const hd = { ...a.headers, ...cors(q) }; r.writeHead(a.statusCode, hd); r.flushHeaders(); const w = swapper(r, X.PROJECT, REAL); a.on('data', w.write).on('end', () => { w.flush(); r.end(); }).on('error', () => r.destroy()); }); up.on('error', () => r.destroy()); r.on('close', () => up.destroy()); up.end(body); });
-  }); await new Promise(f => srv.listen(0, '127.0.0.1', f));
-  const br = await pw.chromium.launch({ args: [`--host-resolver-rules=MAP * 127.0.0.1:${srv.address().port}`, '--ignore-certificate-errors'] });
+  const net = await relay(X, REAL), { seen } = net;
+  const br = await pw.chromium.launch({ args: net.args });
   const run = async width => {
     const errs = [], ctx = await br.newContext({ viewport: { width, height: 860 } }), p = await ctx.newPage(); p.setDefaultTimeout(12000); p.on('pageerror', e => errs.push(e.message)); const said = []; p.on('console', m => m.type() === 'error' && said.push(m.text().slice(0, 300))); await p.addInitScript(() => { window.__realStore = window.localStorage; });
     const shot = async n => { if (shots) { F.mkdirSync(shots, { recursive: true }); await p.waitForTimeout(250); await p.screenshot({ path: path.join(shots, `check-${width}-${n}.png`), fullPage: true }); } };
@@ -52,7 +42,7 @@ const ALLOW = [/^POST identitytoolkit\.googleapis\.com \/v1\/accounts:(signInWit
   try {
     const R = await Promise.allSettled([run(390), run(1280)]), bad = R.filter(x => x.status === 'rejected'); if (bad.length) { bad.forEach(b => console.error(b.reason)); console.error([...new Set(seen)]); throw Error('沒有全過'); }
     // 登入成功後資料庫才斷線：要說連不上，不能說成「這個帳號不能用」
-    { const c = await br.newContext(), p = await c.newPage(); await p.goto('file://' + file); await p.waitForSelector('#lf'); await p.fill('#lid', 'ck1'); await p.fill('#lpw', X.pw.ck1); cut = seen.length; await p.click('#lf .go'); await p.waitForFunction(() => /連不上/.test(document.body.textContent), null, { timeout: 45000 }); assert(!/無法使用/.test(await p.locator('body').innerText())); cut = null; await c.close(); ok('登入後斷線：說連不上，不會誤說帳號不能用'); }
+    { const c = await br.newContext(), p = await c.newPage(); await p.goto('file://' + file); await p.waitForSelector('#lf'); await p.fill('#lid', 'ck1'); await p.fill('#lpw', X.pw.ck1); net.cut = seen.length; await p.click('#lf .go'); await p.waitForFunction(() => /連不上/.test(document.body.textContent), null, { timeout: 45000 }); assert(!/無法使用/.test(await p.locator('body').innerText())); net.cut = null; await c.close(); ok('登入後斷線：說連不上，不會誤說帳號不能用'); }
     assert.deepEqual([...new Set(seen)].filter(s => !ALLOW.some(a => a.test(s))), [], '有連到不該連的網址'); assert(seen.some(s => /Listen/.test(s)) && seen.some(s => /signIn/.test(s))); assert.equal(await X.dump(), before, '資料庫或帳號被改到了'); ok(`全部 ${seen.length} 次連線都只有登入和讀取；資料庫、帳號、密碼前後完全一樣`); console.log('ALL PASS');
-  } finally { await br.close(); srv.close(); srv.closeAllConnections(); F.rmSync(tmp, { recursive: true, force: true }); await X.env.cleanup(); }
+  } finally { await br.close(); net.close(); await X.env.cleanup(); }
 })().then(() => process.exit(), e => { console.error(e); process.exit(1); });
