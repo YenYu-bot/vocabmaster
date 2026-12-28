@@ -76,11 +76,12 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(shown).map(withWords))]));
     if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O; mediaOf = {};
   }
+  const openUnits = (c, p) => { const off = new Set(c.off); return p.units.filter(u => !off.has(lessonKey(u))); };   // 沒有收起來的課
   // 每次重畫都給一份新的，畫面改它不會影響下一次
   function material() {
     const D = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: '' };
     for (const { c, json } of packs) {
-      const p = JSON.parse(json), off = new Set(c.off), units = p.units.filter(u => !off.has(lessonKey(u))); if (!units.length) continue;   // 收起來的課不列；整本都收起來，書也不出現
+      const p = JSON.parse(json), units = openUnits(c, p); if (!units.length) continue;   // 收起來的課不列；整本都收起來，書也不出現
       const src = new Set(units.flatMap(u => u.texts.map(t => String(t.code).split(' ')[0]))); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...units); D.views.push(...p.views.filter(v => src.has(v.src))); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit;
     }
     return D;
@@ -91,7 +92,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     const a = actor(), r = refOf(key); if (!r) return { g: {}, f: {} }; const k = `${a.uid}|m|${key}|${r[0]}`, had = await cache.get(k); if (had) return unpackMedia(had);
     const u = await watch(ad.readMedia(key, r)); if (actor()?.uid === a.uid) await cache.set(k, u); return unpackMedia(u);
   }
-  const inClass = c => packs.some(p => p.c.classIds.includes(c)) || own.some(x => x.classIds.includes(c) && x.words.length);
+  const inClass = c => packs.some(p => p.c.classIds.includes(c) && openUnits(p.c, JSON.parse(p.json)).length) || own.some(x => x.classIds.includes(c) && x.words.length);
   // 一班的名單，用到才讀
   async function roster(classId, fresh) {
     if (!classId || (loaded.has(classId) && !fresh)) return; const L = await watch(ad.listClassStudents(classId));
