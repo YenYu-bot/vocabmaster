@@ -1,6 +1,6 @@
 // 可疑的錄音，一次聽完：做一個自己就能開的網頁，照課排好，每個音按了就播，聽完按「複製結果」。
 //   node tools/listen-page.cjs <教材.js> <a 資料夾> <錄音資料夾> <輸出.html> [--books=PL,AZ] [--male=am_fenrir]
-//   只列「其他音都錄好，只差這幾個可疑的還沒聽」的課；同一個音只出現一次。要重錄的不勾，其他的寫進「聽過可以.txt」（男聲是「聽過可以-男聲.txt」）。
+//   只列已經錄完的課裡可疑的音；同一個音只出現一次。這些字現在先不出聲、不出題，聽過可以的寫進「聽過可以.txt」（男聲是「聽過可以-男聲.txt」）。
 // 網頁裡有出版社的字和錄音，只能放在 repo 外面的私人資料夾。
 const fs = require('fs'), path = require('path'), { packsOf, voiceClips, readA, keyOf } = require('./make-packs.cjs'), root = path.join(__dirname, '..');
 const OK = { f: '聽過可以.txt', m: '聽過可以-男聲.txt' };
@@ -22,7 +22,7 @@ function pending(src, dir, from, { books = null, voice = 'af_heart', male = null
 }
 function page({ groups, more }) {
   const E = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), n = groups.reduce((a, g) => a + g.items.length, 0), D = groups.flatMap(g => g.items); let i = 0;
-  const top = [more.f ? `女聲可以再放 ${more.f} 課` : '', more.m ? `男聲可以再放 ${more.m} 課` : ''].filter(Boolean).join('、');
+  const top = [more.f ? `女聲有 ${more.f} 課會多出這些字的發音和題目` : '', more.m ? `男聲有 ${more.m} 課` : ''].filter(Boolean).join('、');
   return `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>聽聽看</title><style>
 :root{color-scheme:light dark;--b:#1d5fd1;--bad:#b3261e;--ln:#8886}body{font:17px/1.6 system-ui,"Microsoft JhengHei",sans-serif;margin:0 auto;max-width:760px;padding:16px 16px 110px}h1{font-size:22px;margin:0}h2{font-size:17px;margin:26px 0 6px}
 .r{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ln)}.r div{flex:1;min-width:0}.r b{font-size:20px;overflow-wrap:anywhere}.r small{display:block;opacity:.75}button{font:inherit;min-height:44px;min-width:44px;padding:4px 14px;border:1px solid var(--ln);border-radius:10px;background:transparent;color:inherit;cursor:pointer}
@@ -42,5 +42,5 @@ if (require.main === module) try {
   if (!out || Object.entries(opt).some(([k, v]) => !['books', 'male'].includes(k) || !v)) throw new Error('用法：node tools/listen-page.cjs <教材.js> <a 資料夾> <錄音資料夾> <輸出.html> [--books=PL,AZ] [--male=am_fenrir]');
   if (!path.relative(root, out).startsWith('..') && path.relative(root, src).startsWith('..')) throw new Error('私人教材的網頁不能放在 repo 裡');
   const r = pending(src, dir, from, { books: opt.books ? opt.books.split(',') : null, male: opt.male || null }), n = r.groups.reduce((a, g) => a + g.items.length, 0); if (n) fs.writeFileSync(out, page(r));
-  console.log(`${n ? `${path.basename(out)}：${n} 個音要聽` : '沒有要聽的，沒有做網頁'}；聽完女聲多 ${r.more.f} 課${opt.male ? `、男聲多 ${r.more.m} 課` : ''}；還沒錄完：女聲 ${r.un.f} 課${opt.male ? `、男聲 ${r.un.m} 課` : ''}`);
+  console.log(`${n ? `${path.basename(out)}：${n} 個音要聽` : '沒有要聽的，沒有做網頁'}；用到的課：女聲 ${r.more.f} 課${opt.male ? `、男聲 ${r.more.m} 課` : ''}；還沒錄完：女聲 ${r.un.f} 課${opt.male ? `、男聲 ${r.un.m} 課` : ''}`);
 } catch (e) { console.error(e.message); process.exit(1); }

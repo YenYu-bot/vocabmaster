@@ -35,10 +35,12 @@ export async function readPacks(file, media = {}) {
 // 一課一課放（試用版）：檔案裡的課加進去或換掉，資料庫裡有、檔案裡沒有的課照舊。was：資料庫現在的內容（沒有就 null）
 export const lessonKey = u => [u.b, u.u, u.l].join('-');
 export async function mergePack(p, was) {
+  const words = u => u.w.map(w => w[0]).join('\n');
   const a = was ? JSON.parse(was) : null, b = JSON.parse(p.json), at = new Map((a?.units || []).map(u => [lessonKey(u), u])), added = [], changed = [];
-  for (const u of b.units) { const k = lessonKey(u); if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0] || (b.media[maleKey(k)] && a.media?.[maleKey(k)]?.[0] !== b.media[maleKey(k)][0])) changed.push(u); at.set(k, u); }
-  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media }, words = u => u.w.map(w => w[0]).join('\n');
-  // 這次只放女聲：原本的男聲留著；字換過就先拿掉，免得有字沒有男聲
+  // 這次只放女聲：原本的男聲留著，哪幾個字的男聲還沒確認（mq）也跟著留
+  for (const u of b.units) { const k = lessonKey(u), o = at.get(k); if (o?.mq && !b.media[maleKey(k)] && a.media?.[maleKey(k)] && words(u) === words(o)) u.mq = o.mq; if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0] || (b.media[maleKey(k)] && a.media?.[maleKey(k)]?.[0] !== b.media[maleKey(k)][0])) changed.push(u); at.set(k, u); }
+  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media };
+  // 字換過就先拿掉原本的男聲，免得有字沒有男聲
   for (const u of changed) { const k = lessonKey(u), m = maleKey(k); if (!b.media[m] && words(u) !== words(a.units.find(x => lessonKey(x) === k))) delete M[m]; }
   const keys = [...withMale(units.map(lessonKey)), 'snd'].filter(k => M[k]);
   const json = JSON.stringify({ ...b, units, syl: Object.fromEntries(Object.entries({ ...a?.syl, ...b.syl }).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))), snd: a?.snd || b.snd ? 1 : 0, credit: b.credit || a?.credit || '', media: Object.fromEntries(keys.map(k => [k, M[k]])) });
@@ -54,19 +56,20 @@ export function packMethods(c) {
     const clash = packs.find(p => items[p.id] && !items[p.id].shared); if (clash) throw bad(`代號 ${clash.id} 已經是別的課程`);
     return { added: packs.filter(p => !items[p.id]), changed: packs.filter(p => items[p.id] && items[p.id].pack !== p.hash), same: packs.filter(p => items[p.id]?.pack === p.hash) };
   };
+  const hide = (p, x) => { const k = (p.lessons?.added || []).map(lessonKey); return k.length && courseClasses(x).length ? { off: [...new Set([...(x.off || []), ...k])].sort() } : {}; };
   const admin = what => { const a = c.actor; requireAdmin(a, what); return a; };
   return {
     async readPack(id) { const s = await io.get(io.ref('vm_lesson_packs', id)).catch(e => rethrow(e, 'lesson pack')); return s.exists() ? s.data() : null; },
     // 只比對，不寫入
     async planPacks(packs) { admin('更新共用教材'); fresh(); const s = await io.get(CR()).catch(e => rethrow(e, 'course list')); return diff(s.exists() ? s.data().items || {} : {}, packs); },
-    // 新的書先不開給任何班；換內容時，已經開的班不變
+    // 新的書先不開給任何班；換內容時，已經開的班不變。已經有班在用的書多了幾課（lessons.added），那幾課先收著（off），主管打開才看得到
     async savePacks(packs) {
       const a = admin('更新共用教材');
       const r = await io.tx(async t => {
         const { items, ver } = await state(t), d = diff(items, packs), put = [...d.added, ...d.changed]; if (!put.length) return d;
         if (put.some(p => 'base' in p && (items[p.id]?.pack || '') !== p.base)) throw new AccessError('教材剛被別的地方更新過，請重新選一次檔案', { code: 'aborted', reason: 'pack-changed' });
         for (const p of put) t.set(io.ref('vm_lesson_packs', p.id), { courseId: p.id, hash: p.hash, json: p.json, updatedBy: 'admin', updatedAt: c.fs.serverTimestamp() });
-        t.set(CR(), { ver, items: Object.fromEntries(put.map(p => [p.id, { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, ...(items[p.id] ? {} : { classIds: [], units: [], createdAt: now() }) }])) }, { merge: true });
+        t.set(CR(), { ver, items: Object.fromEntries(put.map(p => [p.id, { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, ...(items[p.id] ? hide(p, items[p.id]) : { classIds: [], units: [], createdAt: now() }) }])) }, { merge: true });
         t.set(IX(), { c: ver }, { merge: true }); if (c.actor !== a) throw new AccessError('帳號已切換', { code: 'aborted', reason: 'session-changed' }); return d;
       }).catch(e => rethrow(e, 'lesson packs'));
       fresh(); return r;

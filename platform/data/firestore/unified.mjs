@@ -1,14 +1,14 @@
 // 三站整合：正式登入和資料庫（Firebase Auth＋Firestore）。帳號、登入、重設密碼、名單都用平台既有的正式資料層（data/firestore），這裡只負責接起來。
 // 安全閥：能存資料的版本只准連本機模擬器的 demo- 專案。要連正式專案，得先審過規則、由 YenYu 當下同意，再改這裡。
 //   例外一是 readOnly（check.mjs 的帳號檢查版）：可以連正式專案，但寫入、改密碼、建帳號都在這裡先擋掉（readonly.mjs）。
-//   例外二是 trial（trial-open.mjs 的一班試用版）：可以連正式專案，只開給一個班，也只存得進這一班在新平台的資料（trial.mjs）。
+//   例外二是 trial（trial-open.mjs 的試用版）：可以連正式專案，只開給主管有排新教材的班，也只存得進那些班在新平台的資料（trial.mjs）。
 // 密碼只在登入、改密碼、重設密碼那一刻經過，不存、不記、不寫進任何地方。
 import { loadBrowserSdk } from './sdk.mjs';
 import { createFirestoreAdapter } from './index.mjs';
 import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
 import { readOnlySdk } from './readonly.mjs';
-import { trialSdk, isTrialClass, TRIAL_MESSAGE } from './trial.mjs';
+import { trialSdk, TRIAL_MESSAGE } from './trial.mjs';
 import { readPacks, mergePack, lessonKey, maleKey, packCache } from './packs.mjs';
 import { openPackFile, unpackMedia, soundsOf } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
@@ -23,9 +23,9 @@ export async function openFormal(config) {
   return createFormal(await loadBrowserSdk({ config, emulatorHost: config.emulatorHost, firestorePort: config.firestorePort, authPort: config.authPort, name: 'bhcs-unified', secondary: 'accounts' }));
 }
 
-export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly = false, trial = '' }) {
+export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly = false, trial = false }) {
   if (!emulator && readOnly !== true && !trial) throw new Error('目前只能連本機模擬器');
-  const stopped = [], stopAt = name => stopped.push(name); let only = null;   // only：試用班的代號，登入後才知道
+  const stopped = [], stopAt = name => stopped.push(name); let only = null;   // only：試用版這個人可以用的班，登入後才知道
   if (readOnly) sdk = readOnlySdk(sdk, stopAt); else if (trial) sdk = trialSdk(sdk, () => only, stopAt); if (readOnly || trial) secondaryAuth = emulator = null;
   let offset = 0; const now = () => Date.now() + offset;
   const ad = createFirestoreAdapter({ sdk, db, auth, secondaryAuth, emulator: !!emulator, production: readOnly || !!trial, now }), F = sdk.auth, fs = sdk.firestore, io = createIo(fs, db), base = firestoreStore({ io, fs });
@@ -46,15 +46,16 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   const actor = () => ad.whoami();
   // 登入後：自己的班（主管是全部的班名，名單等選了班才讀）
   async function prepare() {
-    const a = actor(); accounts.length = 0; loaded.clear(); bare.clear(); only = null; for (const k in classes) delete classes[k]; if (!a) return null;
+    const a = actor(); accounts.length = 0; loaded.clear(); bare.clear(); only = null; ad.clearCache(); for (const k in classes) delete classes[k]; if (!a) return null;
     if (a.mustChangePassword && !readOnly && !trial) return a;
     const list = isAdmin(a) ? (await io.list(io.col('vm_classes'), 'vm_classes')).docs.map(d => ({ id: d.id, ...d.data() })) : await ad.getClasses(a.role === 'student' ? a.classes : a.assignedClasses);
     for (const c of list) classes[c.id] = classOf(c.id, c);
     // 舊版的班級不一定有設定檔（班級代號就是「國中-七年級」）；帳號上有這一班就照代號列出來，學生才不會變成沒有班級
     if (!isAdmin(a)) for (const id of a.role === 'student' ? a.classes : a.assignedClasses) if (!classes[id]) { classes[id] = classOf(id, {}); bare.add(id); }
     if (trial) {
-      const L = Object.keys(classes).filter(id => isTrialClass(trial, id, list.find(c => c.id === id))); if (L.length > 1) throw oops(`有 ${L.length} 個班都叫${trial}，請告訴主管。`, 'trial-class');
-      for (const id in classes) if (id !== L[0]) delete classes[id]; if (!L.length) return { ...a, outside: true }; only = L[0]; if (a.mustChangePassword) return a;
+      // 主管看得到全部的班，才能排教材；老師、學生只進得來有排教材的班
+      if (!isAdmin(a)) { const on = new Set((await watch(ad.getCourses())).filter(c => c.shared).flatMap(c => c.classIds)); for (const id in classes) if (!on.has(id)) delete classes[id]; if (!Object.keys(classes).length) return { ...a, outside: true }; }
+      only = Object.keys(classes); if (a.mustChangePassword) return a;
     }
     if (a.role === 'student') { a.classes = a.classes.filter(c => classes[c]); accounts.push(a); }
     await loadMaterial(); return a;
@@ -71,7 +72,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     const d = await ad.readPack(c.id); if (!d) return null; if (d.hash === c.pack) await cache.set(k, d.json); return d.json;
   }
   async function loadMaterial() {
-    const a = actor(); if (!a) return; const mine = trial ? new Set([only]) : isAdmin(a) ? null : new Set(a.role === 'student' ? a.classes : a.assignedClasses);
+    const a = actor(); if (!a) return; const mine = isAdmin(a) ? null : trial ? new Set(only) : new Set(a.role === 'student' ? a.classes : a.assignedClasses);
     const L = (await watch(ad.getCourses())).sort(bySort), see = L.filter(c => !mine || c.classIds.some(k => mine.has(k)));
     const [P, O] = await watch(Promise.all([Promise.all(see.filter(c => c.shared && c.pack).map(async c => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(shown).map(withWords))]));
     if (actor()?.uid !== a.uid) return; packs = P.filter(p => p.json); own = O; mediaOf = {};
@@ -110,7 +111,9 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   // 試用版的上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音才能放（YenYu 12/25：沒有確認過的聲音就不出題）
   const needSound = async X => {
     if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進試用版。請用新聲音的教材檔。', 'old-voice');
-    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); for (const w of u.w) if (!has.has(w[0]) || (man && !man.has(w[0]))) no.add(w[0]); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
+    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); const q = new Set(u.q), mq = new Set(u.mq);
+      // 還沒確認的音列在 u.q（男聲是 u.mq）：沒有錄音、也不出題。其他的字一定要有
+      for (const [w] of u.w) if (q.has(w) === has.has(w) || (man && mq.has(w) === man.has(w))) no.add(w); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
     if (bad.length) throw oops(`有字還沒有錄音，先不放：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');
   };
   const manage = {
@@ -139,9 +142,9 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     saveWord: (id, w) => watch(ad.saveWord(id, w)), deleteWord: (wid, id) => watch(ad.deleteWord(wid, id)), setCourseClasses: (id, ids) => watch(notShared(id).then(() => ad.setCourseClasses(id, ids))),
     ownCourses: () => own,
     // 這一班已經放了哪些課、哪幾課先收起來（主管）
-    async sharedLessons() { const a = actor(); requireAdmin(a, '看共用教材的課'); await loadMaterial(); return packs.map(({ c, json }) => { const p = JSON.parse(json), off = new Set(c.off); return { id: c.id, name: c.name, lessons: p.units.map(u => ({ key: lessonKey(u), name: u.title || u.code, words: u.w.length, on: !off.has(lessonKey(u)) })) }; }); },
+    async sharedLessons() { const a = actor(); requireAdmin(a, '看共用教材的課'); await loadMaterial(); return packs.map(({ c, json }) => { const p = JSON.parse(json), off = new Set(c.off); return { id: c.id, name: c.name, classIds: c.classIds.slice(), lessons: p.units.map(u => ({ key: lessonKey(u), name: u.title || u.code, words: u.w.length, quiet: (u.q || []).length, on: !off.has(lessonKey(u)) })) }; }); },
     // 收起或打開一課：重新讀一次現在的狀態再改，不會蓋掉別的課
-    async setLesson(id, key, on) { requireAdmin(actor(), '收起或打開一課'); const c = (await watch(ad.getCourses())).find(x => x.id === id && x.shared); if (!c) throw oops('沒有這本教材，請重新整理再試', 'no-book'); await watch(ad.setPackOff(id, [...(c.off || []).filter(k => k !== key), ...(on ? [] : [key])])); await loadMaterial(); },
+    async setLesson(id, keys, on) { requireAdmin(actor(), '收起或打開一課'); const K = [].concat(keys); const c = (await watch(ad.getCourses())).find(x => x.id === id && x.shared); if (!c) throw oops('沒有這本教材，請重新整理再試', 'no-book'); await watch(ad.setPackOff(id, [...(c.off || []).filter(k => !K.includes(k)), ...(on ? [] : K)])); await loadMaterial(); },
     async sharedBooks() { return (await watch(ad.getCourses())).filter(c => c.shared).sort(bySort).map(c => ({ id: c.id, name: c.name, level: c.gradeLevel, classIds: c.classIds })); },
     setClassBooks: (classId, ids) => watch(ad.setClassPacks(classId, ids)),
     // 主管選的教材檔：先比對給主管看，按了才寫
@@ -154,15 +157,16 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
       const old = {}; for (const p of d.changed) old[p.id] = JSON.parse((trial ? was[p.id] : (await watch(ad.readPack(p.id)))?.json) || '{}').media || {};
       const refs = p => JSON.parse(p.json).media, jobs = todo.map(p => ({ p, up: Object.entries(refs(p)).filter(([k, r]) => k !== 'snd' && old[p.id]?.[k]?.[0] !== r[0]), gone: Object.entries(old[p.id] || {}).filter(([k, r]) => k !== 'snd' && refs(p)[k]?.[0] !== r[0]) }));
       const snd = X.media.snd && todo.length && !Object.values(old).some(m => m.snd?.[0] === X.media.snd[2]) && !d.same.length ? 1 : 0, total = snd + jobs.reduce((n, j) => n + j.up.length, 0), size = (snd ? X.media.snd[1] : 0) + jobs.reduce((n, j) => n + j.up.reduce((s, [k]) => s + X.media[k][1], 0), 0);
-      const named = k => todo.flatMap(p => (p.lessons?.[k] || []).map(u => `${p.name} ${u.title || u.code}`));
-      return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), total, size, ...(trial ? { lessons: { added: named('added'), changed: named('changed') } } : {}),
+      const names = k => todo.flatMap(p => (p.lessons?.[k] || []).map(u => `${p.name} ${u.title || u.code}`)), named = k => { const L = names(k); return L.length <= 30 ? L : todo.filter(p => p.lessons?.[k].length).map(p => `${p.name} ${p.lessons[k].length} 課`); };
+      const using = new Set((await watch(ad.getCourses())).filter(c => c.shared && c.classIds.length).map(c => c.id)), closed = trial ? todo.filter(p => using.has(p.id) && p.lessons.added.length).map(p => p.name) : [], quiet = X.packs.books.reduce((n, b) => n + b.units.reduce((m, u) => m + (u.q || []).length, 0), 0);
+      // 網路不穩就等一下再試；真的不行才停，再選一次同一個檔會從沒放好的那一本接著放
+      const sure = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (i > 2 || !['unavailable', 'deadline-exceeded', 'resource-exhausted', 'internal', 'aborted'].includes(e?.code || e?.cause?.code) || e?.reason === 'session-changed' || e?.reason === 'pack-changed') throw e; await new Promise(r => setTimeout(r, 1500 * 2 ** i)); } };
+      return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), total, size, ...(trial ? { lessons: { added: named('added'), changed: named('changed'), n: { added: names('added').length, changed: names('changed').length } }, closed, quiet } : {}),
         async save(tell = () => {}) {
-          let n = 0; const put = async (id, k) => { await watch(ad.putMedia(id, k, X.media[k][2], await X.read(k))); tell(++n, total); };
+          let n = 0; const put = async (id, k) => { await sure(async () => watch(ad.putMedia(id, k, X.media[k][2], await X.read(k)))); tell(++n, total); };
           if (snd) await put('snd', 'snd');
-          for (const j of jobs) { const q = j.up.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await put(j.p.id, q.shift()[0]); })); await watch(ad.savePacks([j.p]));
-            // 試用版：新的書放好就開給試用班（YenYu 12/28：錄好的就上線）。以前放過、後來收回的書不會自己打開
-            if (trial && d.added.includes(j.p)) { const on = (await watch(ad.getCourses())).filter(c => c.shared && c.classIds.includes(only)).map(c => c.id); await watch(ad.setClassPacks(only, [...on, j.p.id])); }
-            for (const [k, r] of j.gone) await watch(ad.dropMedia(k, r)); }
+          for (const j of jobs) { const q = j.up.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await put(j.p.id, q.shift()[0]); })); await sure(() => watch(ad.savePacks([j.p])));   // 新的書不開給任何班；已經有班在用的書，新加的課先收著
+            for (const [k, r] of j.gone) await sure(() => watch(ad.dropMedia(k, r))); }
         } };
     },
   };

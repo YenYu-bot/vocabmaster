@@ -196,3 +196,4 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 .flog.ckw{max-width:640px}.ckd{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:12px 0}.ckd dt{color:var(--mute)}.ckd dd{margin:0;font-weight:800}
 .ckc,.ckp{list-style:none;margin:8px 0;padding:0}.ckc>li{padding:8px 0;border-top:1px solid var(--line)}.ckc small{color:var(--mute);margin-left:8px}.ckc>li>span{display:block}.ckp{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 12px}.ckw .msg{font-size:1rem}
 .btn.man{min-height:44px;margin-inline-start:8px;vertical-align:middle}
+.qt{font-style:normal;font-size:.8rem;color:#6b5b2e;background:#fbf1cf;border-radius:6px;padding:1px 6px;white-space:nowrap}

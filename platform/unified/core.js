@@ -26,10 +26,10 @@ const BHP=(()=>{
  const vis=(b,c)=>b.classIds?b.classIds.includes(c):b.level===CLASSES[c].level;
  for(const c in CLASSES)CLASSES[c].open=DATA.units.filter(u=>vis(BK[u.b],c)).map(keyOf);
  // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序；同一個字在每一課都是同一個字號
- const TEXT={},UN={},WHERE={};
- for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;
-  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
-   for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
+ const TEXT={},UN={},WHERE={},QUIET={};   // QUIET：發音還沒確認的字。字表照列，但不發音、不出題，所以不在 ids 裡
+ for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;const no=QUIET[key]=new Set((u.q||[]).map(t=>wid[t]));
+  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),all:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};x.ids=x.all.filter(i=>!no.has(i));
+   for(const i of x.all)(WHERE[i]=WHERE[i]||[]).push(x)}}
  /* 圖片和錄音一課一個檔，打開那一課才下載 */
  const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{if(k.endsWith('-m'))return;Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
  window.BHA=o=>{C[o.k]=o};for(const u of DATA.units)if(u.own)C[keyOf(u)]={g:{},f:{}};Object.keys(C).forEach(put);
@@ -40,12 +40,12 @@ const BHP=(()=>{
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
  const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
  // 男聲：DATA.male 列出有男聲的課。另外一份（<課>-m），按了才下載；不和女聲放在一起，免得蓋掉
- const MALE=new Set(DATA.male||[]),man=(k,t)=>one(k+'-m').then(()=>{const c=C[k+'-m'];return(c.m||c.f)[t]||''});
+ const MALE=new Set(DATA.male||[]),noMan=Object.fromEntries(DATA.units.filter(u=>u.mq||u.q).map(u=>[keyOf(u),new Set([...(u.mq||[]),...(u.q||[])])])),man=(k,t)=>one(k+'-m').then(()=>{const c=C[k+'-m'];return(c.m||c.f)[t]||''});
  const audio=AUD_OK===true;
  data=BHD.createUnifiedData({...(FX?{store:FX.store,getActor:FX.actor,now:FX.now}:{}),storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
   limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
-  lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:courseOf(UN[l].b),unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
+  lexicon:l=>UN[l]?UN[l].w.filter(w=>!QUIET[l].has(w[7])).map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:courseOf(UN[l].b),unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
  const me=data.signIn(id),clsId=me&&me.role==='student'?FX?FORMAL.myClass(me):me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
  /* 書架：同一套很多冊的收成一格（書的 fold），點進去再選冊；DATA.views 是從另一本教材的角度看同一本書（例如 Fast Phonics 看自然拼讀） */
  const src=t=>t.code.split(' ')[0],num=t=>t.code+t.loc.replace(/\d+/g,x=>x.padStart(3,'0')),split=v=>{const i=v.indexOf('@');return i<0?[v,'']:[v.slice(0,i),v.slice(i+1)]};
@@ -59,7 +59,7 @@ const BHP=(()=>{
  const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{hasMan:k=>MALE.has(k),man,chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
+ return{hasMan:(k,t)=>MALE.has(k)&&!(noMan[k]&&noMan[k].has(t)),man,quiet:(k,i)=>!!QUIET[k]&&QUIET[k].has(i),chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
   booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,formal:!!FX,roster:c=>FX?FX.roster(c):null,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},

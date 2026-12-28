@@ -2,11 +2,11 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), { spawnSync } = require('child_process'), { voicePacks } = require('../tools/make-packs.cjs'), { voiceDir, isNew, isMan, MAN, readA, SRC, A } = require('./unified-voice-fixture.cjs');
 const tmp = f => async () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vo-')); try { await f(d); } finally { fs.rmSync(d, { recursive: true, force: true }); } }, M = () => import('../platform/data/firestore/media.mjs'), P = () => import('../platform/data/firestore/packs.mjs');
 
-test('只收每個字都錄好、沒有可疑的課；聲音全部是新的，舊錄音一個都不混進來', tmp(async d => {
+test('只收每個字都錄好的課；可疑的字不放聲音、記在 q；聲音全部是新的，舊錄音一個都不混進來', tmp(async d => {
   const { unpackMedia } = await M(), from = voiceDir(path.join(d, 'k'), { none: ['cake', '@b'], ear: ['fish', '#-ap'], own: { 'PL-1:man': 'man' } }), r = await voicePacks(SRC, A, { from });
-  assert(!r.ready.some(k => ['PL-2-0', 'PL-3-0', 'AZ-1-0'].includes(k)) && ['PL-1-0', 'PL-4-0', 'J1-1-0'].every(k => r.ready.includes(k))); const w = Object.fromEntries(r.wait.map(x => [x.k, x])); assert.deepEqual([w['PL-2-0'].none, w['PL-3-0'].ear, w['AZ-1-0'].none], [['cake'], ['fish'], ['@b']]);
-  assert.equal(r.packs.voice, 'af_heart'); const pl = r.packs.books.find(b => b.book.id === 'PL'); assert.deepEqual([pl.n, pl.units.map(u => u.u)], [1, [1, 4]]); assert(!r.packs.books.some(b => b.book.id === 'AZ'));
-  for (const b of r.packs.books) for (const u of b.units) { const m = unpackMedia(r.media[[u.b, u.u, u.l].join('-')]); for (const x of u.w) { assert(isNew(m.f[x[0]], b.book.id === 'PL' && u.u === 1 && x[0] === 'man' ? 'PL-1:man' : x[0]), x[0]); if (x[1] >= 0) assert(m.g[x[1]], x[0] + ' 的圖'); } }
+  assert(!r.ready.some(k => ['PL-2-0', 'AZ-1-0'].includes(k)) && ['PL-1-0', 'PL-3-0', 'PL-4-0', 'J1-1-0'].every(k => r.ready.includes(k))); const w = Object.fromEntries(r.wait.map(x => [x.k, x])); assert.deepEqual([w['PL-2-0'].none, w['AZ-1-0'].none], [['cake'], ['@b']]); assert.deepEqual([r.quietWords.filter(x => x[0] === 'PL-3-0'), r.packs.books.find(b => b.book.id === 'PL').units.map(u => u.q)], [[['PL-3-0', 'fish']], [undefined, ['fish'], undefined]]);
+  assert.equal(r.packs.voice, 'af_heart'); const pl = r.packs.books.find(b => b.book.id === 'PL'); assert.deepEqual([pl.n, pl.units.map(u => u.u)], [1, [1, 3, 4]]); assert(!r.packs.books.some(b => b.book.id === 'AZ'));
+  for (const b of r.packs.books) for (const u of b.units) { const m = unpackMedia(r.media[[u.b, u.u, u.l].join('-')]); for (const x of u.w) { if (x[1] >= 0) assert(m.g[x[1]], x[0] + ' 的圖'); if ((u.q || []).includes(x[0])) { assert(!(x[0] in m.f), '可疑的不能混進檔案'); continue; } assert(isNew(m.f[x[0]], b.book.id === 'PL' && u.u === 1 && x[0] === 'man' ? 'PL-1:man' : x[0]), x[0]); } }
   const snd = unpackMedia(r.media.snd).f, old = readA('snd').f; assert(isNew(snd['#-an'], '#-an')); assert.equal(snd['#a'], old['#a']); assert(!('#-ap' in snd)); assert.deepEqual(r.quiet, ['#-ap']);
 }));
 test('聽過可以的就放行；可以只挑幾課；沒有的課、沒有錄音資料夾會說出來', tmp(async d => {
@@ -28,14 +28,14 @@ test('合併：新的課加進去、改過的課換掉、檔案裡沒有的課�
   const x = await one('PL-1-0'), alt = JSON.parse(x.json); alt.units[0].w[0][6] = '改過'; const three = await mergePack({ ...x, json: JSON.stringify(alt) }, two.json); assert.deepEqual([names(three.lessons.added), names(three.lessons.changed)], [[], [1]]); assert.equal(JSON.parse(three.json).units.length, 2);
 }));
 test('白名單：可以收起一課；別的書的課、舊課程、夾帶別的欄位都擋', async () => {
-  const { trialAllows } = await import('../platform/data/firestore/trial.mjs'), now = { items: { PL: { shared: true }, cold1: { name: '舊' }, OLD: { name: '舊' } } }, ok = (id, x, old = now) => trialAllows({ kind: 'merge', path: 'vm_bundles/courses', data: { ver: 2, items: { [id]: x } }, old, classId: 'c' });
+  const { trialAllows } = await import('../platform/data/firestore/trial.mjs'), now = { items: { PL: { shared: true }, cold1: { name: '舊' }, OLD: { name: '舊' } } }, ok = (id, x, old = now) => trialAllows({ kind: 'merge', path: 'vm_bundles/courses', data: { ver: 2, items: { [id]: x } }, old, classes: ['c'] });
   assert.equal(ok('PL', { off: ['PL-1-0'] }), true); assert.equal(ok('PL', { off: [] }), true); for (const [t, ...a] of [['別本的課', 'PL', { off: ['AZ-1-0'] }], ['舊課程', 'cold1', { off: [] }], ['不是共用的', 'OLD', { off: [] }], ['夾帶', 'PL', { off: [], classIds: ['x'] }], ['格式不對', 'PL', { off: 'PL-1-0' }], ['沒先讀過', 'PL', { off: [] }, null]]) assert.equal(ok(...a), false, t);
 });
 test('男聲：整課都錄好才一起放，沒好也不擋住這一課；女聲的「聽過可以」不算男聲的', tmp(async d => {
   const { unpackMedia } = await M(), from = voiceDir(path.join(d, 'k'), { heard: ['cake'] }); voiceDir(from, { ...MAN, none: ['fish'], ear: ['cake'] }); const r = await voicePacks(SRC, A, { from, lessons: ['PL-1-0', 'PL-2-0', 'PL-3-0'], male: MAN.voice });
-  assert.deepEqual([r.ready, r.men, r.menWait.map(x => [x.k, x.none, x.ear])], [['PL-1-0', 'PL-2-0', 'PL-3-0'], ['PL-1-0'], [['PL-2-0', [], ['cake']], ['PL-3-0', ['fish'], []]]]);
+  assert.deepEqual([r.ready, r.men, r.menWait.map(x => [x.k, x.none]), r.packs.books[0].units.map(u => u.mq)], [['PL-1-0', 'PL-2-0', 'PL-3-0'], ['PL-1-0', 'PL-2-0'], [['PL-3-0', ['fish']]], [undefined, ['cake'], undefined]]);
   const f = unpackMedia(r.media['PL-1-0']).f, m = unpackMedia(r.media['PL-1-0-m']), W = r.packs.books[0].units[0].w.map(w => w[0]); assert.deepEqual([Object.keys(m.f), m.g], [W, {}]); for (const w of W) assert(isNew(f[w], w) && isMan(m.f[w], w), w);
-  voiceDir(from, { ...MAN, heard: ['cake'] }); assert.deepEqual((await voicePacks(SRC, A, { from, lessons: ['PL-2-0'], male: MAN.voice })).men, ['PL-2-0']); assert(!('men' in await voicePacks(SRC, A, { from })));
+  assert(!('cake' in unpackMedia(r.media['PL-2-0-m']).f)); voiceDir(from, { ...MAN, heard: ['cake'] }); { const x = await voicePacks(SRC, A, { from, lessons: ['PL-2-0'], male: MAN.voice }); assert.deepEqual([x.men, x.packs.books[0].units[0].mq], [['PL-2-0'], undefined]); } assert(!('men' in await voicePacks(SRC, A, { from })));
 }));
 test('男聲之後才補：算這一課有更新；再放只有女聲的檔，男聲留著；字換過，舊的男聲就拿掉', tmp(async d => {
   const { readPacks, mergePack } = await P(), { writePackFile, openPackFile } = await M(), from = voiceDir(path.join(d, 'k')); voiceDir(from, MAN);
@@ -44,8 +44,23 @@ test('男聲之後才補：算這一課有更新；再放只有女聲的檔，�
   const c = await mergePack(await one(null), b.json); assert.deepEqual([c.hash === b.hash, c.lessons.changed.length], [true, 0]); assert.equal((await mergePack(await one(MAN.voice), b.json)).hash, b.hash);
   const x = await one(null), alt = JSON.parse(x.json); alt.units[0].w[0][0] = 'new'; assert.deepEqual(keys(await mergePack({ ...x, json: JSON.stringify(alt) }, b.json)), ['PL-1-0', 'snd']);
 }));
-test('一次聽完的網頁：只列「差這幾個就能放」的課，同一個音只出現一次；字尾音和男聲另外列', tmp(async d => {
+test('一次聽完的網頁：只列錄完的課裡可疑的音，同一個音只出現一次；字尾音和男聲另外列', tmp(async d => {
   const { pending, page } = require('../tools/listen-page.cjs'), from = voiceDir(path.join(d, 'k'), { none: ['cake'], ear: ['fish', '#-ap', '@b'] }); voiceDir(from, { ...MAN, ear: ['fish'] });
   const r = pending(SRC, A, from, { books: ['AZ', 'PL'], male: MAN.voice }), L = r.groups.map(g => [g.sex, g.items.map(i => i.key)]); assert.deepEqual(L, [['f', ['@b']], ['f', ['fish']], ['f', ['#-ap']], ['m', ['fish']]]); assert.deepEqual([r.more, r.un], [{ f: 2, m: 1 }, { f: 1, m: 0 }]); assert.deepEqual(r.groups[1].items[0].why, ['字尾偏弱']);
-  const h = page(r); assert.equal(h.match(/class="r"/g).length, 4); assert.match(h, /共 4 個[\s\S]*女聲可以再放 2 課、男聲可以再放 1 課/); assert.doesNotThrow(() => new Function(/<script>([\s\S]*)<\/script>/.exec(h)[1])); assert.throws(() => pending(SRC, A, from, { books: ['ZZ'] }), /沒有這本書/);
+  const h = page(r); assert.equal(h.match(/class="r"/g).length, 4); assert.match(h, /共 4 個[\s\S]*女聲有 2 課會多出這些字的發音和題目、男聲有 1 課/); assert.doesNotThrow(() => new Function(/<script>([\s\S]*)<\/script>/.exec(h)[1])); assert.throws(() => pending(SRC, A, from, { books: ['ZZ'] }), /沒有這本書/);
 }));
+test('可疑的字太多就整課先不放：至少留 4 個字、每本教材 1 個、字母課每個字母 1 個', tmp(async d => {
+  const all = k => require('../tools/make-packs.cjs').packsOf(SRC).books.flatMap(b => b.units).find(u => [u.b, u.u, u.l].join('-') === k), pl = all('PL-1-0').w.map(w => w[0]), az = all('AZ-1-0'), one = az.texts[0].groups[0][1];
+  const go = (n, ear, lessons) => voicePacks(SRC, A, { from: voiceDir(path.join(d, n), { ear }), lessons }); assert.deepEqual((await go('a', pl.slice(3), ['PL-1-0'])).ready, []); const r = await go('b', [...one], ['AZ-1-0', 'PL-1-0']); assert.deepEqual([r.ready, r.wait.map(x => [x.k, x.ear.length > 0])], [['PL-1-0'], [['AZ-1-0', true]]]);
+}));
+test('後來聽過可以：同一課再放一次，字就有聲音，算這一課有改', tmp(async d => {
+  const { readPacks, mergePack } = await P(), { writePackFile, openPackFile } = await M(), one = async o => { const r = await voicePacks(SRC, A, { from: voiceDir(path.join(d, 'k'), o), lessons: ['PL-3-0'] }), X = await openPackFile(new Blob([await writePackFile(r.packs, r.media)])); return (await readPacks(X.packs, X.media))[0]; };
+  const a = await mergePack(await one({ ear: ['fish'] }), null), b = await mergePack(await one({ heard: ['fish'] }), a.json); assert.deepEqual([JSON.parse(a.json).units[0].q, JSON.parse(b.json).units[0].q, b.lessons.changed.length, b.lessons.added.length], [['fish'], undefined, 1, 0]);
+}));
+
+test('女聲沒確認、男聲可以的字照樣放得進去；之後只補女聲，男聲還沒確認的字照舊不出聲', async () => {
+  const { readPacks, mergePack } = await import('../platform/data/firestore/packs.mjs'), from = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-mq-')), pack = async male => { const r = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'], male }); return (await readPacks(r.packs, r.media))[0]; }, unit = p => JSON.parse(p.json).units[0];
+  voiceDir(from, { ear: ['fish'] }); voiceDir(from, { ...MAN, ear: ['ship'] }); const a = await mergePack(await pack(MAN.voice), null); assert.deepEqual([unit(a).q, unit(a).mq], [['fish'], ['ship']]);
+  voiceDir(from, { ear: ['fish'], heard: ['fish'] }); const b = await mergePack(await pack(null), a.json); assert.deepEqual([unit(b).q, unit(b).mq, 'PL-3-0-m' in JSON.parse(b.json).media], [undefined, ['ship'], true]);
+  assert.equal((await mergePack(await pack(null), b.json)).hash, b.hash); fs.rmSync(from, { recursive: true, force: true });
+});
