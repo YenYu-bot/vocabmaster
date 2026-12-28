@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; connect-src https://firestore.googleapis.com/google.firestore.v1.Firestore/ https://firestore.googleapis.com/v1/projects/ https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword https://identitytoolkit.googleapis.com/v1/accounts:lookup https://identitytoolkit.googleapis.com/v1/accounts:update https://securetoken.googleapis.com/v1/token"><title>百宏英文｜兒美C試用</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'; connect-src https://firestore.googleapis.com/google.firestore.v1.Firestore/ https://firestore.googleapis.com/v1/projects/ https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword https://identitytoolkit.googleapis.com/v1/accounts:lookup https://identitytoolkit.googleapis.com/v1/accounts:update https://securetoken.googleapis.com/v1/token"><title>百宏英文｜新版試用</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#ffcf3f"><meta name="robots" content="noindex">
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 :root{--bg:#fff;--paper:#fff;--ink:#16233f;--mute:#566179;--line:#dde3ec;--soft:#f3f5f9;--go:#1c4fa3;--go2:#153d80;--ok:#177245;--okbg:#dff5e7;--bad:#b3261e;--badbg:#fde6e3;--sun:#ffcf3f;--sun2:#f0b400;--c:#1c4fa3;
@@ -344,6 +344,8 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 .ckbar{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:center;background:#16233f;color:#fff;padding:6px 12px}.ckbar button{min-height:36px;border:0;border-radius:18px;padding:2px 14px;font-weight:700;background:#fff;color:#16233f}
 .flog.ckw{max-width:640px}.ckd{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:12px 0}.ckd dt{color:var(--mute)}.ckd dd{margin:0;font-weight:800}
 .ckc,.ckp{list-style:none;margin:8px 0;padding:0}.ckc>li{padding:8px 0;border-top:1px solid var(--line)}.ckc small{color:var(--mute);margin-left:8px}.ckc>li>span{display:block}.ckp{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 12px}.ckw .msg{font-size:1rem}
+.btn.man{min-height:44px;margin-inline-start:8px;vertical-align:middle}
+.qt{font-style:normal;font-size:.8rem;color:#6b5b2e;background:#fbf1cf;border-radius:6px;padding:1px 6px;white-space:nowrap}
 </style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><p id="sync" class="sync" role="status"></p><footer id="cred" class="cred"></footer>
 <script>
 {
@@ -33427,6 +33429,9 @@ wallet water watermelon watermelons windy winter yellow
   var PART = 9e5;
   var ID = /^[A-Z][A-Za-z0-9]{0,15}$/;
   var LEVELS = ["國小", "國中", "高中"];
+  var maleKey = (k2) => k2 + "-m";
+  var place = (k2, hash, i) => `${k2.replace(/-m$/, "")}_${hash}_${i}`;
+  var withMale = (ks) => ks.flatMap((k2) => [k2, maleKey(k2)]);
   var bad4 = (m) => new AccessError(m, { code: "invalid-argument", reason: "bad-pack" });
   async function readPacks(file, media = {}) {
     if (!file || file.format !== PACK_FORMAT || !Array.isArray(file.books) || !file.books.length || file.books.length > 100) throw bad4("這不是教材檔，或格式不對");
@@ -33437,7 +33442,7 @@ wallet water watermelon watermelons windy winter yellow
       if (!Array.isArray(x2.units) || !x2.units.length || x2.units.some((u) => u?.b !== b2.id || !Array.isArray(u.w) || !Array.isArray(u.texts))) throw bad4(`「${name4}」的課不完整`);
       if ((x2.views || []).some((v2) => v2.b !== b2.id)) throw bad4(`「${name4}」的資料不對`);
       seen2.add(b2.id);
-      const json = JSON.stringify({ book: b2, units: x2.units, views: x2.views || [], syl: x2.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ""), media: Object.fromEntries([...x2.units.map((u) => [u.b, u.u, u.l].join("-")), "snd"].map((k2) => [k2, ref(k2)]).filter((m) => m[1])) });
+      const json = JSON.stringify({ book: b2, units: x2.units, views: x2.views || [], syl: x2.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ""), media: Object.fromEntries([...withMale(x2.units.map((u) => [u.b, u.u, u.l].join("-"))), "snd"].map((k2) => [k2, ref(k2)]).filter((m) => m[1])) });
       if (new TextEncoder().encode(json).length > PACK_MAX) throw bad4(`「${name4}」太大，放不進資料庫`);
       out.push({ id: b2.id, name: name4, level: b2.level, order: (Number.isInteger(x2.n) && x2.n >= 0 && x2.n < 1e3 ? x2.n : i) - 1e3, json, hash: await sha(json) });
     }
@@ -33445,14 +33450,21 @@ wallet water watermelon watermelons windy winter yellow
   }
   var lessonKey = (u) => [u.b, u.u, u.l].join("-");
   async function mergePack(p, was) {
+    const words = (u) => u.w.map((w) => w[0]).join("\n");
     const a = was ? JSON.parse(was) : null, b2 = JSON.parse(p.json), at = new Map((a?.units || []).map((u) => [lessonKey(u), u])), added = [], changed = [];
     for (const u of b2.units) {
-      const k2 = lessonKey(u);
+      const k2 = lessonKey(u), o = at.get(k2);
+      if (o?.mq && !b2.media[maleKey(k2)] && a.media?.[maleKey(k2)] && words(u) === words(o)) u.mq = o.mq;
       if (!at.has(k2)) added.push(u);
-      else if (JSON.stringify(at.get(k2)) !== JSON.stringify(u) || a.media?.[k2]?.[0] !== b2.media[k2]?.[0]) changed.push(u);
+      else if (JSON.stringify(at.get(k2)) !== JSON.stringify(u) || a.media?.[k2]?.[0] !== b2.media[k2]?.[0] || b2.media[maleKey(k2)] && a.media?.[maleKey(k2)]?.[0] !== b2.media[maleKey(k2)][0]) changed.push(u);
       at.set(k2, u);
     }
-    const units = [...at.values()].sort((x2, y) => x2.u - y.u || x2.l - y.l), M2 = { ...a?.media, ...b2.media }, keys = [...units.map(lessonKey), "snd"].filter((k2) => M2[k2]);
+    const units = [...at.values()].sort((x2, y) => x2.u - y.u || x2.l - y.l), M2 = { ...a?.media, ...b2.media };
+    for (const u of changed) {
+      const k2 = lessonKey(u), m = maleKey(k2);
+      if (!b2.media[m] && words(u) !== words(a.units.find((x2) => lessonKey(x2) === k2))) delete M2[m];
+    }
+    const keys = [...withMale(units.map(lessonKey)), "snd"].filter((k2) => M2[k2]);
     const json = JSON.stringify({ ...b2, units, syl: Object.fromEntries(Object.entries({ ...a?.syl, ...b2.syl }).sort(([x2], [y]) => x2 < y ? -1 : x2 > y ? 1 : 0)), snd: a?.snd || b2.snd ? 1 : 0, credit: b2.credit || a?.credit || "", media: Object.fromEntries(keys.map((k2) => [k2, M2[k2]])) });
     if (new TextEncoder().encode(json).length > PACK_MAX) throw bad4(`「${p.name}」太大，放不進資料庫`);
     return { ...p, json, hash: await sha(json), base: was ? await sha(was) : "", lessons: { added, changed } };
@@ -33472,6 +33484,10 @@ wallet water watermelon watermelons windy winter yellow
       if (clash) throw bad4(`代號 ${clash.id} 已經是別的課程`);
       return { added: packs.filter((p) => !items[p.id]), changed: packs.filter((p) => items[p.id] && items[p.id].pack !== p.hash), same: packs.filter((p) => items[p.id]?.pack === p.hash) };
     };
+    const hide = (p, x2) => {
+      const k2 = (p.lessons?.added || []).map(lessonKey);
+      return k2.length && courseClasses(x2).length ? { off: [.../* @__PURE__ */ new Set([...x2.off || [], ...k2])].sort() } : {};
+    };
     const admin = (what) => {
       const a = c.actor;
       requireAdmin(a, what);
@@ -33489,7 +33505,7 @@ wallet water watermelon watermelons windy winter yellow
         const s = await io.get(CR()).catch((e) => rethrow(e, "course list"));
         return diff(s.exists() ? s.data().items || {} : {}, packs);
       },
-      // 新的書先不開給任何班；換內容時，已經開的班不變
+      // 新的書先不開給任何班；換內容時，已經開的班不變。已經有班在用的書多了幾課（lessons.added），那幾課先收著（off），主管打開才看得到
       async savePacks(packs) {
         const a = admin("更新共用教材");
         const r = await io.tx(async (t) => {
@@ -33497,7 +33513,7 @@ wallet water watermelon watermelons windy winter yellow
           if (!put.length) return d;
           if (put.some((p) => "base" in p && (items[p.id]?.pack || "") !== p.base)) throw new AccessError("教材剛被別的地方更新過，請重新選一次檔案", { code: "aborted", reason: "pack-changed" });
           for (const p of put) t.set(io.ref("vm_lesson_packs", p.id), { courseId: p.id, hash: p.hash, json: p.json, updatedBy: "admin", updatedAt: c.fs.serverTimestamp() });
-          t.set(CR(), { ver, items: Object.fromEntries(put.map((p) => [p.id, { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, ...items[p.id] ? {} : { classIds: [], units: [], createdAt: now() } }])) }, { merge: true });
+          t.set(CR(), { ver, items: Object.fromEntries(put.map((p) => [p.id, { name: p.name, shared: true, pack: p.hash, gradeLevel: p.level, sortOrder: p.order, ...items[p.id] ? hide(p, items[p.id]) : { classIds: [], units: [], createdAt: now() } }])) }, { merge: true });
           t.set(IX(), { c: ver }, { merge: true });
           if (c.actor !== a) throw new AccessError("帳號已切換", { code: "aborted", reason: "session-changed" });
           return d;
@@ -33509,17 +33525,17 @@ wallet water watermelon watermelons windy winter yellow
       async putMedia(courseId, key2, hash, bytes) {
         admin("更新共用教材");
         const parts = Math.ceil(bytes.length / PART);
-        for (let i = 0; i < parts; i++) await io.set(io.ref("vm_lesson_media", `${key2}_${hash}_${i}`), { courseId, data: c.fs.Bytes.fromUint8Array(bytes.slice(i * PART, (i + 1) * PART)) }).catch((e) => rethrow(e, "lesson media"));
+        for (let i = 0; i < parts; i++) await io.set(io.ref("vm_lesson_media", place(key2, hash, i)), { courseId, data: c.fs.Bytes.fromUint8Array(bytes.slice(i * PART, (i + 1) * PART)) }).catch((e) => rethrow(e, "lesson media"));
       },
       async readMedia(key2, [hash, parts]) {
-        const L2 = await Promise.all(Array.from({ length: parts }, (_, i) => io.get(io.ref("vm_lesson_media", `${key2}_${hash}_${i}`)))).catch((e) => rethrow(e, "lesson media"));
+        const L2 = await Promise.all(Array.from({ length: parts }, (_, i) => io.get(io.ref("vm_lesson_media", place(key2, hash, i))))).catch((e) => rethrow(e, "lesson media"));
         if (L2.some((s) => !s.exists())) throw new AccessError("這一課的教材剛更新，請重新整理再試。還是不行，請告訴老師。", { code: "not-found", reason: "no-media" });
         return join(L2.map((s) => s.data().data.toUint8Array()));
       },
       async dropMedia(key2, [hash, parts]) {
         admin("更新共用教材");
         await io.tx(async (t) => {
-          for (let i = 0; i < parts; i++) t.delete(io.ref("vm_lesson_media", `${key2}_${hash}_${i}`));
+          for (let i = 0; i < parts; i++) t.delete(io.ref("vm_lesson_media", place(key2, hash, i)));
         }).catch((e) => rethrow(e, "lesson media"));
       },
       // 這本書先收起來哪幾課（off）：只改這一個欄位；書的內容、別的課、學生的紀錄都不動
@@ -33709,32 +33725,34 @@ wallet water watermelon watermelons windy winter yellow
   }
 
   // platform/data/firestore/trial.mjs
+  var lessonsOf = (book2, off) => Array.isArray(off) && off.every((l) => typeof l === "string" && l.startsWith(book2 + "-"));
   var TRIAL_MESSAGE = "試用版不能改這個，請到原本的 VocabMaster 改。";
   var TRIAL_COLS = ["vm_tasks", "vm_task_runs", "vm_task_progress", "vm_word_skills", "vm_practice_attempts", "vm_reward_settings", "vm_reward_ledger", "vm_reward_totals", "vm_quiz_tickets", "vm_class_rank", "vm_grammar_packs", "vm_grammar_plans", "vm_grammar_runs", "vm_lesson_packs", "vm_lesson_media"];
   var only = (o, keys) => !!o && typeof o === "object" && Object.keys(o).every((k2) => keys.includes(k2));
   var BOOK = /^[A-Z][A-Za-z0-9]{0,15}$/;
-  var here = (ids2, cls) => Array.isArray(ids2) && ids2.every((c) => c === cls);
-  function trialAllows({ kind, path, data, old, classId }) {
+  var here = (ids2, ok) => Array.isArray(ids2) && ids2.every((c) => ok.has(c));
+  function trialAllows({ kind, path, data, old, classes }) {
+    const mine = new Set(classes || []);
     const [col, id, ...more] = String(path).split("/");
-    if (!classId || !id || more.length) return false;
+    if (!mine.size || !id || more.length) return false;
     if (col === "vm_accounts") return kind === "update" && Object.keys(data).join() === "mustChangePassword" && data.mustChangePassword === false;
     if (col === "vm_bundles") {
       if (kind !== "merge") return false;
       if (id === "_index") return only(data, ["c"]) && "c" in data;
-      return id === "courses" && only(data, ["ver", "items"]) && Object.entries(data.items || {}).every(([k2, x2]) => BOOK.test(k2) && (!old || !old.items?.[k2] || old.items[k2].shared === true) && (x2?.shared === true ? only(x2, ["name", "shared", "pack", "gradeLevel", "sortOrder", "classIds", "units", "createdAt"]) && (!("classIds" in x2) || !x2.classIds.length) : "off" in (x2 || {}) ? only(x2, ["off"]) && old?.items?.[k2]?.shared === true && Array.isArray(x2.off) && x2.off.every((l) => typeof l === "string" && l.startsWith(k2 + "-")) : only(x2, ["classIds"]) && here(x2.classIds, classId)));
+      return id === "courses" && only(data, ["ver", "items"]) && Object.entries(data.items || {}).every(([k2, x2]) => BOOK.test(k2) && (!old || !old.items?.[k2] || old.items[k2].shared === true) && (x2?.shared === true ? only(x2, ["name", "shared", "pack", "gradeLevel", "sortOrder", "classIds", "units", "createdAt", "off"]) && (!("classIds" in x2) || !x2.classIds.length) && (!("off" in x2) || lessonsOf(k2, x2.off)) : "off" in (x2 || {}) ? only(x2, ["off"]) && old?.items?.[k2]?.shared === true && lessonsOf(k2, x2.off) : only(x2, ["classIds"]) && here(x2.classIds, mine)));
     }
     if (!TRIAL_COLS.includes(col)) return false;
     for (const d of [data, old]) if (d) {
-      if ("classId" in d && d.classId !== classId) return false;
-      if (Array.isArray(d.classIds) && !here(d.classIds, classId)) return false;
+      if ("classId" in d && !mine.has(d.classId)) return false;
+      if (Array.isArray(d.classIds) && !here(d.classIds, mine)) return false;
     }
     return true;
   }
-  function trialSdk(sdk, classOf, blocked = () => {
+  function trialSdk(sdk, classesOf, blocked = () => {
   }, wait = 800) {
     const F2 = sdk.firestore, stop = stopper(blocked, TRIAL_MESSAGE, "trial"), read = serverReads(F2, wait);
     const pass = (kind, ref, data, old) => {
-      if (!trialAllows({ kind, path: ref.path, data, old, classId: classOf() })) stop(`${kind} ${ref.path}`)();
+      if (!trialAllows({ kind, path: ref.path, data, old, classes: classesOf() })) stop(`${kind} ${ref.path}`)();
     };
     const write = {
       setDoc: async (r, d, o) => {
@@ -33769,22 +33787,17 @@ wallet water watermelon watermelons windy winter yellow
       Bytes: F2.Bytes
     }, auth = [...READ.auth, "reauthenticateWithCredential", "updatePassword", "EmailAuthProvider"];
     return { firestore: fence({ ...read, ...write }, [...READ.firestore, ...Object.keys(write)], stop), auth: fence({ ...Object.fromEntries(auth.map((k2) => [k2, sdk.auth[k2]])), updatePassword: async (...a) => {
-      if (!classOf()) stop("updatePassword")();
+      if (!classesOf()?.length) stop("updatePassword")();
       return sdk.auth.updatePassword(...a);
     } }, auth, stop) };
   }
-  var bareName = (s) => String(s || "").normalize("NFKC").replace(/\s+/g, "").toUpperCase().replace(/^(國小|國中|高中)-?/, "").replace(/班$/, "");
-  var isTrialClass = (name4, id, c = {}) => {
-    const want = bareName(name4);
-    return !!want && [c.name, c.displayName, c.grade, id].some((x2) => bareName(x2) === want);
-  };
 
   // platform/data/firestore/unified.mjs
   var LEVELS2 = ["國小", "國中", "高中"];
   var COL = { vm_grammar_sets: "vm_grammar_packs" };
   var oops = (m, reason) => new AccessError(m, { code: "failed-precondition", reason });
   var plainDoc = (d) => d === null ? null : JSON.parse(JSON.stringify(d));
-  function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly = false, trial = "" }) {
+  function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly = false, trial = false }) {
     if (!emulator && readOnly !== true && !trial) throw new Error("目前只能連本機模擬器");
     const stopped = [], stopAt = (name4) => stopped.push(name4);
     let only2 = null;
@@ -33826,6 +33839,7 @@ wallet water watermelon watermelons windy winter yellow
       loaded.clear();
       bare.clear();
       only2 = null;
+      ad.clearCache();
       for (const k2 in classes) delete classes[k2];
       if (!a) return null;
       if (a.mustChangePassword && !readOnly && !trial) return a;
@@ -33838,11 +33852,12 @@ wallet water watermelon watermelons windy winter yellow
         }
       }
       if (trial) {
-        const L2 = Object.keys(classes).filter((id) => isTrialClass(trial, id, list.find((c) => c.id === id)));
-        if (L2.length > 1) throw oops(`有 ${L2.length} 個班都叫${trial}，請告訴主管。`, "trial-class");
-        for (const id in classes) if (id !== L2[0]) delete classes[id];
-        if (!L2.length) return { ...a, outside: true };
-        only2 = L2[0];
+        if (!isAdmin(a)) {
+          const on = new Set((await watch(ad.getCourses())).filter((c) => c.shared).flatMap((c) => c.classIds));
+          for (const id in classes) if (!on.has(id)) delete classes[id];
+          if (!Object.keys(classes).length) return { ...a, outside: true };
+        }
+        only2 = Object.keys(classes);
         if (a.mustChangePassword) return a;
       }
       if (a.role === "student") {
@@ -33868,7 +33883,7 @@ wallet water watermelon watermelons windy winter yellow
     async function loadMaterial() {
       const a = actor();
       if (!a) return;
-      const mine = trial ? /* @__PURE__ */ new Set([only2]) : isAdmin(a) ? null : new Set(a.role === "student" ? a.classes : a.assignedClasses);
+      const mine = isAdmin(a) ? null : trial ? new Set(only2) : new Set(a.role === "student" ? a.classes : a.assignedClasses);
       const L2 = (await watch(ad.getCourses())).sort(bySort), see = L2.filter((c) => !mine || c.classIds.some((k2) => mine.has(k2)));
       const [P, O2] = await watch(Promise.all([Promise.all(see.filter((c) => c.shared && c.pack).map(async (c) => ({ c, json: await packJson(c, a.uid) }))), Promise.all(see.filter(shown).map(withWords))]));
       if (actor()?.uid !== a.uid) return;
@@ -33881,13 +33896,14 @@ wallet water watermelon watermelons windy winter yellow
       return p.units.filter((u) => !off.has(lessonKey(u)));
     };
     function material() {
-      const D2 = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: "" };
+      const D2 = { books: [], units: [], views: [], syl: {}, moved: {}, male: [], snd: 0, credit: "" };
       for (const { c, json } of packs) {
         const p = JSON.parse(json), units = openUnits(c, p);
         if (!units.length) continue;
         const src = new Set(units.flatMap((u) => u.texts.map((t) => String(t.code).split(" ")[0])));
         D2.books.push({ ...p.book, classIds: c.classIds.slice() });
         D2.units.push(...units);
+        D2.male.push(...units.map(lessonKey).filter((k2) => p.media?.[maleKey(k2)]));
         D2.views.push(...p.views.filter((v2) => src.has(v2.src)));
         Object.assign(D2.syl, p.syl);
         D2.snd = D2.snd || p.snd;
@@ -33936,8 +33952,9 @@ wallet water watermelon watermelons windy winter yellow
       for (const { book: book2, units } of X4.packs.books) {
         const no = /* @__PURE__ */ new Set();
         for (const u of units) {
-          const k2 = [u.b, u.u, u.l].join("-"), has3 = new Set(X4.media[k2] ? soundsOf(await X4.read(k2)) : []);
-          for (const w of u.w) if (!has3.has(w[0])) no.add(w[0]);
+          const k2 = [u.b, u.u, u.l].join("-"), m = maleKey(k2), has3 = new Set(X4.media[k2] ? soundsOf(await X4.read(k2)) : []), man = X4.media[m] && new Set(soundsOf(await X4.read(m)));
+          const q2 = new Set(u.q), mq = new Set(u.mq);
+          for (const [w] of u.w) if (q2.has(w) === has3.has(w) || man && mq.has(w) === man.has(w)) no.add(w);
         }
         if (no.size) bad5.push(`「${[book2.series, book2.vol].filter(Boolean).join(" ")}」${no.size} 個字（${[...no].slice(0, 3).join("、")}${no.size > 3 ? "…" : ""}）`);
       }
@@ -34003,15 +34020,16 @@ wallet water watermelon watermelons windy winter yellow
         await loadMaterial();
         return packs.map(({ c, json }) => {
           const p = JSON.parse(json), off = new Set(c.off);
-          return { id: c.id, name: c.name, lessons: p.units.map((u) => ({ key: lessonKey(u), name: u.title || u.code, words: u.w.length, on: !off.has(lessonKey(u)) })) };
+          return { id: c.id, name: c.name, classIds: c.classIds.slice(), lessons: p.units.map((u) => ({ key: lessonKey(u), name: u.title || u.code, words: u.w.length, quiet: (u.q || []).length, on: !off.has(lessonKey(u)) })) };
         });
       },
       // 收起或打開一課：重新讀一次現在的狀態再改，不會蓋掉別的課
-      async setLesson(id, key2, on) {
+      async setLesson(id, keys, on) {
         requireAdmin(actor(), "收起或打開一課");
+        const K2 = [].concat(keys);
         const c = (await watch(ad.getCourses())).find((x2) => x2.id === id && x2.shared);
         if (!c) throw oops("沒有這本教材，請重新整理再試", "no-book");
-        await watch(ad.setPackOff(id, [...(c.off || []).filter((k2) => k2 !== key2), ...on ? [] : [key2]]));
+        await watch(ad.setPackOff(id, [...(c.off || []).filter((k2) => !K2.includes(k2)), ...on ? [] : K2]));
         await loadMaterial();
       },
       async sharedBooks() {
@@ -34035,17 +34053,29 @@ wallet water watermelon watermelons windy winter yellow
         for (const p of d.changed) old[p.id] = JSON.parse((trial ? was[p.id] : (await watch(ad.readPack(p.id)))?.json) || "{}").media || {};
         const refs = (p) => JSON.parse(p.json).media, jobs = todo.map((p) => ({ p, up: Object.entries(refs(p)).filter(([k2, r]) => k2 !== "snd" && old[p.id]?.[k2]?.[0] !== r[0]), gone: Object.entries(old[p.id] || {}).filter(([k2, r]) => k2 !== "snd" && refs(p)[k2]?.[0] !== r[0]) }));
         const snd = X4.media.snd && todo.length && !Object.values(old).some((m) => m.snd?.[0] === X4.media.snd[2]) && !d.same.length ? 1 : 0, total = snd + jobs.reduce((n, j2) => n + j2.up.length, 0), size = (snd ? X4.media.snd[1] : 0) + jobs.reduce((n, j2) => n + j2.up.reduce((s, [k2]) => s + X4.media[k2][1], 0), 0);
-        const named = (k2) => todo.flatMap((p) => (p.lessons?.[k2] || []).map((u) => `${p.name} ${u.title || u.code}`));
+        const names = (k2) => todo.flatMap((p) => (p.lessons?.[k2] || []).map((u) => `${p.name} ${u.title || u.code}`)), named = (k2) => {
+          const L2 = names(k2);
+          return L2.length <= 30 ? L2 : todo.filter((p) => p.lessons?.[k2].length).map((p) => `${p.name} ${p.lessons[k2].length} 課`);
+        };
+        const using = new Set((await watch(ad.getCourses())).filter((c) => c.shared && c.classIds.length).map((c) => c.id)), closed = trial ? todo.filter((p) => using.has(p.id) && p.lessons.added.length).map((p) => p.name) : [], quiet = X4.packs.books.reduce((n, b2) => n + b2.units.reduce((m, u) => m + (u.q || []).length, 0), 0);
+        const sure = async (f) => {
+          for (let i = 0; ; i++) try {
+            return await f();
+          } catch (e) {
+            if (i > 2 || !["unavailable", "deadline-exceeded", "resource-exhausted", "internal", "aborted"].includes(e?.code || e?.cause?.code) || e?.reason === "session-changed" || e?.reason === "pack-changed") throw e;
+            await new Promise((r) => setTimeout(r, 1500 * 2 ** i));
+          }
+        };
         return {
           ...Object.fromEntries(Object.entries(d).map(([k2, v2]) => [k2, v2.map((p) => p.name)])),
           total,
           size,
-          ...trial ? { lessons: { added: named("added"), changed: named("changed") } } : {},
+          ...trial ? { lessons: { added: named("added"), changed: named("changed"), n: { added: names("added").length, changed: names("changed").length } }, closed, quiet } : {},
           async save(tell = () => {
           }) {
             let n = 0;
             const put = async (id, k2) => {
-              await watch(ad.putMedia(id, k2, X4.media[k2][2], await X4.read(k2)));
+              await sure(async () => watch(ad.putMedia(id, k2, X4.media[k2][2], await X4.read(k2))));
               tell(++n, total);
             };
             if (snd) await put("snd", "snd");
@@ -34054,12 +34084,8 @@ wallet water watermelon watermelons windy winter yellow
               await Promise.all([0, 1, 2].map(async () => {
                 while (q2.length) await put(j2.p.id, q2.shift()[0]);
               }));
-              await watch(ad.savePacks([j2.p]));
-              if (trial && d.added.includes(j2.p)) {
-                const on = (await watch(ad.getCourses())).filter((c) => c.shared && c.classIds.includes(only2)).map((c) => c.id);
-                await watch(ad.setClassPacks(only2, [...on, j2.p.id]));
-              }
-              for (const [k2, r] of j2.gone) await watch(ad.dropMedia(k2, r));
+              await sure(() => watch(ad.savePacks([j2.p])));
+              for (const [k2, r] of j2.gone) await sure(() => watch(ad.dropMedia(k2, r)));
             }
           }
         };
@@ -34140,7 +34166,7 @@ wallet water watermelon watermelons windy winter yellow
 
   // platform/data/firestore/trial-open.mjs
   async function openTrial({ trial, ...config }) {
-    if (!trial || typeof trial !== "string") throw new Error("這個檔只給試用版用");
+    if (trial !== true) throw new Error("這個檔只給試用版用");
     const app = initializeApp(config, "bhcs-trial");
     return createFormal({ sdk: { firestore: index_esm_exports, auth: index_esm_exports2 }, db: getFirestore(app), auth: initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }), trial });
   }
@@ -34711,7 +34737,7 @@ firebase/app/dist/esm/index.esm.js:
    *)
 */
 
-const FORMAL_CONFIG={"apiKey":"AIzaSyA4l5zcyEVzbLfpeCbDvDjQsw2Rfkfizao","authDomain":"bhcs-system.firebaseapp.com","projectId":"bhcs-system","appId":"1:920353312937:web:7517cabddd3aacd83659b8","trial":"兒美C"};
+const FORMAL_CONFIG={"apiKey":"AIzaSyA4l5zcyEVzbLfpeCbDvDjQsw2Rfkfizao","authDomain":"bhcs-system.firebaseapp.com","projectId":"bhcs-system","appId":"1:920353312937:web:7517cabddd3aacd83659b8","trial":true};
 /* 三站整合，正式登入的畫面：帳號＋密碼、第一次登入改密碼、登出。登入後才把書架和資料放進來。試用版沒有這一段（FORMAL＝null）。 */
 const FORMAL=(cfg=>{if(!cfg)return null;
  const E=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),$=q=>document.querySelector(q);let f=null,run=null,uid=null,busy=false;
@@ -34719,11 +34745,11 @@ const FORMAL=(cfg=>{if(!cfg)return null;
  const field=(id,t,ac)=>`<label>${t}<span class="pwf"><input id="${id}" type="password" autocomplete="${ac}" required maxlength="128"><button type="button" class="btn sm" data-eye="${id}" aria-label="顯示${t}">顯示</button></span></label>`;
  const eyes=(r=document)=>r.querySelectorAll('[data-eye]').forEach(b=>b.onclick=()=>{const i=r.querySelector('#'+b.dataset.eye),on=i.type==='password';i.type=on?'text':'password';b.textContent=on?'隱藏':'顯示'});
  const submit=(q,go)=>{$(q).onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const b=$(q+' .go'),m=$('#fmsg'),t=b.textContent;b.disabled=true;b.textContent='請稍等…';m.innerHTML='';try{await go()}catch(x){if(m.isConnected){m.innerHTML=`<p class="msg bad">${E(f.say(x))}</p>`;b.disabled=false;b.textContent=t}}finally{busy=false}}};
- const login=note=>{uid=null;window.__bhaData={};window.__bhaWait={};CLOUD.page='';page('登入',`${cfg.check?'<p class="note">用原本 VocabMaster 的帳號密碼登入，看資料有沒有帶對。這裡不會存任何東西。</p>':cfg.trial?`<p class="note">新版英文平台，${E(cfg.trial)}試用中。帳號密碼和原本的 VocabMaster 一樣。</p>`:''}${note?`<p class="msg bad">${E(note)}</p>`:''}<form id="lf"><label>帳號<input id="lid" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required maxlength="80" placeholder="學號或老師帳號"></label>${field('lpw','密碼','current-password')}<div id="fmsg" role="alert"></div><button class="btn go">登入</button></form><p class="note">忘記密碼，請告訴老師，由主管重設。</p>`);eyes();
+ const login=note=>{uid=null;window.__bhaData={};window.__bhaWait={};CLOUD.page='';page('登入',`${cfg.check?'<p class="note">用原本 VocabMaster 的帳號密碼登入，看資料有沒有帶對。這裡不會存任何東西。</p>':cfg.trial?`<p class="note">新版英文平台試用中。帳號密碼和原本的 VocabMaster 一樣。</p>`:''}${note?`<p class="msg bad">${E(note)}</p>`:''}<form id="lf"><label>帳號<input id="lid" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required maxlength="80" placeholder="學號或老師帳號"></label>${field('lpw','密碼','current-password')}<div id="fmsg" role="alert"></div><button class="btn go">登入</button></form><p class="note">忘記密碼，請告訴老師，由主管重設。</p>`);eyes();
   submit('#lf',async()=>{const p=$('#lpw');const a=await f.login($('#lid').value,p.value);p.value='';await enter(a)})};
  const first=()=>{page('先換成自己的密碼',`<p>這是第一次登入，或密碼剛重設過。請設一個自己記得住、別人猜不到的密碼。</p><form id="pf1">${field('p0','現在的密碼','current-password')}${field('p1','新密碼（8 個字以上）','new-password')}${field('p2','再打一次新密碼','new-password')}<div id="fmsg" role="alert"></div><button class="btn go">換密碼</button></form><button class="btn" id="out">登出</button>`);eyes();$('#out').onclick=()=>out();
   submit('#pf1',async()=>{const[a,b,c]=['#p0','#p1','#p2'].map(q=>$(q).value);if(b.length<8)throw Error('新密碼要 8 個字以上。');if(b!==c)throw Error('兩次打的新密碼不一樣。');if(a===b)throw Error('新密碼不能和現在的一樣。');await enter(await f.firstPassword(a,b))})};
- const enter=a=>{if(!a)return login();uid=a.uid;if(cfg.check)return check(a);if(a.outside){page('這裡只開給一個班試用',`<p>新版英文平台現在只開給${E(cfg.trial)}試用。${a.role==='student'?'你的班級還沒開放，':''}請照常用原本的 VocabMaster。</p><button class="btn go" id="out">登出</button>`);$('#out').onclick=()=>out();return}if(a.mustChangePassword&&a.role!=='student'){page('請先到教室日誌改密碼','<p>這個老師帳號還沒換過密碼。老師的密碼和教室日誌共用，請先在教室日誌登入、改好密碼，再用新密碼登入這裡。</p><button class="btn go" id="out">回到登入</button>');$('#out').onclick=()=>out();return}if(a.mustChangePassword)return first();
+ const enter=a=>{if(!a)return login();uid=a.uid;if(cfg.check)return check(a);if(a.outside){page('你的班級還沒開放',`<p>新版英文平台正在試用，${a.role==='student'?'你的班級':'你的班'}還沒有排新教材。請照常用原本的 VocabMaster。</p><button class="btn go" id="out">登出</button>`);$('#out').onclick=()=>out();return}if(a.mustChangePassword&&a.role!=='student'){page('請先到教室日誌改密碼','<p>這個老師帳號還沒換過密碼。老師的密碼和教室日誌共用，請先在教室日誌登入、改好密碼，再用新密碼登入這裡。</p><button class="btn go" id="out">回到登入</button>');$('#out').onclick=()=>out();return}if(a.mustChangePassword)return first();
   if(a.role==='student'&&!a.classes.length){page('還沒有班級','<p>請老師把你加到班級，再重新登入。</p><button class="btn go" id="out">登出</button>');$('#out').onclick=()=>out();return}
   go()};
  // 檢查版：先看核對頁，再決定要不要進新版畫面
@@ -47276,12 +47302,12 @@ const BHP=(()=>{
  const vis=(b,c)=>b.classIds?b.classIds.includes(c):b.level===CLASSES[c].level;
  for(const c in CLASSES)CLASSES[c].open=DATA.units.filter(u=>vis(BK[u.b],c)).map(keyOf);
  // 教材單元：課的 key＋_＋教材，例如 PL-1-0_FP。字的順序就是那本教材的順序；同一個字在每一課都是同一個字號
- const TEXT={},UN={},WHERE={};
- for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;
-  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
-   for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
+ const TEXT={},UN={},WHERE={},QUIET={};   // QUIET：發音還沒確認的字。字表照列，但不發音、不出題，所以不在 ids 裡
+ for(const u of DATA.units){const key=keyOf(u),wid=Object.fromEntries(u.w.map(w=>[w[0],w[7]]));UN[key]=u;const no=QUIET[key]=new Set((u.q||[]).map(t=>wid[t]));
+  for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),all:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};x.ids=x.all.filter(i=>!no.has(i));
+   for(const i of x.all)(WHERE[i]=WHERE[i]||[]).push(x)}}
  /* 圖片和錄音一課一個檔，打開那一課才下載 */
- const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
+ const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{if(k.endsWith('-m'))return;Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
  window.BHA=o=>{C[o.k]=o};for(const u of DATA.units)if(u.own)C[keyOf(u)]={g:{},f:{}};Object.keys(C).forEach(put);
  // 新增的教材沒有自己的錄音：其他教材錄過的字就借來用（最多多載 4 課），剩下的用裝置的語音
  const REC={};for(const u of DATA.units)if(!u.own)for(const w of u.w)(REC[w[0]]=REC[w[0]]||[]).push(keyOf(u));
@@ -47289,11 +47315,13 @@ const BHP=(()=>{
  const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||(FX||window.__bhaGet?(FX?FX.media(k):window.__bhaGet(k)).then(o=>{delete W[k];C[k]={k,...o}},e=>{delete W[k];throw Error(e.reason==='no-media'?e.message:'圖片和聲音下載失敗，請檢查網路再試一次')}):new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)}))).then(()=>put(k));
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
  const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
+ // 男聲：DATA.male 列出有男聲的課。另外一份（<課>-m），按了才下載；不和女聲放在一起，免得蓋掉
+ const MALE=new Set(DATA.male||[]),noMan=Object.fromEntries(DATA.units.filter(u=>u.mq||u.q).map(u=>[keyOf(u),new Set([...(u.mq||[]),...(u.q||[])])])),man=(k,t)=>one(k+'-m').then(()=>{const c=C[k+'-m'];return(c.m||c.f)[t]||''});
  const audio=AUD_OK===true;
  data=BHD.createUnifiedData({...(FX?{store:FX.store,getActor:FX.actor,now:FX.now}:{}),storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
   limits:(k,n)=>!audio?0:k==='learn'||k==='write'?n:k==='check'?2*n:k==='new'?3:0,
-  lexicon:l=>UN[l]?UN[l].w.map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:courseOf(UN[l].b),unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
+  lexicon:l=>UN[l]?UN[l].w.filter(w=>!QUIET[l].has(w[7])).map(w=>({id:w[7],t:w[0],zh:w[6]})):[],lessonMeta:l=>({courseId:courseOf(UN[l].b),unitIds:Object.values(TEXT).filter(t=>t.lesson===l).map(t=>t.key)})});
  const me=data.signIn(id),clsId=me&&me.role==='student'?FX?FORMAL.myClass(me):me.classes[0]:null,cls=clsId?CLASSES[clsId]:null;
  /* 書架：同一套很多冊的收成一格（書的 fold），點進去再選冊；DATA.views 是從另一本教材的角度看同一本書（例如 Fast Phonics 看自然拼讀） */
  const src=t=>t.code.split(' ')[0],num=t=>t.code+t.loc.replace(/\d+/g,x=>x.padStart(3,'0')),split=v=>{const i=v.indexOf('@');return i<0?[v,'']:[v.slice(0,i),v.slice(i+1)]};
@@ -47307,7 +47335,7 @@ const BHP=(()=>{
  const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
+ return{hasMan:(k,t)=>MALE.has(k)&&!(noMan[k]&&noMan[k].has(t)),man,quiet:(k,i)=>!!QUIET[k]&&QUIET[k].has(i),chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
   booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,formal:!!FX,roster:c=>FX?FX.roster(c):null,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},
@@ -47328,7 +47356,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const BOOK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
 const UNITS=DATA.units.map(u=>{const b=BOOK[u.b];return{...u,book:b,key:[u.b,u.u,u.l].join('-'),
   les:u.l?(u.r==='Review'?'Review ':'Lesson ')+u.l+(u.r&&u.r!=='Review'?' '+u.r:''):'',name:u.title||'Unit '+u.u+(u.l?' · '+(u.r==='Review'?'Review ':'Lesson ')+u.l:''),short:u.code||'U'+u.u+(u.l?(u.r==='Review'?' R':' L')+u.l:'')}});
-for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t,img,n,c,cx,from:from||[],zh,u}));u.by=Object.fromEntries(u.items.map(i=>[i.id,i]))}
+for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t,img,n,c,cx,from:from||[],zh,u,q:BHP.quiet(u.key,id)}));u.by=Object.fromEntries(u.items.map(i=>[i.id,i]))}
 // 依發音規則分組：標籤和該組單字
 const grpOf=u=>{let p=0;return u.g?u.g.map(([l,n])=>[l,u.items.slice(p,p+=n)]):[['',u.items]]};
 const UKEY=Object.fromEntries(UNITS.map(u=>[u.key,u]));
@@ -47385,11 +47413,20 @@ const srcLine=it=>it.from.length?BHP.srcLine(it):`${tag(it.u)}<b>${esc(bname(it.
 /* ===== 發音 ===== */
 /* 發音已預先錄好放在檔案裡（每格 96 bytes、24 毫秒），不靠裝置的語音功能，離線也能播 */
 let bytes=null,curURL='';const AU=new Audio();AU.preload='auto';
-const clip=t=>{if(AUD.f&&AUD.f[t]){const b=atob(AUD.f[t]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
-function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return tts(t,rate);hush();AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
+const unb=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+const clip=t=>{if(AUD.f&&AUD.f[t])return unb(AUD.f[t]);const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
+let sayN=0;
+// 正式教材沒有錄音就是還沒確認：不出聲，也不用裝置的語音代替。只有老師自己新增的字才用
+const OWNW=BHP.formal?new Set(UNITS.filter(u=>u.own).flatMap(u=>u.items.map(i=>i.t))):null;
+function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return OWNW&&!OWNW.has(t)?hush():tts(t,rate);playClip(c,rate)}
+// 男聲：下載完才播；等的時候又按了別的，就不播這個
+function sayMan(it,b){if(!BHP.audio)return;hush();const n=++sayN;b.disabled=true;BHP.man(it.u.key,it.t).then(c=>{b.textContent=c?'男聲':'沒有男聲';if(n===sayN&&c)playClip(unb(c))},()=>{b.textContent='下載失敗，再按一次'}).finally(()=>{b.disabled=false})}
+const manBtn=it=>BHP.audio&&!it.q&&BHP.hasMan(it.u.key,it.t)?`<button class="btn sm man" data-man aria-label="用男聲聽 ${esc(it.t)}">男聲</button>`:'';
+const bindMan=(it,root)=>{const b=$('[data-man]',root);if(b)b.onclick=()=>sayMan(it,b)};
+function playClip(c,rate){hush();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
 // 沒有錄音的字（老師自己新增的教材）用裝置的語音
 const tts=(t,rate)=>{const T=window.speechSynthesis;if(/^[@#]/.test(t)||!T||!window.SpeechSynthesisUtterance)return;hush();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=(rate||opt.rate)/.85*.9;T.speak(u)};
-const hush=()=>{AU.pause();const T=window.speechSynthesis;T&&T.speaking&&T.cancel()};
+const hush=()=>{sayN++;AU.pause();const T=window.speechSynthesis;T&&T.speaking&&T.cancel()};
 const SPK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zM13.5 3.6v2.1a6.5 6.5 0 0 1 0 12.6v2.1a8.5 8.5 0 0 0 0-16.8z"/></svg>';
 /* ===== 首頁 ===== */
 const app=$('#app');let ctl=null,timers=[];
@@ -47432,8 +47469,9 @@ function drawSide(){const us=selUnits(),p=pool(),s=$('#side'),no=!p.length,n=us.
   $$('[data-y]',pn).forEach(x=>x.onchange=()=>{ex.types=$$('[data-y]:checked',pn).map(y=>y.dataset.y);save();$('#eg').disabled=no||!ex.types.length});$('#eg').onclick=()=>exam(pool())}}
 /* ===== 對話框 ===== */
 function dialog(html){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;document.body.append(d);const back=document.activeElement;const close=()=>{d.remove();back&&back.focus&&back.focus()};d.close=close;d.onclick=e=>{if(e.target===d||e.target.closest('[data-close]'))close()};($('[data-close]',d)||d).focus();return d}
+const QT='<i class="qt">發音確認中</i>';
 function wordList(){const d=dialog(`<div class="row"><h2 style="flex:1">字表／挑單字</h2><button class="btn go sm" data-close>完成</button></div><p class="note">取消勾選的字，練習和考試都不會出現。${BHP.audio?'點單字右邊可以聽發音。':''}</p><div id="wl"></div>`),box=$('#wl',d);
- box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${esc(offK(u,i))}" ${isOff(u,i)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> <button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button></label>`).join('')).join('')}</div>`).join('');
+ box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${esc(offK(u,i))}" ${isOff(u,i)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> ${i.q?QT:`<button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button>`}</label>`).join('')).join('')}</div>`).join('');
  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.src=BHP.img(e.target.dataset.i);io.unobserve(e.target)}}),{root:d.firstChild,rootMargin:'300px'});$$('img',box).forEach(i=>io.observe(i));
  box.onchange=e=>{const id=e.target.dataset.id;if(id){e.target.checked?off.delete(id):off.add(id);save();drawSide()}};
  box.addEventListener('click',e=>{const s=e.target.closest('[data-say]'),u=e.target.closest('[data-u]');if(s){e.preventDefault();say(s.dataset.say)}if(u){const U=UKEY[u.dataset.u],its=u.dataset.j?grpOf(U)[+u.dataset.j][1]:U.items,on=its.some(i=>isOff(U,i));its.forEach(i=>{on?off.delete(offK(U,i)):off.add(offK(U,i));$(`[data-id="${offK(U,i)}"]`,box).checked=on});save();drawSide()}})}
@@ -47736,7 +47774,7 @@ const LES=(()=>{
  const allHTML=(its,v)=>`${v==='@'?TAG.n:TAG.s}<p class="ask">${v==='@'?'這幾個字母的名字，再點來聽一次。':'這幾個字母的發音，再點來聽一次。'}</p><div class="allb">${its.map(it=>{const s=spot(it),L=s.l.toUpperCase();return v==='@'?`<button class="abc w" data-say="@${s.l}" aria-label="聽字母 ${L} 的名字"><b>${L}</b><b>${s.l}</b>${SPK}</button>`:`<button class="abc snd w" data-say="${AUD.f['#'+s.l]?'#'+s.l:esc(it.t)}" aria-label="聽 ${s.l} 的發音"><b>${s.l}</b>${SPK}</button>`}).join('')}</div><p class="note">都記得了，就開始練。</p>`;
  // 課程頁最上面的字母表：不用開始練習，點了就能聽
  const lettersHTML=(u,t)=>{const its=t.groups.map(([l,ws])=>u.by[ws[0]]).filter(Boolean);return kindOf(u)!=='letters'?'':`<section class="ltp"><h3>先學字母</h3><p class="note">每個字母有自己的名字，在單字裡又有常見的發音，兩個不一樣。</p><div class="ltl">${its.map(it=>{const l=spot(it).l;return `<div class="lt1"><div class="w"><b>${l.toUpperCase()}</b> <b>${l}</b></div><button class="btn sm n" data-say="@${l}" aria-label="聽 ${l} 的名字">${SPK}名字</button>${DATA.snd?`<button class="btn sm s" data-say="#${l}" aria-label="聽 ${l} 的發音">${SPK}發音</button>`:''}</div>`}).join('')}</div><button class="btn go" id="ltgo">開始學這幾個字母</button></section>`};
- const meetHTML=it=>`${picBoxIf(it)}<div class="big w wcd ${it.t.length>12?'bigs':''}">${kindOf(it.u)==='phonics'?hl(it,it.gl):esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.us?`<p class="note">${esc(it.us)}</p>`:''}${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>`;
+ const meetHTML=it=>`${picBoxIf(it)}<div class="big w wcd ${it.t.length>12?'bigs':''}">${kindOf(it.u)==='phonics'?hl(it,it.gl):esc(it.t)}</div><div class="zh">${it.pos?`<small>${esc(it.pos)}</small> `:''}${esc(it.zh)}</div>${it.us?`<p class="note">${esc(it.us)}</p>`:''}${it.ex?`<p class="exs">${esc(it.ex).replace(exHit(it),m=>`<b>${m}</b>`)}</p>`:''}<button class="btn" data-hear>${SPK.replace('<svg','<svg width="22" height="22" style="vertical-align:-5px"')} 聽發音</button>${manBtn(it)}`;
  const picBoxIf=it=>it.img>=0?picBox(it,'s'):'';
  // 分組照教材原本的組別
  const groups=words=>{const out=[];for(const w of words){const g=w.tg||'',l=out.at(-1);l&&l.g===g?l.w.push(w):out.push({g,w:[w]})}return out.map(x=>x.w)};
@@ -47761,8 +47799,8 @@ const LES=(()=>{
  const checkSteps=words=>{const one=words.map(it=>shuffle(sk(it)).sort((a,b)=>[1,0,2][lv(it.id,a)]-[1,0,2][lv(it.id,b)]).slice(0,2).map(s=>S('check',Q[s](it),it,s,{g:1})));return[...shuffle(one.map(x=>x[0])),...shuffle(one.map(x=>x[1]))]};
  const writeSteps=words=>shuffle(words).map(it=>S('write',Q.p(it),it,'p',{g:1}));
  // 之前答錯、今天沒排到的字，自動加幾題複習；不算今天的分數
- const reviewSteps=words=>{const mine=new Set(words.map(w=>w.id));return shuffle(words[0].u.items.filter(i=>!mine.has(i.id)&&weak(i.id).length)).slice(0,3).map(it=>{const s=weak(it.id)[0];return S(s==='p'?'write':'check',Q[s](it),it,s,{rv:1})})};
- const newPool=(u,skip)=>{const no=new Set(skip);return kindOf(u)==='phonics'?u.items.filter(i=>!no.has(i.id)):[]}; // 只有拼讀課能用規則拼沒教過的字
+ const reviewSteps=words=>{const mine=new Set(words.map(w=>w.id));return shuffle(words[0].u.items.filter(i=>!i.q&&!mine.has(i.id)&&weak(i.id).length)).slice(0,3).map(it=>{const s=weak(it.id)[0];return S(s==='p'?'write':'check',Q[s](it),it,s,{rv:1})})};
+ const newPool=(u,skip)=>{const no=new Set(skip);return kindOf(u)==='phonics'?u.items.filter(i=>!i.q&&!no.has(i.id)):[]}; // 只有拼讀課能用規則拼沒教過的字
  const newSteps=(u,skip,n)=>shuffle(newPool(u,skip)).sort((a,b)=>fresh(b.id)-fresh(a.id)).slice(0,n).map(it=>S('new','rescue',it,'p'));
  const acts=(n,others)=>[{id:'learn',count:n},{id:'check',count:2*n},{id:'write',count:n},...(others?[{id:'new',count:Math.min(3,others)}]:[])];
  // 單字帶上它在這本教材的組別（規則卡用）
@@ -47788,7 +47826,7 @@ const LES=(()=>{
   let K=null,phase=0,missed=false;
   const next=()=>{if(s.i>=s.steps.length){flush();playing=false;return s.done()}
    const x=s.steps[s.i];if(s.i&&s.steps[s.i-1].p!==x.p)flush();phase=0;missed=false;$('#bd').classList.remove('done');setP(s.i+1,s.steps.length);$('#pth').innerHTML=paths();
-   if(x.ids){const its=x.ids.map(i=>x.gl?{...at(i,x.u),gl:x.gl}:at(i,x.u)),cd=x.p==='abc'||x.p==='card';paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet')bindHear(its[0]);K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?sndOf(x.gs).map(([k])=>'#'+k):[]),...(x.k==='rule'&&x.p==='card'?[]:its.map(i=>i.t))],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&cd?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(cd&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[cd?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
+   if(x.ids){const its=x.ids.map(i=>x.gl?{...at(i,x.u),gl:x.gl}:at(i,x.u)),cd=x.p==='abc'||x.p==='card';paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet'){bindHear(its[0]);bindMan(its[0])}K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?sndOf(x.gs).map(([k])=>'#'+k):[]),...(x.k==='rule'&&x.p==='card'?[]:its.map(i=>i.t))],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&cd?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(cd&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[cd?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
    const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{}),...(x.v?{v:x.v}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
    foot([['看答案',()=>finishQ(it,x,false)],...(K.extra||[]),...(K.check?[['檢查',()=>K.check(),'go']]:[])])};
   const adv=()=>{const c=s.steps[s.i];if(c&&c.ids&&(c.p==='abc'||c.p==='card'&&c.k==='meet'))see(c.ids);timers.forEach(clearTimeout);timers=[];hush();s.i++;keep();next()};
@@ -47817,26 +47855,27 @@ const LES=(()=>{
  function fix(rid,ids,k0){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
    const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rid,bad,k0),'go']]:[])]);btns();if(!rid||!good.length)return;
    const box=$('#saved'),go=()=>BHP.data.contract.commitTaskProgress(rid,BHP.me.id,{type:'correct',ids:good}).then(x=>{box.innerHTML=x.progress&&x.progress.fullyDone?'<p class="msg ok">任務全部完成了！</p><div id="pts"></div>':'<p class="note">訂正存好了，還有字要再訂正。</p>';if(x.progress&&x.progress.fullyDone)points(rid)}).catch(e=>{box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go});go()});open(s)}
+ const ok=items=>items.filter(i=>!i.q);   // 發音還沒確認的字不出題
  const tagged=items=>{const t=BHP.curText();return items.map(i=>inText([i.id],[t.key])[0])};
  // 自己學：從勾選的字裡，先學還沒學過的
- function free(items){if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),abc=kindOf(items[0].u)==='letters',w=abc?groups(items).flatMap(g=>{const b=g.filter(i=>seen.includes(i));return(b.length?b:g).slice(0,2)}):(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,unseen(lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length))),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
+ function free(items){items=ok(items);if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),abc=kindOf(items[0].u)==='letters',w=abc?groups(items).flatMap(g=>{const b=g.filter(i=>seen.includes(i));return(b.length?b:g).slice(0,2)}):(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,unseen(lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length))),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
  // 很多課一起練：每一課輪流出字，還不熟的先出；只練聽、讀、意思、寫，不重教
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
  const labelOf=items=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc(BHP.curText().full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
- function mix(items,n,done=[]){if(!items.length)return;const no=new Set(done),rank=i=>(no.has(i.id)?9:0)+(weak(i.id).length?0:fresh(i.id)?1:2),by=new Map();for(const i of shuffle(items).sort((a,b)=>rank(a)-rank(b)))by.has(i.u.key)?by.get(i.u.key).push(i):by.set(i.u.key,[i]);
+ function mix(items,n,done=[]){items=ok(items);if(!items.length)return;const no=new Set(done),rank=i=>(no.has(i.id)?9:0)+(weak(i.id).length?0:fresh(i.id)?1:2),by=new Map();for(const i of shuffle(items).sort((a,b)=>rank(a)-rank(b)))by.has(i.u.key)?by.get(i.u.key).push(i):by.set(i.u.key,[i]);
   const Q=[...by.values()],w=[];while(w.length<Math.min(n,items.length))for(const q of Q)if(q.length&&w.length<n)w.push(q.shift());
   const s=mk('一起練',labelOf(items),[...unseen(w.filter(i=>fresh(i.id)).map(wcard)),...checkSteps(w),...writeSteps(w)],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'練完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[['換一批字再練',()=>mix(items,n,no.size+w.length>=items.length?[]:[...no,...w.map(i=>i.id)]),'go']])])});open(s)}
  // 先學：一次看 8 個字的字卡（字母課是整課的字母），不出題；看完可以看下一組，或練剛剛學的
- function cards(items,many,from=0){if(!items.length)return;if(!many)items=tagged(items);const abc=!many&&kindOf(items[0].u)==='letters',w=abc?items:items.slice(from,from+8),L=abc?learnSteps(items).filter(x=>x.ids):many?w.map(wcard):cardSteps(w),nx=abc||from+8>=items.length?0:from+8;
+ function cards(items,many,from=0){items=ok(items);if(!items.length)return;if(!many)items=tagged(items);const abc=!many&&kindOf(items[0].u)==='letters',w=abc?items:items.slice(from,from+8),L=abc?learnSteps(items).filter(x=>x.ids):many?w.map(wcard):cardSteps(w),nx=abc||from+8>=items.length?0:from+8;
   const s=mk('先學',labelOf(items),L,w.map(i=>i.id),()=>{drop(s);stage('學完了');setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="sc"><b>${abc?'字母都學過了':`${w.length} 個字都看過了`}</b></div><p class="ask">現在練習看看，記得比較牢。</p>`;ctl={next(){},prev(){}};foot([['回書架',home],['再看一次',()=>cards(items,many,from)],...(nx?[['下一組字卡',()=>cards(items,many,nx)]]:[]),[abc?'開始練':`練這 ${w.length} 個字`,()=>many?mix(w,w.length):free(w),'go']])});open(s)}
  const last=id=>{const k=BHP.review.src[id];return k&&BHP.unitOpen(k)&&UKEY[k]&&UKEY[k].by[id]||ITEM[id]};
  // 今天該複習的字：弱在哪就練哪；都會了就考一題聽或讀、再寫一次。一次 10 個字
- function review_(ids){const w=ids.slice(0,10).map(last),s=mk('今天的複習','<b>複習</b>',[...shuffle(w.flatMap(it=>{const k=weak(it.id).filter(x=>x!=='p'&&sk(it).includes(x));return(k.length?k:[shuffle(sk(it))[0]]).map(q=>S('rev',Q[q](it),it,q,{g:1}))})),...shuffle(w).map(it=>S('rev',Q.p(it),it,'p',{g:1}))],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'複習完了',`<p class="note">答對的字過幾天再出現，答錯的字明天再複習。</p>`),more=ids.slice(10);foot([['回書架',home],...(more.length?[[`再複習 ${Math.min(10,more.length)} 個字`,()=>review_(more),'go']]:bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[])])});open(s)}
+ function review_(ids){ids=ids.filter(i=>!last(i).q);const w=ids.slice(0,10).map(last),s=mk('今天的複習','<b>複習</b>',[...shuffle(w.flatMap(it=>{const k=weak(it.id).filter(x=>x!=='p'&&sk(it).includes(x));return(k.length?k:[shuffle(sk(it))[0]]).map(q=>S('rev',Q[q](it),it,q,{g:1}))})),...shuffle(w).map(it=>S('rev',Q.p(it),it,'p',{g:1}))],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'複習完了',`<p class="note">答對的字過幾天再出現，答錯的字明天再複習。</p>`),more=ids.slice(10);foot([['回書架',home],...(more.length?[[`再複習 ${Math.min(10,more.length)} 個字`,()=>review_(more),'go']]:bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[])])});open(s)}
  // 單項：聽、拼、換、寫
- function one(k,items){const w=shuffle(items).sort((a,b)=>(lv(a.id,k==='h'?'h':'p')===2)-(lv(b.id,k==='h'?'h':'p')===2)).slice(0,10);let L;
+ function one(k,items){items=ok(items);const w=shuffle(items).sort((a,b)=>(lv(a.id,k==='h'?'h':'p')===2)-(lv(b.id,k==='h'?'h':'p')===2)).slice(0,10);let L;
   if(k==='nm'||k==='sd'){const o=new Set();L=shuffle(items).filter(i=>!o.has(spot(i).l)&&o.add(spot(i).l)).map(i=>S('one',k==='nm'?'nm':'snd',i,null,{g:1}))}
   else if(k==='h')L=[...w.map(i=>S('one',pics(i)?'listen':'hear',i,'h',{g:1})),...w.slice(0,5).map(i=>S('one','hear',i,'h',{g:1}))];
-  else if(k==='swap'){L=[];for(const i of w){const f=shuffle(i.u.items.filter(x=>diff1(x,i)))[0];if(f)L.push(S('one','swap',i,'p',{f:f.id,g:1}))}}
+  else if(k==='swap'){L=[];for(const i of w){const f=shuffle(i.u.items.filter(x=>!x.q&&diff1(x,i)))[0];if(f)L.push(S('one','swap',i,'p',{f:f.id,g:1}))}}
   else L=w.map(i=>S('one',k==='train'?phrase(i)?'order':'train':k==='first'?'first':Q.p(i),i,k==='first'?'r':'p',{g:1}));
   if(!L.length)return dialog('<h2>這幾個字不能換音</h2><p>多選幾個字再試試看。</p><div class="row"><button class="btn go" data-close>知道了</button></div>');
   const s=mk(ONE.find(o=>o[0]===k)[1],labelOf(items),L,w.map(i=>i.id),()=>{drop(s);const bad=summary(s,s.title+'：完成');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(items)),'go']]:[['再練一次',()=>one(k,items),'go']])])});open(s)}
@@ -47908,7 +47947,7 @@ const MANAGE=(()=>{
  const boxes=(name,ids,on)=>`<div class="ckl">${ids.map(c=>`<label class="ck"><input type="checkbox" name="${name}" value="${c}" ${on.includes(c)?'checked':''}>${esc(CL[c].name)}</label>`).join('')}</div>`,vals=(name,r=document)=>$$(`[name="${name}"]:checked`,r).map(x=>x.value);
 
  /* ---- 教材 ---- */
- async function courses(el,cls){if(M.trial){const S=await M.sharedBooks(),K=sup?await M.sharedLessons():[];if(el.isConnected){el.innerHTML='';shared(el,cls,S);if(K.length)lessons(el,cls,K)}return}const S=M.formal?await M.sharedBooks():null,L=await M.listCourses(),H=M.formal?await M.hiddenCourses(cls):[];if(!el.isConnected)return;const c=L.find(x=>x.id===open);if(c&&!(c.units||[]).length){await M.updateCourse(c.id,{addUnit:'Lesson 1'});return courses(el,cls)}if(c)return editor(el,cls,c);open=null;
+ async function courses(el,cls){if(M.trial){const S=await M.sharedBooks(),K=sup?(await M.sharedLessons()).filter(b=>b.classIds.includes(cls)):[];if(el.isConnected){el.innerHTML='';shared(el,cls,S);if(K.length)lessons(el,cls,K);if(sup&&S.length)who(el,S)}return}const S=M.formal?await M.sharedBooks():null,L=await M.listCourses(),H=M.formal?await M.hiddenCourses(cls):[];if(!el.isConnected)return;const c=L.find(x=>x.id===open);if(c&&!(c.units||[]).length){await M.updateCourse(c.id,{addUnit:'Lesson 1'});return courses(el,cls)}if(c)return editor(el,cls,c);open=null;
   el.innerHTML=`<section class="stcard"><h2>自己新增的教材</h2>${L.length?`<div class="mgl">${L.map(c=>`<button data-c="${c.id}"><b>${esc(c.name)}</b><span>${esc(c.gradeLevel||'')}・${(c.units||[]).length} 課・${c.words.length} 字</span><small class="${c.classIds.length?'':'no'}">${cname(c.classIds)||'還沒指定班級，學生看不到'}</small></button>`).join('')}</div>`:`<p class="note">還沒有新增教材。${S?'上面的共用教材不用再加。':'原本的教材（自然拼讀、Hand in Hand、國高中課本…）已經在書架上，不用再加。'}</p>`}</section>
    <form class="stcard" id="nc"><h2>新增教材</h2><div class="lpk"><label>教材名稱<input id="ncn" type="text" maxlength="40" required placeholder="例如：南一國一下"></label><label>學部<select id="ncl">${LV.map(x=>`<option ${x===CL[cls].level?'selected':''}>${x}</option>`).join('')}</select></label></div><label class="mgp">第一課的名稱<input type="text" id="ncu" maxlength="40" required value="Lesson 1"></label><p class="note">下一步就放單字：可以自己輸入、貼上，或上傳檔案。${sup?'放好再指定班級。':`${esc(CL[cls].name)}會直接看到。`}</p><button class="btn go" id="ncb">下一步：放單字</button></form>`;
   if(H.length)el.insertAdjacentHTML('beforeend',`<section class="stcard" id="hid"><h2>收起來的課程（${H.length} 門）</h2><p class="note">原本 VocabMaster 的課程先收起來，免得和共用教材重複。內容都還在，要用哪一門再打開。</p><details class="shg"><summary>看有哪些</summary><ul class="mga">${H.map(c=>`<li><b>${esc(c.name)}</b><button class="btn sm" data-show="${esc(c.id)}" aria-label="打開 ${esc(c.name)}">打開</button></li>`).join('')}</ul></details></section>`);
@@ -47917,22 +47956,28 @@ const MANAGE=(()=>{
   $$('[data-c]',el).forEach(b=>b.onclick=()=>{open=b.dataset.c;unit=null;rows=null;draft='';courses(el,cls)});
   $('#nc').onsubmit=guard($('#ncb'),async()=>{const c=await M.createCourse({name:$('#ncn').value,classId:cls});await M.updateCourse(c.id,{meta:{gradeLevel:$('#ncl').value},addUnit:$('#ncu').value});BHP.dirty=true;open=c.id;unit=null;await courses(el,cls)})}
 
- // 一班試用版：放進去的課一課一課列出來，有問題的先收起來，別的課不受影響
+ // 主管一眼看完每一班用哪些教材；按班名就到那一班去改
+ function who(el,S){$('#shb',el).insertAdjacentHTML('beforebegin',`<section class="stcard" id="who"><h2>每一班用哪些教材</h2><p class="note">勾了教材的班，學生和老師才能登入這個新版。沒有教材的班，照常用原本的 VocabMaster。</p><details class="shg" ${S.some(b=>b.classIds.length)?'':'open'}><summary>看全部的班</summary><ul class="mga">${Object.keys(CL).map(c=>{const B=S.filter(b=>b.classIds.includes(c));return `<li><b>${esc(CL[c].name)}</b><span>${B.length?esc(B.map(b=>b.name).join('、')):'還沒有教材'}</span><button class="btn sm" data-to="${esc(c)}" aria-label="設定${esc(CL[c].name)}的教材">設定</button></li>`}).join('')}</ul></details></section>`);
+  $$('[data-to]',el).forEach(b=>b.onclick=()=>{const t=$$('[data-cls]').find(x=>x.dataset.cls===b.dataset.to);if(t)t.click()})}
+
+ // 放進去的課一課一課列出來，有問題的先收起來，別的課不受影響
  function lessons(el,cls,K){const cn=esc(CL[cls].name),off=K.reduce((n,b)=>n+b.lessons.filter(l=>!l.on).length,0),all=K.reduce((n,b)=>n+b.lessons.length,0);
-  $('#shb',el).insertAdjacentHTML('afterend',`<section class="stcard" id="les"><h2>${cn}看得到的課（${all-off} 課）</h2><p class="note">哪一課有問題，按「收起來」。別的課照常，學生練過的紀錄和點數都留著，再打開就回來。</p>${K.map(b=>`<details class="shg" ${K.length<3||b.lessons.some(l=>!l.on)?'open':''}><summary>${esc(b.name)}（${b.lessons.filter(l=>l.on).length}／${b.lessons.length} 課）</summary><ul class="mga">${b.lessons.map(l=>`<li><b>${esc(l.name)}</b><small>${l.words} 字</small>${l.on?'':'<span>已收起來</span>'}<button class="btn sm" data-les="${esc(l.key)}" data-bk="${esc(b.id)}" data-on="${l.on?'':1}" aria-label="${l.on?'收起來':'打開'} ${esc(b.name+' '+l.name)}">${l.on?'收起來':'打開'}</button></li>`).join('')}</ul></details>`).join('')}</section>`);
-  $$('[data-les]',el).forEach(x=>x.onclick=()=>{const b=K.find(b=>b.id===x.dataset.bk),l=b.lessons.find(l=>l.key===x.dataset.les),on=!!x.dataset.on,d=dialog(`<h2>${on?'打開':'收起'}「${esc(b.name+' '+l.name)}」？</h2><p>${on?`${cn}的學生重新整理後，會再看到這一課。`:`${cn}的學生重新整理後就看不到這一課，還沒做完的任務也不能做。別的課不受影響，紀錄和點數都會留著。`}</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="lsy">${on?'打開':'收起來'}</button></div>`);$('#lsy',d).onclick=guard($('#lsy',d),async()=>{await M.setLesson(b.id,l.key,on);BHP.dirty=true;d.close();await courses(el,cls)})})}
+  $('#shb',el).insertAdjacentHTML('afterend',`<section class="stcard" id="les"><h2>${cn}看得到的課（${all-off} 課）</h2><p class="note">哪一課有問題，按「收起來」。別的課照常，學生練過的紀錄和點數都留著，再打開就回來。同一本教材有好幾班在用，會一起收、一起開。</p>${K.map(b=>`<details class="shg" ${K.length<3||b.lessons.some(l=>!l.on)?'open':''}><summary>${esc(b.name)}（打開 ${b.lessons.filter(l=>l.on).length}／${b.lessons.length} 課）</summary>${b.lessons.some(l=>!l.on)?`<button class="btn go sm" data-lall="${esc(b.id)}">打開全部 ${b.lessons.length} 課</button>`:''}<ul class="mga">${b.lessons.map(l=>`<li><b>${esc(l.name)}</b><small>${l.words} 字${l.quiet?`，${l.quiet} 個發音確認中`:''}</small>${l.on?'':'<span>已收起來</span>'}<button class="btn sm" data-les="${esc(l.key)}" data-bk="${esc(b.id)}" data-on="${l.on?'':1}" aria-label="${l.on?'收起來':'打開'} ${esc(b.name+' '+l.name)}">${l.on?'收起來':'打開'}</button></li>`).join('')}</ul></details>`).join('')}</section>`);
+  const using=b=>b.classIds.map(c=>CL[c]?CL[c].name:c).join('、');
+  $$('[data-lall]',el).forEach(x=>x.onclick=()=>{const b=K.find(b=>b.id===x.dataset.lall),L=b.lessons.filter(l=>!l.on),d=dialog(`<h2>打開「${esc(b.name)}」其他 ${L.length} 課？</h2><p>${esc(using(b))}的學生重新整理後，會看到全部 ${b.lessons.length} 課。</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="lay">全部打開</button></div>`);$('#lay',d).onclick=guard($('#lay',d),async()=>{await M.setLesson(b.id,L.map(l=>l.key),true);BHP.dirty=true;d.close();await courses(el,cls)})});
+  $$('[data-les]',el).forEach(x=>x.onclick=()=>{const b=K.find(b=>b.id===x.dataset.bk),l=b.lessons.find(l=>l.key===x.dataset.les),on=!!x.dataset.on,d=dialog(`<h2>${on?'打開':'收起'}「${esc(b.name+' '+l.name)}」？</h2><p>${on?`${esc(using(b))}的學生重新整理後，會看到這一課。`:`${esc(using(b))}的學生重新整理後就看不到這一課，還沒做完的任務也不能做。別的課不受影響，紀錄和點數都會留著。`}</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="lsy">${on?'打開':'收起來'}</button></div>`);$('#lsy',d).onclick=guard($('#lsy',d),async()=>{await M.setLesson(b.id,l.key,on);BHP.dirty=true;d.close();await courses(el,cls)})})}
 
  // 共用教材（正式版）：主管勾選這一班要用哪幾本、更新內容；老師只能看
  function shared(el,cls,S){const cn=CL[cls].name,lv=CL[cls].level,on=S.filter(b=>b.classIds.includes(cls)),ck=b=>`<label class="ck"><input type="checkbox" name="sb" value="${esc(b.id)}" ${b.classIds.includes(cls)?'checked':''}>${esc(b.name)}</label>`,grp=l=>S.filter(b=>b.level===l);
   el.insertAdjacentHTML('afterbegin',`<section class="stcard" id="shb"><h2>${esc(cn)}的共用教材（${on.length} 本）</h2>${!sup?on.length?`<ul class="mga">${on.map(b=>`<li><b>${esc(b.name)}</b></li>`).join('')}</ul><p class="note">要增加或拿掉，請主管處理。</p>`:`<p class="note">還沒有共用教材。請主管選${M.trial?'':'，或在下面自己新增'}。</p>`
    :S.length?`<p class="note">勾選的書，${esc(cn)}的學生和老師才看得到。</p>${LV.filter(l=>grp(l).length).sort((a,b)=>(b===lv)-(a===lv)).map(l=>`<details class="shg" ${l===lv||grp(l).some(b=>b.classIds.includes(cls))?'open':''}><summary>${l}（${grp(l).length} 本）</summary><button type="button" class="btn sm" data-al>全部勾選</button><div class="ckl">${grp(l).map(ck).join('')}</div></details>`).join('')}<button class="btn go" id="sbs">存這一班的教材</button>`:'<p class="note">資料庫裡還沒有共用教材。先在下面放教材檔。</p>'}</section>`);
-  if(!sup)return;el.insertAdjacentHTML('beforeend',`<section class="stcard"><h2>更新共用教材</h2><p class="note">選教材包（.bhcs），裡面有單字、圖片和錄音。${M.trial?`會先列出哪幾課是新的、哪幾課有改，按確定才會存。存好以後，${esc(cn)}的學生馬上看得到。檔案裡沒有的課不會動。`:'會先列出哪幾本是新的、哪幾本有改，按確定才會存。已經開給班級的書不會被關掉。'}</p><label class="btn upl">選教材檔<input type="file" id="pkf" accept=".bhcs"></label></section>`);
+  if(!sup)return;el.insertAdjacentHTML('beforeend',`<section class="stcard"><h2>更新共用教材</h2><p class="note">選教材包（.bhcs），裡面有單字、圖片和錄音。${M.trial?`會先列出哪幾課是新的、哪幾課有改，按確定才會存。新教材先不開給任何班，放好以後在上面勾選。檔案裡沒有的課不會動。`:'會先列出哪幾本是新的、哪幾本有改，按確定才會存。已經開給班級的書不會被關掉。'}</p><label class="btn upl">選教材檔<input type="file" id="pkf" accept=".bhcs"></label></section>`);
   $$('[data-al]',el).forEach(b=>b.onclick=()=>$$('input',b.parentNode).forEach(i=>i.checked=true));
-  const put=async ids=>{await M.setClassBooks(cls,ids);BHP.dirty=true;await courses(el,cls);tell('存好了',ids.length?`${cn}的學生重新整理後，會看到這 ${ids.length} 本。`:`${cn}現在沒有共用教材。`)},sv=$('#sbs');
+  const put=async ids=>{await M.setClassBooks(cls,ids);BHP.dirty=true;await courses(el,cls);tell('存好了',ids.length?`${cn}的學生重新整理後，會看到這 ${ids.length} 本。${$$('[data-lall]',el).length?'有些課還收著，要打開請按下面的「打開全部」。':''}`:`${cn}現在沒有共用教材。`)},sv=$('#sbs');
   if(sv)sv.onclick=guard(sv,async()=>{const ids=vals('sb',el),off=on.filter(b=>!ids.includes(b.id));if(!off.length)return put(ids);
    const d=dialog(`<h2>從${esc(cn)}拿掉 ${off.length} 本？</h2><p>${esc(off.map(b=>b.name).join('、'))}</p><p>學生的書架上不會再有，還沒做完的任務也不能做。練過的紀錄和點數都會留著，再勾選就會回來。</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="sby">拿掉</button></div>`);$('#sby',d).onclick=guard($('#sby',d),async()=>{await put(ids);d.close()})});
-  $('#pkf').onchange=async e=>{const x=e.target.files[0];e.target.value='';if(!x)return;try{if(x.size>3e8)throw Error('檔案太大。');const p=await M.planBooks(x),n=p.added.length+p.changed.length,T=p.lessons,row=(t,l,q='本')=>l.length?`<p><b>${t} ${l.length} ${q}</b><br>${esc(l.slice(0,60).join('、')+(l.length>60?'…':''))}</p>`:'';
-   const d=dialog(`<h2>${n?T?`放進去給${esc(cn)}？`:'要更新這些教材？':'教材都是最新的'}</h2>${T?row('新的',T.added,'課')+row('有改',T.changed,'課'):row('新的',p.added)+row('有改',p.changed)+row('沒有改',p.same)}${p.total?`<p class="note">要放 ${p.total} 課的圖片和錄音，共 ${(p.size/1e6).toFixed(1)} MB。放好之前請不要關掉這一頁。</p>`:''}<p class="note" id="pkn" role="status"></p><div class="row"><button class="btn" data-close>${n?'先不要':'知道了'}</button>${n?`<button class="btn go" id="pky">${T?'確定放進去':'確定更新'}</button>`:''}</div>`),y=$('#pky',d);if(y)y.onclick=guard(y,async()=>{try{await p.save((i,n)=>{$('#pkn',d).textContent=`放進資料庫：${i}／${n}`})}catch(e){throw Error(e.message+'　已經放好的書不受影響，再選一次同一個檔案就會接著放。')}BHP.dirty=true;d.close();await courses(el,cls);tell('更新好了',T?`${T.added.length?`新放了 ${T.added.length} 課。`:''}${T.changed.length?`換好了 ${T.changed.length} 課。`:''}${cn}的學生重新整理後就會看到。`:p.added.length?'新的書還沒開給任何班。請在上面勾選這一班要用的書。':'學生重新整理後就是新的內容。')})}catch(x){tell('沒有更新',x.message)}}}
+  $('#pkf').onchange=async e=>{const x=e.target.files[0];e.target.value='';if(!x)return;try{if(x.size>3e8)throw Error('檔案太大。');const p=await M.planBooks(x),n=p.added.length+p.changed.length,T=p.lessons,row=(t,l,q='本',m=l.length)=>l.length?`<p><b>${t} ${m} ${q}</b><br>${esc(l.slice(0,60).join('、')+(l.length>60?'…':''))}</p>`:'';
+   const d=dialog(`<h2>${n?T?'放進資料庫？':'要更新這些教材？':'教材都是最新的'}</h2>${T?row('新的',T.added,'課',T.n.added)+row('有改',T.changed,'課',T.n.changed)+(T.n.added?`<p class="note">新教材先不開給任何班。${p.closed.length?`${esc(p.closed.join('、'))}已經有班在用，新加的課先收著，不會自己打開。`:''}</p>`:'')+(p.quiet?`<p class="note">有 ${p.quiet} 個字的發音還沒確認，先不出聲、不出題。</p>`:''):row('新的',p.added)+row('有改',p.changed)+row('沒有改',p.same)}${p.total?`<p class="note">要放 ${p.total} 課的圖片和錄音，共 ${(p.size/1e6).toFixed(1)} MB。放好之前請不要關掉這一頁。</p>`:''}<p class="note" id="pkn" role="status"></p><div class="row"><button class="btn" data-close>${n?'先不要':'知道了'}</button>${n?`<button class="btn go" id="pky">${T?'確定放進去':'確定更新'}</button>`:''}</div>`),y=$('#pky',d);if(y)y.onclick=guard(y,async()=>{try{await p.save((i,n)=>{$('#pkn',d).textContent=`放進資料庫：${i}／${n}`})}catch(e){throw Error(e.message+'　已經放好的書不受影響，再選一次同一個檔案就會接著放。')}BHP.dirty=true;d.close();await courses(el,cls);tell('更新好了',T?`${T.n.added?`新放了 ${T.n.added} 課，還沒開給任何班。請在上面選班級、勾教材。`:''}${T.n.changed?`換好了 ${T.n.changed} 課。`:''}`:p.added.length?'新的書還沒開給任何班。請在上面勾選這一班要用的書。':'學生重新整理後就是新的內容。')})}catch(x){tell('沒有更新',x.message)}}}
 
  function editor(el,cls,c){const U=c.units||[];if(!U.some(u=>u.id===unit))unit=U.length?U[U.length-1].id:null;const W=c.words.filter(w=>w.unit===unit),cu=U.find(u=>u.id===unit),redo=()=>{BHP.dirty=true;return courses(el,cls)},mine=sup?Object.keys(CL):BHP.data.myClasses();
   el.innerHTML=`<section class="stcard"><div class="row"><button class="btn sm" id="bk">全部教材</button><h2 style="flex:1">${esc(c.name)}</h2><button class="btn sm" id="rn">改名稱</button>${M.formal?'<button class="btn sm" id="hd">收起來</button>':''}</div>
@@ -48281,7 +48326,7 @@ const chosen=()=>sel.has(les())?BHP.curText().ids.filter(i=>!off.has(les()+'|'+i
 const useText=k=>{cur=k;store.set('text',k);if(!multi)pick(BHP.TEXT[k].ids)};
 if(stu&&!multi&&!chosen().length)useText(cur);
 if(stu&&!store.get('book',null))curBook=les().split('-')[0];
-pool=function(){if(multi){const seen=new Set();return selUnits().flatMap(u=>u.items.filter(i=>!isOff(u,i)&&!seen.has(i.id)&&seen.add(i.id)))}const l=les();return chosen().map(i=>LES.at(i,l))};
+pool=function(){if(multi){const seen=new Set();return selUnits().flatMap(u=>u.items.filter(i=>!i.q&&!isOff(u,i)&&!seen.has(i.id)&&seen.add(i.id)))}const l=les();return chosen().map(i=>LES.at(i,l))};
 const role=r=>BHD.taskRole(r.taskId||r.id)==='extra'?'額外練習':'主教材';
 // 遊戲、考試、字表都要先有圖和聲音
 const ready=f=>async(...a)=>{const h=app.firstElementChild,p=app.dataset.pg,gone=()=>app.firstElementChild!==h||app.dataset.pg!==p;try{await BHP.load([...sel])}catch(e){if(gone())return;return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(!gone())return f(...a)};
@@ -48327,10 +48372,10 @@ BHP.lessonView=b=>{const box=$('#ulist');
   $$('[data-ck]',box).forEach(x=>x.onchange=()=>tickLesson(x.dataset.ck,x.checked,curSrc));
   const fb=$('#fback');if(fb)fb.onclick=()=>goBook('>'+B.series);$$('[data-src]',box).forEach(x=>x.onclick=()=>goBook(b+(x.dataset.src?'@'+x.dataset.src:'')));
   $$('[data-l]',box).forEach(x=>x.onclick=()=>{view=x.dataset.l;const t=st(UKEY[view]);if(les()!==view||curSrc&&t.key!==cur)useText(t.key);drawUnits();drawSide();scrollTo(0,Math.max(0,box.getBoundingClientRect().top+scrollY-12))});return true}
- const u=UKEY[view],TX=BHP.texts(view);if(les()!==view)useText(TX[0].key);const t=BHP.curText(),on=new Set(multi?sel.has(view)?u.items.filter(i=>!isOff(u,i)).map(i=>i.id):[]:chosen()),j0=us.indexOf(u);let n=0;
+ const u=UKEY[view],TX=BHP.texts(view);if(les()!==view)useText(TX[0].key);const t=BHP.curText(),on=new Set(multi?sel.has(view)?u.items.filter(i=>!i.q&&!isOff(u,i)).map(i=>i.id):[]:chosen()),j0=us.indexOf(u);let n=0;
  BHP.load([view]).catch(()=>{});
- box.innerHTML=`<div class="bkhead lh2"><button class="btn sm" id="lback">全部課</button><h2>${esc(u.name)}</h2><button class="btn sm" data-go="${j0?us[j0-1].key:''}" ${j0?'':'disabled'} aria-label="上一課">上一課</button><button class="btn sm" data-go="${us[j0+1]?us[j0+1].key:''}" ${us[j0+1]?'':'disabled'} aria-label="下一課">下一課</button></div>${multi?`<div class="mixb"><span>正在一起練 ${sel.size} 課，${sel.has(view)?'這一課也在裡面':'這一課不在裡面'}。</span><button class="btn sm" id="solo">只練這一課</button></div>`:''}<div class="txs" role="tablist" aria-label="教材">${TX.map(x=>`<button role="tab" data-tx="${x.key}" aria-selected="${x.key===cur}" style="--c:${x.color}"><b>${esc(x.name)}</b><small>${esc(x.loc)}・${x.ids.length} 字</small></button>`).join('')}</div>
- <div class="txb" style="--c:${t.color}">${LES.lettersHTML(u,t)||`<section class="ltp stp"><div><h3><em>1</em>先學</h3><p class="note">看字卡，聽發音、看意思。不出題。</p><button class="btn go" id="sp1">看字卡</button></div><div><h3><em>2</em>再練</h3><p class="note">拼、聽、讀、寫。沒看過的先教。</p><button class="btn" id="sp2">開始練</button></div></section>`}<p class="note">${u.rule&&!LES.lettersHTML(u,t)?esc(u.rule)+'<br>':''}照《${esc(t.name)}》${esc(t.loc)}的順序排列。點單字可以${u.items[0].img>=0?'看圖、':''}聽發音。</p>${t.groups.map(([l,ws],j)=>`<section class="tg"><label><input type="checkbox" data-tg="${j}" ${ws.every(w=>on.has(w))?'checked':''}><b>${esc(l||'全部單字')}</b><small>${ws.length} 字</small></label><div class="tws">${ws.map(w=>{const i=u.by[w];return `<button class="tw1 ${on.has(w)?'':'offw'}" data-w="${w}"><em>${++n}</em><span class="w">${esc(i.t)}</span>${LES.dots(w)}${other(i,t.id)}</button>`}).join('')}</div></section>`).join('')}</div>${RW.box(view)}`;
+ box.innerHTML=`<div class="bkhead lh2"><button class="btn sm" id="lback">全部課</button><h2>${esc(u.name)}</h2><button class="btn sm" data-go="${j0?us[j0-1].key:''}" ${j0?'':'disabled'} aria-label="上一課">上一課</button><button class="btn sm" data-go="${us[j0+1]?us[j0+1].key:''}" ${us[j0+1]?'':'disabled'} aria-label="下一課">下一課</button></div>${multi?`<div class="mixb"><span>正在一起練 ${sel.size} 課，${sel.has(view)?'這一課也在裡面':'這一課不在裡面'}。</span><button class="btn sm" id="solo">只練這一課</button></div>`:''}<div class="txs" role="tablist" aria-label="教材">${TX.map(x=>`<button role="tab" data-tx="${x.key}" aria-selected="${x.key===cur}" style="--c:${x.color}"><b>${esc(x.name)}</b><small>${esc(x.loc)}・${x.all.length} 字</small></button>`).join('')}</div>
+ <div class="txb" style="--c:${t.color}">${LES.lettersHTML(u,t)||`<section class="ltp stp"><div><h3><em>1</em>先學</h3><p class="note">看字卡，聽發音、看意思。不出題。</p><button class="btn go" id="sp1">看字卡</button></div><div><h3><em>2</em>再練</h3><p class="note">拼、聽、讀、寫。沒看過的先教。</p><button class="btn" id="sp2">開始練</button></div></section>`}<p class="note">${u.rule&&!LES.lettersHTML(u,t)?esc(u.rule)+'<br>':''}照《${esc(t.name)}》${esc(t.loc)}的順序排列。點單字可以${u.items[0].img>=0?'看圖、':''}聽發音。</p>${t.groups.map(([l,ws],j)=>`<section class="tg"><label><input type="checkbox" data-tg="${j}" ${(g=>g.length?g.every(w=>on.has(w))?'checked':'':'disabled')(ws.filter(w=>!u.by[w].q))}><b>${esc(l||'全部單字')}</b><small>${ws.length} 字</small></label><div class="tws">${ws.map(w=>{const i=u.by[w];return `<button class="tw1 ${on.has(w)?'':'offw'}" data-w="${w}"><em>${++n}</em><span class="w">${esc(i.t)}</span>${i.q?QT:LES.dots(w)}${other(i,t.id)}</button>`}).join('')}</div></section>`).join('')}</div>${RW.box(view)}`;
  const so=$('#solo');if(so)so.onclick=()=>{setMulti(false);useText(cur);redraw()};
  $('#lback').onclick=()=>{view=null;drawUnits()};$$('[data-go]',box).forEach(x=>x.onclick=()=>{view=x.dataset.go;useText(st(UKEY[view]).key);drawUnits();drawSide()});const q=$('#qzgo');if(q)q.onclick=()=>RW.ask(view);
  $$('[data-tx]').forEach(x=>x.onclick=()=>{useText(x.dataset.tx);drawUnits();drawSide()});
@@ -48339,8 +48384,8 @@ BHP.lessonView=b=>{const box=$('#ulist');
  $$('[data-w]',box).forEach(x=>x.onclick=()=>card(u.by[x.dataset.w]));return true};
 const other=(i,id)=>`<span class="oth">${BHP.inHere(i).filter(t=>t.id!==id).map(t=>`<i style="--c:${t.color}">${esc(t.code)}</i>`).join('')}</span>`;
 const inBook=id=>BHP.review.book.includes(id),setBook=(id,on)=>BHP.data.setBook(BHP.clsId,id,on).then(b=>{BHP.review.book=b});
-const dueNow=()=>BHP.review.due.filter(id=>ITEM[id]&&BHP.unitOpen(ITEM[id].u.key));
-const card=ready(i=>{say(i.t);const d=dialog(`<div class="wcard">${LES.reveal(i)}${LES.dots(i.id)}<div class="row"><button class="btn" data-say2>聽發音</button>${stu?`<button class="btn" data-bk>${inBook(i.id)?'從複習本拿掉':'加入複習本'}</button>`:''}<button class="btn go" data-close>關閉</button></div></div>`);$('[data-say2]',d).onclick=()=>say(i.t);const k=$('[data-bk]',d);if(k)k.onclick=()=>{k.disabled=true;setBook(i.id,!inBook(i.id)).then(()=>{k.textContent=inBook(i.id)?'從複習本拿掉':'加入複習本'}).catch(e=>{k.textContent=e.message}).finally(()=>{k.disabled=false})}});
+const dueNow=()=>BHP.review.due.filter(id=>ITEM[id]&&!ITEM[id].q&&BHP.unitOpen(ITEM[id].u.key));
+const card=ready(i=>{if(!i.q)say(i.t);const d=dialog(`<div class="wcard">${LES.reveal(i)}${i.q?'<p class="note">這個字的發音還在確認，先看圖和意思。確認好就會有聲音，也會開始出題。</p>':LES.dots(i.id)}<div class="row">${i.q?'':`<button class="btn" data-say2>聽發音</button>${manBtn(i)}`}${stu&&!i.q?`<button class="btn" data-bk>${inBook(i.id)?'從複習本拿掉':'加入複習本'}</button>`:''}<button class="btn go" data-close>關閉</button></div></div>`);if(!i.q){$('[data-say2]',d).onclick=()=>say(i.t);bindMan(i,d)}const k=$('[data-bk]',d);if(k)k.onclick=()=>{k.disabled=true;setBook(i.id,!inBook(i.id)).then(()=>{k.textContent=inBook(i.id)?'從複習本拿掉':'加入複習本'}).catch(e=>{k.textContent=e.message}).finally(()=>{k.disabled=false})}});
 /* 右邊：學、單項加強、遊戲 */
 const GAMES=['memory','rain','guess'],GO={letters:'先把每個字母的名字和發音學一遍，再練分辨，最後在單字裡找出來',phonics:'先看規則和字卡，再拼、聽、讀、寫。每次最多 8 個字',topic:'先看完字卡，再拼、聽、讀、寫。每次最多 8 個字',grade:'先看完字卡和例句，再拼、聽、讀、寫。每次最多 8 個字'};
 BHP.pane=(pn,no)=>{const w=$('#words');if(w&&!multi)w.remove();const MU=multi?selUnits():[UKEY[les()]],KDS=[...new Set(MU.map(LES.kindOf))],u=MU[0]||UKEY[les()],kd=KDS.length<2?LES.kindOf(u):'mix',m=(a,k,t,d,i)=>`<button class="mode" ${a}="${k}" ${no?'disabled':''}>${ico(i)}<span><b>${t}</b><small>${d}</small></span></button>`,G=GAMES.filter(k=>KDS.every(kd=>kd==='letters'?k==='memory':kd==='grade'?k!=='memory':1)),MN=opt.mix||10;
