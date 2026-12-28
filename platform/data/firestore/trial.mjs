@@ -18,7 +18,9 @@ export function trialAllows({ kind, path, data, old, classId }) {
     if (kind !== 'merge') return false; if (id === '_index') return only(data, ['c']) && 'c' in data;
     // 課程清單：只能新增或更新共用教材、只能開給這一班；老師自己的課程（代號不是大寫開頭）碰不到
     return id === 'courses' && only(data, ['ver', 'items']) && Object.entries(data.items || {}).every(([k, x]) => BOOK.test(k) && (!old || !old.items?.[k] || old.items[k].shared === true)
-      && (x?.shared === true ? only(x, ['name', 'shared', 'pack', 'gradeLevel', 'sortOrder', 'classIds', 'units', 'createdAt']) && (!('classIds' in x) || !x.classIds.length) : only(x, ['classIds']) && here(x.classIds, classId)));
+      && (x?.shared === true ? only(x, ['name', 'shared', 'pack', 'gradeLevel', 'sortOrder', 'classIds', 'units', 'createdAt']) && (!('classIds' in x) || !x.classIds.length)
+        : 'off' in (x || {}) ? only(x, ['off']) && old?.items?.[k]?.shared === true && Array.isArray(x.off) && x.off.every(l => typeof l === 'string' && l.startsWith(k + '-'))   // 收起一課
+        : only(x, ['classIds']) && here(x.classIds, classId)));
   }
   if (!TRIAL_COLS.includes(col)) return false;
   for (const d of [data, old]) if (d) { if ('classId' in d && d.classId !== classId) return false; if (Array.isArray(d.classIds) && !here(d.classIds, classId)) return false; }

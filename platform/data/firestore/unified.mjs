@@ -9,7 +9,7 @@ import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
 import { readOnlySdk } from './readonly.mjs';
 import { trialSdk, isTrialClass, TRIAL_MESSAGE } from './trial.mjs';
-import { readPacks, packCache } from './packs.mjs';
+import { readPacks, mergePack, lessonKey, packCache } from './packs.mjs';
 import { openPackFile, unpackMedia, soundsOf } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
 import { isAdmin, isStaff, requireClass, requireAdmin, canEditCourse, AccessError } from '../../features/access.mjs';
@@ -79,7 +79,10 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   // 每次重畫都給一份新的，畫面改它不會影響下一次
   function material() {
     const D = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: '' };
-    for (const { c, json } of packs) { const p = JSON.parse(json); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...p.units); D.views.push(...p.views); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit; }
+    for (const { c, json } of packs) {
+      const p = JSON.parse(json), off = new Set(c.off), units = p.units.filter(u => !off.has(lessonKey(u))); if (!units.length) continue;   // 收起來的課不列；整本都收起來，書也不出現
+      const src = new Set(units.flatMap(u => u.texts.map(t => String(t.code).split(' ')[0]))); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...units); D.views.push(...p.views.filter(v => src.has(v.src))); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit;
+    }
     return D;
   }
   // 一課的圖片和錄音：打開那一課才讀；讀過就放在這台裝置
@@ -105,6 +108,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   const notShared = async id => { if ((await ad.getCourses()).find(c => c.id === id)?.shared) throw oops('共用教材只有主管能從「共用教材」那裡改', 'shared'); };
   // 試用版的上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音才能放（YenYu 12/25：沒有確認過的聲音就不出題）
   const needSound = async X => {
+    if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進試用版。請用新聲音的教材檔。', 'old-voice');
     const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []); for (const w of u.w) if (!has.has(w[0])) no.add(w[0]); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
     if (bad.length) throw oops(`有字還沒有錄音，先不放：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');
   };
@@ -133,20 +137,31 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     createCourse: x => watch(ad.createCourse({ ...x, uni: true })), updateCourse: (id, x) => watch(notShared(id).then(() => ad.updateCourse(id, x))), importWords: (id, rows) => watch(ad.importWords(id, rows)),
     saveWord: (id, w) => watch(ad.saveWord(id, w)), deleteWord: (wid, id) => watch(ad.deleteWord(wid, id)), setCourseClasses: (id, ids) => watch(notShared(id).then(() => ad.setCourseClasses(id, ids))),
     ownCourses: () => own,
+    // 這一班已經放了哪些課、哪幾課先收起來（主管）
+    async sharedLessons() { const a = actor(); requireAdmin(a, '看共用教材的課'); await loadMaterial(); return packs.map(({ c, json }) => { const p = JSON.parse(json), off = new Set(c.off); return { id: c.id, name: c.name, lessons: p.units.map(u => ({ key: lessonKey(u), name: u.title || u.code, words: u.w.length, on: !off.has(lessonKey(u)) })) }; }); },
+    // 收起或打開一課：重新讀一次現在的狀態再改，不會蓋掉別的課
+    async setLesson(id, key, on) { requireAdmin(actor(), '收起或打開一課'); const c = (await watch(ad.getCourses())).find(x => x.id === id && x.shared); if (!c) throw oops('沒有這本教材，請重新整理再試', 'no-book'); await watch(ad.setPackOff(id, [...(c.off || []).filter(k => k !== key), ...(on ? [] : [key])])); await loadMaterial(); },
     async sharedBooks() { return (await watch(ad.getCourses())).filter(c => c.shared).sort(bySort).map(c => ({ id: c.id, name: c.name, level: c.gradeLevel, classIds: c.classIds })); },
     setClassBooks: (classId, ids) => watch(ad.setClassPacks(classId, ids)),
     // 主管選的教材檔：先比對給主管看，按了才寫
     // 一本一本放：先圖音、再字表。中途斷線，已經放好的書不受影響，再選一次同一個檔會從沒放好的那一本接著放
     async planBooks(file) {
-      const X = await openPackFile(file).catch(e => { throw oops(e.message, 'bad-pack'); }), P = await readPacks(X.packs, X.media); if (trial) await needSound(X); const d = await watch(ad.planPacks(P)), todo = [...d.added, ...d.changed];
-      const old = {}; for (const p of d.changed) old[p.id] = JSON.parse((await watch(ad.readPack(p.id)))?.json || '{}').media || {};
+      const X = await openPackFile(file).catch(e => { throw oops(e.message, 'bad-pack'); }), P0 = await readPacks(X.packs, X.media); if (trial) await needSound(X);
+      // 試用版一課一課合併：檔案裡沒有的課照舊
+      const was = {}, P = !trial ? P0 : []; if (trial) for (const p of P0) { was[p.id] = (await watch(ad.readPack(p.id)))?.json || null; P.push(await mergePack(p, was[p.id])); }
+      const d = await watch(ad.planPacks(P)), todo = [...d.added, ...d.changed];
+      const old = {}; for (const p of d.changed) old[p.id] = JSON.parse((trial ? was[p.id] : (await watch(ad.readPack(p.id)))?.json) || '{}').media || {};
       const refs = p => JSON.parse(p.json).media, jobs = todo.map(p => ({ p, up: Object.entries(refs(p)).filter(([k, r]) => k !== 'snd' && old[p.id]?.[k]?.[0] !== r[0]), gone: Object.entries(old[p.id] || {}).filter(([k, r]) => k !== 'snd' && refs(p)[k]?.[0] !== r[0]) }));
       const snd = X.media.snd && todo.length && !Object.values(old).some(m => m.snd?.[0] === X.media.snd[2]) && !d.same.length ? 1 : 0, total = snd + jobs.reduce((n, j) => n + j.up.length, 0), size = (snd ? X.media.snd[1] : 0) + jobs.reduce((n, j) => n + j.up.reduce((s, [k]) => s + X.media[k][1], 0), 0);
-      return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), total, size,
+      const named = k => todo.flatMap(p => (p.lessons?.[k] || []).map(u => `${p.name} ${u.title || u.code}`));
+      return { ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.map(p => p.name)])), total, size, ...(trial ? { lessons: { added: named('added'), changed: named('changed') } } : {}),
         async save(tell = () => {}) {
           let n = 0; const put = async (id, k) => { await watch(ad.putMedia(id, k, X.media[k][2], await X.read(k))); tell(++n, total); };
           if (snd) await put('snd', 'snd');
-          for (const j of jobs) { const q = j.up.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await put(j.p.id, q.shift()[0]); })); await watch(ad.savePacks([j.p])); for (const [k, r] of j.gone) await watch(ad.dropMedia(k, r)); }
+          for (const j of jobs) { const q = j.up.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await put(j.p.id, q.shift()[0]); })); await watch(ad.savePacks([j.p]));
+            // 試用版：新的書放好就開給試用班（YenYu 12/28：錄好的就上線）。以前放過、後來收回的書不會自己打開
+            if (trial && d.added.includes(j.p)) { const on = (await watch(ad.getCourses())).filter(c => c.shared && c.classIds.includes(only)).map(c => c.id); await watch(ad.setClassPacks(only, [...on, j.p.id])); }
+            for (const [k, r] of j.gone) await watch(ad.dropMedia(k, r)); }
         } };
     },
   };
