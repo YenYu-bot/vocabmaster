@@ -192,10 +192,17 @@ jobs:
       - run: |
           node tools/build-unified.cjs dist/unified-check.html --check
           node tools/build-unified.cjs dist/unified-formal.html --formal
-          sha256sum dist/unified-check.html
-      - run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/unified-check.emu.cjs && node test/unified-oldaccounts.emu.cjs"
+          node tools/build-unified.cjs dist/unified-trial.html --trial=兒美C
+          sha256sum dist/unified-check.html dist/unified-trial.html
+      - run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/unified-check.emu.cjs && node test/unified-oldaccounts.emu.cjs && node test/unified-trial.emu.cjs"
       - name: The delivered file, opened from disk, against the emulator only
         run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-x "node test/unified-check.e2e.cjs dist/unified-check.html"
+        env:
+          VM_EMU_PROJECT: demo-bhcs-x
+          VM_UI_SCREENSHOTS: ui-screenshots
+      - name: One-class trial page, opened as if hosted, against the emulator only
+        if: always()
+        run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-x "node test/unified-trial.e2e.cjs dist/unified-trial.html"
         env:
           VM_EMU_PROJECT: demo-bhcs-x
           VM_UI_SCREENSHOTS: ui-screenshots

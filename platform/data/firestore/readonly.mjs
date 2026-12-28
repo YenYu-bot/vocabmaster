@@ -11,9 +11,11 @@ export const READ = {
 export const READ_ONLY_MESSAGE = '這是檢查版，只能看，不能存。';
 const SERVER = { getDoc: 'getDocFromServer', getDocs: 'getDocsFromServer' };
 const again = (f, wait) => async (...a) => { for (let i = 0; ; i++) try { return await f(...a); } catch (e) { if (e?.code !== 'unavailable' || i >= 2) throw e; await new Promise(r => setTimeout(r, wait * (i + 1))); } };
+// 白名單外的名稱一律換成 stop(名稱)；試用版（trial.mjs）也用這一套
+export const fence = (m, names, stop) => new Proxy({}, { get: (_, k) => (typeof k !== 'string' || k === 'then' ? undefined : names.includes(k) ? m[k] : stop(k)), set: () => false });
+export const serverReads = (fs, wait = 800) => Object.fromEntries(READ.firestore.map(k => [k, SERVER[k] || /^getDoc/.test(k) ? again((...a) => fs[SERVER[k] || k](...a), wait) : fs[k]]));
+export const stopper = (blocked, message, reason) => name => { const f = () => { blocked(name); throw new AccessError(message, { code: 'failed-precondition', reason }); }; f.credential = f.fromUint8Array = f; return f; };
 export function readOnlySdk(sdk, blocked = () => {}, wait = 800) {
-  const stop = name => { const f = () => { blocked(name); throw new AccessError(READ_ONLY_MESSAGE, { code: 'failed-precondition', reason: 'read-only' }); }; f.credential = f.fromUint8Array = f; return f; };
-  const only = (m, names) => new Proxy({}, { get: (_, k) => (typeof k !== 'string' || k === 'then' ? undefined : names.includes(k) ? m[k] : stop(k)), set: () => false });
-  const live = Object.fromEntries(READ.firestore.map(k => [k, SERVER[k] || /^getDoc/.test(k) ? again((...a) => sdk.firestore[SERVER[k] || k](...a), wait) : sdk.firestore[k]]));
-  return { firestore: only(live, READ.firestore), auth: only(sdk.auth, READ.auth) };
+  const stop = stopper(blocked, READ_ONLY_MESSAGE, 'read-only');
+  return { firestore: fence(serverReads(sdk.firestore, wait), READ.firestore, stop), auth: fence(sdk.auth, READ.auth, stop) };
 }

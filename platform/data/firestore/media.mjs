@@ -19,6 +19,9 @@ export function unpackMedia(u) {
   return { g: Object.fromEntries(Object.entries(h.g).map(([k, v]) => [k, Array.isArray(v) ? `data:${v[0]};base64,${cut(v[1], v[2])}` : v])), f: Object.fromEntries(Object.entries(h.f).map(([k, v]) => [k, Array.isArray(v) ? cut(v[0], v[1]) : v])) };
 }
 
+// 這一課有錄音的字（只看標頭）
+export const soundsOf = u => Object.keys(JSON.parse(dec.decode(u.subarray(4, 4 + new DataView(u.buffer, u.byteOffset, 4).getUint32(0)))).f);
+
 export async function writePackFile(packs, media) {
   const M = {}, blobs = []; let at = 0; for (const [k, u] of Object.entries(media)) { M[k] = [at, u.length, await sha(u)]; blobs.push(u); at += u.length; }
   return join([enc.encode(MAGIC), box({ packs, media: M }, blobs)]);
