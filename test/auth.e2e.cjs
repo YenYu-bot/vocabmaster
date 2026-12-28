@@ -1193,6 +1193,23 @@ const HTML = process.argv[2] || path.join(__dirname, '..', 'old.html');
     assert.ok(!lists.includes('vm_words') && !lists.includes('vm_courses'), 'listed: ' + lists.join(','));
     assert.deepEqual(gets.filter(g => g.startsWith('vm_bundles/')), ['vm_bundles/_index']);   // 教材只讀版本索引這一份
   });
+  await step('新平台的共用教材（shared）不出現在舊版：學生課程數不變、主管課程頁沒有；舊版改課程時不會動到它', async () => {
+    await page.evaluate(() => window.logout()); await waitScreen('s-login');
+    const shared={name:'共用教材測試',shared:true,pack:'0'.repeat(32),gradeLevel:'國中',sortOrder:-1000,classIds:['國中-國一'],units:[],createdAt:1};
+    const count=()=>page.evaluate(()=>{const l=document.getElementById('course-list');if(l.style.display==='none')window.toggleCourseList();return {text:l.textContent,rows:l.children.length,total:document.getElementById('h-total').textContent};});
+    const mine=(await S()).vm_accounts.bhcs00001.classes, want=Object.values((await S()).vm_bundles.courses.items).filter(c=>(Array.isArray(c.classIds)?c.classIds:[c.classId]).includes(mine[0])).length;
+    const old=await page.evaluate(x=>{const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles,o=structuredClone({i:b._index,c:b.courses});b.courses.items.PLX=x;b._index.c=b.courses.ver=b._index.c+20000;return o;},shared);
+    await login('bhcs00001','newpass1'); await waitScreen('s-student'); await page.waitForFunction(()=>document.getElementById('h-total').textContent==='12');
+    const st=await count(); assert.ok(!st.text.includes('共用教材測試'),'學生看到沒有單字的共用教材'); assert.equal(st.rows,want);
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    await login('admin','adminpw'); await waitScreen('s-admin'); await page.evaluate(()=>window.setAdminClass('國中-國一')); await page.evaluate(()=>window.adminTab('courses')); await page.waitForSelector('.course-row');
+    assert.ok(!(await page.locator('.course-row').allTextContents()).join('').includes('共用教材測試'),'主管在舊版看到共用教材，可能誤刪');
+    nextPrompt='測試分類'; await page.evaluate(()=>window.editCourseCategory('c1')); await page.waitForFunction(()=>window.__FAKE.stores['[DEFAULT]'].vm_bundles.courses.items.c1.category==='測試分類');
+    assert.deepEqual((await S()).vm_bundles.courses.items.PLX,shared,'舊版存課程時不能動到共用教材');
+    await page.evaluate(()=>window.logout()); await waitScreen('s-login');
+    await page.evaluate(o=>{const b=window.__FAKE.stores['[DEFAULT]'].vm_bundles,v=b._index.c+20000;b._index=o.i;b.courses=o.c;b._index.c=b.courses.ver=v;},old);
+    await login('bhcs00001','newpass1'); await waitScreen('s-student'); await page.waitForFunction(()=>document.getElementById('h-total').textContent==='12');
+  });
   await step('打怪通關收進怪物圖鑑（存在 achievements 裡）；成就頁有長期成就和進度', async () => {
     const before=structuredClone((await S()).vm_users.bhcs00001);
     const dexOf=u=>(u.achievements||[]).filter(a=>a.startsWith('dex:'));
