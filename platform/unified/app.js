@@ -5,7 +5,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const BOOK=Object.fromEntries(DATA.books.map(b=>[b.id,b]));
 const UNITS=DATA.units.map(u=>{const b=BOOK[u.b];return{...u,book:b,key:[u.b,u.u,u.l].join('-'),
   les:u.l?(u.r==='Review'?'Review ':'Lesson ')+u.l+(u.r&&u.r!=='Review'?' '+u.r:''):'',name:u.title||'Unit '+u.u+(u.l?' · '+(u.r==='Review'?'Review ':'Lesson ')+u.l:''),short:u.code||'U'+u.u+(u.l?(u.r==='Review'?' R':' L')+u.l:'')}});
-for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t,img,n,c,cx,from:from||[],zh,u}));u.by=Object.fromEntries(u.items.map(i=>[i.id,i]))}
+for(const u of UNITS){u.items=u.w.map(([t,img,n,c,cx,from,zh,id,x])=>({...x,id,t,img,n,c,cx,from:from||[],zh,u,q:BHP.quiet(u.key,id)}));u.by=Object.fromEntries(u.items.map(i=>[i.id,i]))}
 // 依發音規則分組：標籤和該組單字
 const grpOf=u=>{let p=0;return u.g?u.g.map(([l,n])=>[l,u.items.slice(p,p+=n)]):[['',u.items]]};
 const UKEY=Object.fromEntries(UNITS.map(u=>[u.key,u]));
@@ -65,10 +65,12 @@ let bytes=null,curURL='';const AU=new Audio();AU.preload='auto';
 const unb=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
 const clip=t=>{if(AUD.f&&AUD.f[t])return unb(AUD.f[t]);const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
 let sayN=0;
-function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return tts(t,rate);playClip(c,rate)}
+// 正式教材沒有錄音就是還沒確認：不出聲，也不用裝置的語音代替。只有老師自己新增的字才用
+const OWNW=BHP.formal?new Set(UNITS.filter(u=>u.own).flatMap(u=>u.items.map(i=>i.t))):null;
+function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return OWNW&&!OWNW.has(t)?hush():tts(t,rate);playClip(c,rate)}
 // 男聲：下載完才播；等的時候又按了別的，就不播這個
 function sayMan(it,b){if(!BHP.audio)return;hush();const n=++sayN;b.disabled=true;BHP.man(it.u.key,it.t).then(c=>{b.textContent=c?'男聲':'沒有男聲';if(n===sayN&&c)playClip(unb(c))},()=>{b.textContent='下載失敗，再按一次'}).finally(()=>{b.disabled=false})}
-const manBtn=it=>BHP.audio&&BHP.hasMan(it.u.key)?`<button class="btn sm man" data-man aria-label="用男聲聽 ${esc(it.t)}">男聲</button>`:'';
+const manBtn=it=>BHP.audio&&!it.q&&BHP.hasMan(it.u.key,it.t)?`<button class="btn sm man" data-man aria-label="用男聲聽 ${esc(it.t)}">男聲</button>`:'';
 const bindMan=(it,root)=>{const b=$('[data-man]',root);if(b)b.onclick=()=>sayMan(it,b)};
 function playClip(c,rate){hush();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
 // 沒有錄音的字（老師自己新增的教材）用裝置的語音
@@ -116,8 +118,9 @@ function drawSide(){const us=selUnits(),p=pool(),s=$('#side'),no=!p.length,n=us.
   $$('[data-y]',pn).forEach(x=>x.onchange=()=>{ex.types=$$('[data-y]:checked',pn).map(y=>y.dataset.y);save();$('#eg').disabled=no||!ex.types.length});$('#eg').onclick=()=>exam(pool())}}
 /* ===== 對話框 ===== */
 function dialog(html){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;document.body.append(d);const back=document.activeElement;const close=()=>{d.remove();back&&back.focus&&back.focus()};d.close=close;d.onclick=e=>{if(e.target===d||e.target.closest('[data-close]'))close()};($('[data-close]',d)||d).focus();return d}
+const QT='<i class="qt">發音確認中</i>';
 function wordList(){const d=dialog(`<div class="row"><h2 style="flex:1">字表／挑單字</h2><button class="btn go sm" data-close>完成</button></div><p class="note">取消勾選的字，練習和考試都不會出現。${BHP.audio?'點單字右邊可以聽發音。':''}</p><div id="wl"></div>`),box=$('#wl',d);
- box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${esc(offK(u,i))}" ${isOff(u,i)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> <button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button></label>`).join('')).join('')}</div>`).join('');
+ box.innerHTML=selUnits().map(u=>`<div class="row">${tag(u)}<b>${esc(bname(u.book)+' '+u.name)}</b><button class="btn sm" data-u="${u.key}">全選／全不選</button></div><div class="wl">${grpOf(u).map(([l,w],j)=>(l?`<h4 class="gh">${esc(l)}<button class="btn sm" data-u="${u.key}" data-j="${j}">選／不選這組</button></h4>`:'')+w.map(i=>`<label>${i.img>=0?`<img alt="" data-i="${i.img}">`:'<span class="no">無圖</span>'}<input type="checkbox" data-id="${esc(offK(u,i))}" ${isOff(u,i)?'':'checked'}><span><span class="w">${esc(i.t)}</span>${zhBox(i)}</span> ${i.q?QT:`<button class="btn sm" data-say="${esc(i.t)}" aria-label="聽 ${esc(i.t)}" style="padding:0 8px;min-height:30px">聽</button>`}</label>`).join('')).join('')}</div>`).join('');
  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.src=BHP.img(e.target.dataset.i);io.unobserve(e.target)}}),{root:d.firstChild,rootMargin:'300px'});$$('img',box).forEach(i=>io.observe(i));
  box.onchange=e=>{const id=e.target.dataset.id;if(id){e.target.checked?off.delete(id):off.add(id);save();drawSide()}};
  box.addEventListener('click',e=>{const s=e.target.closest('[data-say]'),u=e.target.closest('[data-u]');if(s){e.preventDefault();say(s.dataset.say)}if(u){const U=UKEY[u.dataset.u],its=u.dataset.j?grpOf(U)[+u.dataset.j][1]:U.items,on=its.some(i=>isOff(U,i));its.forEach(i=>{on?off.delete(offK(U,i)):off.add(offK(U,i));$(`[data-id="${offK(U,i)}"]`,box).checked=on});save();drawSide()}})}
