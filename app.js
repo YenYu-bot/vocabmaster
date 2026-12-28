@@ -164,7 +164,8 @@ async function loadCourses() {
     items = snap.exists() ? (snap.data().items || {}) : {};
     idbSet('courses', { ver: idx.c, items });
   }
-  B.courses = new Map(Object.entries(items || {})); B.coursesVer = idx.c;
+  // 新平台的共用教材（shared: true）沒有單字，也不歸舊版管：不列出，存課程時逐項合併，不會動到
+  B.courses = new Map(Object.entries(items || {}).filter(([, c]) => !c?.shared)); B.coursesVer = idx.c;
   return B.courses;
 }
 function courseInClass(c, classId) {
