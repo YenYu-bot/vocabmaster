@@ -111,7 +111,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   // 試用版的上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音才能放（YenYu 12/25：沒有確認過的聲音就不出題）
   const needSound = async X => {
     if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進試用版。請用新聲音的教材檔。', 'old-voice');
-    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); const q = new Set(u.q), mq = new Set([...q, ...(u.mq || [])]);
+    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); const q = new Set(u.q), mq = new Set(u.mq);
       // 還沒確認的音列在 u.q（男聲是 u.mq）：沒有錄音、也不出題。其他的字一定要有
       for (const [w] of u.w) if (q.has(w) === has.has(w) || (man && mq.has(w) === man.has(w))) no.add(w); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
     if (bad.length) throw oops(`有字還沒有錄音，先不放：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');

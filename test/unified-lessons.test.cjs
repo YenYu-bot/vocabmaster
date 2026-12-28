@@ -57,3 +57,10 @@ test('後來聽過可以：同一課再放一次，字就有聲音，算這一�
   const { readPacks, mergePack } = await P(), { writePackFile, openPackFile } = await M(), one = async o => { const r = await voicePacks(SRC, A, { from: voiceDir(path.join(d, 'k'), o), lessons: ['PL-3-0'] }), X = await openPackFile(new Blob([await writePackFile(r.packs, r.media)])); return (await readPacks(X.packs, X.media))[0]; };
   const a = await mergePack(await one({ ear: ['fish'] }), null), b = await mergePack(await one({ heard: ['fish'] }), a.json); assert.deepEqual([JSON.parse(a.json).units[0].q, JSON.parse(b.json).units[0].q, b.lessons.changed.length, b.lessons.added.length], [['fish'], undefined, 1, 0]);
 }));
+
+test('女聲沒確認、男聲可以的字照樣放得進去；之後只補女聲，男聲還沒確認的字照舊不出聲', async () => {
+  const { readPacks, mergePack } = await import('../platform/data/firestore/packs.mjs'), from = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-mq-')), pack = async male => { const r = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'], male }); return (await readPacks(r.packs, r.media))[0]; }, unit = p => JSON.parse(p.json).units[0];
+  voiceDir(from, { ear: ['fish'] }); voiceDir(from, { ...MAN, ear: ['ship'] }); const a = await mergePack(await pack(MAN.voice), null); assert.deepEqual([unit(a).q, unit(a).mq], [['fish'], ['ship']]);
+  voiceDir(from, { ear: ['fish'], heard: ['fish'] }); const b = await mergePack(await pack(null), a.json); assert.deepEqual([unit(b).q, unit(b).mq, 'PL-3-0-m' in JSON.parse(b.json).media], [undefined, ['ship'], true]);
+  assert.equal((await mergePack(await pack(null), b.json)).hash, b.hash); fs.rmSync(from, { recursive: true, force: true });
+});

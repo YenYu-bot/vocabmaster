@@ -35,10 +35,12 @@ export async function readPacks(file, media = {}) {
 // 一課一課放（試用版）：檔案裡的課加進去或換掉，資料庫裡有、檔案裡沒有的課照舊。was：資料庫現在的內容（沒有就 null）
 export const lessonKey = u => [u.b, u.u, u.l].join('-');
 export async function mergePack(p, was) {
+  const words = u => u.w.map(w => w[0]).join('\n');
   const a = was ? JSON.parse(was) : null, b = JSON.parse(p.json), at = new Map((a?.units || []).map(u => [lessonKey(u), u])), added = [], changed = [];
-  for (const u of b.units) { const k = lessonKey(u); if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0] || (b.media[maleKey(k)] && a.media?.[maleKey(k)]?.[0] !== b.media[maleKey(k)][0])) changed.push(u); at.set(k, u); }
-  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media }, words = u => u.w.map(w => w[0]).join('\n');
-  // 這次只放女聲：原本的男聲留著；字換過就先拿掉，免得有字沒有男聲
+  // 這次只放女聲：原本的男聲留著，哪幾個字的男聲還沒確認（mq）也跟著留
+  for (const u of b.units) { const k = lessonKey(u), o = at.get(k); if (o?.mq && !b.media[maleKey(k)] && a.media?.[maleKey(k)] && words(u) === words(o)) u.mq = o.mq; if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0] || (b.media[maleKey(k)] && a.media?.[maleKey(k)]?.[0] !== b.media[maleKey(k)][0])) changed.push(u); at.set(k, u); }
+  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media };
+  // 字換過就先拿掉原本的男聲，免得有字沒有男聲
   for (const u of changed) { const k = lessonKey(u), m = maleKey(k); if (!b.media[m] && words(u) !== words(a.units.find(x => lessonKey(x) === k))) delete M[m]; }
   const keys = [...withMale(units.map(lessonKey)), 'snd'].filter(k => M[k]);
   const json = JSON.stringify({ ...b, units, syl: Object.fromEntries(Object.entries({ ...a?.syl, ...b.syl }).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))), snd: a?.snd || b.snd ? 1 : 0, credit: b.credit || a?.credit || '', media: Object.fromEntries(keys.map(k => [k, M[k]])) });
