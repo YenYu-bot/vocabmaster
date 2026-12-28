@@ -197,3 +197,5 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 .ckc,.ckp{list-style:none;margin:8px 0;padding:0}.ckc>li{padding:8px 0;border-top:1px solid var(--line)}.ckc small{color:var(--mute);margin-left:8px}.ckc>li>span{display:block}.ckp{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 12px}.ckw .msg{font-size:1rem}
 .btn.man{min-height:44px;margin-inline-start:8px;vertical-align:middle}
 .qt{font-style:normal;font-size:.8rem;color:#6b5b2e;background:#fbf1cf;border-radius:6px;padding:1px 6px;white-space:nowrap}
+/* 考試紀錄、考試和自己練習 */
+.stm2{display:grid;gap:18px;min-width:0}.rvs2{margin:0}.exb p{margin:0 0 8px}.ext td:nth-child(2){min-width:9em}.ext td:first-child{white-space:nowrap}#selft td:nth-child(5){min-width:10em}

@@ -12,6 +12,8 @@ import * as GT from './gtopics.mjs';
 import { toCsv, detailRows, summaryRows } from './export.mjs';
 import { QUIZ } from '../features/contract/lesson-quiz.mjs';
 import { hasHomophone, sameSound } from '../features/homophones.mjs';
+import { newExamId, examRecordProblem } from '../features/exam-record.mjs';
+import { SERVER_TIME } from '../features/contract/server-time.mjs';
 import { LEVEL_PLANS } from '../../modules/daily-task.js';
 import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProblems } from '../features/contract/tasks.mjs';
 
@@ -78,6 +80,18 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       return store.tx(async t => { const a = await t.get('vm_word_skills', wordSkillsId(uid, from)), b = await t.get('vm_word_skills', wordSkillsId(uid, to)); if (!a || b) return false; t.set('vm_word_skills', wordSkillsId(uid, to), { ...a, classId: to }); return true; });
     },
     async classSkills(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return Object.fromEntries((await store.query('vm_word_skills', [['classId', '==', classId]])).map(d => [d.studentId, d.words])); },
+    // 考試：一場一份（vm_exams），只能新增、不能改；完成時間由資料庫填。學生存、看自己的，老師看自己班的。不加點數
+    newExamId: () => newExamId(actor.id),
+    async saveExam(id, rec) {
+      if (!actor || actor.role !== 'student' || rec?.studentId !== actor.id) throw new AccessError('只有學生能存自己的考試', { reason: 'not-self' });
+      if (!actor.classes.includes(rec.classId)) throw new AccessError('不在這一班', { reason: 'other-class' });
+      const bad = examRecordProblem(id, rec); if (bad) throw new AccessError('考試紀錄的格式不對', { code: 'invalid-argument', reason: 'bad-exam' });
+      try { await store.tx(async t => { t.set('vm_exams', id, { ...rec, completedAt: SERVER_TIME }); }); }
+      // 上次其實已經存進去、只是沒收到回應：再存會被擋，查一次就知道
+      catch (e) { if (e?.reason !== 'rules' || !(await store.query('vm_exams', [['studentId', '==', actor.id]])).some(x => x.id === id)) throw e; }
+    },
+    async myExams(classId) { if (!actor || actor.role !== 'student' || !actor.classes.includes(classId)) throw new AccessError('只能看自己的', { reason: 'not-self' }); return (await store.query('vm_exams', [['studentId', '==', actor.id]])).filter(x => x.classId === classId); },
+    async classExams(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); return (await store.query('vm_exams', [['classId', '==', classId]])).sort((a, b) => b.completedAt - a.completedAt); },
     isStaff: () => isStaff(actor), isAdmin: () => isAdmin(actor),
     // 示範用：打開老師確認獎勵的總開關（正式站預設關，要主管同意才開）
     async demoRewardConfirm() { await store.tx(async t => { t.set('vm_settings', 'class_progress_rollout', { rewardConfirm: true }); }); },
