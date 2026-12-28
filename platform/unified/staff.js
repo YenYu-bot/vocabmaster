@@ -142,5 +142,5 @@ const STAFF=(()=>{
   $('#pf').onsubmit=async e=>{e.preventDefault();const P=picked(),m=$('#pmsg');if(!P.length){m.innerHTML='<p class="msg bad">先選要設定的課。</p>';return}$('#psv').disabled=true;m.innerHTML='<p class="note">儲存中…</p>';
    try{let t=0;const pts=Object.fromEntries(Object.keys(BHD.CONDS).map(c=>[c,val(c)])),min=+$('#pmin').value;for(const k of P)t+=(await RWD.saveLesson(cls,k,{points:pts,minAccuracy:min})).tasks||0;await points(el);$('#pmsg').innerHTML=`<p class="msg ok">存好了，${P.length} 課都用這個設定。${t?`進行中的 ${t} 項任務從明天開始用新的點數。`:''}</p>`}
    catch(x){$('#psv').disabled=false;m.innerHTML=`<p class="msg bad">沒有存成功：${esc(x.message)}</p>`}}}
- return{home}
+ return{saveCsv,home}
 })();
