@@ -1,5 +1,5 @@
 // 一課一課上線：打包時只收新聲音錄好的課；放進去時一課一課合併，別的課不動。
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), { spawnSync } = require('child_process'), { voicePacks } = require('../tools/make-packs.cjs'), { voiceDir, isNew, readA, SRC, A } = require('./unified-voice-fixture.cjs');
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), { spawnSync } = require('child_process'), { voicePacks } = require('../tools/make-packs.cjs'), { voiceDir, isNew, isMan, MAN, readA, SRC, A } = require('./unified-voice-fixture.cjs');
 const tmp = f => async () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vo-')); try { await f(d); } finally { fs.rmSync(d, { recursive: true, force: true }); } }, M = () => import('../platform/data/firestore/media.mjs'), P = () => import('../platform/data/firestore/packs.mjs');
 
 test('只收每個字都錄好、沒有可疑的課；聲音全部是新的，舊錄音一個都不混進來', tmp(async d => {
@@ -31,3 +31,21 @@ test('白名單：可以收起一課；別的書的課、舊課程、夾帶別�
   const { trialAllows } = await import('../platform/data/firestore/trial.mjs'), now = { items: { PL: { shared: true }, cold1: { name: '舊' }, OLD: { name: '舊' } } }, ok = (id, x, old = now) => trialAllows({ kind: 'merge', path: 'vm_bundles/courses', data: { ver: 2, items: { [id]: x } }, old, classId: 'c' });
   assert.equal(ok('PL', { off: ['PL-1-0'] }), true); assert.equal(ok('PL', { off: [] }), true); for (const [t, ...a] of [['別本的課', 'PL', { off: ['AZ-1-0'] }], ['舊課程', 'cold1', { off: [] }], ['不是共用的', 'OLD', { off: [] }], ['夾帶', 'PL', { off: [], classIds: ['x'] }], ['格式不對', 'PL', { off: 'PL-1-0' }], ['沒先讀過', 'PL', { off: [] }, null]]) assert.equal(ok(...a), false, t);
 });
+test('男聲：整課都錄好才一起放，沒好也不擋住這一課；女聲的「聽過可以」不算男聲的', tmp(async d => {
+  const { unpackMedia } = await M(), from = voiceDir(path.join(d, 'k'), { heard: ['cake'] }); voiceDir(from, { ...MAN, none: ['fish'], ear: ['cake'] }); const r = await voicePacks(SRC, A, { from, lessons: ['PL-1-0', 'PL-2-0', 'PL-3-0'], male: MAN.voice });
+  assert.deepEqual([r.ready, r.men, r.menWait.map(x => [x.k, x.none, x.ear])], [['PL-1-0', 'PL-2-0', 'PL-3-0'], ['PL-1-0'], [['PL-2-0', [], ['cake']], ['PL-3-0', ['fish'], []]]]);
+  const f = unpackMedia(r.media['PL-1-0']).f, m = unpackMedia(r.media['PL-1-0-m']), W = r.packs.books[0].units[0].w.map(w => w[0]); assert.deepEqual([Object.keys(m.f), m.g], [W, {}]); for (const w of W) assert(isNew(f[w], w) && isMan(m.f[w], w), w);
+  voiceDir(from, { ...MAN, heard: ['cake'] }); assert.deepEqual((await voicePacks(SRC, A, { from, lessons: ['PL-2-0'], male: MAN.voice })).men, ['PL-2-0']); assert(!('men' in await voicePacks(SRC, A, { from })));
+}));
+test('男聲之後才補：算這一課有更新；再放只有女聲的檔，男聲留著；字換過，舊的男聲就拿掉', tmp(async d => {
+  const { readPacks, mergePack } = await P(), { writePackFile, openPackFile } = await M(), from = voiceDir(path.join(d, 'k')); voiceDir(from, MAN);
+  const one = async male => { const r = await voicePacks(SRC, A, { from, lessons: ['PL-1-0'], male }), X = await openPackFile(new Blob([await writePackFile(r.packs, r.media)])); return (await readPacks(X.packs, X.media))[0]; }, keys = p => Object.keys(JSON.parse(p.json).media);
+  const a = await mergePack(await one(null), null), b = await mergePack(await one(MAN.voice), a.json); assert.deepEqual([keys(a), keys(b), b.lessons.added.length, b.lessons.changed.length], [['PL-1-0', 'snd'], ['PL-1-0', 'PL-1-0-m', 'snd'], 0, 1]);
+  const c = await mergePack(await one(null), b.json); assert.deepEqual([c.hash === b.hash, c.lessons.changed.length], [true, 0]); assert.equal((await mergePack(await one(MAN.voice), b.json)).hash, b.hash);
+  const x = await one(null), alt = JSON.parse(x.json); alt.units[0].w[0][0] = 'new'; assert.deepEqual(keys(await mergePack({ ...x, json: JSON.stringify(alt) }, b.json)), ['PL-1-0', 'snd']);
+}));
+test('一次聽完的網頁：只列「差這幾個就能放」的課，同一個音只出現一次；字尾音和男聲另外列', tmp(async d => {
+  const { pending, page } = require('../tools/listen-page.cjs'), from = voiceDir(path.join(d, 'k'), { none: ['cake'], ear: ['fish', '#-ap', '@b'] }); voiceDir(from, { ...MAN, ear: ['fish'] });
+  const r = pending(SRC, A, from, { books: ['AZ', 'PL'], male: MAN.voice }), L = r.groups.map(g => [g.sex, g.items.map(i => i.key)]); assert.deepEqual(L, [['f', ['@b']], ['f', ['fish']], ['f', ['#-ap']], ['m', ['fish']]]); assert.deepEqual([r.more, r.un], [{ f: 2, m: 1 }, { f: 1, m: 0 }]); assert.deepEqual(r.groups[1].items[0].why, ['字尾偏弱']);
+  const h = page(r); assert.equal(h.match(/class="r"/g).length, 4); assert.match(h, /共 4 個[\s\S]*女聲可以再放 2 課、男聲可以再放 1 課/); assert.doesNotThrow(() => new Function(/<script>([\s\S]*)<\/script>/.exec(h)[1])); assert.throws(() => pending(SRC, A, from, { books: ['ZZ'] }), /沒有這本書/);
+}));

@@ -2,6 +2,7 @@
 //   哪些班能用，記在 vm_bundles/courses.items[書代號]（shared:true、classIds、pack＝內容的指紋），和老師自己新增的課程同一個地方。
 //   Firestore 規則：學生、老師只讀得到自己班有開的書；內容和班級都只有主管能改。
 //   圖片和錄音：一課一份 vm_lesson_media/{課}_{指紋}_{第幾段}，太大就切段；讀取權限和那本書一樣。
+//   男聲：同一課的第二份錄音，教材檔裡叫「課-m」，存的位置一樣是 {課}_{指紋}_{第幾段}（指紋不同），所以規則不用改。
 //   內容用一段 JSON 文字存：Firestore 不收陣列裡的陣列，一本一次讀完也比較省。
 import { AccessError, requireAdmin, courseClasses } from '../../features/access.mjs';
 import { courseVersion } from './course-admin.mjs';
@@ -10,6 +11,8 @@ import { sha, join } from './media.mjs';
 
 export const PACK_FORMAT = 'bhcs-packs/1', PACK_MAX = 1000000, PART = 900000;
 const ID = /^[A-Z][A-Za-z0-9]{0,15}$/, LEVELS = ['國小', '國中', '高中'];
+export const maleKey = k => k + '-m';
+const place = (k, hash, i) => `${k.replace(/-m$/, '')}_${hash}_${i}`, withMale = ks => ks.flatMap(k => [k, maleKey(k)]);
 const bad = m => new AccessError(m, { code: 'invalid-argument', reason: 'bad-pack' });
 
 // 教材檔 → 一本一筆，格式不對就整批不收
@@ -22,7 +25,7 @@ export async function readPacks(file, media = {}) {
     if (!b || !ID.test(b.id || '') || seen.has(b.id) || !name || name.length > 60 || !LEVELS.includes(b.level)) throw bad(`第 ${i + 1} 本的資料不對`);
     if (!Array.isArray(x.units) || !x.units.length || x.units.some(u => u?.b !== b.id || !Array.isArray(u.w) || !Array.isArray(u.texts))) throw bad(`「${name}」的課不完整`);
     if ((x.views || []).some(v => v.b !== b.id)) throw bad(`「${name}」的資料不對`);
-    seen.add(b.id); const json = JSON.stringify({ book: b, units: x.units, views: x.views || [], syl: x.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ''), media: Object.fromEntries([...x.units.map(u => [u.b, u.u, u.l].join('-')), 'snd'].map(k => [k, ref(k)]).filter(m => m[1])) });
+    seen.add(b.id); const json = JSON.stringify({ book: b, units: x.units, views: x.views || [], syl: x.syl || {}, snd: file.snd ? 1 : 0, credit: String(file.credit || ''), media: Object.fromEntries([...withMale(x.units.map(u => [u.b, u.u, u.l].join('-'))), 'snd'].map(k => [k, ref(k)]).filter(m => m[1])) });
     if (new TextEncoder().encode(json).length > PACK_MAX) throw bad(`「${name}」太大，放不進資料庫`);
     out.push({ id: b.id, name, level: b.level, order: (Number.isInteger(x.n) && x.n >= 0 && x.n < 1000 ? x.n : i) - 1000, json, hash: await sha(json) });
   }
@@ -33,8 +36,11 @@ export async function readPacks(file, media = {}) {
 export const lessonKey = u => [u.b, u.u, u.l].join('-');
 export async function mergePack(p, was) {
   const a = was ? JSON.parse(was) : null, b = JSON.parse(p.json), at = new Map((a?.units || []).map(u => [lessonKey(u), u])), added = [], changed = [];
-  for (const u of b.units) { const k = lessonKey(u); if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0]) changed.push(u); at.set(k, u); }
-  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media }, keys = [...units.map(lessonKey), 'snd'].filter(k => M[k]);
+  for (const u of b.units) { const k = lessonKey(u); if (!at.has(k)) added.push(u); else if (JSON.stringify(at.get(k)) !== JSON.stringify(u) || a.media?.[k]?.[0] !== b.media[k]?.[0] || (b.media[maleKey(k)] && a.media?.[maleKey(k)]?.[0] !== b.media[maleKey(k)][0])) changed.push(u); at.set(k, u); }
+  const units = [...at.values()].sort((x, y) => x.u - y.u || x.l - y.l), M = { ...a?.media, ...b.media }, words = u => u.w.map(w => w[0]).join('\n');
+  // 這次只放女聲：原本的男聲留著；字換過就先拿掉，免得有字沒有男聲
+  for (const u of changed) { const k = lessonKey(u), m = maleKey(k); if (!b.media[m] && words(u) !== words(a.units.find(x => lessonKey(x) === k))) delete M[m]; }
+  const keys = [...withMale(units.map(lessonKey)), 'snd'].filter(k => M[k]);
   const json = JSON.stringify({ ...b, units, syl: Object.fromEntries(Object.entries({ ...a?.syl, ...b.syl }).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))), snd: a?.snd || b.snd ? 1 : 0, credit: b.credit || a?.credit || '', media: Object.fromEntries(keys.map(k => [k, M[k]])) });
   if (new TextEncoder().encode(json).length > PACK_MAX) throw bad(`「${p.name}」太大，放不進資料庫`);
   return { ...p, json, hash: await sha(json), base: was ? await sha(was) : '', lessons: { added, changed } };
@@ -68,13 +74,13 @@ export function packMethods(c) {
     // 一課的圖音：切段存。檔名帶指紋，換新的不會動到學生正在用的舊的
     async putMedia(courseId, key, hash, bytes) {
       admin('更新共用教材'); const parts = Math.ceil(bytes.length / PART);
-      for (let i = 0; i < parts; i++) await io.set(io.ref('vm_lesson_media', `${key}_${hash}_${i}`), { courseId, data: c.fs.Bytes.fromUint8Array(bytes.slice(i * PART, (i + 1) * PART)) }).catch(e => rethrow(e, 'lesson media'));
+      for (let i = 0; i < parts; i++) await io.set(io.ref('vm_lesson_media', place(key, hash, i)), { courseId, data: c.fs.Bytes.fromUint8Array(bytes.slice(i * PART, (i + 1) * PART)) }).catch(e => rethrow(e, 'lesson media'));
     },
     async readMedia(key, [hash, parts]) {
-      const L = await Promise.all(Array.from({ length: parts }, (_, i) => io.get(io.ref('vm_lesson_media', `${key}_${hash}_${i}`)))).catch(e => rethrow(e, 'lesson media'));
+      const L = await Promise.all(Array.from({ length: parts }, (_, i) => io.get(io.ref('vm_lesson_media', place(key, hash, i))))).catch(e => rethrow(e, 'lesson media'));
       if (L.some(s => !s.exists())) throw new AccessError('這一課的教材剛更新，請重新整理再試。還是不行，請告訴老師。', { code: 'not-found', reason: 'no-media' }); return join(L.map(s => s.data().data.toUint8Array()));
     },
-    async dropMedia(key, [hash, parts]) { admin('更新共用教材'); await io.tx(async t => { for (let i = 0; i < parts; i++) t.delete(io.ref('vm_lesson_media', `${key}_${hash}_${i}`)); }).catch(e => rethrow(e, 'lesson media')); },
+    async dropMedia(key, [hash, parts]) { admin('更新共用教材'); await io.tx(async t => { for (let i = 0; i < parts; i++) t.delete(io.ref('vm_lesson_media', place(key, hash, i))); }).catch(e => rethrow(e, 'lesson media')); },
     // 這本書先收起來哪幾課（off）：只改這一個欄位；書的內容、別的課、學生的紀錄都不動
     async setPackOff(id, keys) {
       const a = admin('收起或打開一課'), off = [...new Set(keys)].sort(); if (off.length > 300 || off.some(k => !new RegExp(`^${id}-\\d{1,3}-\\d{1,3}$`).test(k))) throw bad('課的代號不對');
