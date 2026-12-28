@@ -171,6 +171,16 @@ node test/unified.e2e.cjs dist/unified-demo.html 1280
 - 整個還原：主管把那一班的教材取消勾選，學生重新整理就看不到，練習紀錄會留著；再把試用網頁拿掉。教材文件本身要到 Firebase 後台才刪得掉。
 - 測試：`test/unified-lessons.test.cjs`（挑課、合併）、`test/unified-trial.test.cjs`（白名單、打包）、`test/unified-trial.emu.cjs`（真的規則，從放教材走到收回，比對舊資料前後一樣）、`test/unified-trial.e2e.cjs`（打包好的檔案當成放在網站上，手機和桌機各走一遍）。
 
+### 男聲
+
+- 預設是女聲。單字卡、看字卡在這一課有男聲時多一顆「男聲」按鈕，按了才下載。
+- 做檔時加 `--male=am_fenrir`：男聲整課都錄好、沒有可疑的才放；沒好不擋住這一課，之後再放一次就補上。
+- 男聲存在同一課的第二份 `vm_lesson_media/{課}_{指紋}_{段}`，Firestore 規則不用改。
+
+### 可疑的錄音一次聽完
+
+`node tools/listen-page.cjs <教材.js> <a 資料夾> <錄音資料夾> <輸出.html> [--books=PL,AZ] [--male=am_fenrir]` 只列「聽完就能多放一課」的音。聽完按「複製結果」，可以的寫進 `聽過可以.txt`（男聲寫進 `聽過可以-男聲.txt`）。網頁有出版社內容，只留在私人資料夾。
+
 ## 沿用舊帳號（只在本機模擬器測過）
 
 YenYu 2026-12-27 決定：老師、學生只接帳號（含班級），舊點數和學習紀錄不轉，新版從零開始。

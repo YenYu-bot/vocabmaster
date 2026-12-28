@@ -31,7 +31,7 @@ const BHP=(()=>{
   for(const t of u.texts){const x=TEXT[key+'_'+t.id]={...t,key:key+'_'+t.id,lesson:key,full:t.name+' '+t.loc,groups:t.groups.map(([l,ws,snd])=>[l,ws.map(w=>wid[w]),snd||[]]),ids:[...new Set(t.groups.flatMap(g=>g[1].map(w=>wid[w])))]};
    for(const i of x.ids)(WHERE[i]=WHERE[i]||[]).push(x)}}
  /* 圖片和錄音一課一個檔，打開那一課才下載 */
- const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
+ const C=window.__bhaData=window.__bhaData||{},W=window.__bhaWait=window.__bhaWait||{},put=k=>{if(k.endsWith('-m'))return;Object.assign(IMG,C[k].g);Object.assign(AUD.f,C[k].f)};
  window.BHA=o=>{C[o.k]=o};for(const u of DATA.units)if(u.own)C[keyOf(u)]={g:{},f:{}};Object.keys(C).forEach(put);
  // 新增的教材沒有自己的錄音：其他教材錄過的字就借來用（最多多載 4 課），剩下的用裝置的語音
  const REC={};for(const u of DATA.units)if(!u.own)for(const w of u.w)(REC[w[0]]=REC[w[0]]||[]).push(keyOf(u));
@@ -39,6 +39,8 @@ const BHP=(()=>{
  const one=k=>C[k]?(put(k),Promise.resolve()):(W[k]=W[k]||(FX||window.__bhaGet?(FX?FX.media(k):window.__bhaGet(k)).then(o=>{delete W[k];C[k]={k,...o}},e=>{delete W[k];throw Error(e.reason==='no-media'?e.message:'圖片和聲音下載失敗，請檢查網路再試一次')}):new Promise((ok,no)=>{const s=document.createElement('script');s.src='a/'+k+'.js';s.onload=()=>{delete W[k];C[k]?ok():no(Error('教材檔不完整'))};s.onerror=()=>{delete W[k];s.remove();no(Error('圖片和聲音下載失敗，請檢查網路再試一次'))};document.head.append(s)}))).then(()=>put(k));
  // 字母音（Phonicademy）全站一個檔；沒載到也不擋上課，只是沒有字母音按鈕
  const load=keys=>Promise.all([...[...new Set(keys)].map(one),...[...new Set(keys.flatMap(borrow))].map(k=>one(k).catch(()=>{})),...(DATA.snd?[one('snd').catch(()=>{})]:[])]);
+ // 男聲：DATA.male 列出有男聲的課。另外一份（<課>-m），按了才下載；不和女聲放在一起，免得蓋掉
+ const MALE=new Set(DATA.male||[]),man=(k,t)=>one(k+'-m').then(()=>{const c=C[k+'-m'];return(c.m||c.f)[t]||''});
  const audio=AUD_OK===true;
  data=BHD.createUnifiedData({...(FX?{store:FX.store,getActor:FX.actor,now:FX.now}:{}),storage:LS,accounts:ACCOUNTS,classes:CLASSES,
   pool:scope=>{const all=[...new Set((scope.unitIds||[]).flatMap(k=>TEXT[k]?TEXT[k].ids:[]))];return scope.type==='words'?(scope.wordIds.every(i=>all.includes(i))?scope.wordIds.slice():[]):all},
@@ -57,7 +59,7 @@ const BHP=(()=>{
  const bookOpts=(c,cur)=>{const o=b=>`<option value="${safe(b.id)}" ${b.id===cur?'selected':''}>${safe(b.series+(b.vol?' '+b.vol:''))}</option>`;return shelfOf(DATA.books.filter(b=>vis(b,c))).map(b=>b.vols?`<optgroup label="${safe(b.series)}">${b.vols.map(o).join('')}</optgroup>`:o(b)).join('')};
  const chip=t=>`<span class="from" style="--c:${t.color}"><b>${safe(t.code)}</b>${safe(t.loc)}</span>`;
  const inHere=it=>it.from.map(f=>TEXT[it.u.key+'_'+f[0]]).filter(Boolean);
- return{chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
+ return{hasMan:k=>MALE.has(k),man,chip,courseOf,split,shelfOf,srcText,lessons,srcs,unitName,bookOpts,ACCOUNTS,CLASSES,LS,TEXT,BK,texts:l=>Object.values(TEXT).filter(t=>t.lesson===l),me,clsId,cls,data,audio,ns:(FX?'f-':'')+'v4-'+(me?me.id:'guest')+'-',safe,skills:{},review:{due:[],later:0,grad:[],stuck:[],going:[],book:[],src:{}},load,has:k=>!!C[k],
   booksFor:c=>DATA.books.filter(b=>c&&vis(b,c)),books:cls?DATA.books.filter(b=>vis(b,clsId)):[],shelf:cls?shelfOf(DATA.books.filter(b=>vis(b,clsId))):[],manage,syncAccounts,formal:!!FX,roster:c=>FX?FX.roster(c):null,dirty:false,
   img:i=>IMG[i]||'',inHere,
   srcLine:it=>{const more=(WHERE[it.id]||[]).filter(t=>t.lesson!==it.u.key),n=[...new Set(more.map(t=>t.code+' '+t.loc))];return `<span class="froms">${it.from.length?'教材 '+inHere(it).map(chip).join(''):''}${n.length?`<small>也出現在 ${safe(n.slice(0,3).join('、'))}${n.length>3?` 等 ${n.length} 處`:''}</small>`:''}</span>`},

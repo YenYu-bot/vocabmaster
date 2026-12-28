@@ -9,7 +9,7 @@ import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
 import { readOnlySdk } from './readonly.mjs';
 import { trialSdk, isTrialClass, TRIAL_MESSAGE } from './trial.mjs';
-import { readPacks, mergePack, lessonKey, packCache } from './packs.mjs';
+import { readPacks, mergePack, lessonKey, maleKey, packCache } from './packs.mjs';
 import { openPackFile, unpackMedia, soundsOf } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
 import { isAdmin, isStaff, requireClass, requireAdmin, canEditCourse, AccessError } from '../../features/access.mjs';
@@ -79,10 +79,10 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   const openUnits = (c, p) => { const off = new Set(c.off); return p.units.filter(u => !off.has(lessonKey(u))); };   // 沒有收起來的課
   // 每次重畫都給一份新的，畫面改它不會影響下一次
   function material() {
-    const D = { books: [], units: [], views: [], syl: {}, moved: {}, snd: 0, credit: '' };
+    const D = { books: [], units: [], views: [], syl: {}, moved: {}, male: [], snd: 0, credit: '' };
     for (const { c, json } of packs) {
       const p = JSON.parse(json), units = openUnits(c, p); if (!units.length) continue;   // 收起來的課不列；整本都收起來，書也不出現
-      const src = new Set(units.flatMap(u => u.texts.map(t => String(t.code).split(' ')[0]))); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...units); D.views.push(...p.views.filter(v => src.has(v.src))); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit;
+      const src = new Set(units.flatMap(u => u.texts.map(t => String(t.code).split(' ')[0]))); D.books.push({ ...p.book, classIds: c.classIds.slice() }); D.units.push(...units); D.male.push(...units.map(lessonKey).filter(k => p.media?.[maleKey(k)])); D.views.push(...p.views.filter(v => src.has(v.src))); Object.assign(D.syl, p.syl); D.snd = D.snd || p.snd; D.credit = D.credit || p.credit;
     }
     return D;
   }
@@ -110,7 +110,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   // 試用版的上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音才能放（YenYu 12/25：沒有確認過的聲音就不出題）
   const needSound = async X => {
     if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進試用版。請用新聲音的教材檔。', 'old-voice');
-    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []); for (const w of u.w) if (!has.has(w[0])) no.add(w[0]); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
+    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); for (const w of u.w) if (!has.has(w[0]) || (man && !man.has(w[0]))) no.add(w[0]); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
     if (bad.length) throw oops(`有字還沒有錄音，先不放：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');
   };
   const manage = {

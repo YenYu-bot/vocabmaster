@@ -62,11 +62,18 @@ const srcLine=it=>it.from.length?BHP.srcLine(it):`${tag(it.u)}<b>${esc(bname(it.
 /* ===== 發音 ===== */
 /* 發音已預先錄好放在檔案裡（每格 96 bytes、24 毫秒），不靠裝置的語音功能，離線也能播 */
 let bytes=null,curURL='';const AU=new Audio();AU.preload='auto';
-const clip=t=>{if(AUD.f&&AUD.f[t]){const b=atob(AUD.f[t]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
-function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return tts(t,rate);hush();AU.pause();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
+const unb=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+const clip=t=>{if(AUD.f&&AUD.f[t])return unb(AUD.f[t]);const c=AUD.i[t];if(!c)return null;if(!bytes){const b=atob(AUD.d);bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);AUD.d=''}return bytes.subarray(c[0]*96,(c[0]+c[1])*96)};
+let sayN=0;
+function say(t,rate){if(!BHP.audio)return;const c=clip(t);if(!c)return tts(t,rate);playClip(c,rate)}
+// 男聲：下載完才播；等的時候又按了別的，就不播這個
+function sayMan(it,b){if(!BHP.audio)return;hush();const n=++sayN;b.disabled=true;BHP.man(it.u.key,it.t).then(c=>{b.textContent=c?'男聲':'沒有男聲';if(n===sayN&&c)playClip(unb(c))},()=>{b.textContent='下載失敗，再按一次'}).finally(()=>{b.disabled=false})}
+const manBtn=it=>BHP.audio&&BHP.hasMan(it.u.key)?`<button class="btn sm man" data-man aria-label="用男聲聽 ${esc(it.t)}">男聲</button>`:'';
+const bindMan=(it,root)=>{const b=$('[data-man]',root);if(b)b.onclick=()=>sayMan(it,b)};
+function playClip(c,rate){hush();if(curURL)URL.revokeObjectURL(curURL);curURL=URL.createObjectURL(new Blob([c],{type:c[0]===82&&c[1]===73?'audio/wav':'audio/mpeg'}));AU.src=curURL;AU.defaultPlaybackRate=AU.playbackRate=(rate||opt.rate)/.85;const p=AU.play();p&&p.catch(()=>{})}
 // 沒有錄音的字（老師自己新增的教材）用裝置的語音
 const tts=(t,rate)=>{const T=window.speechSynthesis;if(/^[@#]/.test(t)||!T||!window.SpeechSynthesisUtterance)return;hush();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=(rate||opt.rate)/.85*.9;T.speak(u)};
-const hush=()=>{AU.pause();const T=window.speechSynthesis;T&&T.speaking&&T.cancel()};
+const hush=()=>{sayN++;AU.pause();const T=window.speechSynthesis;T&&T.speaking&&T.cancel()};
 const SPK='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zM13.5 3.6v2.1a6.5 6.5 0 0 1 0 12.6v2.1a8.5 8.5 0 0 0 0-16.8z"/></svg>';
 /* ===== 首頁 ===== */
 const app=$('#app');let ctl=null,timers=[];
