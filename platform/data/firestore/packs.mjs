@@ -7,7 +7,7 @@
 import { AccessError, requireAdmin, courseClasses } from '../../features/access.mjs';
 import { courseVersion } from './course-admin.mjs';
 import { rethrow } from './base.mjs';
-import { sha, join } from './media.mjs';
+import { sha, join, soundsOf } from './media.mjs';
 
 export const PACK_FORMAT = 'bhcs-packs/1', PACK_MAX = 1000000, PART = 900000;
 const ID = /^[A-Z][A-Za-z0-9]{0,15}$/, LEVELS = ['國小', '國中', '高中'];
@@ -30,6 +30,22 @@ export async function readPacks(file, media = {}) {
     out.push({ id: b.id, name, level: b.level, order: (Number.isInteger(x.n) && x.n >= 0 && x.n < 1000 ? x.n : i) - 1000, json, hash: await sha(json) });
   }
   return out;
+}
+
+// 每個字都要有錄音，或標明還沒確認（女聲記在 u.q，男聲記在 u.mq：沒有錄音、不出聲；u.q 也不出題）。回傳有問題的書，沒有問題就是 []
+//   兩個聲音都還沒確認的字，舊的做檔工具只記在 u.q（12/29 正式的教材檔有 9 筆，整份被擋下來）：在這裡補進 u.mq，之後只補女聲時男聲才不會變成有按鈕沒聲音
+export async function checkSound(X) {
+  const bad = [], show = (sex, S) => (S.size ? [`${sex} ${S.size} 個字（${[...S].slice(0, 3).join('、')}${S.size > 3 ? '…' : ''}）`] : []);
+  for (const { book, units } of X.packs.books) {
+    const no = { f: new Set(), m: new Set() };
+    for (const u of units) {
+      const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), f = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))), q = new Set(u.q), mq = new Set(u.mq), W = [...new Set(u.w.map(w => w[0]))];
+      if (man && W.some(w => q.has(w) && !man.has(w) && !mq.has(w))) { u.mq = W.filter(w => mq.has(w) || (q.has(w) && !man.has(w))); u.mq.forEach(w => mq.add(w)); }
+      for (const w of W) { if (q.has(w) === f.has(w)) no.f.add(w); if (man && mq.has(w) === man.has(w)) no.m.add(w); }
+    }
+    const t = [...show('女聲', no.f), ...show('男聲', no.m)]; if (t.length) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${t.join('、')}`);
+  }
+  return bad;
 }
 
 // 一課一課放（試用版）：檔案裡的課加進去或換掉，資料庫裡有、檔案裡沒有的課照舊。was：資料庫現在的內容（沒有就 null）

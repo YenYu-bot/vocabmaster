@@ -63,7 +63,7 @@ if (require.main === module) (async () => {
   if (!path.relative(root, out).startsWith('..') && path.relative(root, src).startsWith('..')) throw new Error('私人教材包不能放在 repo 裡');
   if (opt.voice) {
     const r = await voicePacks(src, dir, { from: path.resolve(opt.voice), lessons: opt.lessons ? opt.lessons.split(',') : null, male: opt.male || null }); console.log(say(r)); if (!r.ready.length) throw new Error('沒有可以放的課，沒有做出檔案');
-    const M = await import('../platform/data/firestore/media.mjs'), b = await M.writePackFile(r.packs, r.media), X = await M.openPackFile(new Blob([b])); await (await import('../platform/data/firestore/packs.mjs')).readPacks(X.packs, X.media);   // 先照放進資料庫的規矩檢查一次（每本 1 MB 以內…）
+    const M = await import('../platform/data/firestore/media.mjs'), b = await M.writePackFile(r.packs, r.media), X = await M.openPackFile(new Blob([b])), P = await import('../platform/data/firestore/packs.mjs'), no = await P.checkSound(X); await P.readPacks(X.packs, X.media); if (no.length) throw new Error('有字沒有錄音也沒有標明，沒有做出檔案：' + no.join('；'));   // 先照網頁收教材檔的規矩檢查一次（每個字的錄音、每本 1 MB 以內…）
     fs.writeFileSync(out, b); return console.log(`${path.basename(out)}：${r.ready.length} 課，${(b.length / 1e6).toFixed(1)} MB`);
   }
   const r = await packFile(src, dir); fs.writeFileSync(out, r.bytes); console.log(`${r.packs.books.length} 本、${Object.keys(r.media).length} 份圖音，${(r.bytes.length / 1e6).toFixed(1)} MB${r.miss.length ? '；沒有圖音的課：' + r.miss.join('、') : ''}`);

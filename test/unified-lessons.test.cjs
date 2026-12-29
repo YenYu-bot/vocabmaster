@@ -64,3 +64,15 @@ test('女聲沒確認、男聲可以的字照樣放得進去；之後只補女�
   voiceDir(from, { ear: ['fish'], heard: ['fish'] }); const b = await mergePack(await pack(null), a.json); assert.deepEqual([unit(b).q, unit(b).mq, 'PL-3-0-m' in JSON.parse(b.json).media], [undefined, ['ship'], true]);
   assert.equal((await mergePack(await pack(null), b.json)).hash, b.hash); fs.rmSync(from, { recursive: true, force: true });
 });
+
+// 12/29 正式的教材檔：button、shorten 這類字兩個聲音都還沒確認，舊的做檔工具只記在 q，男聲的 mq 沒寫 → 網頁整份擋下來
+test('兩個聲音都還沒確認、只記了女聲的字：補上男聲的記號就放得進去；之後只補女聲，男聲還是不出聲；真的漏錄的照樣擋', tmp(async d => {
+  const { readPacks, mergePack, checkSound } = await P(), { writePackFile, openPackFile, soundsOf } = await M(), { check } = require('../tools/check-pack.cjs'), from = voiceDir(path.join(d, 'k'), { ear: ['fish', 'ship'] }); voiceDir(from, { ...MAN, ear: ['fish'] });
+  const r = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'], male: MAN.voice }), u0 = r.packs.books[0].units[0]; assert.deepEqual([u0.q.slice().sort(), u0.mq], [['fish', 'ship'], ['fish']]);
+  const file = async f => { const p = JSON.parse(JSON.stringify(r.packs)); f(p.books[0].units[0]); return new Blob([await writePackFile(p, r.media)]); }, open = async b => openPackFile(b), read = async X => (await readPacks(X.packs, X.media))[0];
+  const old = await file(u => { delete u.mq; }), X = await open(old), good = await open(await file(() => {})); assert.deepEqual([await checkSound(X), X.packs.books[0].units[0].mq, await checkSound(good)], [[], ['fish'], []]);   // 女聲沒確認但男聲可以的 ship 不補，男聲照樣有
+  assert(!soundsOf(await X.read('PL-3-0-m')).includes('fish') && soundsOf(await X.read('PL-3-0-m')).includes('ship')); const a = await mergePack(await read(X), null); assert.equal(a.hash, (await mergePack(await read(good), null)).hash, '補完和新工具做的一模一樣');
+  voiceDir(from, { heard: ['fish', 'ship'] }); const w = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'] }), b = await mergePack((await readPacks(w.packs, w.media))[0], a.json), u = JSON.parse(b.json).units[0]; assert.deepEqual([u.q, u.mq], [undefined, ['fish']]);
+  for (const [f, re] of [[u => { delete u.q; delete u.mq; }, /女聲 2 個字（.*）、男聲 1 個字（fish）/], [u => { u.q = ['fish']; }, /」女聲 1 個字（ship）$/], [u => { u.mq = ['fish', 'ship']; }, /」男聲 1 個字（ship）$/], [u => { u.q = ['fish', 'ship', u.w.map(w => w[0]).find(w => !['fish', 'ship'].includes(w))]; }, /」女聲 1 個字/]]) assert.match((await checkSound(await open(await file(f))))[0], re);
+  const at = path.join(d, 'x.bhcs'); fs.writeFileSync(at, Buffer.from(await old.arrayBuffer())); const c = await check(at); assert.deepEqual([c.bad, c.lessons, c.male, c.quiet, c.filled], [[], 1, 1, 2, 1]);
+}));
