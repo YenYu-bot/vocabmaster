@@ -93,3 +93,14 @@ test('字尾的聲音要整段唸：-an 不可以只播 a；每個按鈕都要�
     for (const [k, label] of s || []) { assert(f['#' + k], k); assert(label); if (/^-[aeiou][a-z]+$/.test(l)) assert(k.length > 2, `${l} 只播 ${k}`); } }
   assert(n >= 4);
 });
+test('老師看自己練習：照課整理字數、答對率、要加強的字；一位學生只讀一份，別班老師看不到', async () => {
+  const { D } = await make(), M = await load(); D.signIn('s1');
+  await D.saveSkills('ca', { opId: 'p1', marks: [['u-1', 'h', true], ['u-1', 'p', false], ['u-2', 'h', true]], src: { 'u-1': 'J2-17-0', 'u-2': 'J2-9-0' } });
+  D.signIn('t1'); const P = await D.classPractice('ca'); assert.deepEqual(Object.keys(P.skills), ['s1']); assert.match(P.last.s1, /^\d{4}-\d\d-\d\d$/); assert.deepEqual(P.review, await D.classReview('ca')); assert.deepEqual(P.skills, await D.classSkills('ca'));
+  const L = M.practiceByLesson(P.skills.s1, P.src.s1, () => null); assert.deepEqual(L.map(x => [x.lesson, x.ids, x.tries, x.right, x.weak]), [['J2-17-0', ['u-1'], 2, 1, ['u-1']], ['J2-9-0', ['u-2'], 1, 1, []]]);
+  assert.deepEqual([M.rateOf(L[0]), M.rateOf({ tries: 0, right: 0 })], [50, null]);
+  // 以前沒記課的字用 home 找；找不到的不列
+  assert.deepEqual(M.practiceByLesson({ a: { h: [1, 1, 1] }, b: { h: [1, 0, 0] } }, {}, i => (i === 'a' ? 'PL-1-0' : null)).map(x => x.lesson), ['PL-1-0']);
+  const C = M.classByLesson([{ id: 's1', lessons: L }, { id: 's2', lessons: [{ lesson: 'J2-17-0', ids: ['u-1'], tries: 2, right: 2, weak: ['u-1'] }] }]); assert.deepEqual(C[0], { lesson: 'J2-17-0', who: ['s1', 's2'], tries: 4, right: 3, weak: [{ w: 'u-1', n: 2 }] });
+  D.signIn('t2'); await denied(D.classPractice('ca'), 'other-class'); D.signIn('s1'); await denied(D.classPractice('ca')); D.signIn(null); await denied(D.classPractice('ca'));
+});
