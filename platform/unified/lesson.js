@@ -172,8 +172,10 @@ const LES=(()=>{
  const rate=(s,f)=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g&&(!f||f(x)));return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
  const wrongOf=s=>[...new Set(s.steps.filter((x,i)=>x.g&&s.ok[i]===false).map(x=>x.id))];
  const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、')||'聽字母';
- const summary=(s,big,msg)=>{const bad=wrongOf(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
-  stage(big);setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="score">${ring(rate(s),rate(s)+'<i>%</i>','首次答對')}<div class="sc"><b>${bad.length?'學完了，還有幾個字要加強':'學完了，全部都會！'}</b>${nw.length?`沒教過的字，自己拼對 ${nw.filter(x=>x[1]).length} / ${nw.length} 個`:''}</div></div><div id="saved" role="status"></div>${msg||''}${bad.length?`<div class="rvs">${bad.map(i=>review(ITEM[i],`<p class="note need">要加強：${why(s,i)}</p>`)).join('')}</div>`:''}`;bindSay();ctl={next(){},prev(){}};return bad};
+ // 答錯的字照剛剛練的那一課標示；同一個字可能好幾課都有
+ const lesAt=s=>Object.fromEntries(s.steps.filter(x=>x.id).map(x=>[x.id,x.u]));
+ const summary=(s,big,msg)=>{const bad=wrongOf(s),U=lesAt(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
+  stage(big);setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="score">${ring(rate(s),rate(s)+'<i>%</i>','首次答對')}<div class="sc"><b>${bad.length?'學完了，還有幾個字要加強':'學完了，全部都會！'}</b>${nw.length?`沒教過的字，自己拼對 ${nw.filter(x=>x[1]).length} / ${nw.length} 個`:''}</div></div><div id="saved" role="status"></div>${msg||''}${bad.length?`<div class="rvs">${bad.map(i=>review(at(i,U[i]),`<p class="note need">要加強：${why(s,i)}</p>`)).join('')}</div>`:''}`;bindSay();ctl={next(){},prev(){}};return bad};
  // 加強：這些字弱在哪一項就練哪一項，都沒有就練寫
  const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0&&typeof k0==='object'?k0[id]:k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
  // 先把用到的課的圖音載好再開始
@@ -210,7 +212,7 @@ const LES=(()=>{
  // 做到一半離開的那一批；課收起來、字先不出聲了，就不接
  const half=()=>{const x=store.get('ses-go',null);if(!x||x.v!==4||!x.g||x.c!==BHP.clsId||!(x.i>0))return null;const yes=(i,k)=>UKEY[k]&&BHP.unitOpen(k)&&UKEY[k].by[i]&&!UKEY[k].by[i].q;
   if(x.steps.every(p=>(p.ids||[p.id,...(p.f?[p.f]:[])]).every(i=>yes(i,p.u)))&&x.g.ids.every(i=>yes(i,x.g.at[i])))return x;store.set('ses-go',null);return null};
- const halfNote=x=>`${x.title}・${x.words.length} 個字，做到第 ${Math.min(x.i+1,x.steps.length)}／${x.steps.length} 題`;
+ const halfNote=x=>`${x.title}（${x.g.k==='mix'?`${new Set(Object.values(x.g.at)).size} 課`:(BHP.TEXT[x.g.t]||BHP.curText()).full}）・${x.words.length} 個字，做到第 ${Math.min(x.i+1,x.steps.length)}／${x.steps.length} 題`;
  const resume=()=>{const x=half();if(x){x.done=()=>fin(x);open(x)}};
  const begin=f=>{const x=half();if(!x)return f();const d=dialog(`<h2>上次還沒練完</h2><p>${halfNote(x)}。</p><div class="row"><button class="btn" id="hnew">不接了，練新的</button><button class="btn go" id="hgo">接著練</button></div>`);$('#hnew',d).onclick=()=>{d.close();store.set('ses-go',null);f()};$('#hgo',d).onclick=()=>{d.close();resume()}};
  function free(items){items=ok(items);if(items.length)begin(()=>go(plan(kindOf(items[0].u)==='letters'?'abc':'free',items)))}
