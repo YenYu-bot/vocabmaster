@@ -81,7 +81,10 @@ export function rewardMethods({ store, contract, getActor, now, lexicon, lessonO
       const r = await contract.saveRewardSetting(classId, lessonId, { enabled: true, cap: on.reduce((n, k) => n + points[k], 0), conditions: Object.fromEntries(on.map(k => [k, { points: points[k], rule: CONDS[k], minAccuracy }])) });
       // 進行中的任務從明天起用新的點數；今天和以前的不變
       const today = twDate(now()); let tasks = 0;
-      if (r.changed) for (const t of await contract.listTasks(classId)) if (t.lessonId === lessonId && t.dueDate > today) { const { createdAt, createdBy, updatedAt, version, rewardVersion, ...x } = t; await contract.saveTask({ ...x, reward: on.includes(taskCond(t.id)) }); tasks++; }
+      // 還沒開始就停掉的任務（每一天都取消了）不能因為改點數又活過來
+      const mine = r.changed ? (await contract.listTasks(classId)).filter(t => t.lessonId === lessonId && t.dueDate > today) : [], runs = mine.some(t => t.startDate > today) ? await contract.listClassTaskRuns(classId) : [];
+      const stopped = t => { const L = runs.filter(x => x.taskId === t.id); return t.startDate > today && L.length > 0 && L.every(x => x.cancelled); };
+      for (const t of mine) if (!stopped(t)) { const { createdAt, createdBy, updatedAt, version, rewardVersion, ...x } = t; await contract.saveTask({ ...x, reward: on.includes(taskCond(t.id)) }); tasks++; }
       return { ...r, tasks };
     },
     // 這一班每一課的現行設定（老師、學生都看得到）

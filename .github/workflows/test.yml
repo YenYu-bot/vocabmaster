@@ -134,7 +134,9 @@ jobs:
           node test/unified.e2e.cjs dist/unified-demo.html 1280 & b=$!
           node test/unified.e2e.cjs dist/unified-demo.html 390 batch & c=$!
           node test/unified.e2e.cjs dist/unified-demo.html 1280 batch & d=$!
-          wait $a && wait $b && wait $c && wait $d
+          node test/unified.e2e.cjs dist/unified-demo.html 390 cross & e=$!
+          node test/unified.e2e.cjs dist/unified-demo.html 1280 cross & f=$!
+          wait $a && wait $b && wait $c && wait $d && wait $e && wait $f
         env:
           VM_UI_SCREENSHOTS: ui-screenshots
       # 手機與桌機畫面截圖，審 PR 時可下載對照

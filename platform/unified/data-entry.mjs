@@ -10,6 +10,7 @@ import { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWo
 import { grammarMethods, parseGrammar, pickGrammar, topicSetId, GRAMMAR } from './grammar.mjs';
 import * as GT from './gtopics.mjs';
 import { toCsv, detailRows, summaryRows } from './export.mjs';
+import { groupOf, partId, planParts, perDay, busiest, assignParts, MAX_LESSONS, MAX_DAY_WORDS } from './assign-plan.mjs';
 import { QUIZ } from '../features/contract/lesson-quiz.mjs';
 import { hasHomophone, sameSound } from '../features/homophones.mjs';
 import { newExamId, examRecordProblem } from '../features/exam-record.mjs';
@@ -22,7 +23,7 @@ export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
 export { qrSvg } from './qr.mjs';
 export { BATCH, batchSize, nextBatch } from './batch.mjs';
-export { GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv, detailRows, summaryRows, dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
+export { groupOf, partId, planParts, perDay, busiest, assignParts, MAX_LESSONS, MAX_DAY_WORDS, GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv, detailRows, summaryRows, dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
 // pool(scope)：範圍的單字 ID（照課程順序；不含未見挑戰字）；limits(活動ID, 每日的字)：這個活動最多出幾題

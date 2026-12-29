@@ -17,7 +17,7 @@ test('聽過可以的就放行；可以只挑幾課；沒有的課、沒有錄�
 }));
 test('圖片號碼跟著圖走：重做教材、號碼換過，同一張圖還是同一號', tmp(async d => {
   const from = voiceDir(path.join(d, 'k')), a = await voicePacks(SRC, A, { from, lessons: ['PL-1-0'] }), D = path.join(d, 'm'), s = fs.readFileSync(SRC, 'utf8'); fs.mkdirSync(path.join(D, 'a'), { recursive: true });
-  const m = /const DATA=(\{.*?\});\nconst ZH/s.exec(s), data = JSON.parse(m[1]); for (const u of data.units) for (const w of u.w) if (w[1] >= 0) w[1] += 100; fs.writeFileSync(path.join(D, 'material.js'), s.replace(m[1], () => JSON.stringify(data)));
+  const m = /const DATA=(\{.*?\});\r?\nconst ZH/s.exec(s), data = JSON.parse(m[1]); for (const u of data.units) for (const w of u.w) if (w[1] >= 0) w[1] += 100; fs.writeFileSync(path.join(D, 'material.js'), s.replace(m[1], () => JSON.stringify(data)));
   for (const k of ['PL-1-0', 'snd']) { const o = readA(k); fs.writeFileSync(path.join(D, 'a', k + '.js'), 'BHA(' + JSON.stringify({ ...o, g: Object.fromEntries(Object.entries(o.g).map(([i, g]) => [+i + 100, g])) }) + ');\n'); }
   const b = await voicePacks(path.join(D, 'material.js'), path.join(D, 'a'), { from, lessons: ['PL-1-0'] }); assert.deepEqual(b.packs.books[0].units, a.packs.books[0].units); assert(Buffer.from(b.media['PL-1-0']).equals(Buffer.from(a.media['PL-1-0'])));
 }));

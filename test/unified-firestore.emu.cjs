@@ -39,6 +39,15 @@ const [S1, S2, S3, S4, S5] = people.map(p => p.id);
       await put([a0]);
       for (const [t, v] of [['沒有活動', []], ['11 種', Array(11).fill(a0)], ['次數 0', [{ id: 'a', count: 0 }]], ['次數 51', [a0, { id: 'a', count: 51 }]], ['小數', [{ id: 'a', count: 1.5 }]], ['多一個欄位', [{ ...a0, x: 1 }]], ['少一個欄位', [{ id: 'a' }]], ['編號有底線', [{ id: 'a_b', count: 5 }]], ['不是物件', ['a']], ['第 10 個不對', [...Array(9).fill(a0), { id: 'a', count: 99 }]]]) await no(setDoc(t1.ref('vm_tasks', 'task-u098'), { ...good, version: 1, activities: v, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }), '活動：' + t);
     });
+    await step('一次派很多課（一課一項、編號成組）：規則收得下；一起做、分開記；停掉後面的課', async () => {
+      const g = BHD.newTaskId().slice(1), used = new Set(), id = r => { const i = BHD.partId(r, g, used); used.add(i); return i; }, d = n => BHD.addDays(today, n), M = [id('main'), id('main'), id('main')], x = id('extra');
+      const mk = (i, l, w, a, b) => task({ id: i, audience: [S4], lessonId: l, scope: { type: 'words', courseId: 'P', unitIds: [l + '_A'], wordIds: w }, startDate: d(a), dueDate: d(b) });
+      const T = [mk(M[0], L, W.slice(0, 3), 0, 0), mk(M[1], 'P-2-0', W.slice(3, 6), 0, 0), mk(M[2], 'P-2-0', W.slice(6, 9), 1, 3), mk(x, L, W.slice(3, 6), 0, 2)]; for (const t of T) await t1.C.saveTask(t); await t1.C.saveTask(T[0]);
+      const rs = (await s4.C.myTaskRuns(S4, A)).runs.map(r => r.run).filter(r => BHD.groupOf(r.taskId) === g); assert.equal(rs.length, 3);
+      for (const [i, r] of rs.entries()) { await s4.C.commitTaskProgress(r.id, S4, { type: 'start' }); await s4.C.commitTaskProgress(r.id, S4, { type: 'complete', firstTryRate: 80 + i, wrongIds: i ? [] : [r.spec.wordIds[0]], completedActivities: acts }); } await s4.C.commitTaskProgress(rs[0].id, S4, { type: 'correct', ids: [rs[0].spec.wordIds[0]] });
+      for (const [i, r] of rs.entries()) { const p = (await t1.C.listRunProgress(r.id)).find(p => p.studentId === S4); assert.equal(p.firstTryRate, 80 + i); assert.equal(p.status, 'done'); }
+      await t1.C.saveTask({ ...T[2], startDate: d(2), dueDate: d(4) }); await t1.C.cancelRuns(M[2], [2, 3, 4].map(d)); assert((await t1.C.listClassTaskRuns(A)).filter(r => r.taskId === M[2]).every(r => r.cancelled)); await t1.C.saveTask({ ...T[3], dueDate: d(0) }); await refuse(t2.C.saveTask(T[0]), /other-class|denied/, '別班老師改');
+    });
     await step('單字學習狀況、複習、複習本：存得進去、重送只算一次；老師看得到', async () => {
       const op = { opId: 'op-1', marks: [[W[0], 'h', true], [W[1], 'p', false]], src: { [W[0]]: L } }; await s1.D.saveSkills(A, op); await s1.D.saveSkills(A, op); assert.deepEqual((await s1.D.mySkills(A))[W[0]].h, [1, 1, 1]); await s1.D.setBook(A, W[2], true); assert.deepEqual((await s1.D.myReview(A)).book, [W[2]]); assert((await t1.D.classSkills(A))[S1]); assert((await t1.D.classReview(A))[S1]);
     });
