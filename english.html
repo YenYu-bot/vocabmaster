@@ -33456,6 +33456,26 @@ wallet water watermelon watermelons windy winter yellow
     }
     return out;
   }
+  async function checkSound(X4) {
+    const bad5 = [], show = (sex, S2) => S2.size ? [`${sex} ${S2.size} 個字（${[...S2].slice(0, 3).join("、")}${S2.size > 3 ? "…" : ""}）`] : [];
+    for (const { book: book2, units } of X4.packs.books) {
+      const no = { f: /* @__PURE__ */ new Set(), m: /* @__PURE__ */ new Set() };
+      for (const u of units) {
+        const k2 = [u.b, u.u, u.l].join("-"), m = maleKey(k2), f = new Set(X4.media[k2] ? soundsOf(await X4.read(k2)) : []), man = X4.media[m] && new Set(soundsOf(await X4.read(m))), q2 = new Set(u.q), mq = new Set(u.mq), W3 = [...new Set(u.w.map((w) => w[0]))];
+        if (man && W3.some((w) => q2.has(w) && !man.has(w) && !mq.has(w))) {
+          u.mq = W3.filter((w) => mq.has(w) || q2.has(w) && !man.has(w));
+          u.mq.forEach((w) => mq.add(w));
+        }
+        for (const w of W3) {
+          if (q2.has(w) === f.has(w)) no.f.add(w);
+          if (man && mq.has(w) === man.has(w)) no.m.add(w);
+        }
+      }
+      const t = [...show("女聲", no.f), ...show("男聲", no.m)];
+      if (t.length) bad5.push(`「${[book2.series, book2.vol].filter(Boolean).join(" ")}」${t.join("、")}`);
+    }
+    return bad5;
+  }
   var lessonKey = (u) => [u.b, u.u, u.l].join("-");
   async function mergePack(p, was) {
     const words = (u) => u.w.map((w) => w[0]).join("\n");
@@ -33957,17 +33977,8 @@ wallet water watermelon watermelons windy winter yellow
     };
     const needSound = async (X4) => {
       if (!X4.packs?.voice) throw oops("這個教材檔用的還是舊的發音，不能放進來。請用新聲音的教材檔。", "old-voice");
-      const bad5 = [];
-      for (const { book: book2, units } of X4.packs.books) {
-        const no = /* @__PURE__ */ new Set();
-        for (const u of units) {
-          const k2 = [u.b, u.u, u.l].join("-"), m = maleKey(k2), has3 = new Set(X4.media[k2] ? soundsOf(await X4.read(k2)) : []), man = X4.media[m] && new Set(soundsOf(await X4.read(m)));
-          const q2 = new Set(u.q), mq = new Set(u.mq);
-          for (const [w] of u.w) if (q2.has(w) === has3.has(w) || man && mq.has(w) === man.has(w)) no.add(w);
-        }
-        if (no.size) bad5.push(`「${[book2.series, book2.vol].filter(Boolean).join(" ")}」${no.size} 個字（${[...no].slice(0, 3).join("、")}${no.size > 3 ? "…" : ""}）`);
-      }
-      if (bad5.length) throw oops(`有字還沒有錄音，先不放：${bad5.slice(0, 3).join("；")}${bad5.length > 3 ? `；另外還有 ${bad5.length - 3} 本` : ""}。`, "no-sound");
+      const bad5 = await checkSound(X4);
+      if (bad5.length) throw oops(`教材檔有字沒有錄音，先不放，線上的教材沒有變：${bad5.slice(0, 3).join("；")}${bad5.length > 3 ? `；另外還有 ${bad5.length - 3} 本` : ""}。`, "no-sound");
     };
     const manage = {
       formal: true,
@@ -34050,8 +34061,9 @@ wallet water watermelon watermelons windy winter yellow
       async planBooks(file) {
         const X4 = await openPackFile(file).catch((e) => {
           throw oops(e.message, "bad-pack");
-        }), P0 = await readPacks(X4.packs, X4.media);
+        }), P1 = await readPacks(X4.packs, X4.media);
         if (trial) await needSound(X4);
+        const P0 = trial ? await readPacks(X4.packs, X4.media) : P1;
         const was = {}, P = !trial ? P0 : [];
         if (trial) for (const p of P0) {
           was[p.id] = (await watch(ad.readPack(p.id)))?.json || null;
