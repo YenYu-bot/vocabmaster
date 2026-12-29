@@ -356,6 +356,13 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 @media print{.cbar{display:none}#cds{max-width:none;padding:0}.cgrid{grid-template-columns:1fr 1fr;gap:3mm}.lcard{height:52mm;padding:4mm 5mm;border-width:.3mm;border-radius:2mm}.cqr{width:36mm}.cqr .qr{width:31mm;height:31mm}}
 .bqty{margin:10px 0 0;padding:10px 12px;border-radius:14px;background:#f3f5f9}.bqty>div{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px;align-items:center}.bqty button{min-width:46px;min-height:44px;border:1.5px solid #b9c4d4;border-radius:11px;background:#fff;font-weight:800;color:var(--ink)}.bqty button[aria-pressed=true]{background:#16233f;border-color:#16233f;color:#fff}.bqty label{display:inline-flex;align-items:center;gap:7px;font-weight:700}.bqty input{width:74px;min-height:44px;font:inherit;font-weight:800;text-align:center;border:1.5px solid #b9c4d4;border-radius:11px;background:#fff}.bqty .note{margin:0}
 .bhp-task.half{background:#e8f7ec;box-shadow:inset 0 0 0 2px var(--ok)}
+/* ===== 派任務：跨課、跨教材 ===== */
+.asel{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin:2px 0 6px}.asel>b{flex-basis:100%}.chipx{border:0;background:#fff;box-shadow:inset 0 0 0 2px var(--c);border-radius:12px;padding:6px 12px;min-height:44px;font-weight:700;text-align:left;color:var(--ink);max-width:100%}.chipx i{font-style:normal;margin-left:8px;color:var(--mute)}
+.asg .pls{max-height:330px;overflow:auto;padding:4px;box-shadow:inset 0 0 0 1.5px var(--line);border-radius:14px}.asg .pls .ck{margin:0;padding:6px 8px;min-width:0}
+#acs{display:grid;gap:10px;width:100%}.acd{margin:0;border-radius:16px;box-shadow:inset 0 0 0 2px var(--line);padding:2px 14px}.acd>summary{gap:10px;justify-content:space-between}.acd>summary b,.acd>summary small{display:block}.acd small{color:var(--mute);font-weight:400}
+.atx{border-top:1.5px solid var(--line);padding:10px 0}.ath{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.atx p{margin:0;flex:1 1 170px}.ath b{color:var(--c);display:block}.atx .g{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px}.atx .g>b{min-width:4.2em;color:var(--c)}.atx .g .pickw{width:auto;flex:1 1 240px}
+.seg3{display:flex;border-radius:12px;box-shadow:inset 0 0 0 1.5px #b9c4d4;overflow:hidden}.seg3 button{border:0;background:none;padding:8px 13px;min-height:44px;font-weight:700;color:var(--ink);white-space:nowrap}.seg3 button+button{border-left:1.5px solid #b9c4d4}.seg3 [aria-pressed=true]{background:#1c4fa3;color:#fff}.seg3 [data-r=extra][aria-pressed=true]{background:#8a4b00}.seg3 [data-r=""][aria-pressed=true]{background:#5a6675}
+.pv h3{margin:0 0 4px}.pvl{display:block;font-size:.84rem;color:var(--mute)}.tkp{margin:0 0 6px}.tkp b{display:block}.tkp small{color:var(--mute)}.tkp .rl{font-style:normal;background:#1c4fa3;color:#fff;border-radius:7px;padding:1px 8px;font-size:.84rem;margin-right:7px}.tkp .rl.x{background:#8a4b00}.dn{padding-left:1.1em;margin:6px 0 12px}.dn li{margin:4px 0}.dn b{margin-right:6px}.rtab th small{display:block;font-weight:400;max-width:11em}
 </style></head><body><div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><p id="sync" class="sync" role="status"></p><footer id="cred" class="cred"></footer>
 <script>
 {
@@ -34833,11 +34840,15 @@ var BHD = (() => {
     CONDS: () => CONDS,
     GRAMMAR: () => GRAMMAR,
     GT: () => gtopics_exports,
+    MAX_DAY_WORDS: () => MAX_DAY_WORDS,
+    MAX_LESSONS: () => MAX_LESSONS,
     MAX_POINTS: () => MAX_POINTS,
     QUIZ: () => QUIZ,
     SKILLS: () => SKILLS,
     addDays: () => addDays,
+    assignParts: () => assignParts,
     batchSize: () => batchSize,
+    busiest: () => busiest,
     cellsToRows: () => cellsToRows,
     createManage: () => createManage,
     createUnifiedData: () => createUnifiedData,
@@ -34846,6 +34857,7 @@ var BHD = (() => {
     detailRows: () => detailRows,
     dueWords: () => dueWords,
     gradeBooks: () => gradeBooks,
+    groupOf: () => groupOf,
     hasHomophone: () => hasHomophone,
     level: () => level,
     newTaskId: () => newTaskId,
@@ -34853,7 +34865,10 @@ var BHD = (() => {
     pairId: () => pairId,
     parseGrammar: () => parseGrammar,
     parseWordLines: () => parseWordLines,
+    partId: () => partId,
+    perDay: () => perDay,
     pickGrammar: () => pickGrammar,
+    planParts: () => planParts,
     qrSvg: () => qrSvg,
     readTextFile: () => readTextFile,
     readWordFile: () => readWordFile,
@@ -36408,12 +36423,15 @@ var BHD = (() => {
         const r = await contract.saveRewardSetting(classId, lessonId, { enabled: true, cap: on.reduce((n, k) => n + points[k], 0), conditions: Object.fromEntries(on.map((k) => [k, { points: points[k], rule: CONDS[k], minAccuracy }])) });
         const today = twDate(now());
         let tasks = 0;
-        if (r.changed) {
-          for (const t of await contract.listTasks(classId)) if (t.lessonId === lessonId && t.dueDate > today) {
-            const { createdAt, createdBy, updatedAt, version, rewardVersion, ...x } = t;
-            await contract.saveTask({ ...x, reward: on.includes(taskCond(t.id)) });
-            tasks++;
-          }
+        const mine = r.changed ? (await contract.listTasks(classId)).filter((t) => t.lessonId === lessonId && t.dueDate > today) : [], runs = mine.some((t) => t.startDate > today) ? await contract.listClassTaskRuns(classId) : [];
+        const stopped = (t) => {
+          const L3 = runs.filter((x) => x.taskId === t.id);
+          return t.startDate > today && L3.length > 0 && L3.every((x) => x.cancelled);
+        };
+        for (const t of mine) if (!stopped(t)) {
+          const { createdAt, createdBy, updatedAt, version, rewardVersion, ...x } = t;
+          await contract.saveTask({ ...x, reward: on.includes(taskCond(t.id)) });
+          tasks++;
         }
         return { ...r, tasks };
       },
@@ -47187,6 +47205,77 @@ wallet water watermelon watermelons windy winter yellow
     return out;
   }
 
+  // platform/unified/assign-plan.mjs
+  var groupOf = (id2) => String(id2).slice(1).replace(/-l\d+$/, "");
+  var partId = (role, gid, used) => {
+    for (let n = 1; ; n++) {
+      const id2 = (role === "extra" ? "x" : "t") + gid + (n > 1 ? "-l" + n : "");
+      if (!used.has(id2)) return id2;
+    }
+  };
+  var MAX_LESSONS = 10;
+  var MAX_DAY_WORDS = 25;
+  var perDay = (n, days, min) => n ? Math.min(n, Math.max(min, Math.ceil(n / days))) : 0;
+  function planParts(ns, days, min) {
+    const K = ns.length;
+    if (!K || days < 1) return [];
+    if (K <= days) {
+      const d = ns.map(() => 1);
+      for (let left = days - K; left; left--) {
+        let j = 0;
+        for (let i = 1; i < K; i++) if (ns[i] / d[i] > ns[j] / d[j]) j = i;
+        d[j]++;
+      }
+      let from = 0;
+      return ns.map((n, i) => {
+        const x = { from, days: d[i], daily: perDay(n, d[i], min) };
+        from += d[i];
+        return x;
+      });
+    }
+    const memo2 = /* @__PURE__ */ new Map(), best = (i, k) => {
+      const id2 = i + "/" + k;
+      if (memo2.has(id2)) return memo2.get(id2);
+      let r = null;
+      if (k === 1) r = { max: ns.slice(i).reduce((a, b) => a + b, 0), cut: K };
+      else {
+        let s = 0;
+        for (let j = i + 1; j <= K - k + 1; j++) {
+          s += ns[j - 1];
+          const m = Math.max(s, best(j, k - 1).max);
+          if (!r || m < r.max) r = { max: m, cut: j };
+        }
+      }
+      memo2.set(id2, r);
+      return r;
+    };
+    const out = [];
+    for (let i = 0, k = days; i < K; k--) {
+      const { cut } = best(i, k);
+      for (; i < cut; i++) out.push({ from: days - k, days: 1, daily: ns[i] });
+    }
+    return out;
+  }
+  var busiest = (plan) => {
+    const m = {};
+    for (const p2 of plan) for (let i = 0; i < p2.days; i++) m[p2.from + i] = (m[p2.from + i] || 0) + p2.daily;
+    return Math.max(0, ...Object.values(m));
+  };
+  function assignParts(lessons3, role, off = /* @__PURE__ */ new Set(), taken = []) {
+    const seen = new Set(taken), out = [];
+    for (const r of ["main", "extra"]) for (const l of lessons3) {
+      const texts = l.texts.filter((t) => role.get(t.key) === r).map((t) => {
+        const ids2 = t.ids.filter((i) => !seen.has(i)), dup = t.ids.filter((i) => seen.has(i));
+        ids2.forEach((i) => seen.add(i));
+        return { key: t.key, ids: ids2, dup };
+      });
+      if (!texts.length) continue;
+      const keep = texts.map((t) => ({ key: t.key, ids: t.ids.filter((i) => !off.has(i)) })).filter((t) => t.ids.length);
+      out.push({ role: r, lesson: l.key, texts, words: keep.flatMap((t) => t.ids), unitIds: keep.map((t) => t.key) });
+    }
+    return out;
+  }
+
   // platform/unified/qr.mjs
   var SIZE = [0, [16, 10, 1], [28, 16, 1], [44, 26, 1], [64, 18, 2], [86, 24, 2], [108, 16, 4]];
   var EXP = [];
@@ -48081,7 +48170,7 @@ const LES=(()=>{
    foot([['聽發音',()=>say(sayOf(x,it))],['下一題',next,'go']]);p.scrollIntoView({block:'nearest'})};
   const api=(it,x)=>({all:it.u.items,done(ok){finishQ(it,x,ok)},miss(){missed=true},hint(t){let h=$('#hint');if(!h){h=document.createElement('p');h.id='hint';h.className='msg bad';h.setAttribute('role','status');$('#bd').append(h)}h.textContent=t}});
   ctl={next(){phase?next():K&&K.check&&K.check()},prev(){},hear:()=>{const x=s.steps[phase?s.i-1:s.i];x&&x.id&&say(sayOf(x,at(x.id,x.u)))},key(e){if(!phase&&K&&K.key)K.key(e)},end(){}};next()}
- const rate=s=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g);return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
+ const rate=(s,f)=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g&&(!f||f(x)));return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
  const wrongOf=s=>[...new Set(s.steps.filter((x,i)=>x.g&&s.ok[i]===false).map(x=>x.id))];
  const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、')||'聽字母';
  const summary=(s,big,msg)=>{const bad=wrongOf(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
@@ -48095,9 +48184,12 @@ const LES=(()=>{
  const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:4});
  // 今天看過的字卡：接著練就不用再看一次
  const seenKey=()=>'cards'+BHD.twDate(Date.now()),seen=()=>new Set(store.get(seenKey(),[])),see=ids=>store.set(seenKey(),[...new Set([...seen(),...ids])]),unseen=L=>{const s=seen();return L.filter(x=>!(x.p==='abc'||x.p==='card')||x.ids.some(i=>!s.has(i)))};
- function fix(rid,ids,k0,nx){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
-   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rid,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
-   const box=$('#saved'),go=()=>BHP.data.contract.commitTaskProgress(rid,BHP.me.id,{type:'correct',ids:good}).then(x=>{box.innerHTML=x.progress&&x.progress.fullyDone?'<p class="msg ok">任務全部完成了！</p><div id="pts"></div>':'<p class="note">訂正存好了，還有字要再訂正。</p>';if(x.progress&&x.progress.fullyDone)points(rid)}).catch(e=>{box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go});go()});open(s)}
+ // rs＝要訂正的任務（一天好幾課就有好幾項），沒有就是自己加強
+ function fix(rs,ids,k0,nx){const rid=!!rs,s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
+   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rs,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
+   const box=$('#saved'),go=async()=>{try{const X=[];for(const r of rs){const g=good.filter(i=>r.spec.wordIds.includes(i));if(g.length)X.push([r,(await BHP.data.contract.commitTaskProgress(r.id,BHP.me.id,{type:'correct',ids:g})).progress])}
+    const full=X.filter(([,p])=>p&&p.fullyDone).map(([r])=>r);box.innerHTML=`${bad.length?'<p class="note">訂正存好了，還有字要再訂正。</p>':'<p class="msg ok">任務全部完成了！</p>'}${ptsHTML(full)}`;claimAll(full)}
+    catch(e){box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go}};go()});open(s)}
  const ok=items=>items.filter(i=>!i.q);   // 發音還沒確認的字不出題
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
  const labelOf=(items,t)=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc((BHP.TEXT[t]||BHP.curText()).full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
@@ -48142,22 +48234,23 @@ const LES=(()=>{
  // 換音只有拼讀課有；字母課不拼整個字
  const oneFor=u=>ONE.filter(([k])=>({letters:[...(DATA.snd?['nm','sd']:['nm']),'h','first','write'],phonics:['h','train','swap','write']}[kindOf(u)]||['h','train','write']).includes(k));
  ICO.train='<rect x="2" y="8" width="9" height="8" rx="1.5"/><rect x="13" y="8" width="9" height="8" rx="1.5"/><circle cx="6.500" cy="18.500" r="1.500"/><circle cx="17.500" cy="18.500" r="1.500"/>';ICO.swap='<path d="M4 8h13l-3-3M20 16H7l3 3"/>';
- // 任務：字、題數照派出那天的設定；做到一半離開可以接著做
- async function task(run,role){const C=BHP.data.contract,sp=run.spec,w=inText(sp.wordIds,sp.scope.unitIds),say_=(t,m)=>dialog(`<h2>${t}</h2><p>${esc(m)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);
-  if(w.some(x=>!x))return say_('這項任務的教材有變','請告訴老師重新派。');
-  const skip=[...new Set([...sp.wordIds,...(sp.scope.wordIds||[])])],old=store.get('ses-'+run.id,null);
-  try{await C.commitTaskProgress(run.id,BHP.me.id,{type:'start'})}catch(e){return say_('現在不能做這項任務',e.message)}
-  const s=old&&old.v===4&&old.words.join()===sp.wordIds.join()?old:mk(role,`<b>${role}</b> ${sp.scope.unitIds.map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,lessonSteps(w,skip,sp.activities),sp.wordIds);
-  s.run=run;s.done=()=>finishTask(s);open(s)}
- const lessonOf=r=>r.spec.lessonId||BHP.TEXT[r.spec.scope.unitIds[0]].lesson;
+ // 任務：字、題數照派出那天的設定；做到一半離開可以接著做。同一天排了好幾課時一次做完，成績分開記在每一課
+ async function task(runs,role){runs=[].concat(runs);const C=BHP.data.contract,P=runs.map(run=>({run,sp:run.spec,w:inText(run.spec.wordIds,run.spec.scope.unitIds)})),say_=(t,m)=>dialog(`<h2>${t}</h2><p>${esc(m)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);
+  if(P.some(p=>p.w.some(x=>!x)))return say_('這項任務的教材有變','請告訴老師重新派。');
+  const words=P.flatMap(p=>p.sp.wordIds),id=runs.map(r=>r.id).join('+'),old=store.get('ses-'+id,null);
+  try{for(const p of P)await C.commitTaskProgress(p.run.id,BHP.me.id,{type:'start'})}catch(e){return say_('現在不能做這項任務',e.message)}
+  const s=old&&old.v===4&&old.words.join()===words.join()?old:mk(role,`<b>${role}</b> ${P.flatMap(p=>p.sp.scope.unitIds).map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,P.flatMap(p=>lessonSteps(p.w,[...new Set([...p.sp.wordIds,...(p.sp.scope.wordIds||[])])],p.sp.activities)),words);
+  s.run={id,runs};s.done=()=>finishTask(s);open(s)}
+ const lessonOf=r=>r.spec.lessonId||BHP.TEXT[r.spec.scope.unitIds[0]].lesson,lesNm=r=>(UKEY[lessonOf(r)]||{name:''}).name;
  // 任務做完：這一課有設點數就試著領。領不到要說清楚還差什麼
- async function points(rid){const box=$('#pts');let r;try{r=await BHP.data.rewards.claimTask(BHP.clsId,rid)}catch(e){r={ok:false,reason:'error'}}if(!box||!box.isConnected)return;
-  const t=r.ok?`<p class="ptm">拿到 ${r.points} 點，等老師確認</p>`:r.reason==='task-not-done'&&r.points?`<p class="note">這項任務已經做完 ${r.done||0} / ${r.days||'?'} 天，全部做完可以拿 ${r.points} 點。</p>`:r.reason==='not-met'?`<p class="note">這項任務平均答對 ${r.rate}%，還沒到老師的標準，這次沒有點數。</p>`:r.reason==='duplicate'?'<p class="note">這一課的任務點數已經領過了。</p>':r.reason==='error'?'<p class="note">點數還沒記上，下次打開會再試一次。</p>':'';box.innerHTML=t}
- async function finishTask(s){const sp=s.run.spec,bad=summary(s,'今天的'+s.title+'完成'),again=sp.requireCorrection;
-  const btns=()=>foot([['回書架',home],...(bad.length?[[again?`訂正 ${bad.length} 個字`:`加強 ${bad.length} 個字`,()=>fix(again?s.run.id:null,bad,lessonOf(s.run)),'go']]:[])]);
+ async function points(rid,q='#pts',nm=''){const box=$(q);let r;try{r=await BHP.data.rewards.claimTask(BHP.clsId,rid)}catch(e){r={ok:false,reason:'error'}}if(!box||!box.isConnected)return;const h=nm?`<b>${esc(nm)}</b>：`:'';
+  const t=r.ok?`<p class="ptm">${h}拿到 ${r.points} 點，等老師確認</p>`:r.reason==='task-not-done'&&r.points?`<p class="note">${h}這項任務已經做完 ${r.done||0} / ${r.days||'?'} 天，全部做完可以拿 ${r.points} 點。</p>`:r.reason==='not-met'?`<p class="note">${h}這項任務平均答對 ${r.rate}%，還沒到老師的標準，這次沒有點數。</p>`:r.reason==='duplicate'?`<p class="note">${h}這一課的任務點數已經領過了。</p>`:r.reason==='error'?`<p class="note">${h}點數還沒記上，下次打開會再試一次。</p>`:'';box.innerHTML=t}
+ const ptsHTML=L=>L.map((_,i)=>`<div id="pts${i||''}"></div>`).join(''),claimAll=L=>L.forEach((r,i)=>points(r.id,'#pts'+(i||''),L.length>1?lesNm(r):''));
+ async function finishTask(s){const R=s.run.runs,many=R.length>1,again=R[0].spec.requireCorrection,bad=summary(s,'今天的'+s.title+'完成'),of=r=>{const ids=new Set(r.spec.wordIds);return{r,rate:rate(s,x=>ids.has(x.id)),bad:bad.filter(i=>ids.has(i))}},Q=R.map(of);
+  const btns=()=>foot([['回書架',home],...(bad.length?[[again?`訂正 ${bad.length} 個字`:`加強 ${bad.length} 個字`,()=>fix(again?Q.filter(q=>q.bad.length).map(q=>q.r):null,bad,Object.fromEntries(Q.flatMap(q=>q.bad.map(i=>[i,lessonOf(q.r)])))),'go']]:[])]);
   const go=async()=>{const box=$('#saved');box.innerHTML='<p class="note">正在存成績…</p>';foot([]);
-   try{await chain.catch(()=>{});const x=await BHP.data.contract.commitTaskProgress(s.run.id,BHP.me.id,{type:'complete',firstTryRate:rate(s),wrongIds:bad,completedActivities:sp.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);drop(s);
-    if($('#saved')!==box)return;box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${x.progress.late?'（逾期補做）':''}</p>${x.progress.passed===false?`<p class="note">老師設定的標準是 ${sp.pass.minAccuracy}%，這次還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}<div id="pts"></div>`;btns();if(x.progress.fullyDone)points(s.run.id)}
+   try{await chain.catch(()=>{});const X=[];for(const q of Q){const x=await BHP.data.contract.commitTaskProgress(q.r.id,BHP.me.id,{type:'complete',firstTryRate:q.rate,wrongIds:q.bad,completedActivities:q.r.spec.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);X.push(x.progress)}drop(s);
+    if($('#saved')!==box)return;const low=R.filter((r,i)=>X[i].passed===false),full=R.filter((r,i)=>X[i].fullyDone);box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${X.some(p=>p.late)?'（逾期補做）':''}</p>${many?`<p class="note">${Q.map(q=>`${esc(lesNm(q.r))}：答對 ${q.rate}%`).join('、')}</p>`:''}${low.length?`<p class="note">老師設定的標準是 ${low[0].spec.pass.minAccuracy}%，${many?esc(low.map(lesNm).join('、')):'這次'}還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}${ptsHTML(full)}`;btns();claimAll(full)}
    catch(e){if($('#saved')===box){box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}。作答都還在，請再按一次。</p>`;foot([['回書架',home],['重新存成績',go,'go']])}}};await go()}
  return{lettersHTML,SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,cards,nOf,half,halfNote,resume,last,review:review_,mark,weak,lv,fresh,reveal,playing:()=>playing}
 })();
@@ -48498,7 +48591,7 @@ const STAFF=(()=>{
  const me=BHP.me,D=BHP.data,C=D.contract,{ITEM,SK}=LES,ST={notStarted:['未開始','n'],inProgress:['進行中','p'],needsCorrection:['待訂正','c'],done:['完成','d'],overdue:['逾期','o']};
  const mine=D.myClasses();let cls=store.get('cls',mine[0]);if(!mine.includes(cls))cls=mine[0];
  let tab=store.get('tab','result'),preset=null,editing=null,aKey=store.get('apre',null),aBk=null,pBook=null;store.set('apre',null);const today=()=>BHD.twDate(Date.now()),md=d=>d.slice(5).replace('-','/'),wk=d=>'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
- const fail=(el,e)=>{if(el&&el.isConnected)el.innerHTML=`<p class="msg bad">${esc(e.message)}</p>`},isX=t=>BHD.taskRole(t.taskId||t.id)==='extra',T=k=>BHP.TEXT[k],RWD=D.rewards,lesOf=s=>T(s.unitIds[0])&&T(s.unitIds[0]).lesson,lesName=k=>UKEY[k]?UKEY[k].name:k,bookName=k=>{const b=BHP.BK[k.split('-')[0]];return bname(b)},nameOf=s=>!s.unitIds.some(T)?'這一班現在沒有開的教材':`${lesName(lesOf(s))}｜${s.unitIds.map(k=>T(k)?T(k).full:k).join('、')}`,wn=ids=>ids.map(i=>ITEM[i]?ITEM[i].t:i).join('、');
+ const fail=(el,e)=>{if(el&&el.isConnected)el.innerHTML=`<p class="msg bad">${esc(e.message)}</p>`},isX=t=>BHD.taskRole(t.taskId||t.id)==='extra',T=k=>BHP.TEXT[k],RWD=D.rewards,lesOf=s=>T(s.unitIds[0])&&T(s.unitIds[0]).lesson,lesName=k=>UKEY[k]?UKEY[k].name:k,bookName=k=>{const b=BHP.BK[k.split('-')[0]];return bname(b)},nameOf=s=>!s.unitIds.some(T)?'這一班現在沒有開的教材':`${bookName(lesOf(s))}　${lesName(lesOf(s))}｜${s.unitIds.map(k=>T(k)?T(k).full:k).join('、')}`,wn=ids=>ids.map(i=>ITEM[i]?ITEM[i].t:i).join('、');
  const go=t=>{tab=t;store.set('tab',t);if(BHP.dirty&&t!=='books'||CLOUD.stale)return location.reload();home()};
  function home(){leave();scrollTo(0,0);document.documentElement.classList.add('nostage');app.innerHTML=`<header class="top st"><div class="hl"><h1>百宏英文　老師</h1><button class="btn sm bhp-who" id="bwho">${esc(me.name)}</button></div>
   <div class="sttabs"><div class="clsb" role="group" aria-label="班級">${mine.map(c=>`<button data-cls="${c}" aria-pressed="${c===cls}">${esc(BHP.CLASSES[c].name)}</button>`).join('')}</div>
@@ -48529,22 +48622,27 @@ const STAFF=(()=>{
  async function taskView(el){const all=await RUNS();if(!el.isConnected)return;
   if(!all.length){el.innerHTML='<div class="stcard"><h2>還沒有任務</h2><p>先派一項任務，學生做完就會出現在這裡。學生自己練和考試的成績，按上面的「考試和自己練習」。</p><button class="btn go" id="go">派任務</button></div>';$('#go').onclick=()=>{tab='assign';home()};return}
   // 同一天、同一次派的主教材和額外練習放在一起
-  const m=new Map();for(const r of all){const k=r.date+BHD.pairId(r.taskId,'main');m.has(k)||m.set(k,{k,date:r.date});m.get(k)[isX(r)?'x':'t']=r}
+  const m=new Map();for(const r of all){const k=r.date+BHD.groupOf(r.taskId);m.has(k)||m.set(k,{k,date:r.date,R:[]});m.get(k).R.push(r)}
+  // 主教材在前；同一天有好幾課時，照教材順序
+  const ord=BHP.CLASSES[cls].open;for(const d of m.values())d.R.sort((a,b)=>isX(a)-isX(b)||ord.indexOf(lesOf(a.spec.scope))-ord.indexOf(lesOf(b.spec.scope)))
   const days=[...m.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10),rows={};
-  const[skills,RV]=await Promise.all([D.classSkills(cls),D.classReview(cls),...days.flatMap(d=>[d.t,d.x]).filter(Boolean).map(async r=>{rows[r.id]=await C.listRunProgress(r.id)})]);if(!el.isConnected)return;
+  const[skills,RV]=await Promise.all([D.classSkills(cls),D.classReview(cls),...days.flatMap(d=>d.R).map(async r=>{rows[r.id]=await C.listRunProgress(r.id)})]);if(!el.isConnected)return;
   const studs=D.classStudents(cls),nm=Object.fromEntries(studs.map(s=>[s.id,s.name]));let cur=days[0].k;
   const W=Object.keys(ITEM).map(w=>({w,by:Object.fromEntries(BHD.SKILLS.map(k=>[k,studs.filter(s=>BHD.level(skills[s.id],w,k)===1).map(s=>s.id)]))})).map(x=>({...x,who:[...new Set(Object.values(x.by).flat())]})).filter(x=>x.who.length).sort((a,b)=>b.who.length-a.who.length).slice(0,8);
   const cell=r=>!r?'<td class="xt">—</td>':`<td><span class="stp s-${ST[r.status][1]}">${ST[r.status][0]}</span>${r.late?'<small>補做</small>':''}${r.firstTryRate==null?'':`<small>答對 ${r.firstTryRate}%${r.passed===false?'，未達標準':''}</small>`}</td>`;
-  const draw=()=>{const d=days.find(x=>x.k===cur),R=[d.t,d.x].filter(Boolean),of=(r,s)=>r&&rows[r.id].find(p=>p.studentId===s),main=d.t||d.x,todo=rows[main.id].filter(r=>r.status!=='done'),n=k=>rows[main.id].filter(r=>r.status===k).length,who=studs.filter(s=>R.some(r=>of(r,s.id)));
-   el.innerHTML=`<section class="stcard"><div class="row"><h2 style="flex:1">每天的任務</h2><button class="btn" id="exp">匯出成績</button></div><div class="runs" role="group" aria-label="日期">${days.map(x=>{const l=rows[(x.t||x.x).id];return `<button data-run="${x.k}" aria-pressed="${x.k===cur}"><b>${x.date===today()?'今天':md(x.date)+'（'+wk(x.date)+'）'}</b><small>${l.filter(y=>y.status==='done').length} / ${l.length} 完成</small></button>`}).join('')}</div>
+  // 一位學生這一天的主教材算一次：每一課都完成才算完成，否則列最前面還沒做的狀態
+  const tally=d=>{const M=d.R.filter(r=>isX(r)===isX(d.R[0])),by=new Map();for(const r of M)for(const p of rows[r.id])by.has(p.studentId)?by.get(p.studentId).push(p):by.set(p.studentId,[p]);
+   const all=[...by].map(([studentId,P])=>{const S=P.map(p=>p.status),has=k=>S.includes(k);return{studentId,status:S.every(x=>x==='done')?'done':has('overdue')?'overdue':S.every(x=>x==='notStarted')?'notStarted':has('notStarted')||has('inProgress')?'inProgress':'needsCorrection'}});return{all,n:k=>all.filter(x=>x.status===k).length,todo:all.filter(x=>x.status!=='done')}};
+  const draw=()=>{const d=days.find(x=>x.k===cur),R=d.R,of=(r,s)=>r&&rows[r.id].find(p=>p.studentId===s),main=R[0],{all:A,n,todo}=tally(d),who=studs.filter(s=>R.some(r=>of(r,s.id)));
+   el.innerHTML=`<section class="stcard"><div class="row"><h2 style="flex:1">每天的任務</h2><button class="btn" id="exp">匯出成績</button></div><div class="runs" role="group" aria-label="日期">${days.map(x=>{const l=tally(x).all;return `<button data-run="${x.k}" aria-pressed="${x.k===cur}"><b>${x.date===today()?'今天':md(x.date)+'（'+wk(x.date)+'）'}</b><small>${l.filter(y=>y.status==='done').length} / ${l.length} 完成</small></button>`}).join('')}</div>
     ${R.map(r=>`<p class="rh"><b class="rl ${isX(r)?'x':''}">${isX(r)?'額外練習':'主教材'}</b> <b>${esc(nameOf(r.spec.scope))}</b><br><span class="note">${esc(wn(r.spec.wordIds))}</span></p>`).join('')}
     <div class="sums">${['done','needsCorrection','inProgress','notStarted','overdue'].filter(k=>n(k)||k==='done').map(k=>`<span class="s-${ST[k][1]}"><b>${n(k)}</b>${ST[k][0]}</span>`).join('')}</div>
-    <div class="tw"><table class="rtab"><tr><th>學生</th>${d.t?'<th>主教材</th>':''}${d.x?'<th>額外練習</th>':''}<th>錯的字</th></tr>${who.map(s=>{const p=R.map(r=>of(r,s.id)).filter(Boolean),bad=p.flatMap(r=>r.wrongIds.map(w=>[w,r.corrected.includes(w)]));return `<tr><td><button class="lnk" data-st="${s.id}">${esc(s.name)}</button></td>${R.map(r=>cell(of(r,s.id))).join('')}<td>${bad.length?bad.map(([w,f])=>`<span class="w ${f?'fx':''}">${esc(ITEM[w].t)}</span>`).join(' '):p.some(r=>r.firstTryRate!=null)?'全對':'—'}</td></tr>`}).join('')}</table></div>
+    <div class="tw"><table class="rtab"><tr><th>學生</th>${R.map(r=>`<th>${isX(r)?'額外練習':'主教材'}${R.filter(q=>isX(q)===isX(r)).length>1?`<small>${esc(lesName(lesOf(r.spec.scope)))}</small>`:''}</th>`).join('')}<th>錯的字</th></tr>${who.map(s=>{const p=R.map(r=>of(r,s.id)).filter(Boolean),bad=p.flatMap(r=>r.wrongIds.map(w=>[w,r.corrected.includes(w)]));return `<tr><td><button class="lnk" data-st="${s.id}">${esc(s.name)}</button></td>${R.map(r=>cell(of(r,s.id))).join('')}<td>${bad.length?bad.map(([w,f])=>`<span class="w ${f?'fx':''}">${esc(ITEM[w].t)}</span>`).join(' '):p.some(r=>r.firstTryRate!=null)?'全對':'—'}</td></tr>`}).join('')}</table></div>
     <p class="note">畫刪除線的字已經訂正。按學生名字，看每個字會不會聽、讀、意思、拼。</p>
     ${todo.length?`<div class="todo"><p><b>${isX(main)?'額外練習':'主教材'}還沒完成：</b>${todo.map(r=>esc(nm[r.studentId]||r.studentId)).join('、')}</p><button class="btn sm" id="copy">複製名單</button></div>`:'<p class="msg ok">全班都完成了！</p>'}</section>
     <section class="stcard"><h2>全班要加強的字</h2>${W.length?`<ul class="weak">${W.map(x=>`<li><span class="w">${esc(ITEM[x.w].t)}</span><span class="zh">${esc(ITEM[x.w].zh)}</span><b>${x.who.length} 人</b><small>${BHD.SKILLS.filter(k=>x.by[k].length).map(k=>`${SK[k]}：${x.by[k].map(i=>esc(nm[i])).join('、')}`).join('；')}</small></li>`).join('')}</ul><button class="btn go" id="again">用這些字派任務</button>`:'<p class="note">目前沒有要加強的字。</p>'}</section>`;
    $('#exp').onclick=()=>exportDlg(all);$$('[data-run]').forEach(b=>b.onclick=()=>{cur=b.dataset.run;draw()});
-   $$('[data-st]').forEach(b=>b.onclick=()=>{const s=b.dataset.st,k=skills[s]||{};dialog(`<div class="row"><h2 style="flex:1">${esc(nm[s])}</h2><button class="btn go sm" data-close>關閉</button></div>${(r=>r?`<div class="sums"><span class="s-p"><b>${r.going}</b>複習中</span><span class="s-d"><b>${r.grad}</b>畢業了</span></div>${r.stuck.length?`<p class="need">一直學不會，需要老師教：${esc(wn(r.stuck))}</p>`:''}`:'')(RV[s])}${BHP.texts(lesOf(main.spec.scope)).map(t=>`<h3 style="color:${t.color}">${esc(t.full)}</h3><ul class="lw">${t.ids.map(i=>`<li><span class="w">${esc(ITEM[i].t)}</span>${LES.dots(i,k)}</li>`).join('')}</ul>`).join('')}`)});
+   $$('[data-st]').forEach(b=>b.onclick=()=>{const s=b.dataset.st,k=skills[s]||{};dialog(`<div class="row"><h2 style="flex:1">${esc(nm[s])}</h2><button class="btn go sm" data-close>關閉</button></div>${(r=>r?`<div class="sums"><span class="s-p"><b>${r.going}</b>複習中</span><span class="s-d"><b>${r.grad}</b>畢業了</span></div>${r.stuck.length?`<p class="need">一直學不會，需要老師教：${esc(wn(r.stuck))}</p>`:''}`:'')(RV[s])}${[...new Set(days.find(x=>x.k===cur).R.map(r=>lesOf(r.spec.scope)))].filter(Boolean).flatMap(BHP.texts).map(t=>`<h3 style="color:${t.color}">${esc(t.full)}</h3><ul class="lw">${t.ids.map(i=>`<li><span class="w">${esc(ITEM[i].t)}</span>${LES.dots(i,k)}</li>`).join('')}</ul>`).join('')}`)});
    const c=$('#copy');if(c)c.onclick=async()=>{const t=`${BHP.CLASSES[cls].name} ${md(main.date)} 英文任務還沒完成：${todo.map(r=>nm[r.studentId]).join('、')}`;try{await navigator.clipboard.writeText(t);c.textContent='複製好了'}catch(e){dialog(`<h2>請長按複製</h2><p>${esc(t)}</p><div class="row"><button class="btn go" data-close>關閉</button></div>`)}};
    const a=$('#again');if(a)a.onclick=()=>{preset=W.map(x=>x.w);tab='assign';home()}};
   draw()}
@@ -48564,58 +48662,88 @@ const STAFF=(()=>{
     try{say_(await saveCsv(name,T),true)}catch(e){m.innerHTML='<p class="msg bad">這裡不能直接下載。把下面的內容複製，貼到 Excel 就可以。</p><textarea class="xt1" rows="6" readonly aria-label="成績內容"></textarea><button class="btn" id="xc">複製</button>';const x=$('.xt1',d);x.value=T.map(r=>r.map(v=>{const t=String(v??'').replace(/[\t\r\n]+/g,' ');return /^[=+@\-]/.test(t)?"'"+t:t}).join('\t')).join('\n');$('#xc',d).onclick=async()=>{x.select();try{await navigator.clipboard.writeText(x.value);$('#xc',d).textContent='複製好了'}catch(e){$('#xc',d).textContent='已選取，請自己按複製'}}}}
    catch(e){say_('沒有匯出成功：'+e.message)}finally{b.disabled=false}}}
 
- /* 派任務 */
- const perDay=(n,days,min)=>n?Math.min(n,Math.max(min,Math.ceil(n/days))):0;
- async function assign(el){const [tasks,RS]=await Promise.all([C.listTasks(cls),RWD.settings(cls)]),studs=D.classStudents(cls);if(!el.isConnected)return;
-  const t0=today(),E=editing&&tasks.find(t=>t.id===editing),EX=E&&tasks.find(t=>t.id===BHD.pairId(E.id,'extra')&&t.dueDate>=t0);editing=null;
-  const open=BHP.CLASSES[cls].open;if(E)aKey=lesOf(E.scope);else if(preset)aKey=[...open].sort((a,b)=>UKEY[b].items.filter(i=>preset.includes(i.id)).length-UKEY[a].items.filter(i=>preset.includes(i.id)).length)[0];if(!open.includes(aKey))aKey=open.find(k=>k.startsWith('PL-'))||open[0];
-  if(!aBk||!BHP.lessons(aBk,open).includes(aKey))aBk=aKey.split('-')[0];const aSrc=BHP.split(aBk)[1];
-  const key=aKey,TX=BHP.texts(key),u=UKEY[key],rs=RS[key]&&RS[key].enabled?RS[key].conditions:{},span=E?BHD.dayIndex(E.startDate,E.dueDate)+1:0;
-  const best=preset&&[...TX].sort((a,b)=>b.ids.filter(i=>preset.includes(i)).length-a.ids.filter(i=>preset.includes(i)).length)[0];
-  const F=E?{ms:new Set(E.scope.unitIds),mw:new Set(E.scope.wordIds),xs:new Set(EX?EX.scope.unitIds:[]),xw:EX?new Set(EX.scope.wordIds):new Set(),aud:E.audience.includes('*')?null:new Set(E.audience),start:E.startDate,days:span,min:E.pass.minAccuracy,fix:E.requireCorrection}
-   :{ms:new Set([(best||TX[0]).key]),mw:new Set(best?preset.filter(i=>u.by[i]):TX[0].ids),xs:new Set(),xw:new Set(),aud:null,start:t0,days:best?1:Math.max(3,Math.ceil(TX[0].ids.length/8)),min:80,fix:true};
-  if(best){let left=preset.filter(i=>u.by[i]&&!best.ids.includes(i));for(const t of TX)if(t.ids.some(i=>left.includes(i))){F.ms.add(t.key);left=left.filter(i=>!t.ids.includes(i))}}preset=null;
-  // 跨書選字：照書的順序接起來，後面的書和前面重複的字只算一次
-  const inMs=()=>TX.filter(t=>F.ms.has(t.key)),first=w=>inMs().find(t=>t.ids.includes(w));
-  const main=()=>[...new Set(inMs().flatMap(t=>t.ids))].filter(i=>F.mw.has(i));
-  const mainKeys=()=>inMs().filter(t=>t.ids.some(i=>F.mw.has(i)&&first(i)===t)).map(t=>t.key);
-  // 額外練習照各本教材的順序；主教材已經有的字不重複派
-  const extra=()=>[...new Set(TX.filter(t=>F.xs.has(t.key)).flatMap(t=>t.ids))].filter(i=>F.xw.has(i)&&!F.mw.has(i));
-  const pairs=tasks.filter(t=>!isX(t)||!tasks.some(m=>m.id===BHD.pairId(t.id,'main'))).sort((a,b)=>b.dueDate.localeCompare(a.dueDate));
-  el.innerHTML=`<form class="stcard" id="fm"><h2>${E?'修改任務：'+esc(u.name):'派新任務'}</h2>${E?'<p class="note">今天和以前的任務不會變，從明天開始用新的設定。</p>':`<div class="lpk"><label>哪一本<select id="abk">${BHP.bookOpts(cls,aBk)}</select></label><label>哪一課<select id="alk">${BHP.lessons(aBk,open).map(k=>`<option value="${k}" ${k===key?'selected':''}>${esc(BHP.unitName(k,aSrc))}</option>`).join('')}</select></label></div>`}<p class="note ptn">${rs.main||rs.extra?`做完有獎勵：${[rs.main&&`主教材任務 ${rs.main.points} 點`,rs.extra&&`額外練習 ${rs.extra.points} 點`].filter(Boolean).join('、')}。`:'這一課的任務還沒有設獎勵點數。'}</p>
-   <fieldset><legend>1. 主教材（可以跨書一起選）</legend><div class="bks" id="bm"></div><div class="wbox" id="wm"></div></fieldset>
-   <fieldset><legend>2. 額外練習教材（可以不選）</legend><div class="bks" id="bx"></div><div class="wbox" id="wx"></div></fieldset>
+ /* 派任務：先選書、勾課（可以換書繼續勾），每本教材標成主教材或額外練習。一課存成一項任務，同一次派的是一組（assign-plan.mjs） */
+ const RL={main:'主教材',extra:'額外練習'},bkOf=k=>BHP.BK[BHP.split(k)[0].split('-')[0]],bkLes=k=>`${bname(bkOf(k))}　${lesName(k)}`,strip=t=>{const{createdAt,createdBy,updatedAt,version,rewardVersion,...x}=t;return x};
+ async function assign(el){const[tasks,RS]=await Promise.all([C.listTasks(cls),RWD.settings(cls)]),t0=today(),studs=D.classStudents(cls);
+  // 還沒開始就停掉的任務（每一天都取消了）不列。只有可能有這種任務時才多讀一次
+  const mayStop=tasks.some(t=>t.dueDate>=t0&&(t.startDate>t0||/-l\d+$/.test(t.id))),runs=mayStop?await C.listClassTaskRuns(cls):[];if(!el.isConnected)return;
+  const dead=t=>{const L=runs.filter(r=>r.taskId===t.id);return L.length>0&&L.every(r=>r.cancelled)},live=tasks.filter(t=>!dead(t)),open=BHP.CLASSES[cls].open;
+  const order=(a,b)=>isX(a)-isX(b)||a.startDate.localeCompare(b.startDate)||open.indexOf(lesOf(a.scope))-open.indexOf(lesOf(b.scope)),GM=new Map();
+  for(const t of live){const g=BHD.groupOf(t.id);GM.has(g)?GM.get(g).push(t):GM.set(g,[t])}
+  const maxD=L=>L.reduce((m,t)=>t.dueDate>m?t.dueDate:m,''),minD=L=>L.reduce((m,t)=>t.startDate<m?t.startDate:m,'9999'),groups=[...GM].map(([g,L])=>({g,L:L.sort(order),s:minD(L),e:maxD(L)})).sort((a,b)=>b.e.localeCompare(a.e)||b.s.localeCompare(a.s));
+  const E=editing&&groups.find(x=>x.g===editing);editing=null;
+  // 修改：已經做完的課不動，只改還沒做完的
+  const gone=t=>E.e>t0?t.dueDate<=t0:t.dueDate<t0,lock=E?E.L.filter(gone):[],keep=E?E.L.filter(t=>!gone(t)):[],lockT=new Map(lock.flatMap(t=>t.scope.unitIds.map(k=>[k,t]))),k0=keep[0]||E&&E.L[0];
+  const F=E?{role:new Map(keep.flatMap(t=>t.scope.unitIds.map(k=>[k,isX(t)?'extra':'main']))),off:new Set(),aud:k0.audience.includes('*')?null:new Set(k0.audience),start:E.s,days:BHD.dayIndex(E.s,E.e)+1,auto:false,min:k0.pass.minAccuracy,fix:k0.requireCorrection}
+   :{role:new Map(),off:new Set(),aud:null,start:t0,days:3,auto:true,min:80,fix:true},opened=new Set();
+  const add=(t,r)=>{F.role.set(t.key,r);t.ids.forEach(i=>F.off.delete(i))};
+  if(E){const on=new Set(keep.flatMap(t=>t.scope.wordIds));for(const k of F.role.keys())if(T(k))T(k).ids.forEach(i=>on.has(i)||F.off.add(i))}
+  else if(preset){ // 全班要加強的字：找出有這些字的教材，用最少的課
+   let left=new Set(preset.filter(i=>ITEM[i]));const all=open.flatMap(BHP.texts),n=t=>t.ids.filter(i=>left.has(i)).length,les=new Set();
+   while(left.size){const c=all.filter(t=>les.size<BHD.MAX_LESSONS||les.has(t.lesson)).sort((a,b)=>n(b)-n(a))[0];if(!c||!n(c))break;F.role.set(c.key,'main');les.add(c.lesson);c.ids.forEach(i=>left.delete(i))}
+   const on=new Set(preset);for(const k of F.role.keys())T(k).ids.forEach(i=>on.has(i)||F.off.add(i));F.days=1;F.auto=false}
+  else if(aKey&&open.includes(aKey))add(BHP.texts(aKey)[0],'main');
+  preset=null;const firstL=aKey&&open.includes(aKey)?aKey:F.role.size?T([...F.role.keys()][0]).lesson:null;aKey=null;
+  if(firstL&&(!aBk||!BHP.lessons(aBk,open).includes(firstL)))aBk=firstL.split('-')[0];if(!aBk||!BHP.lessons(aBk,open).length){const k=open.find(k=>k.startsWith('PL-'))||open[0];aBk=k.split('-')[0]}
+  const picked=()=>open.filter(k=>BHP.texts(k).some(t=>F.role.has(t.key))),taken=lock.flatMap(t=>t.scope.wordIds);
+  const parts=()=>BHD.assignParts(picked().map(k=>({key:k,texts:BHP.texts(k)})),F.role,F.off,taken),sum=(P,r)=>P.filter(p=>p.role===r).reduce((n,p)=>n+p.words.length,0);
+  const oth=p=>{const u=UKEY[p.lesson];return p.role==='main'&&LES.kindOf(u)==='phonics'?u.items.length-p.words.length:0};
+  // 每一課練哪幾天。回傳 {p, start, due, daily, old?}；修改時沒有動到字和天數，日期就照原來的
+  const mn={main:4,extra:3};
+  const planOf=P=>['main','extra'].flatMap(r=>{const Q=P.filter(p=>p.role===r&&p.words.length);if(!Q.length)return[];
+   if(!E)return BHD.planParts(Q.map(p=>p.words.length),F.days,mn[r]).map((x,i)=>({p:Q[i],start:BHD.addDays(F.start,x.from),due:BHD.addDays(F.start,x.from+x.days-1),daily:x.daily}));
+   const old=p=>keep.find(t=>isX(t)===(r==='extra')&&lesOf(t.scope)===p.lesson),same=F.days===BHD.dayIndex(E.s,E.e)+1&&F.start===E.s&&keep.filter(t=>isX(t)===(r==='extra')).length===Q.length&&Q.every(p=>old(p)&&old(p).scope.wordIds.join()===p.words.join());
+   if(same)return Q.map(p=>{const o=old(p);return{p,start:o.startDate,due:o.dueDate,daily:o.dailyCount,old:o}});
+   const end=BHD.addDays(F.start,F.days-1),run=p=>{const o=old(p);return o&&o.startDate<=t0},from=E.s>t0?F.start:BHD.addDays(t0,1),W=BHD.dayIndex(from,end)+1;
+   if(W<1)return Q.map(p=>({p,bad:1}));Q.sort((a,b)=>run(b)-run(a));   // 正在做的課先做完
+   const left=p=>run(p)?Math.max(1,p.words.length-old(p).dailyCount*(BHD.dayIndex(old(p).startDate,t0)+1)):p.words.length;
+   return BHD.planParts(Q.map(left),W,mn[r]).map((x,i)=>{const p=Q[i],o=old(p),a=run(p);return{p,old:o,start:a?o.startDate:BHD.addDays(from,x.from),due:BHD.addDays(from,x.from+x.days-1),daily:a?Math.min(p.words.length,Math.max(o.dailyCount,x.daily)):x.daily}})});
+  const wordsOn=(x,d)=>d<x.start||d>x.due?[]:BHD.dailyWords(x.p.words,x.daily,BHD.dayIndex(x.start,d)),dayN=(L,d)=>L.reduce((n,x)=>n+wordsOn(x,d).length,0);
+  el.innerHTML=`<form class="stcard asg" id="fm"><h2>${E?'修改任務':'派新任務'}</h2>${E?'<p class="note">今天和以前的任務不會變，從明天開始用新的設定。</p>'+(lock.length?`<p class="note lkn">排到今天為止的課不能改：${esc([...new Set(lock.map(t=>lesOf(t.scope)))].filter(k=>UKEY[k]).map(bkLes).join('、'))}</p>`:''):''}
+   <fieldset><legend>1. 選書和課</legend><p class="note">換一本書可以繼續勾，最多 ${BHD.MAX_LESSONS} 課。</p><div class="asel" id="asel" role="status"></div><div class="lpk"><label>哪一本<select id="abk">${BHP.bookOpts(cls,aBk)}</select></label></div><div class="pls" id="als"></div></fieldset>
+   <fieldset id="f2"><legend>2. 主教材和額外練習</legend><div id="acs"></div></fieldset>
    <fieldset><legend>3. 派給誰</legend><label class="ck"><input type="radio" name="aud" value="all" ${F.aud?'':'checked'}>全班（${studs.length} 人）</label><label class="ck"><input type="radio" name="aud" value="some" ${F.aud?'checked':''}>選學生</label><div class="studs" id="studs" ${F.aud?'':'hidden'}>${studs.map(s=>`<label class="ck"><input type="checkbox" data-s="${s.id}" ${F.aud&&F.aud.has(s.id)?'checked':''}>${esc(s.name)}</label>`).join('')}</div></fieldset>
-   <fieldset><legend>4. 日期和標準</legend><label class="ck">開始 <input type="date" id="d1" value="${F.start}" min="${E?'':t0}" ${E&&F.start<=t0?'disabled':''}></label><label class="ck">練 <input type="number" id="dn" inputmode="numeric" min="1" max="31" value="${F.days}"> 天</label><label class="ck">第一次就答對 <select id="min">${[...new Set([60,70,80,90,100,F.min])].sort((a,b)=>a-b).map(v=>`<option ${v===F.min?'selected':''} value="${v}">${v}%</option>`).join('')}</select></label><label class="ck"><input type="checkbox" id="fix" ${F.fix?'checked':''}>錯的字要訂正完才算完成</label></fieldset>
+   <fieldset><legend>4. 日期和標準</legend><label class="ck">開始 <input type="date" id="d1" value="${F.start}" min="${E&&F.start<=t0?'':t0}" ${E&&F.start<=t0?'disabled':''}></label><label class="ck">練 <input type="number" id="dn" inputmode="numeric" min="1" max="31" value="${F.days}"> 天</label><label class="ck">第一次就答對 <select id="min">${[...new Set([60,70,80,90,100,F.min])].sort((a,b)=>a-b).map(v=>`<option ${v===F.min?'selected':''} value="${v}">${v}%</option>`).join('')}</select></label><label class="ck"><input type="checkbox" id="fix" ${F.fix?'checked':''}>錯的字要訂正完才算完成</label></fieldset>
    <div class="pv" id="pv"></div><div id="fmsg" role="status"></div><div class="row"><button class="btn go" id="sv">${E?'儲存修改':'派出任務'}</button>${E?'<button type="button" class="btn" id="cx">不改了</button>':''}</div></form>
-   <section class="stcard"><h2>已經派的任務</h2>${pairs.length?pairs.map(t=>{const x=isX(t)?null:tasks.find(y=>y.id===BHD.pairId(t.id,'extra'));return `<div class="tk ${t.dueDate<t0?'old':''}"><div><b>${isX(t)?'額外練習':'主教材'}：${esc(nameOf(t.scope))}</b>${x?`<b>額外練習：${esc(nameOf(x.scope))}</b>`:''}<span>${md(t.startDate)}～${md(t.dueDate)}，每天 ${t.dailyCount}${x?`＋${x.dailyCount}`:''} 個字・${t.audience.includes('*')?'全班':t.audience.length+' 人'}</span></div>${t.dueDate>=t0?`${isX(t)?'':`<button class="btn sm" data-ed="${t.id}">修改</button>`}${t.dueDate>t0?`<button class="btn sm" data-stop="${t.id}">明天起停止</button>`:''}`:'<span class="note">已結束</span>'}</div>`}).join(''):'<p class="note">還沒有派過任務。</p>'}</section>`;
-  // 重複的字不再列一次，只留一行說明
-  const words=(t,set,isMain)=>{const dup=w=>isMain?first(w)!==t:F.mw.has(w)||TX.some(x=>x!==t&&F.xs.has(x.key)&&TX.indexOf(x)<TX.indexOf(t)&&x.ids.includes(w)),d=t.ids.filter(dup);
-   return `<h4 style="color:${t.color}">${esc(t.full)}</h4>${t.groups.map(([l,ws])=>{const L=ws.filter(w=>!dup(w));return !L.length?'':`<div class="g" style="--c:${t.color}"><b>${esc(l||'單字')}</b><div class="pickw">${L.map(w=>`<label class="${set.has(w)?'on':''}"><input type="checkbox" data-${isMain?'mw':'xw'}="${w}" ${set.has(w)?'checked':''}>${esc(ITEM[w].t)}</label>`).join('')}</div></div>`}).join('')}${d.length?`<p class="note dupn">重複的 ${d.length} 個字不再列：${esc(wn(d))}</p>`:''}`};
-  const draw=()=>{
-   $('#bm').innerHTML=TX.map(t=>`<label style="--c:${t.color}"><input type="checkbox" name="bm" value="${t.key}" ${F.ms.has(t.key)?'checked':''}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・${t.ids.length} 字</small></span></label>`).join('');
-   $('#bx').innerHTML=TX.filter(t=>!F.ms.has(t.key)).map(t=>{const n=t.ids.filter(i=>!F.mw.has(i)).length;return `<label style="--c:${t.color}"><input type="checkbox" name="bx" value="${t.key}" ${F.xs.has(t.key)?'checked':''} ${n?'':'disabled'}><span><b>${esc(t.name)}</b><small>${esc(t.loc)}・主教材沒有的 ${n} 字</small></span></label>`}).join('');
-   $('#bx').insertAdjacentHTML('beforeend',F.ms.size===TX.length?'<p class="note">這一課的教材都選成主教材了。</p>':'');$('#wm').innerHTML=inMs().map(t=>words(t,F.mw,true)).join('');$('#wx').innerHTML=TX.filter(t=>F.xs.has(t.key)).map(t=>words(t,F.xw,false)).join('');
-   $$('[name=bm]').forEach(r=>r.onchange=()=>{const t=T(r.value);if(r.checked){F.ms.add(t.key);F.xs.delete(t.key);t.ids.forEach(i=>F.mw.add(i))}else{F.ms.delete(t.key);t.ids.forEach(i=>first(i)||F.mw.delete(i))}draw()});
-   $$('[name=bx]').forEach(r=>r.onchange=()=>{r.checked?(F.xs.add(r.value),T(r.value).ids.forEach(i=>F.xw.add(i))):F.xs.delete(r.value);draw()});
-   $$('[data-mw]').forEach(x=>x.onchange=()=>{x.checked?F.mw.add(x.dataset.mw):F.mw.delete(x.dataset.mw);draw()});$$('[data-xw]').forEach(x=>x.onchange=()=>{x.checked?F.xw.add(x.dataset.xw):F.xw.delete(x.dataset.xw);draw()});pv()};
-  const pv=()=>{const M=main(),X=extra(),a=perDay(M.length,F.days,4),b=perDay(X.length,F.days,3),row=i=>`<tr><th>第 ${i+1} 天</th><td>${esc(wn(BHD.dailyWords(M,a,i)))}</td>${X.length?`<td>${esc(wn(BHD.dailyWords(X,b,i)))}</td>`:''}</tr>`;
-   $('#pv').innerHTML=!M.length?'先選主教材要練的字。':`<table><tr><th></th><th>主教材，每天 ${a} 字</th>${X.length?`<th>額外練習，每天 ${b} 字</th>`:''}</tr>${Array.from({length:Math.min(F.days,5)},(_,i)=>row(i)).join('')}</table><p>共 ${F.days} 天${a*F.days>M.length||b*F.days>X.length?'；字學完了就從第一個字開始複習':''}。</p>${a>10?`<p class="need">每天 ${a} 個字太多，建議練 ${Math.ceil(M.length/8)} 天以上。</p>`:''}<p class="note">規則、拼字、聽、讀、寫和錯字複習，系統會自動排好。</p>`};
+   <section class="stcard"><h2>已經派的任務</h2>${groups.length?groups.map(({g,L,s,e})=>{const on=e>=t0,au=L[0].audience;return `<div class="tk ${on?'':'old'}"><div>${L.map(t=>`<p class="tkp"><b><i class="rl ${isX(t)?'x':''}">${RL[isX(t)?'extra':'main']}</i>${esc(nameOf(t.scope))}</b>${L.length>1?`<small>${md(t.startDate)}${t.dueDate>t.startDate?'～'+md(t.dueDate):''}，每天 ${Math.min(t.dailyCount,t.scope.wordIds.length)} 個字</small>`:''}</p>`).join('')}<span>${md(s)}～${md(e)}${L.length>1?'':`，每天 ${L[0].dailyCount} 個字`}・${au.includes('*')?'全班':au.length+' 人'}</span></div>${on?`<button class="btn sm" data-ed="${g}">修改</button>${e>t0?`<button class="btn sm" data-stop="${g}">明天起停止</button>`:''}`:'<span class="note">已結束</span>'}</div>`}).join(''):'<p class="note">還沒有派過任務。</p>'}</section>`;
+  // 勾選的課（這一本）
+  const drawLes=()=>{const S=BHP.split(aBk)[1],P=new Set(picked());$('#als').innerHTML=BHP.lessons(aBk,open).map(k=>{const L=lock.find(t=>lesOf(t.scope)===k);return `<label class="ck"><input type="checkbox" data-al="${k}" ${P.has(k)?'checked':''}><span><b>${esc(BHP.unitName(k,S))}</b><small>${esc([...new Set(BHP.texts(k).map(t=>t.code+' '+t.loc))].join('、'))}・${UKEY[k].items.length} 字${L?'・排到今天為止':''}</small></span></label>`}).join('');
+   $$('[data-al]').forEach(x=>x.onchange=()=>{const k=x.dataset.al;if(!x.checked)return drop(k);if(P.size>=BHD.MAX_LESSONS){x.checked=false;return dialog(`<h2>一次最多派 ${BHD.MAX_LESSONS} 課</h2><p>先取消幾課，再選別的。</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}
+    const L=BHP.texts(k).filter(t=>!lockT.has(t.key)),t=S&&L.find(t=>t===BHP.srcText(k,S))||L[0];if(!t){x.checked=false;return dialog('<h2>這一課已經排過了</h2><p>想再練一次，請另外派新任務。</p><div class="row"><button class="btn go" data-close>知道了</button></div>')}add(t,'main');draw()})};
+  const drop=k=>{BHP.texts(k).forEach(t=>F.role.delete(t.key));opened.delete(k);draw()};
+  const card=(k,P)=>{const M=P.filter(p=>p.lesson===k),n=r=>M.filter(p=>p.role===r).reduce((a,p)=>a+p.words.length,0),rs=RS[k]&&RS[k].enabled?RS[k].conditions:{},pt=[n('main')&&rs.main&&`主教材任務 ${rs.main.points} 點`,n('extra')&&rs.extra&&`額外練習 ${rs.extra.points} 點`].filter(Boolean);
+   return `<details class="acd" data-k="${k}" ${opened.has(k)||picked().length===1?'open':''}><summary><span><b>${esc(bkLes(k))}</b><small>${['main','extra'].filter(r=>M.some(p=>p.role===r)).map(r=>`${RL[r]} ${n(r)} 字`).join('・')}</small></span></summary>
+    ${BHP.texts(k).map(t=>{const r=F.role.get(t.key)||'',x=M.flatMap(p=>p.texts).find(x=>x.key===t.key);if(lockT.has(t.key))return `<div class="atx" style="--c:${t.color}"><p><b>${esc(t.full)}</b><small>排到今天為止，不能改</small></p></div>`;
+     return `<div class="atx ${r}" style="--c:${t.color}"><div class="ath"><p><b>${esc(t.name)}</b><small>${esc(t.loc)}・${t.ids.length} 字</small></p><div class="seg3" role="group" aria-label="${esc(t.full)}">${[['main','主教材'],['extra','額外練習'],['','不派']].map(([v,l])=>`<button type="button" data-t="${t.key}" data-r="${v}" aria-pressed="${v===r}">${l}</button>`).join('')}</div></div>
+      ${x?`${t.groups.map(([l,ws])=>{const L=ws.filter(w=>x.ids.includes(w));return !L.length?'':`<div class="g"><b>${esc(l||'單字')}</b><div class="pickw">${L.map(w=>`<label class="${F.off.has(w)?'':'on'}"><input type="checkbox" data-w="${w}" ${F.off.has(w)?'':'checked'}>${esc(ITEM[w].t)}</label>`).join('')}</div></div>`}).join('')}${x.dup.length?`<p class="note dupn">重複的 ${x.dup.length} 個字不再列：${esc(wn(x.dup))}</p>`:''}`:''}</div>`}).join('')}<p class="note ptn">${pt.length?`做完有獎勵：${pt.join('、')}。`:'這一課的任務還沒有設獎勵點數。'}</p></details>`};
+  const draw=()=>{const K=picked(),P=parts();$('#fmsg').innerHTML='';
+   if(F.auto){F.days=Math.min(31,Math.max(3,K.length,Math.ceil(Math.max(sum(P,'main'),sum(P,'extra'))/8)));$('#dn').value=F.days}
+   $('#asel').innerHTML=K.length?`<b>已選 ${K.length} 課、${sum(P,'main')+sum(P,'extra')} 個字</b>${K.map(k=>`<button type="button" class="chipx" style="--c:${bkOf(k).color}" data-ax="${k}" aria-label="取消 ${esc(bkLes(k))}">${esc(bkLes(k))}<i aria-hidden="true">✕</i></button>`).join('')}`:'還沒有選課。先選一本書，再勾要派的課。';
+   $$('[data-ax]').forEach(b=>b.onclick=()=>drop(b.dataset.ax));drawLes();$('#f2').hidden=!K.length;
+   $('#acs').innerHTML=K.map(k=>card(k,P)).join('');$$('.acd').forEach(d=>d.ontoggle=()=>{d.open?opened.add(d.dataset.k):opened.delete(d.dataset.k)});
+   $$('[data-t]').forEach(b=>b.onclick=()=>{const t=T(b.dataset.t),r=b.dataset.r;opened.add(t.lesson);if(!r)F.role.delete(t.key);else if(F.role.has(t.key))F.role.set(t.key,r);else add(t,r);draw();const n=$(`[data-t="${t.key}"][data-r="${r}"]`);if(n)n.focus({preventScroll:true})});
+   $$('[data-w]').forEach(x=>x.onchange=()=>{x.checked?F.off.delete(x.dataset.w):F.off.add(x.dataset.w);opened.add(x.closest('.acd').dataset.k);draw();const n=$(`[data-w="${x.dataset.w}"]`);if(n)n.focus({preventScroll:true})});pv()};
+  const pv=()=>{const P=parts(),L=planOf(P),M=L.filter(x=>x.p.role==='main'),X=L.filter(x=>x.p.role==='extra');if(!L.length||!F.start||L.some(x=>x.bad)){$('#pv').innerHTML=L.length?'':'勾好課，這裡會列出每一天練什麼。';return}
+   const days=Array.from({length:F.days},(_,i)=>BHD.addDays(F.start,i)).filter(d=>!E||d>t0||E.s>t0),many=picked().length>1,cell=(A,d)=>A.filter(x=>wordsOn(x,d).length).map(x=>`${many?`<b class="pvl">${esc(bkLes(x.p.lesson))}</b>`:''}${esc(wn(wordsOn(x,d)))}`).join('<br>')||'—',row=d=>`<tr><th>${md(d)}（${wk(d)}）</th>${M.length?`<td>${cell(M,d)}</td>`:''}${X.length?`<td>${cell(X,d)}</td>`:''}</tr>`,head=`<tr><th></th>${M.length?'<th>主教材</th>':''}${X.length?'<th>額外練習</th>':''}</tr>`;
+   const top=Math.max(...days.map(d=>dayN(M,d)),0),same=days.some((d,i)=>[M,X].some(A=>A.filter(x=>wordsOn(x,d).length).length>1));
+   $('#pv').innerHTML=`<h3>每天練什麼</h3><table>${head}${days.slice(0,5).map(row).join('')}</table>${days.length>5?`<details><summary>看後面 ${days.length-5} 天</summary><table>${head}${days.slice(5).map(row).join('')}</table></details>`:''}<p>共 ${F.days} 天${M.length?`，主教材一天最多 ${top} 個字`:''}。${same?'有幾課排在同一天，學生會一次做完。':''}</p>${top>10?`<p class="need">一天 ${top} 個字太多，建議練 ${Math.min(31,Math.max(picked().length,Math.ceil(sum(P,'main')/8)))} 天以上。</p>`:''}<p class="note">規則、拼字、聽、讀、寫和錯字複習，系統會自動排好。</p>`};
   $$('[name=aud]').forEach(r=>r.onchange=()=>{F.aud=r.value==='some'&&r.checked?new Set($$('[data-s]:checked').map(x=>x.dataset.s)):null;$('#studs').hidden=!F.aud});$$('[data-s]').forEach(x=>x.onchange=()=>{x.checked?F.aud.add(x.dataset.s):F.aud.delete(x.dataset.s)});
-  $('#d1').onchange=e=>{F.start=e.target.value};$('#dn').oninput=e=>{F.days=Math.max(1,Math.min(31,Math.floor(+e.target.value)||1));pv()};$('#dn').onblur=e=>{e.target.value=F.days};$('#min').onchange=e=>{F.min=+e.target.value};$('#fix').onchange=e=>{F.fix=e.target.checked};
-  draw();if(!E){$('#abk').onchange=e=>{aBk=e.target.value;aKey=BHP.lessons(aBk,open)[0];home()};$('#alk').onchange=e=>{aKey=e.target.value;home()}}const oth=n=>LES.kindOf(u)==='phonics'?u.items.length-n:0;const cx=$('#cx');if(cx)cx.onclick=home;$$('[data-ed]').forEach(b=>b.onclick=()=>{editing=b.dataset.ed;home()});
-  $$('[data-stop]').forEach(b=>b.onclick=()=>{const L=tasks.filter(t=>BHD.pairId(t.id,'main')===BHD.pairId(b.dataset.stop,'main')&&t.dueDate>t0),d=dialog('<h2>明天起停止這項任務？</h2><p>主教材和額外練習都會停止。今天和以前的任務、成績都會保留。</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="yes">明天起停止</button></div>');$('#yes',d).onclick=async()=>{try{for(const t of L)await stop(t);d.close();home()}catch(e){$('p',d).textContent=e.message}}});
-  const strip=t=>{const{createdAt,createdBy,updatedAt,version,rewardVersion,...x}=t;return x};
-  const stop=async t=>{if(t.startDate>t0){const rs=(await C.listClassTaskRuns(cls)).filter(r=>r.taskId===t.id&&r.date>t0&&!r.cancelled);await C.cancelRuns(t.id,rs.map(r=>r.date))}else await C.saveTask({...strip(t),dueDate:t0})};
-  let busy=false;const id=E?E.id:BHD.newTaskId();
-  $('#fm').onsubmit=async e=>{e.preventDefault();if(busy)return;const M=main(),X=extra(),msg=$('#fmsg'),due=F.start&&BHD.addDays(F.start,F.days-1),a=perDay(M.length,F.days,4),b=perDay(X.length,F.days,3);
-   const bad=!M.length?'先選主教材要練的字。':a>30?'一天最多 30 個字，請多排幾天。':F.xs.size&&!X.length?'額外練習還沒選字；不需要的話，把額外教材取消勾選。':F.aud&&!F.aud.size?'先選學生。':!F.start||!E&&F.start<t0?'開始日不能早於今天。':due<t0?'練到的日期已經過了，請多排幾天。':'';
-   if(bad){msg.innerHTML=`<p class="msg bad">${bad}</p>`;return}busy=true;$('#sv').disabled=true;msg.innerHTML='<p class="note">儲存中…</p>';
-   const mk=(id,keys,w,n,others,start)=>({id,classId:cls,audience:F.aud?[...F.aud]:['*'],scope:{type:'words',courseId:BHP.courseOf(u.b),unitIds:keys,wordIds:w},lessonId:key,dailyCount:n,activities:LES.acts(n,others),pass:{minAccuracy:F.min,needAllRequired:true},startDate:start,dueDate:due,requireCorrection:F.fix,reward:!!rs[isX({id})?'extra':'main'],repeat:'daily'});
-   try{await C.saveTask(mk(id,mainKeys(),M,a,oth(M.length),F.start));
-    if(X.length){const xs=EX?EX.startDate:E&&F.start<=t0?BHD.addDays(t0,1):F.start;if(xs<=due)await C.saveTask(mk(BHD.pairId(id,'extra'),TX.filter(t=>F.xs.has(t.key)&&t.ids.some(i=>X.includes(i))).map(t=>t.key),X,b,0,xs))}else if(EX&&EX.dueDate>t0)await stop(EX);
-    dialog(`<h2>${E?'改好了':'派出去了'}</h2><p>${E?'從明天開始用新的設定。':`${esc(BHP.CLASSES[cls].name)}${F.aud?` ${F.aud.size} 位學生`:'全班'}，${F.days} 天。`}</p><p>主教材：${esc(mainKeys().map(k=>T(k).full).join('、'))}，每天 ${a} 字${X.length?`<br>額外練習：${esc(TX.filter(t=>F.xs.has(t.key)).map(t=>t.full).join('、'))}，每天 ${b} 字`:''}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);home()}
-   catch(err){busy=false;$('#sv').disabled=false;msg.innerHTML=`<p class="msg bad">沒有存成功：${esc(err.message)}</p>`}}}
+  $('#d1').onchange=e=>{F.start=e.target.value;pv()};$('#dn').oninput=e=>{F.auto=false;F.days=Math.max(1,Math.min(31,Math.floor(+e.target.value)||1));pv()};$('#dn').onblur=e=>{e.target.value=F.days};$('#min').onchange=e=>{F.min=+e.target.value};$('#fix').onchange=e=>{F.fix=e.target.checked};
+  $('#abk').onchange=e=>{aBk=e.target.value;drawLes()};draw();const cx=$('#cx');if(cx)cx.onclick=home;$$('[data-ed]').forEach(b=>b.onclick=()=>{editing=b.dataset.ed;home()});
+  const stop=async t=>{if(t.startDate>t0){const rs=(await C.listClassTaskRuns(cls)).filter(r=>r.taskId===t.id&&r.date>t0&&!r.cancelled);await C.cancelRuns(t.id,rs.map(r=>r.date))}else if(t.dueDate>t0)await C.saveTask({...strip(t),dueDate:t0})};
+  $$('[data-stop]').forEach(b=>b.onclick=()=>{const L=GM.get(b.dataset.stop).filter(t=>t.dueDate>t0),d=dialog(`<h2>明天起停止這項任務？</h2><p>${L.length>1?'同一次派的每一課、':''}主教材和額外練習都會停止。今天和以前的任務、成績都會保留。</p><div class="row"><button class="btn" data-close>先不要</button><button class="btn go" id="yes">明天起停止</button></div>`);$('#yes',d).onclick=async()=>{$('#yes',d).disabled=true;try{for(const t of L)await stop(t);d.close();home()}catch(e){$('p',d).textContent=e.message;$('#yes',d).disabled=false}}});
+  // 編號先配好：存到一半斷線，再按一次不會多派一份
+  let busy=false,saved=[];const gid=E?E.g:BHD.newTaskId().slice(1),used=new Set(tasks.map(t=>t.id)),ID={},idOf=x=>{if(x.old)return x.old.id;const k=x.p.role+x.p.lesson;if(!ID[k]){ID[k]=BHD.partId(x.p.role,gid,used);used.add(ID[k])}return ID[k]};
+  $('#fm').onsubmit=async e=>{e.preventDefault();if(busy)return;const P=parts(),L=F.start?planOf(P):[],msg=$('#fmsg'),end=F.start&&BHD.addDays(F.start,F.days-1),all=F.start?Array.from({length:F.days},(_,i)=>BHD.addDays(F.start,i)):[],peak=r=>Math.max(0,...all.map(d=>dayN(L.filter(x=>x.p.role===r&&!x.bad),d))),none=picked().filter(k=>!P.some(p=>p.lesson===k&&p.words.length)),noX=P.find(p=>p.role==='extra'&&!p.words.length);
+   const bad=!picked().length?'先勾要派的課。':none.length?`「${bkLes(none[0])}」沒有要練的字：字都取消了，或和前面的課重複。請取消這一課。`:noX?`「${bkLes(noX.lesson)}」的額外練習沒有字：可能都和主教材重複。不需要的話，改成「不派」。`:!sum(P,'main')&&!E?'至少要有一課是主教材。':F.aud&&!F.aud.size?'先選學生。':!F.start||(!E||E.s>t0)&&F.start<t0?'開始日不能早於今天。':end<t0||L.some(x=>x.bad)?'練到的日期已經過了，請多排幾天。':peak('main')>BHD.MAX_DAY_WORDS||peak('extra')>BHD.MAX_DAY_WORDS?`一天最多 ${BHD.MAX_DAY_WORDS} 個字，請多排幾天。`:'';
+   if(bad){msg.innerHTML=`<p class="msg bad">${esc(bad)}</p>`;return}busy=true;$('#sv').disabled=true;msg.innerHTML='<p class="note">儲存中…</p>';
+   const mk=x=>{const{p}=x,rs=RS[p.lesson]&&RS[p.lesson].enabled?RS[p.lesson].conditions:{};return{id:idOf(x),classId:cls,audience:F.aud?[...F.aud]:['*'],scope:{type:'words',courseId:BHP.courseOf(UKEY[p.lesson].b),unitIds:p.unitIds,wordIds:p.words},lessonId:p.lesson,dailyCount:x.daily,activities:LES.acts(x.daily,oth(p)),pass:{minAccuracy:F.min,needAllRequired:true},startDate:x.start,dueDate:x.due,requireCorrection:F.fix,reward:!!rs[p.role],repeat:'daily'}};
+   let n=0;const T_=L.map(mk);
+   try{for(const t of T_){await C.saveTask(t);n++;saved.push(t);if(T_.length>1)msg.innerHTML=`<p class="note">儲存中…${n} / ${T_.length}</p>`}
+    // 拿掉的課，還有上次存到一半、這次又不要的課
+    for(const t of new Map([...keep,...saved].map(t=>[t.id,t])).values())if(!T_.some(x=>x.id===t.id))await stop(t);
+    dialog(`<h2>${E?'改好了':'派出去了'}</h2><p>${E?'從明天開始用新的設定。':`${esc(BHP.CLASSES[cls].name)}${F.aud?` ${F.aud.size} 位學生`:'全班'}，${F.days} 天、${picked().length} 課。`}</p><ul class="dn">${L.map(x=>`<li><b>${RL[x.p.role]}</b>${esc(bkLes(x.p.lesson))}（${md(x.start)}${x.due>x.start?'～'+md(x.due):''}，每天 ${Math.min(x.daily,x.p.words.length)} 字）</li>`).join('')}</ul><div class="row"><button class="btn go" data-close>知道了</button></div>`);home()}
+   catch(err){busy=false;$('#sv').disabled=false;msg.innerHTML=`<p class="msg bad">${n?`存好 ${n} 課，後面的還沒存好`:'沒有存成功'}：${esc(err.message)}。請再按一次，不會重複派。</p>`}}}
  /* 獎勵點數：先看待確認，再設每一課 */
  const why=e=>e.source==='practice'?`測驗 ${e.info.count||'?'} 題，答對 ${e.info.rate??'?'}%，${e.info.sec??'?'} 秒${e.info.tries?`，第 ${e.info.tries} 次測驗`:''}`:`做完 ${e.info.days} 天，平均答對 ${e.info.rate}%${e.info.late?`，${e.info.late} 天補做`:''}`;
  async function points(el){const[L,RS,sw,RW,RA]=await Promise.all([RWD.review(cls),RWD.settings(cls),C.rewardConfirmationStatus(),RWD.rank(cls,'week'),RWD.rank(cls,'all')]);if(!el.isConnected)return;
@@ -48666,18 +48794,22 @@ if(stu)ex.name=me.name;if(!ex.n)ex.n=50;let retake=false;const _exam=exam;exam=(
 let runs=null;
 // 教材被收起來的任務先不列（開不了），再開放就會回來
 const shut=x=>x.run.spec.scope.unitIds.some(k=>!BHP.TEXT[k]||!BHP.unitOpen(BHP.TEXT[k].lesson)),shutN=()=>runs?[...runs.overdue,...runs.runs].filter(x=>x.status!=='done'&&shut(x)).length:0;
-const taskRows=()=>!runs?[]:[...runs.overdue.map(x=>({...x,late:true})),...runs.runs].filter(x=>!shut(x)).sort((a,b)=>!!b.late-!!a.late||a.run.date.localeCompare(b.run.date)||(role(a.run)==='額外練習')-(role(b.run)==='額外練習'));
+// 同一次派的好幾課排在同一天：學生看到一項任務，一次做完
+const DONE=['needsCorrection','done'],taskRows=()=>{if(!runs)return[];const L=[...runs.overdue.map(x=>({...x,late:true})),...runs.runs].filter(x=>!shut(x)).sort((a,b)=>!!b.late-!!a.late||a.run.date.localeCompare(b.run.date)||(role(a.run)==='額外練習')-(role(b.run)==='額外練習')),M=new Map();
+ for(const x of L){const k=[!!x.late,x.run.date,role(x.run),BHD.groupOf(x.run.taskId)].join();M.has(k)?M.get(k).push(x):M.set(k,[x])}
+ return[...M.values()].map(X=>{const ord=k=>BHP.cls.open.indexOf(lesOf(k.run));X.sort((a,b)=>ord(a)-ord(b));const todo=X.filter(x=>!DONE.includes(x.status));return{...X[0],X,todo,status:todo.length?todo.length<X.length||todo.some(x=>x.status==='inProgress')?'inProgress':todo[0].status:X.some(x=>x.status==='needsCorrection')?'needsCorrection':'done'}})};
+const leftOf=x=>x.progress?(x.progress.wrongIds||[]).filter(w=>!(x.progress.corrected||[]).includes(w)):[];
 const textNames=s=>s.unitIds.map(k=>BHP.TEXT[k]?BHP.TEXT[k].full:k).join('、'),lesOf=r=>(BHP.TEXT[r.spec.scope.unitIds[0]]||{}).lesson,lesName=r=>UKEY[lesOf(r)]?UKEY[lesOf(r)].name:'';
 // 今天的任務 → 今天複習 → 逾期的（兩項以上收成一行，不要把書架擠下去）
 const bar=()=>{const[a,late,k]=tbar();return halfBar()+a+revBar()+(k>1?`<button class="bhp-task late" data-late><b>還有 ${k} 項逾期的任務</b><span>按這裡打開</span></button>`:late)};
 const halfBar=()=>{const x=LES.half();return x?`<button class="bhp-task half" data-half><b>上次練到一半，接著練</b><span>${esc(LES.halfNote(x))}</span></button>`:''};
 const revBar=()=>{const n=dueNow();return n.length?`<button class="bhp-task rev" data-rev><b>今天複習 ${n.length} 個字</b><span>${esc(n.slice(0,8).map(i=>ITEM[i].t).join('、'))}${n.length>8?'…':''}</span></button>`:''};
 const tbar=()=>{if(!runs)return['<div class="bhp-task none"><b>今日任務</b><span>讀取中…</span></div>','',0];const L=taskRows(),sn=shutN();if(!L.length)return[`<div class="bhp-task none"><b>今日任務</b><span>${sn?`有 ${sn} 項任務的教材收起來了，先不用做。`:'老師還沒有派任務，可以自己選教材練習。'}</span></div>`,'',0];
- const H=L.map((x,i)=>{const s=x.run.spec,p=x.progress,left=p?(p.wrongIds||[]).filter(w=>!(p.corrected||[]).includes(w)).length:0;
-  const t=x.status==='done'?`完成了，第一次就答對 ${p.firstTryRate}%`:x.status==='needsCorrection'?`還有 ${left} 個字要訂正，按這裡開始`:x.status==='inProgress'?'做到一半，按這裡接著做':`${s.wordIds.length} 個字：${s.wordIds.map(w=>ITEM[w]?ITEM[w].t:'').join('、')}`;
-  return `<button class="bhp-task ${x.status==='done'?'done':x.late?'late':''} ${role(x.run)==='主教材'?'':'extra'}" data-task="${i}" ${x.status==='done'?'disabled':''}><b><i class="rl">${role(x.run)}</i>${x.late?`逾期補做 ${x.run.date.slice(5).replace('-','/')}　`:''}${esc(lesName(x.run))}</b><span>${esc(textNames(s.scope))}</span><span>${esc(t)}</span></button>`}),lt=H.filter((h,i)=>L[i].late);return[H.filter((h,i)=>!L[i].late).join(''),lt.join(''),lt.length]};
+ const H=L.map((x,i)=>{const W=x.X.flatMap(y=>y.run.spec.wordIds),left=x.X.flatMap(leftOf).length,rt=Math.round(x.X.reduce((n,y)=>n+(y.progress&&y.progress.firstTryRate||0)*y.run.spec.wordIds.length,0)/W.length);
+  const t=x.status==='done'?`完成了，第一次就答對 ${rt}%`:x.status==='needsCorrection'?`還有 ${left} 個字要訂正，按這裡開始`:x.status==='inProgress'?'做到一半，按這裡接著做':`${W.length} 個字：${W.map(w=>ITEM[w]?ITEM[w].t:'').join('、')}`;
+  return `<button class="bhp-task ${x.status==='done'?'done':x.late?'late':''} ${role(x.run)==='主教材'?'':'extra'}" data-task="${i}" ${x.status==='done'?'disabled':''}><b><i class="rl">${role(x.run)}</i>${x.late?`逾期補做 ${x.run.date.slice(5).replace('-','/')}　`:''}${esc(x.X.map(y=>lesName(y.run)).join('、'))}</b><span>${esc(x.X.map(y=>textNames(y.run.spec.scope)).join('、'))}</span><span>${esc(t)}</span></button>`}),lt=H.filter((h,i)=>L[i].late);return[H.filter((h,i)=>!L[i].late).join(''),lt.join(''),lt.length]};
 const drawBar=()=>{const b=$('#tasks');if(!b)return;b.innerHTML=bar();const lo=$('[data-late]',b);if(lo)lo.onclick=()=>page('tasks');const hf=$('[data-half]',b);if(hf)hf.onclick=()=>LES.resume();const rv=$('[data-rev]',b);if(rv)rv.onclick=()=>LES.review(dueNow());bindTasks(b)};
-const bindTasks=b=>{$$('[data-task]',b).forEach(x=>x.onclick=()=>{const r=taskRows()[x.dataset.task];if(r.status==='needsCorrection')LES.fix(r.run.id,r.progress.wrongIds.filter(w=>!(r.progress.corrected||[]).includes(w)),lesOf(r.run));else LES.task(r.run,role(r.run))})};
+const bindTasks=b=>{$$('[data-task]',b).forEach(x=>x.onclick=()=>{const r=taskRows()[x.dataset.task];if(r.status==='needsCorrection'){const F=r.X.filter(x=>leftOf(x).length);LES.fix(F.map(x=>x.run),F.flatMap(leftOf),Object.fromEntries(F.flatMap(x=>leftOf(x).map(w=>[w,lesOf(x.run)]))))}else LES.task(r.todo.map(x=>x.run),role(r.run))})};
 const drawPts=()=>{const b=$('#bpt');if(b){const m=RW.mine;b.hidden=false;b.textContent=`${m.confirmed} 點・排名`}};
 let claimed=false;
 const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.clsId),RW.refresh(),BHP.data.myReview(BHP.clsId),EXAMS.load().catch(e=>console.warn(e.message))]).then(async([r,k,,v])=>{runs=r;BHP.skills=k;BHP.review=v;if($('#tasks')){drawBar();drawUnits();drawPts();if(pg!=='grammar')page(pg)}
