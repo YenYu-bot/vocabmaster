@@ -169,7 +169,7 @@ const LES=(()=>{
    foot([['聽發音',()=>say(sayOf(x,it))],['下一題',next,'go']]);p.scrollIntoView({block:'nearest'})};
   const api=(it,x)=>({all:it.u.items,done(ok){finishQ(it,x,ok)},miss(){missed=true},hint(t){let h=$('#hint');if(!h){h=document.createElement('p');h.id='hint';h.className='msg bad';h.setAttribute('role','status');$('#bd').append(h)}h.textContent=t}});
   ctl={next(){phase?next():K&&K.check&&K.check()},prev(){},hear:()=>{const x=s.steps[phase?s.i-1:s.i];x&&x.id&&say(sayOf(x,at(x.id,x.u)))},key(e){if(!phase&&K&&K.key)K.key(e)},end(){}};next()}
- const rate=s=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g);return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
+ const rate=(s,f)=>{const g=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.g&&(!f||f(x)));return g.length?Math.round(g.filter(x=>x[1]).length/g.length*100):100};
  const wrongOf=s=>[...new Set(s.steps.filter((x,i)=>x.g&&s.ok[i]===false).map(x=>x.id))];
  const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、')||'聽字母';
  const summary=(s,big,msg)=>{const bad=wrongOf(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
@@ -183,9 +183,12 @@ const LES=(()=>{
  const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:4});
  // 今天看過的字卡：接著練就不用再看一次
  const seenKey=()=>'cards'+BHD.twDate(Date.now()),seen=()=>new Set(store.get(seenKey(),[])),see=ids=>store.set(seenKey(),[...new Set([...seen(),...ids])]),unseen=L=>{const s=seen();return L.filter(x=>!(x.p==='abc'||x.p==='card')||x.ids.some(i=>!s.has(i)))};
- function fix(rid,ids,k0,nx){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
-   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rid,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
-   const box=$('#saved'),go=()=>BHP.data.contract.commitTaskProgress(rid,BHP.me.id,{type:'correct',ids:good}).then(x=>{box.innerHTML=x.progress&&x.progress.fullyDone?'<p class="msg ok">任務全部完成了！</p><div id="pts"></div>':'<p class="note">訂正存好了，還有字要再訂正。</p>';if(x.progress&&x.progress.fullyDone)points(rid)}).catch(e=>{box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go});go()});open(s)}
+ // rs＝要訂正的任務（一天好幾課就有好幾項），沒有就是自己加強
+ function fix(rs,ids,k0,nx){const rid=!!rs,s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
+   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rs,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
+   const box=$('#saved'),go=async()=>{try{const X=[];for(const r of rs){const g=good.filter(i=>r.spec.wordIds.includes(i));if(g.length)X.push([r,(await BHP.data.contract.commitTaskProgress(r.id,BHP.me.id,{type:'correct',ids:g})).progress])}
+    const full=X.filter(([,p])=>p&&p.fullyDone).map(([r])=>r);box.innerHTML=`${bad.length?'<p class="note">訂正存好了，還有字要再訂正。</p>':'<p class="msg ok">任務全部完成了！</p>'}${ptsHTML(full)}`;claimAll(full)}
+    catch(e){box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go}};go()});open(s)}
  const ok=items=>items.filter(i=>!i.q);   // 發音還沒確認的字不出題
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
  const labelOf=(items,t)=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc((BHP.TEXT[t]||BHP.curText()).full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
@@ -230,22 +233,23 @@ const LES=(()=>{
  // 換音只有拼讀課有；字母課不拼整個字
  const oneFor=u=>ONE.filter(([k])=>({letters:[...(DATA.snd?['nm','sd']:['nm']),'h','first','write'],phonics:['h','train','swap','write']}[kindOf(u)]||['h','train','write']).includes(k));
  ICO.train='<rect x="2" y="8" width="9" height="8" rx="1.5"/><rect x="13" y="8" width="9" height="8" rx="1.5"/><circle cx="6.500" cy="18.500" r="1.500"/><circle cx="17.500" cy="18.500" r="1.500"/>';ICO.swap='<path d="M4 8h13l-3-3M20 16H7l3 3"/>';
- // 任務：字、題數照派出那天的設定；做到一半離開可以接著做
- async function task(run,role){const C=BHP.data.contract,sp=run.spec,w=inText(sp.wordIds,sp.scope.unitIds),say_=(t,m)=>dialog(`<h2>${t}</h2><p>${esc(m)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);
-  if(w.some(x=>!x))return say_('這項任務的教材有變','請告訴老師重新派。');
-  const skip=[...new Set([...sp.wordIds,...(sp.scope.wordIds||[])])],old=store.get('ses-'+run.id,null);
-  try{await C.commitTaskProgress(run.id,BHP.me.id,{type:'start'})}catch(e){return say_('現在不能做這項任務',e.message)}
-  const s=old&&old.v===4&&old.words.join()===sp.wordIds.join()?old:mk(role,`<b>${role}</b> ${sp.scope.unitIds.map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,lessonSteps(w,skip,sp.activities),sp.wordIds);
-  s.run=run;s.done=()=>finishTask(s);open(s)}
- const lessonOf=r=>r.spec.lessonId||BHP.TEXT[r.spec.scope.unitIds[0]].lesson;
+ // 任務：字、題數照派出那天的設定；做到一半離開可以接著做。同一天排了好幾課時一次做完，成績分開記在每一課
+ async function task(runs,role){runs=[].concat(runs);const C=BHP.data.contract,P=runs.map(run=>({run,sp:run.spec,w:inText(run.spec.wordIds,run.spec.scope.unitIds)})),say_=(t,m)=>dialog(`<h2>${t}</h2><p>${esc(m)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`);
+  if(P.some(p=>p.w.some(x=>!x)))return say_('這項任務的教材有變','請告訴老師重新派。');
+  const words=P.flatMap(p=>p.sp.wordIds),id=runs.map(r=>r.id).join('+'),old=store.get('ses-'+id,null);
+  try{for(const p of P)await C.commitTaskProgress(p.run.id,BHP.me.id,{type:'start'})}catch(e){return say_('現在不能做這項任務',e.message)}
+  const s=old&&old.v===4&&old.words.join()===words.join()?old:mk(role,`<b>${role}</b> ${P.flatMap(p=>p.sp.scope.unitIds).map(k=>BHP.chip(BHP.TEXT[k])).join(' ')}`,P.flatMap(p=>lessonSteps(p.w,[...new Set([...p.sp.wordIds,...(p.sp.scope.wordIds||[])])],p.sp.activities)),words);
+  s.run={id,runs};s.done=()=>finishTask(s);open(s)}
+ const lessonOf=r=>r.spec.lessonId||BHP.TEXT[r.spec.scope.unitIds[0]].lesson,lesNm=r=>(UKEY[lessonOf(r)]||{name:''}).name;
  // 任務做完：這一課有設點數就試著領。領不到要說清楚還差什麼
- async function points(rid){const box=$('#pts');let r;try{r=await BHP.data.rewards.claimTask(BHP.clsId,rid)}catch(e){r={ok:false,reason:'error'}}if(!box||!box.isConnected)return;
-  const t=r.ok?`<p class="ptm">拿到 ${r.points} 點，等老師確認</p>`:r.reason==='task-not-done'&&r.points?`<p class="note">這項任務已經做完 ${r.done||0} / ${r.days||'?'} 天，全部做完可以拿 ${r.points} 點。</p>`:r.reason==='not-met'?`<p class="note">這項任務平均答對 ${r.rate}%，還沒到老師的標準，這次沒有點數。</p>`:r.reason==='duplicate'?'<p class="note">這一課的任務點數已經領過了。</p>':r.reason==='error'?'<p class="note">點數還沒記上，下次打開會再試一次。</p>':'';box.innerHTML=t}
- async function finishTask(s){const sp=s.run.spec,bad=summary(s,'今天的'+s.title+'完成'),again=sp.requireCorrection;
-  const btns=()=>foot([['回書架',home],...(bad.length?[[again?`訂正 ${bad.length} 個字`:`加強 ${bad.length} 個字`,()=>fix(again?s.run.id:null,bad,lessonOf(s.run)),'go']]:[])]);
+ async function points(rid,q='#pts',nm=''){const box=$(q);let r;try{r=await BHP.data.rewards.claimTask(BHP.clsId,rid)}catch(e){r={ok:false,reason:'error'}}if(!box||!box.isConnected)return;const h=nm?`<b>${esc(nm)}</b>：`:'';
+  const t=r.ok?`<p class="ptm">${h}拿到 ${r.points} 點，等老師確認</p>`:r.reason==='task-not-done'&&r.points?`<p class="note">${h}這項任務已經做完 ${r.done||0} / ${r.days||'?'} 天，全部做完可以拿 ${r.points} 點。</p>`:r.reason==='not-met'?`<p class="note">${h}這項任務平均答對 ${r.rate}%，還沒到老師的標準，這次沒有點數。</p>`:r.reason==='duplicate'?`<p class="note">${h}這一課的任務點數已經領過了。</p>`:r.reason==='error'?`<p class="note">${h}點數還沒記上，下次打開會再試一次。</p>`:'';box.innerHTML=t}
+ const ptsHTML=L=>L.map((_,i)=>`<div id="pts${i||''}"></div>`).join(''),claimAll=L=>L.forEach((r,i)=>points(r.id,'#pts'+(i||''),L.length>1?lesNm(r):''));
+ async function finishTask(s){const R=s.run.runs,many=R.length>1,again=R[0].spec.requireCorrection,bad=summary(s,'今天的'+s.title+'完成'),of=r=>{const ids=new Set(r.spec.wordIds);return{r,rate:rate(s,x=>ids.has(x.id)),bad:bad.filter(i=>ids.has(i))}},Q=R.map(of);
+  const btns=()=>foot([['回書架',home],...(bad.length?[[again?`訂正 ${bad.length} 個字`:`加強 ${bad.length} 個字`,()=>fix(again?Q.filter(q=>q.bad.length).map(q=>q.r):null,bad,Object.fromEntries(Q.flatMap(q=>q.bad.map(i=>[i,lessonOf(q.r)])))),'go']]:[])]);
   const go=async()=>{const box=$('#saved');box.innerHTML='<p class="note">正在存成績…</p>';foot([]);
-   try{await chain.catch(()=>{});const x=await BHP.data.contract.commitTaskProgress(s.run.id,BHP.me.id,{type:'complete',firstTryRate:rate(s),wrongIds:bad,completedActivities:sp.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);drop(s);
-    if($('#saved')!==box)return;box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${x.progress.late?'（逾期補做）':''}</p>${x.progress.passed===false?`<p class="note">老師設定的標準是 ${sp.pass.minAccuracy}%，這次還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}<div id="pts"></div>`;btns();if(x.progress.fullyDone)points(s.run.id)}
+   try{await chain.catch(()=>{});const X=[];for(const q of Q){const x=await BHP.data.contract.commitTaskProgress(q.r.id,BHP.me.id,{type:'complete',firstTryRate:q.rate,wrongIds:q.bad,completedActivities:q.r.spec.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);X.push(x.progress)}drop(s);
+    if($('#saved')!==box)return;const low=R.filter((r,i)=>X[i].passed===false),full=R.filter((r,i)=>X[i].fullyDone);box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${X.some(p=>p.late)?'（逾期補做）':''}</p>${many?`<p class="note">${Q.map(q=>`${esc(lesNm(q.r))}：答對 ${q.rate}%`).join('、')}</p>`:''}${low.length?`<p class="note">老師設定的標準是 ${low[0].spec.pass.minAccuracy}%，${many?esc(low.map(lesNm).join('、')):'這次'}還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}${ptsHTML(full)}`;btns();claimAll(full)}
    catch(e){if($('#saved')===box){box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}。作答都還在，請再按一次。</p>`;foot([['回書架',home],['重新存成績',go,'go']])}}};await go()}
  return{lettersHTML,SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,cards,nOf,half,halfNote,resume,last,review:review_,mark,weak,lv,fresh,reveal,playing:()=>playing}
 })();
