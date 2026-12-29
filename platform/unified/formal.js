@@ -25,7 +25,7 @@ const FORMAL=(cfg=>{if(!cfg)return null;
  const down=e=>{page('現在連不上',`<p>${E(f?f.say(e):'請檢查網路，再試一次。')}</p><button class="btn go" id="ag">再試一次</button>`);$('#ag').onclick=start};
  // 先清 uid：自己登出時，不要讓「帳號變了」再畫一次登入頁，把剛填的帳號密碼洗掉
  const out=async()=>{uid=null;await f.logout().catch(()=>{});login()};
- const start=async()=>{page('連線中',' <p class="note">請稍等…</p>');try{if(!f){f=await(cfg.check?BHF.openCheck(cfg):cfg.trial?BHF.openTrial(cfg):BHF.openFormal(cfg));
+ const start=async()=>{page('連線中','<div id="wait" data-k="link" role="status"><p class="note">請稍等…</p></div>');try{if(!f){f=await(cfg.check?BHF.openCheck(cfg):cfg.trial?BHF.openTrial(cfg):BHF.openFormal(cfg));
     // 被擋下來時，確認一次身分：登入失效就回登入頁
     let checking=null;f.onDenied(()=>{const u=uid;if(!u)return;checking=checking||f.recheck().then(a=>{if(!a&&uid===u){uid=null;return f.logout().catch(()=>{}).then(()=>login('登入已經失效，可能是密碼重設了。請用新密碼登入。'))}}).catch(()=>{}).finally(()=>{setTimeout(()=>{checking=null},3000)})});
     f.watchSession(u=>{if(!busy&&uid&&u!==uid)start()})}
