@@ -21,6 +21,7 @@ import { twDate, addDays, newTaskId, dailyWords, dayIndex, runEditable, taskProb
 export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
 export { qrSvg } from './qr.mjs';
+export { BATCH, batchSize, nextBatch } from './batch.mjs';
 export { GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv, detailRows, summaryRows, dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；

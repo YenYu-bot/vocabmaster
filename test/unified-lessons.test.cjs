@@ -76,3 +76,13 @@ test('兩個聲音都還沒確認、只記了女聲的字：補上男聲的記�
   for (const [f, re] of [[u => { delete u.q; delete u.mq; }, /女聲 2 個字（.*）、男聲 1 個字（fish）/], [u => { u.q = ['fish']; }, /」女聲 1 個字（ship）$/], [u => { u.mq = ['fish', 'ship']; }, /」男聲 1 個字（ship）$/], [u => { u.q = ['fish', 'ship', u.w.map(w => w[0]).find(w => !['fish', 'ship'].includes(w))]; }, /」女聲 1 個字/]]) assert.match((await checkSound(await open(await file(f))))[0], re);
   const at = path.join(d, 'x.bhcs'); fs.writeFileSync(at, Buffer.from(await old.arrayBuffer())); const c = await check(at); assert.deepEqual([c.bad, c.lessons, c.male, c.quiet, c.filled], [[], 1, 1, 2, 1]);
 }));
+
+// 12/29 YenYu：「讓學生自己選，50以內自訂，也加下一批按鈕。」勾了 50 個字，原本只在同 8 個字裡轉
+test('一次練幾個字：1～50 自己填，填錯用預設；選的字全部練過一輪才重複', async () => {
+  const { batchSize, nextBatch, BATCH } = await import('../platform/unified/batch.mjs'); assert.deepEqual(BATCH, { max: 50, free: 8, mix: 10 });
+  assert.deepEqual([12, '12', 50, 51, 999, 0, -3, 7.9, '', null, undefined, 'abc', NaN].map(v => batchSize(v, 8)), [12, 12, 50, 50, 50, 1, 1, 7, 8, 8, 8, 8, 8]);
+  const items = Array.from({ length: 50 }, (_, i) => ({ id: 'w' + i, u: i < 30 ? 'A' : 'B', r: i % 3 }));
+  for (const mix of [true, false]) for (const n of [1, 7, 8, 20, 50]) { const done = []; let k = 0; for (;;) { const b = nextBatch(items, { n, done, mix }); if (!b.now.length) break; k++; assert(b.now.length <= n && b.now.every(i => !done.includes(i)), '還沒練完就重複'); done.push(...b.now); assert.equal(b.left, 50 - done.length); if (b.left) assert.equal(b.now.length, n); } assert.deepEqual([k, new Set(done).size], [Math.ceil(50 / n), 50]); }
+  const m = nextBatch(items, { n: 10, mix: true }).now; assert.equal(m.filter(i => +i.slice(1) < 30).length, 5, '兩課輪流出');
+  const f = nextBatch(items, { n: 8 }).now; assert.deepEqual(f, ['w0', 'w3', 'w6', 'w9', 'w12', 'w15', 'w18', 'w21'], '還不會的先出，照教材順序'); assert.deepEqual(nextBatch(items, { n: 8, first: ['w5', 'w1'] }).now, ['w1', 'w5']); assert.deepEqual(nextBatch(items.slice(0, 3), { n: 50, mix: true }).now.sort(), ['w0', 'w1', 'w2']);
+});
