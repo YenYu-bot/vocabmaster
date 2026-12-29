@@ -21,5 +21,14 @@ test('SDK：沒列在白名單的寫法一律不能用；交易裡用讀到的�
 test('打包：用 --trial，不寫班名；網址只准連登入和資料庫，建帳號、寄信連不出去；不含教材；--formal 還是只連模擬器', () => {
   const b = fs.readFileSync(path.join(root, 'tools/build-unified.cjs'), 'utf8'), c = /TRIAL_CSP = csp\('connect-src ([^']*)'/.exec(b)[1].split(' '); assert.deepEqual(c, ['https://firestore.googleapis.com/google.firestore.v1.Firestore/', 'https://firestore.googleapis.com/v1/projects/', ...['signInWithPassword', 'lookup', 'update'].map(k => 'https://identitytoolkit.googleapis.com/v1/accounts:' + k), 'https://securetoken.googleapis.com/v1/token']);
   let has = true; try { require.resolve('esbuild'); require.resolve('firebase/package.json'); } catch { has = false; } if (!has) return;
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-')), f = path.join(d, 't.html'), run = (...a) => spawnSync(process.execPath, [path.join(root, 'tools/build-unified.cjs'), f, ...a]); try { for (const a of [['--trial='], ['--trial', '--check'], ['--trial=兒美C']]) { assert.notEqual(run(...a).status, 0, a.join()); assert(!fs.existsSync(f)); } assert.equal(run('--trial').status, 0); const h = fs.readFileSync(f, 'utf8'); assert.match(h, /<title>百宏英文｜新版試用<\/title>/); assert(!/測試教材乙|demo-bhcs-platform"/.test(h)); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-')), f = path.join(d, 't.html'), run = (...a) => spawnSync(process.execPath, [path.join(root, 'tools/build-unified.cjs'), f, ...a]); try { for (const a of [['--trial='], ['--trial', '--check'], ['--trial=兒美C']]) { assert.notEqual(run(...a).status, 0, a.join()); assert(!fs.existsSync(f)); } assert.equal(run('--trial').status, 0); const h = fs.readFileSync(f, 'utf8'); assert.match(h, /<title>百宏英文<\/title>/); assert(!/試用中|正在試用|新版試用/.test(h), '正式版的畫面不寫試用'); assert(!/測試教材乙|demo-bhcs-platform"/.test(h)); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+test('QR code：正式網址的圖和標準做法一格不差；太長的網址會說做不成', async () => {
+  const { qrMatrix, qrSvg } = await import('../platform/unified/qr.mjs'), { createHash } = require('crypto'), m = qrMatrix('https://www.bhcs.com.tw/english/');
+  // 這個指紋的圖在 12/29 用 jsQR 讀回同一個網址；上線前的畫面測試（unified-trial.e2e.cjs）會從截圖再讀一次
+  assert.equal(m.length, 29); assert.equal(createHash('sha256').update(m.map(r => r.join('')).join('\n')).digest('hex'), 'de264b68ad9b5639cc6a83de6dbb94f2536e56e8b25a3a58e7062d485955a6bc'); assert.match(qrSvg('https://www.bhcs.com.tw/english/'), /^<svg class="qr" viewBox="0 0 37 37"/); assert.throws(() => qrMatrix('x'.repeat(107)), /太長/);
+  const c = fs.readFileSync(path.join(root, 'platform/unified/cards.js'), 'utf8'); assert.match(c, /LINK='https:\/\/www\.bhcs\.com\.tw\/english\/'/); assert(!/fetch\(|https?:\/\/(?!www\.bhcs\.com\.tw)/.test(c), '卡片不連任何外部服務');
+});
+test('舊網址 trial.html：只負責轉到 english.html，沒有別的連結', () => {
+  const h = fs.readFileSync(path.join(root, 'platform/unified/trial-forward.html'), 'utf8'); assert.match(h, /http-equiv="refresh" content="1;url=\.\/english\.html"/); assert.match(h, /location\.replace\('\.\/english\.html'\)/); assert(!/https?:/.test(h)); assert(!/試用/.test(h));
 });

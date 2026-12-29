@@ -117,7 +117,7 @@ const LES=(()=>{
   if(kd==='letters'){ // 先全部學完（名字 → 發音），才開始分辨；最後在單字裡找
    const G=groups(words),A=G.map(g=>g[0]),u=A[0].u.key,all=v=>A.length>1?[{p:'abc',k:'all',v,ids:A.map(i=>i.id),u}]:[],card=(k,g)=>({p:'abc',k,ids:g.map(i=>i.id),u}),ask=(k,x)=>shuffle(A).map(it=>S('ear',k,it,null,x&&x()));
    return[...G.map(g=>card('abc',g)),...all('@'),...G.map(g=>card('abs',g)),...all('#'),...ask('case'),...ask('nm'),...(DATA.snd?[...ask('snd'),...ask('which',()=>({v:Math.random()<.5?'@':'#'}))]:[]),...words.map(it=>S('learn','first',it))]}
-  // 一輪最多 8 個字：先把這一輪的字卡看完，才開始拼
+  // 一次教 8 個字：先把這 8 個的字卡看完，才開始拼；一批超過 8 個就一段一段教
   const out=[];for(let i=0;i<words.length;i+=8){const b=words.slice(i,i+8);out.push(...cardSteps(b),...drill(b,kd))}return out};
  const wcard=it=>({p:'card',k:'meet',ids:[it.id],u:it.u.key,gl:it.gl});
  const cardSteps=words=>kindOf(words[0].u)!=='phonics'?words.map(wcard):groups(words).flatMap(g=>[{p:'card',k:'rule',ids:g.map(i=>i.id),u:g[0].u.key,g:g[0].gl,gs:g[0].gs},...g.map(wcard)]);
@@ -141,7 +141,7 @@ const LES=(()=>{
 
  /* ---- 上課：st={sid,title,label,steps,i,ok:{題號:對錯},redo,sent,words,run?} ---- */
  let st=null,playing=false;
- const keyOf=s=>s.run?'ses-'+s.run.id:'ses-free';
+ const keyOf=s=>s.run?'ses-'+s.run.id:s.g?'ses-go':'ses-free';   // ses-go：開始學、一起練，離開可以接著做
  const keep=()=>{const{run,...x}=st;store.set(keyOf(st),x)};
  const drop=s=>store.set(keyOf(s),null);
  // 還沒存的作答一次送出（一段做完、離開時），省讀寫次數；同一個編號重送不會重複記
@@ -183,22 +183,38 @@ const LES=(()=>{
  const mk=(title,label,steps,words,done)=>({title,label,steps,words,i:0,ok:{},sent:0,done,v:4});
  // 今天看過的字卡：接著練就不用再看一次
  const seenKey=()=>'cards'+BHD.twDate(Date.now()),seen=()=>new Set(store.get(seenKey(),[])),see=ids=>store.set(seenKey(),[...new Set([...seen(),...ids])]),unseen=L=>{const s=seen();return L.filter(x=>!(x.p==='abc'||x.p==='card')||x.ids.some(i=>!s.has(i)))};
- function fix(rid,ids,k0){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
-   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rid,bad,k0),'go']]:[])]);btns();if(!rid||!good.length)return;
+ function fix(rid,ids,k0,nx){const s=mk(rid?'訂正':'加強練習',rid?'<b>訂正</b>':'<b>弱在哪裡就練哪裡</b>',fixSteps(ids,k0),ids,()=>{drop(s);const bad=summary(s,rid?'訂正完成':'加強完成'),good=ids.filter(i=>!bad.includes(i));
+   const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rid,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
    const box=$('#saved'),go=()=>BHP.data.contract.commitTaskProgress(rid,BHP.me.id,{type:'correct',ids:good}).then(x=>{box.innerHTML=x.progress&&x.progress.fullyDone?'<p class="msg ok">任務全部完成了！</p><div id="pts"></div>':'<p class="note">訂正存好了，還有字要再訂正。</p>';if(x.progress&&x.progress.fullyDone)points(rid)}).catch(e=>{box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go});go()});open(s)}
  const ok=items=>items.filter(i=>!i.q);   // 發音還沒確認的字不出題
- const tagged=items=>{const t=BHP.curText();return items.map(i=>inText([i.id],[t.key])[0])};
- // 自己學：從勾選的字裡，先學還沒學過的
- function free(items){items=ok(items);if(!items.length)return;items=tagged(items);const n=Math.min(8,items.length),seen=items.filter(i=>lv(i.id,'p')<2),abc=kindOf(items[0].u)==='letters',w=abc?groups(items).flatMap(g=>{const b=g.filter(i=>seen.includes(i));return(b.length?b:g).slice(0,2)}):(seen.length?seen:items).slice(0,n);const s=mk('自己學',`<b>${esc(BHP.curText().full)}</b>`,unseen(lessonSteps(w,items.map(i=>i.id),acts(w.length,newPool(w[0].u,items.map(i=>i.id)).length))),w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'學完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,w[0].u.key),'go']]:[['再學幾個字',()=>free(items),'go']])])});open(s)}
- // 很多課一起練：每一課輪流出字，還不熟的先出；只練聽、讀、意思、寫，不重教
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
- const labelOf=items=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc(BHP.curText().full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
- function mix(items,n,done=[]){items=ok(items);if(!items.length)return;const no=new Set(done),rank=i=>(no.has(i.id)?9:0)+(weak(i.id).length?0:fresh(i.id)?1:2),by=new Map();for(const i of shuffle(items).sort((a,b)=>rank(a)-rank(b)))by.has(i.u.key)?by.get(i.u.key).push(i):by.set(i.u.key,[i]);
-  const Q=[...by.values()],w=[];while(w.length<Math.min(n,items.length))for(const q of Q)if(q.length&&w.length<n)w.push(q.shift());
-  const s=mk('一起練',labelOf(items),[...unseen(w.filter(i=>fresh(i.id)).map(wcard)),...checkSteps(w),...writeSteps(w)],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'練完了');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[['換一批字再練',()=>mix(items,n,no.size+w.length>=items.length?[]:[...no,...w.map(i=>i.id)]),'go']])])});open(s)}
- // 先學：一次看 8 個字的字卡（字母課是整課的字母），不出題；看完可以看下一組，或練剛剛學的
- function cards(items,many,from=0){items=ok(items);if(!items.length)return;if(!many)items=tagged(items);const abc=!many&&kindOf(items[0].u)==='letters',w=abc?items:items.slice(from,from+8),L=abc?learnSteps(items).filter(x=>x.ids):many?w.map(wcard):cardSteps(w),nx=abc||from+8>=items.length?0:from+8;
-  const s=mk('先學',labelOf(items),L,w.map(i=>i.id),()=>{drop(s);stage('學完了');setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="sc"><b>${abc?'字母都學過了':`${w.length} 個字都看過了`}</b></div><p class="ask">現在練習看看，記得比較牢。</p>`;ctl={next(){},prev(){}};foot([['回書架',home],['再看一次',()=>cards(items,many,from)],...(nx?[['下一組字卡',()=>cards(items,many,nx)]]:[]),[abc?'開始練':`練這 ${w.length} 個字`,()=>many?mix(w,w.length):free(w),'go']])});open(s)}
+ const labelOf=(items,t)=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc((BHP.TEXT[t]||BHP.curText()).full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
+ /* 開始學（free：從勾選的字裡，先學還沒學過的）、一起練（mix：每一課輪流出字，還不熟的先出，不重教）、字母課（abc：一次整課的字母）
+    一次幾個字由學生自己填；g＝{k, ids, at:字→課, n, done:這一輪練過的, t:教材}，跟著這一輪存起來 */
+ const nOf=k=>BHD.batchSize(opt[k],BHD.BATCH[k]);
+ const plan=(k,items)=>({k,ids:items.map(i=>i.id),at:where(items),n:nOf(k==='mix'?'mix':'free'),done:[],t:BHP.curText().key});
+ const itemsOf=g=>g.k==='mix'?g.ids.map(i=>at(i,g.at[i])):g.ids.map(i=>inText([i],[g.t])[0]);
+ function go(g,first){const all=itemsOf(g);let w;
+  if(g.k==='abc')w=groups(all).flatMap(x=>{const b=x.filter(i=>lv(i.id,'p')<2);return(b.length?b:x).slice(0,2)});
+  else{const by=new Map(all.map(i=>[i.id,i]));w=BHD.nextBatch(all.map(i=>({id:i.id,u:i.u.key,r:g.k==='free'?+(lv(i.id,'p')===2):weak(i.id).length?0:fresh(i.id)?1:2})),{n:g.n,done:g.done,first,mix:g.k==='mix'}).now.map(i=>by.get(i))}
+  if(!w.length)return;const ids=w.map(i=>i.id),s=g.k==='mix'?mk('一起練',labelOf(all,g.t),[...unseen(w.filter(i=>fresh(i.id)).map(wcard)),...checkSteps(w),...writeSteps(w)],ids):mk('自己學',labelOf(w.slice(0,1),g.t),unseen(lessonSteps(w,g.ids,acts(w.length,newPool(w[0].u,g.ids).length))),ids);
+  s.g={...g,done:[...g.done,...ids]};s.c=BHP.clsId;s.done=()=>fin(s);open(s)}
+ // 一批做完：有沒有答錯都可以接下一批；選的字都練過了才重新開始
+ function fin(s){drop(s);const g=s.g,abc=g.k==='abc',all=g.ids.length,left=abc?0:all-g.done.length,
+   bad=summary(s,g.k==='mix'?'練完了':'學完了',abc?'':`<p class="note" id="bleft">${left?`選了 ${all} 個字，練過 ${g.done.length} 個，還有 ${left} 個。`:`選的 ${all} 個字都練過一輪了。`}</p>`),
+   nx=left?[`下一批 ${Math.min(g.n,left)} 個字`,()=>go(g)]:[abc?'再學一次':'再練一輪',()=>go({...g,done:[],n:nOf(g.k==='mix'?'mix':'free')})];
+  foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,g.at,nx),'go']]:[]),[nx[0],nx[1],bad.length?'':'go']])}
+ // 做到一半離開的那一批；課收起來、字先不出聲了，就不接
+ const half=()=>{const x=store.get('ses-go',null);if(!x||x.v!==4||!x.g||x.c!==BHP.clsId||!(x.i>0))return null;const yes=(i,k)=>UKEY[k]&&BHP.unitOpen(k)&&UKEY[k].by[i]&&!UKEY[k].by[i].q;
+  if(x.steps.every(p=>(p.ids||[p.id,...(p.f?[p.f]:[])]).every(i=>yes(i,p.u)))&&x.g.ids.every(i=>yes(i,x.g.at[i])))return x;store.set('ses-go',null);return null};
+ const halfNote=x=>`${x.title}・${x.words.length} 個字，做到第 ${Math.min(x.i+1,x.steps.length)}／${x.steps.length} 題`;
+ const resume=()=>{const x=half();if(x){x.done=()=>fin(x);open(x)}};
+ const begin=f=>{const x=half();if(!x)return f();const d=dialog(`<h2>上次還沒練完</h2><p>${halfNote(x)}。</p><div class="row"><button class="btn" id="hnew">不接了，練新的</button><button class="btn go" id="hgo">接著練</button></div>`);$('#hnew',d).onclick=()=>{d.close();store.set('ses-go',null);f()};$('#hgo',d).onclick=()=>{d.close();resume()}};
+ function free(items){items=ok(items);if(items.length)begin(()=>go(plan(kindOf(items[0].u)==='letters'?'abc':'free',items)))}
+ function mix(items){items=ok(items);if(items.length)begin(()=>go(plan('mix',items)))}
+ // 先學：一次看幾個字的字卡，和一次練幾個字一樣（字母課是整課的字母），不出題；看完可以看下一組，或練剛剛學的
+ function cards(items,many,from=0){items=ok(items);if(!items.length)return;const abc=!many&&kindOf(items[0].u)==='letters',g=plan(many?'mix':abc?'abc':'free',items),all=itemsOf(g),w=abc?all:all.slice(from,from+g.n),L=abc?learnSteps(all).filter(x=>x.ids):many?w.map(wcard):cardSteps(w),nx=abc||from+g.n>=all.length?0:from+g.n;
+  const s=mk('先學',labelOf(many?all:w.slice(0,1),g.t),L,w.map(i=>i.id),()=>{drop(s);stage('學完了');setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="sc"><b>${abc?'字母都學過了':`${w.length} 個字都看過了`}</b></div><p class="ask">現在練習看看，記得比較牢。</p>`;ctl={next(){},prev(){}};foot([['回書架',home],['再看一次',()=>cards(items,many,from)],...(nx?[['下一組字卡',()=>cards(items,many,nx)]]:[]),[abc?'開始練':`練這 ${w.length} 個字`,()=>begin(()=>go(g,abc?null:w.map(i=>i.id))),'go']])});open(s)}
  const last=id=>{const k=BHP.review.src[id];return k&&BHP.unitOpen(k)&&UKEY[k]&&UKEY[k].by[id]||ITEM[id]};
  // 今天該複習的字：弱在哪就練哪；都會了就考一題聽或讀、再寫一次。一次 10 個字
  function review_(ids){ids=ids.filter(i=>!last(i).q);const w=ids.slice(0,10).map(last),s=mk('今天的複習','<b>複習</b>',[...shuffle(w.flatMap(it=>{const k=weak(it.id).filter(x=>x!=='p'&&sk(it).includes(x));return(k.length?k:[shuffle(sk(it))[0]]).map(q=>S('rev',Q[q](it),it,q,{g:1}))})),...shuffle(w).map(it=>S('rev',Q.p(it),it,'p',{g:1}))],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'複習完了',`<p class="note">答對的字過幾天再出現，答錯的字明天再複習。</p>`),more=ids.slice(10);foot([['回書架',home],...(more.length?[[`再複習 ${Math.min(10,more.length)} 個字`,()=>review_(more),'go']]:bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[])])});open(s)}
@@ -231,5 +247,5 @@ const LES=(()=>{
    try{await chain.catch(()=>{});const x=await BHP.data.contract.commitTaskProgress(s.run.id,BHP.me.id,{type:'complete',firstTryRate:rate(s),wrongIds:bad,completedActivities:sp.activities});if(!x.applied&&x.reason!=='done')throw Error(x.reason);drop(s);
     if($('#saved')!==box)return;box.innerHTML=`<p class="msg ok">成績存好了，老師看得到。${x.progress.late?'（逾期補做）':''}</p>${x.progress.passed===false?`<p class="note">老師設定的標準是 ${sp.pass.minAccuracy}%，這次還沒達到。</p>`:''}${bad.length&&again?'<p class="ask">訂正完，今天的任務才算完成</p>':''}<div id="pts"></div>`;btns();if(x.progress.fullyDone)points(s.run.id)}
    catch(e){if($('#saved')===box){box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}。作答都還在，請再按一次。</p>`;foot([['回書架',home],['重新存成績',go,'go']])}}};await go()}
- return{lettersHTML,SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,cards,last,review:review_,mark,weak,lv,fresh,reveal,playing:()=>playing}
+ return{lettersHTML,SK,ONE,oneFor,ITEM,at,kindOf,seg,PART,points,summary,dots,acts,task,fix,free,one,mix,multi,cards,nOf,half,halfNote,resume,last,review:review_,mark,weak,lv,fresh,reveal,playing:()=>playing}
 })();

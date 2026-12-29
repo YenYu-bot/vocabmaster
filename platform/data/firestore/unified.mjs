@@ -9,8 +9,8 @@ import { firestoreStore } from './contract.mjs';
 import { createIo, rethrow } from './base.mjs';
 import { readOnlySdk } from './readonly.mjs';
 import { trialSdk, TRIAL_MESSAGE } from './trial.mjs';
-import { readPacks, mergePack, lessonKey, maleKey, packCache } from './packs.mjs';
-import { openPackFile, unpackMedia, soundsOf } from './media.mjs';
+import { readPacks, mergePack, checkSound, lessonKey, maleKey, packCache } from './packs.mjs';
+import { openPackFile, unpackMedia } from './media.mjs';
 import { rosterVersion } from '../../features/roster-review.mjs';
 import { isAdmin, isStaff, requireClass, requireAdmin, canEditCourse, AccessError } from '../../features/access.mjs';
 
@@ -108,13 +108,10 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
   const staffList = async () => { const [T, S] = await Promise.all([io.list(io.col('teachers'), 'teachers'), io.list(fs.query(io.col('vm_accounts'), fs.where('role', '==', 'admin')), 'vm_accounts?staff')]), on = Object.fromEntries(S.docs.map(d => [d.id, d.data()]));
     return T.docs.map(d => d.data()).filter(t => t.userId).map(t => ({ id: t.userId, name: on[t.userId]?.name || t.name || t.userId, role: 'teacher', assignedClasses: (on[t.userId]?.assignedClasses || []).slice() })); };
   const notShared = async id => { if ((await ad.getCourses()).find(c => c.id === id)?.shared) throw oops('共用教材只有主管能從「共用教材」那裡改', 'shared'); };
-  // 試用版的上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音才能放（YenYu 12/25：沒有確認過的聲音就不出題）
+  // 上課、任務都靠發音，手機自己的語音沒有核對過：每個字都要有錄音，或標明還沒確認，才能放（YenYu 12/25：沒有確認過的聲音就不出題）
   const needSound = async X => {
-    if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進試用版。請用新聲音的教材檔。', 'old-voice');
-    const bad = []; for (const { book, units } of X.packs.books) { const no = new Set(); for (const u of units) { const k = [u.b, u.u, u.l].join('-'), m = maleKey(k), has = new Set(X.media[k] ? soundsOf(await X.read(k)) : []), man = X.media[m] && new Set(soundsOf(await X.read(m))); const q = new Set(u.q), mq = new Set(u.mq);
-      // 還沒確認的音列在 u.q（男聲是 u.mq）：沒有錄音、也不出題。其他的字一定要有
-      for (const [w] of u.w) if (q.has(w) === has.has(w) || (man && mq.has(w) === man.has(w))) no.add(w); } if (no.size) bad.push(`「${[book.series, book.vol].filter(Boolean).join(' ')}」${no.size} 個字（${[...no].slice(0, 3).join('、')}${no.size > 3 ? '…' : ''}）`); }
-    if (bad.length) throw oops(`有字還沒有錄音，先不放：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');
+    if (!X.packs?.voice) throw oops('這個教材檔用的還是舊的發音，不能放進來。請用新聲音的教材檔。', 'old-voice');
+    const bad = await checkSound(X); if (bad.length) throw oops(`教材檔有字沒有錄音，先不放，線上的教材沒有變：${bad.slice(0, 3).join('；')}${bad.length > 3 ? `；另外還有 ${bad.length - 3} 本` : ''}。`, 'no-sound');
   };
   const manage = {
     formal: true, trial: !!trial, canReset: () => ad.canResetStudentPassword(),
@@ -150,7 +147,7 @@ export function createFormal({ sdk, db, auth, secondaryAuth, emulator, readOnly 
     // 主管選的教材檔：先比對給主管看，按了才寫
     // 一本一本放：先圖音、再字表。中途斷線，已經放好的書不受影響，再選一次同一個檔會從沒放好的那一本接著放
     async planBooks(file) {
-      const X = await openPackFile(file).catch(e => { throw oops(e.message, 'bad-pack'); }), P0 = await readPacks(X.packs, X.media); if (trial) await needSound(X);
+      const X = await openPackFile(file).catch(e => { throw oops(e.message, 'bad-pack'); }), P1 = await readPacks(X.packs, X.media); if (trial) await needSound(X); const P0 = trial ? await readPacks(X.packs, X.media) : P1;   // needSound 會補記號，補完再算一次
       // 試用版一課一課合併：檔案裡沒有的課照舊
       const was = {}, P = !trial ? P0 : []; if (trial) for (const p of P0) { was[p.id] = (await watch(ad.readPack(p.id)))?.json || null; P.push(await mergePack(p, was[p.id])); }
       const d = await watch(ad.planPacks(P)), todo = [...d.added, ...d.changed];

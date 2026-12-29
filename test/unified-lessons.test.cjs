@@ -64,3 +64,25 @@ test('女聲沒確認、男聲可以的字照樣放得進去；之後只補女�
   voiceDir(from, { ear: ['fish'], heard: ['fish'] }); const b = await mergePack(await pack(null), a.json); assert.deepEqual([unit(b).q, unit(b).mq, 'PL-3-0-m' in JSON.parse(b.json).media], [undefined, ['ship'], true]);
   assert.equal((await mergePack(await pack(null), b.json)).hash, b.hash); fs.rmSync(from, { recursive: true, force: true });
 });
+
+// 12/29 正式的教材檔：button、shorten 這類字兩個聲音都還沒確認，舊的做檔工具只記在 q，男聲的 mq 沒寫 → 網頁整份擋下來
+test('兩個聲音都還沒確認、只記了女聲的字：補上男聲的記號就放得進去；之後只補女聲，男聲還是不出聲；真的漏錄的照樣擋', tmp(async d => {
+  const { readPacks, mergePack, checkSound } = await P(), { writePackFile, openPackFile, soundsOf } = await M(), { check } = require('../tools/check-pack.cjs'), from = voiceDir(path.join(d, 'k'), { ear: ['fish', 'ship'] }); voiceDir(from, { ...MAN, ear: ['fish'] });
+  const r = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'], male: MAN.voice }), u0 = r.packs.books[0].units[0]; assert.deepEqual([u0.q.slice().sort(), u0.mq], [['fish', 'ship'], ['fish']]);
+  const file = async f => { const p = JSON.parse(JSON.stringify(r.packs)); f(p.books[0].units[0]); return new Blob([await writePackFile(p, r.media)]); }, open = async b => openPackFile(b), read = async X => (await readPacks(X.packs, X.media))[0];
+  const old = await file(u => { delete u.mq; }), X = await open(old), good = await open(await file(() => {})); assert.deepEqual([await checkSound(X), X.packs.books[0].units[0].mq, await checkSound(good)], [[], ['fish'], []]);   // 女聲沒確認但男聲可以的 ship 不補，男聲照樣有
+  assert(!soundsOf(await X.read('PL-3-0-m')).includes('fish') && soundsOf(await X.read('PL-3-0-m')).includes('ship')); const a = await mergePack(await read(X), null); assert.equal(a.hash, (await mergePack(await read(good), null)).hash, '補完和新工具做的一模一樣');
+  voiceDir(from, { heard: ['fish', 'ship'] }); const w = await voicePacks(SRC, A, { from, lessons: ['PL-3-0'] }), b = await mergePack((await readPacks(w.packs, w.media))[0], a.json), u = JSON.parse(b.json).units[0]; assert.deepEqual([u.q, u.mq], [undefined, ['fish']]);
+  for (const [f, re] of [[u => { delete u.q; delete u.mq; }, /女聲 2 個字（.*）、男聲 1 個字（fish）/], [u => { u.q = ['fish']; }, /」女聲 1 個字（ship）$/], [u => { u.mq = ['fish', 'ship']; }, /」男聲 1 個字（ship）$/], [u => { u.q = ['fish', 'ship', u.w.map(w => w[0]).find(w => !['fish', 'ship'].includes(w))]; }, /」女聲 1 個字/]]) assert.match((await checkSound(await open(await file(f))))[0], re);
+  const at = path.join(d, 'x.bhcs'); fs.writeFileSync(at, Buffer.from(await old.arrayBuffer())); const c = await check(at); assert.deepEqual([c.bad, c.lessons, c.male, c.quiet, c.filled], [[], 1, 1, 2, 1]);
+}));
+
+// 12/29 YenYu：「讓學生自己選，50以內自訂，也加下一批按鈕。」勾了 50 個字，原本只在同 8 個字裡轉
+test('一次練幾個字：1～50 自己填，填錯用預設；選的字全部練過一輪才重複', async () => {
+  const { batchSize, nextBatch, BATCH } = await import('../platform/unified/batch.mjs'); assert.deepEqual(BATCH, { max: 50, free: 8, mix: 10 });
+  assert.deepEqual([12, '12', 50, 51, 999, 0, -3, 7.9, '', null, undefined, 'abc', NaN].map(v => batchSize(v, 8)), [12, 12, 50, 50, 50, 1, 1, 7, 8, 8, 8, 8, 8]);
+  const items = Array.from({ length: 50 }, (_, i) => ({ id: 'w' + i, u: i < 30 ? 'A' : 'B', r: i % 3 }));
+  for (const mix of [true, false]) for (const n of [1, 7, 8, 20, 50]) { const done = []; let k = 0; for (;;) { const b = nextBatch(items, { n, done, mix }); if (!b.now.length) break; k++; assert(b.now.length <= n && b.now.every(i => !done.includes(i)), '還沒練完就重複'); done.push(...b.now); assert.equal(b.left, 50 - done.length); if (b.left) assert.equal(b.now.length, n); } assert.deepEqual([k, new Set(done).size], [Math.ceil(50 / n), 50]); }
+  const m = nextBatch(items, { n: 10, mix: true }).now; assert.equal(m.filter(i => +i.slice(1) < 30).length, 5, '兩課輪流出');
+  const f = nextBatch(items, { n: 8 }).now; assert.deepEqual(f, ['w0', 'w3', 'w6', 'w9', 'w12', 'w15', 'w18', 'w21'], '還不會的先出，照教材順序'); assert.deepEqual(nextBatch(items, { n: 8, first: ['w5', 'w1'] }).now, ['w1', 'w5']); assert.deepEqual(nextBatch(items.slice(0, 3), { n: 50, mix: true }).now.sort(), ['w0', 'w1', 'w2']);
+});
