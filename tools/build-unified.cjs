@@ -6,7 +6,7 @@
 //     Firebase 程式從本機 npm 的 firebase@10.12.0 包進來；專案設定讀 app.js 的那一份，不另外抄。
 // 圖片和錄音一課一個檔：輸出檔旁邊要有 a/<課>.js。教材檔旁邊有 a 資料夾就一起複製過去。
 // 真的教材（出版社字表、圖、音）只在本機傳路徑進來，絕對不要放進這個公開 repo。
-const fs = require('fs'), path = require('path'), { buildSync } = require('esbuild');
+const fs = require('fs'), path = require('path'), { buildSync, transformSync } = require('esbuild');
 const dir = path.join(__dirname, '..', 'platform', 'unified'), r = f => fs.readFileSync(path.join(dir, f), 'utf8');
 const [out, material = path.join(dir, 'demo', 'material.js')] = process.argv.slice(2).filter(a => !a.startsWith('--')), check = process.argv.includes('--check'), trial = process.argv.includes('--trial'), formal = check || trial || process.argv.includes('--formal');
 if (check && trial || process.argv.some(a => a.startsWith('--trial='))) { console.error('上線版用 --trial，不用寫班名，也不能和 --check 一起用'); process.exit(1); }
@@ -29,7 +29,8 @@ const html = `<!DOCTYPE html>
 <style>
 :root,:root[data-theme]{color-scheme:only light}
 ${r('app.css')}
-${r('unified.css')}</style></head><body>${check ? '<div class="ckbar"><b>檢查版：只能看，不能存</b><button type="button" id="ckback">回到核對頁</button></div>' : ''}<div id="app"><p style="padding:30px">單字和圖片載入中…</p></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><p id="sync" class="sync" role="status"></p><footer id="cred" class="cred"></footer>
+${r('unified.css')}</style></head><body>${check ? '<div class="ckbar"><b>檢查版：只能看，不能存</b><button type="button" id="ckback">回到核對頁</button></div>' : ''}<div id="app"><div id="wait" data-k="page" role="status" style="padding:30px"><p>網頁下載中…</p></div></div><div class="tool" id="tool"><button id="tbtn">工具</button></div><p id="sync" class="sync" role="status"></p><footer id="cred" class="cred"></footer>
+<script>${r('wait.js')}</script>
 <script>
 {
 ${check ? MEM : ''}${r('cloud.js')}
@@ -48,5 +49,7 @@ let rt=null;CLOUD.onRemote(()=>{CLOUD.stale=true;clearTimeout(rt);rt=setTimeout(
 if(FORMAL){FORMAL.onReady(boot);FORMAL.start()${check ? ";document.getElementById('ckback').onclick=()=>FORMAL.check()" : ''}}else CLOUD.open().catch(()=>{}).then(boot);
 }
 </script></body></html>`;
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, html); if (!formal) { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
-console.log(out, (html.length / 1e6).toFixed(2) + ' MB');
+// 上線的檔壓縮過再放：檔案小三分之一，實際下載少兩成。只壓最後那一大段程式，前面看門的那段照原樣
+const small = h => { const a = h.lastIndexOf('<script>') + 8, b = h.lastIndexOf('</script>'); return h.slice(0, a) + transformSync(h.slice(a, b), { minify: true, charset: 'utf8', target: 'es2020', logLevel: 'error' }).code.replace(/<\/script/gi, '<\\/script') + h.slice(b); }, page = trial ? small(html) : html;
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, page); if (!formal) { const a = path.join(path.dirname(path.resolve(material)), 'a'), b = path.join(path.dirname(path.resolve(out)), 'a'); if (fs.existsSync(a) && a !== b) fs.cpSync(a, b, { recursive: true }); }
+console.log(out, (page.length / 1e6).toFixed(2) + ' MB');

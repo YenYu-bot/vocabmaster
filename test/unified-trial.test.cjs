@@ -32,3 +32,10 @@ test('QR code：正式網址的圖和標準做法一格不差；太長的網址�
 test('舊網址 trial.html：只負責轉到 english.html，沒有別的連結', () => {
   const h = fs.readFileSync(path.join(root, 'platform/unified/trial-forward.html'), 'utf8'); assert.match(h, /http-equiv="refresh" content="1;url=\.\/english\.html"/); assert.match(h, /location\.replace\('\.\/english\.html'\)/); assert(!/https?:/.test(h)); assert(!/試用/.test(h));
 });
+test('打開太慢：第一段小程式在大程式前面，8 秒說明、20 秒給重新載入、斷在一半馬上說；換掉那行字就不再出現', () => {
+  const src = fs.readFileSync(path.join(root, 'platform/unified/wait.js'), 'utf8'), b = fs.readFileSync(path.join(root, 'tools/build-unified.cjs'), 'utf8'); assert(!/<\/script/i.test(src)); assert(b.indexOf("r('wait.js')") < b.indexOf('FORMAL.start()'));
+  const run = k => { let t = 0, tick, dom, reloaded = 0, el = { dataset: { k }, innerHTML: '', btn: {}, querySelector() { return /<button/.test(this.innerHTML) ? this.btn : null; } }; const doc = { getElementById: () => el, addEventListener: (n, f) => { dom = f; } };
+    new Function('document', 'location', 'Date', 'setInterval', 'setTimeout', src)(doc, { reload: () => reloaded++ }, { now: () => t }, f => { tick = f; }, f => f()); return { at: s => { for (; t <= s * 1000; t += 1000) tick(); return el && el.innerHTML; }, dom: () => { dom(); return el.innerHTML; }, gone: () => { el = null; }, el: () => el, press: () => { el.btn.onclick(); return reloaded; } }; };
+  const p = run('page'); assert.equal(p.at(6), ''); assert.match(p.at(9), /網路比較慢，還在下載/); assert(!/<button/.test(p.el().innerHTML)); assert.match(p.at(21), /下載太久了[\s\S]*重新載入/); assert.equal(p.press(), 1);
+  const c = run('page'); c.at(2); assert.match(c.dom(), /沒有下載完整[\s\S]*重新載入/); const l = run('link'); l.dom(); assert.equal(l.el().innerHTML, ''); assert.match(l.at(9), /還在連線/); assert.match(l.at(21), /連線太久了/); const g = run('page'); g.at(3); g.gone(); g.at(30); assert.equal(g.el(), null);
+});

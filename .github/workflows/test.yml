@@ -210,6 +210,11 @@ jobs:
         env:
           VM_EMU_PROJECT: demo-bhcs-x
           VM_UI_SCREENSHOTS: ui-screenshots
+      - name: Slow or broken download of the trial page says so and can be retried
+        if: always()
+        run: node test/unified-slow.e2e.cjs dist/unified-trial.html
+        env:
+          VM_UI_SCREENSHOTS: ui-screenshots
       - if: always()
         run: npx firebase emulators:exec --config test/fixtures/firebase.platform-emulator.json --only firestore,auth --project demo-bhcs-platform "node test/unified-formal.e2e.cjs dist/unified-formal.html"
       - uses: actions/upload-artifact@v4
