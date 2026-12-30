@@ -26,7 +26,7 @@ export const taskRole = id => (String(id)[0] === 'x' ? 'extra' : 'main');
 export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).slice(1);
 export { qrSvg } from './qr.mjs';
 export { BATCH, batchSize, nextBatch } from './batch.mjs';
-export { tally, rateOf, practiceByLesson, classByLesson, EXAM_PASS, EXAM_MAX, WHOLE, PART, examNeed, wrongMax, examMark, examFull, examPass } from './practice-view.mjs';
+export { tally, rateOf, practiceByLesson, classByLesson, EXAM_PASS, EXAM_MAX, WHOLE, PART, examNeed, wrongMax, examMark, examFull, examPass, VOID, voided } from './practice-view.mjs';
 export { LOG_KINDS, logRecord } from './practice-log.mjs';
 export { groupOf, partId, planParts, perDay, busiest, assignParts, MAX_LESSONS, MAX_DAY_WORDS, GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv, detailRows, summaryRows, dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
