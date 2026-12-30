@@ -104,3 +104,13 @@ test('老師看自己練習：照課整理字數、答對率、要加強的字�
   const C = M.classByLesson([{ id: 's1', lessons: L }, { id: 's2', lessons: [{ lesson: 'J2-17-0', ids: ['u-1'], tries: 2, right: 2, weak: ['u-1'] }] }]); assert.deepEqual(C[0], { lesson: 'J2-17-0', who: ['s1', 's2'], tries: 4, right: 3, weak: [{ w: 'u-1', n: 2 }] });
   D.signIn('t2'); await denied(D.classPractice('ca'), 'other-class'); D.signIn('s1'); await denied(D.classPractice('ca')); D.signIn(null); await denied(D.classPractice('ca'));
 });
+test('每一次練習存一筆：老師一週一週看；重送不會變兩筆；別班看不到；不能拿來領點數', async () => {
+  const { D, clock } = await make(), M = await load(), rec = x => M.logRecord({ studentId: 's1', classId: 'ca', courseId: 'x', kind: 'free', lessons: ['J2-17-0', 'J2-17-0'], total: 12, rate: 75, wrongIds: ['u-1', 'u-1', 'u-2'], sec: 190.4, day: D.logDay(), ...x });
+  D.signIn('s1'); const id = D.newLogId(), r = rec(); assert.deepEqual([r.unitIds, r.wrongIds, r.durationSec, r.activityId], [['J2-17-0'], ['u-1', 'u-2'], 190, 'free']); assert.match(r.lessonId, /^self-\d{8}$/);
+  assert.equal(await D.saveLog(id, r), true); assert.equal(await D.saveLog(id, r), false); clock.t += 60000; await D.saveLog(D.newLogId(), rec({ kind: 'rev', rate: 100, wrongIds: [] }));
+  for (const bad of [rec({ kind: 'quiz-x' }), rec({ total: 0 }), rec({ rate: 101 }), { ...r, lessonId: 'J2-17-0' }]) await denied(D.saveLog(D.newLogId(), bad), 'bad-log');
+  await denied(D.saveLog('x', r), 'bad-log'); await denied(D.saveLog(D.newLogId(), rec({ studentId: 's2' })), 'not-self'); await denied(D.saveLog(D.newLogId(), rec({ classId: 'cb' })), 'other-class'); await denied(D.classLogs('ca'));
+  D.signIn('t1'); const L = await D.classLogs('ca'); assert.deepEqual(L.map(x => [x.studentId, x.activityId, x.firstTryRate]), [['s1', 'rev', 100], ['s1', 'free', 75]]); assert(L[0].submittedAt > L[1].submittedAt); assert.deepEqual(await D.classLogs('ca', 1), []);
+  clock.t += 7 * DAY; assert.deepEqual(await D.classLogs('ca'), []); assert.equal((await D.classLogs('ca', 1)).length, 2); D.signIn('t2'); await denied(D.classLogs('ca'), 'other-class');
+  const { weekOf } = await import('../platform/unified/practice-log.mjs'); assert.deepEqual(['2026-12-28', '2026-12-30', '2027-01-03', '2027-01-04'].map(weekOf), ['2026-12-28', '2026-12-28', '2026-12-28', '2027-01-04']);
+});

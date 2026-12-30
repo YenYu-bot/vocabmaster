@@ -154,17 +154,19 @@ const LES=(()=>{
  const paths=()=>{const P=partsOf(st),now=(st.steps[st.i]||{}).p;return P.length<2?'':`<ol class="path">${P.map(p=>`<li class="${p===now?'now':P.indexOf(p)<P.indexOf(now)||!now?'done':''}">${p==='learn'&&P.includes('abc')?'找字母':PART[p]}</li>`).join('')}</ol>`};
  const sayOf=(x,it)=>x.k==='case'||x.k==='nm'?'@'+spot(it).l:x.k==='which'?x.v+spot(it).l:x.k==='snd'?'#'+spot(it).l:it.t;
  function play(){leave();playing=true;const s=st;stage(esc(s.title));$('#src').insertAdjacentHTML('beforebegin','<div id="pth"></div>');$('#quit').textContent='先離開';$('#quit').onclick=()=>{keep();flush();playing=false;home()};
-  let K=null,phase=0,missed=false;
+  let K=null,phase=0,missed=false,t0=Date.now();
+  // 實際練習的時間：每一題最多算 1 分鐘，放著不動不會一直加
+  const beat=()=>{const n=Date.now();s.sec=(s.sec||0)+Math.max(0,Math.min(60,(n-t0)/1000));t0=n};
   const next=()=>{if(s.i>=s.steps.length){flush();playing=false;return s.done()}
    const x=s.steps[s.i];if(s.i&&s.steps[s.i-1].p!==x.p)flush();phase=0;missed=false;$('#bd').classList.remove('done');setP(s.i+1,s.steps.length);$('#pth').innerHTML=paths();
    if(x.ids){const its=x.ids.map(i=>x.gl?{...at(i,x.u),gl:x.gl}:at(i,x.u)),cd=x.p==='abc'||x.p==='card';paint(its[0].u);$('#src').innerHTML=s.label;$('#bd').innerHTML=x.k==='abc'?abcHTML(its):x.k==='abs'?absHTML(its):x.k==='all'?allHTML(its,x.v):x.k==='meet'?meetHTML(its[0]):ruleHTML(its,x.g,x.gs);bindSay();if(x.k==='meet'){bindHear(its[0]);bindMan(its[0])}K={check:adv};let j=0;const L=x.k==='abc'?['@'+spot(its[0]).l]:x.k==='abs'?[AUD.f['#'+spot(its[0]).l]?'#'+spot(its[0]).l:its[0].t]:x.k==='all'?[]:[...(x.k==='rule'?sndOf(x.gs).map(([k])=>'#'+k):[]),...(x.k==='rule'&&x.p==='card'?[]:its.map(i=>i.t))],sayNext=()=>{if(j<L.length){say(L[j++]);later(sayNext,1100)}};sayNext();const nx=s.steps[s.i+1],pv=s.steps[s.i-1];foot([...(pv&&pv.ids&&cd?[['上一個',()=>{s.i-=2;adv()}]]:[]),...(cd&&L.length?[['再聽一次',()=>say(L[0])]]:[]),[cd?nx&&nx.ids?'下一個':'開始練':x.k==='meet'?'換我拼':'開始拼',adv,'go']]);return}
    const it={...at(x.id,x.u),...(x.f?{swapFrom:at(x.f,x.u)}:{}),...(x.v?{v:x.v}:{})};paint(it.u);$('#src').innerHTML=(x.rv?'<b class="tagrv">複習</b>':x.redo?'<b class="tagrv">再試一次</b>':'')+s.label;K=KIND[x.k](it,api(it,x));
    foot([['看答案',()=>finishQ(it,x,false)],...(K.extra||[]),...(K.check?[['檢查',()=>K.check(),'go']]:[])])};
-  const adv=()=>{const c=s.steps[s.i];if(c&&c.ids&&(c.p==='abc'||c.p==='card'&&c.k==='meet'))see(c.ids);timers.forEach(clearTimeout);timers=[];hush();s.i++;keep();next()};
+  const adv=()=>{const c=s.steps[s.i];if(c&&c.ids&&(c.p==='abc'||c.p==='card'&&c.k==='meet'))see(c.ids);timers.forEach(clearTimeout);timers=[];hush();beat();s.i++;keep();next()};
   const finishQ=(it,x,ok)=>{if(phase)return;phase=1;const good=ok&&!missed;$('#bd').classList.add('done');s.ok[s.i]=good;
    if(!good&&!x.redo&&!x.again){x.again=1;let e=s.i+1;while(e<s.steps.length&&s.steps[e].p===x.p&&!s.steps[e].ids)e++;s.steps.splice(e,0,{...x,redo:1,g:0,again:0})}
    // 這題算做完了：現在就往前存，離開再回來從下一題開始
-   s.i++;keep();K.show(ok);say(sayOf(x,it));if(!K.own&&!$('#bd .zh'))$('#bd').insertAdjacentHTML('beforeend',`<div class="zh">${esc(it.zh)}</div>`);
+   beat();s.i++;keep();K.show(ok);say(sayOf(x,it));if(!K.own&&!$('#bd .zh'))$('#bd').insertAdjacentHTML('beforeend',`<div class="zh">${esc(it.zh)}</div>`);
    const p=document.createElement('p');p.className='msg '+(ok?'ok':'bad');p.setAttribute('role','status');p.textContent=ok?good?'答對了！':x.redo?'這次答對了':'答對了，等一下再練一次':x.redo?'看一下答案，下次再試':'記住答案，等一下會再出現';$('#bd').append(p);
    foot([['聽發音',()=>say(sayOf(x,it))],['下一題',next,'go']]);p.scrollIntoView({block:'nearest'})};
   const api=(it,x)=>({all:it.u.items,done(ok){finishQ(it,x,ok)},miss(){missed=true},hint(t){let h=$('#hint');if(!h){h=document.createElement('p');h.id='hint';h.className='msg bad';h.setAttribute('role','status');$('#bd').append(h)}h.textContent=t}});
@@ -173,9 +175,12 @@ const LES=(()=>{
  const wrongOf=s=>[...new Set(s.steps.filter((x,i)=>x.g&&s.ok[i]===false).map(x=>x.id))];
  const why=(s,id)=>[...new Set(s.steps.filter((x,i)=>x.id===id&&x.s&&!x.redo&&s.ok[i]===false).map(x=>SK[x.s]))].join('、')||'聽字母';
  // 答錯的字照剛剛練的那一課標示；同一個字可能好幾課都有
+ // 自己練習做完一次就記一筆（任務、訂正另外有成績，不記在這裡）
+ const logOf=(s,bad)=>{const kd=s.kd||s.g&&s.g.k,G=s.steps.filter((x,i)=>x.g&&i in s.ok);if(s.run||!kd||!G.length)return;const box=$('#saved'),p=PLOG.add(kd,G.map(x=>x.u),G.length,rate(s),bad,s.sec);
+  if(p)p.then(ok=>{if(box&&box.isConnected)box.innerHTML=`<p class="note">${ok?'這次的成績存好了，老師看得到。':'這次的成績先留在這台裝置，下次打開會再存。'}</p>`})};
  const lesAt=s=>Object.fromEntries(s.steps.filter(x=>x.id).map(x=>[x.id,x.u]));
  const summary=(s,big,msg)=>{const bad=wrongOf(s),U=lesAt(s),nw=s.steps.map((x,i)=>[x,s.ok[i]]).filter(([x])=>x.p==='new'&&!x.redo);
-  stage(big);setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="score">${ring(rate(s),rate(s)+'<i>%</i>','首次答對')}<div class="sc"><b>${bad.length?'學完了，還有幾個字要加強':'學完了，全部都會！'}</b>${nw.length?`沒教過的字，自己拼對 ${nw.filter(x=>x[1]).length} / ${nw.length} 個`:''}</div></div><div id="saved" role="status"></div>${msg||''}${bad.length?`<div class="rvs">${bad.map(i=>review(at(i,U[i]),`<p class="note need">要加強：${why(s,i)}</p>`)).join('')}</div>`:''}`;bindSay();ctl={next(){},prev(){}};return bad};
+  stage(big);setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="score">${ring(rate(s),rate(s)+'<i>%</i>','首次答對')}<div class="sc"><b>${bad.length?'學完了，還有幾個字要加強':'學完了，全部都會！'}</b>${nw.length?`沒教過的字，自己拼對 ${nw.filter(x=>x[1]).length} / ${nw.length} 個`:''}</div></div><div id="saved" role="status"></div>${msg||''}${bad.length?`<div class="rvs">${bad.map(i=>review(at(i,U[i]),`<p class="note need">要加強：${why(s,i)}</p>`)).join('')}</div>`:''}`;bindSay();ctl={next(){},prev(){}};logOf(s,bad);return bad};
  // 加強：這些字弱在哪一項就練哪一項，都沒有就練寫
  const fixSteps=(ids,k0)=>ids.flatMap(id=>{const it=at(id,k0&&typeof k0==='object'?k0[id]:k0),k=weak(id).filter(s=>s!=='m'||kindOf(it.u)!=='letters');return(k.length?k:['p']).map(s=>S('one',Q[s](it),it,s,{g:1}))});
  // 先把用到的課的圖音載好再開始
@@ -190,7 +195,7 @@ const LES=(()=>{
    const btns=()=>foot([['回書架',home],...(bad.length?[[`再練 ${bad.length} 個字`,()=>fix(rs,bad,k0,nx),'go']]:[]),...(nx?[[nx[0],nx[1],bad.length?'':'go']]:[])]);btns();if(!rid||!good.length)return;
    const box=$('#saved'),go=async()=>{try{const X=[];for(const r of rs){const g=good.filter(i=>r.spec.wordIds.includes(i));if(g.length)X.push([r,(await BHP.data.contract.commitTaskProgress(r.id,BHP.me.id,{type:'correct',ids:g})).progress])}
     const full=X.filter(([,p])=>p&&p.fullyDone).map(([r])=>r);box.innerHTML=`${bad.length?'<p class="note">訂正存好了，還有字要再訂正。</p>':'<p class="msg ok">任務全部完成了！</p>'}${ptsHTML(full)}`;claimAll(full)}
-    catch(e){box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go}};go()});open(s)}
+    catch(e){box.innerHTML=`<p class="msg bad">訂正還沒存好：${esc(e.message)}</p><button class="btn go">再存一次</button>`;$('button',box).onclick=go}};go()});if(!rid)s.kd='fix';open(s)}
  const ok=items=>items.filter(i=>!i.q);   // 發音還沒確認的字不出題
  const where=items=>Object.fromEntries(items.map(i=>[i.id,i.u.key])),multi=items=>new Set(items.map(i=>i.u.key)).size>1;
  const labelOf=(items,t)=>{const us=[...new Set(items.map(i=>i.u))];return us.length<2?`<b>${esc((BHP.TEXT[t]||BHP.curText()).full)}</b>`:us.map(u=>`<span class="from" style="--c:${u.book.color}"><b>${esc(u.book.code)}</b>${esc(u.short)}</span>`).join(' ')};
@@ -222,7 +227,7 @@ const LES=(()=>{
   const s=mk('先學',labelOf(many?all:w.slice(0,1),g.t),L,w.map(i=>i.id),()=>{drop(s);stage('學完了');setP(1,1);$('#pn').textContent='';$('#bd').innerHTML=`<div class="sc"><b>${abc?'字母都學過了':`${w.length} 個字都看過了`}</b></div><p class="ask">現在練習看看，記得比較牢。</p>`;ctl={next(){},prev(){}};foot([['回書架',home],['再看一次',()=>cards(items,many,from)],...(nx?[['下一組字卡',()=>cards(items,many,nx)]]:[]),[abc?'開始練':`練這 ${w.length} 個字`,()=>begin(()=>go(g,abc?null:w.map(i=>i.id))),'go']])});open(s)}
  const last=id=>{const k=BHP.review.src[id];return k&&BHP.unitOpen(k)&&UKEY[k]&&UKEY[k].by[id]||ITEM[id]};
  // 今天該複習的字：弱在哪就練哪；都會了就考一題聽或讀、再寫一次。一次 10 個字
- function review_(ids){ids=ids.filter(i=>!last(i).q);const w=ids.slice(0,10).map(last),s=mk('今天的複習','<b>複習</b>',[...shuffle(w.flatMap(it=>{const k=weak(it.id).filter(x=>x!=='p'&&sk(it).includes(x));return(k.length?k:[shuffle(sk(it))[0]]).map(q=>S('rev',Q[q](it),it,q,{g:1}))})),...shuffle(w).map(it=>S('rev',Q.p(it),it,'p',{g:1}))],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'複習完了',`<p class="note">答對的字過幾天再出現，答錯的字明天再複習。</p>`),more=ids.slice(10);foot([['回書架',home],...(more.length?[[`再複習 ${Math.min(10,more.length)} 個字`,()=>review_(more),'go']]:bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[])])});open(s)}
+ function review_(ids){ids=ids.filter(i=>!last(i).q);const w=ids.slice(0,10).map(last),s=mk('今天的複習','<b>複習</b>',[...shuffle(w.flatMap(it=>{const k=weak(it.id).filter(x=>x!=='p'&&sk(it).includes(x));return(k.length?k:[shuffle(sk(it))[0]]).map(q=>S('rev',Q[q](it),it,q,{g:1}))})),...shuffle(w).map(it=>S('rev',Q.p(it),it,'p',{g:1}))],w.map(i=>i.id),()=>{drop(s);const bad=summary(s,'複習完了',`<p class="note">答對的字過幾天再出現，答錯的字明天再複習。</p>`),more=ids.slice(10);foot([['回書架',home],...(more.length?[[`再複習 ${Math.min(10,more.length)} 個字`,()=>review_(more),'go']]:bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(w)),'go']]:[])])});s.kd='rev';open(s)}
  // 單項：聽、拼、換、寫
  function one(k,items){items=ok(items);const w=shuffle(items).sort((a,b)=>(lv(a.id,k==='h'?'h':'p')===2)-(lv(b.id,k==='h'?'h':'p')===2)).slice(0,10);let L;
   if(k==='nm'||k==='sd'){const o=new Set();L=shuffle(items).filter(i=>!o.has(spot(i).l)&&o.add(spot(i).l)).map(i=>S('one',k==='nm'?'nm':'snd',i,null,{g:1}))}
@@ -230,7 +235,7 @@ const LES=(()=>{
   else if(k==='swap'){L=[];for(const i of w){const f=shuffle(i.u.items.filter(x=>!x.q&&diff1(x,i)))[0];if(f)L.push(S('one','swap',i,'p',{f:f.id,g:1}))}}
   else L=w.map(i=>S('one',k==='train'?phrase(i)?'order':'train':k==='first'?'first':Q.p(i),i,k==='first'?'r':'p',{g:1}));
   if(!L.length)return dialog('<h2>這幾個字不能換音</h2><p>多選幾個字再試試看。</p><div class="row"><button class="btn go" data-close>知道了</button></div>');
-  const s=mk(ONE.find(o=>o[0]===k)[1],labelOf(items),L,w.map(i=>i.id),()=>{drop(s);const bad=summary(s,s.title+'：完成');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(items)),'go']]:[['再練一次',()=>one(k,items),'go']])])});open(s)}
+  const s=mk(ONE.find(o=>o[0]===k)[1],labelOf(items),L,w.map(i=>i.id),()=>{drop(s);const bad=summary(s,s.title+'：完成');foot([['回書架',home],...(bad.length?[[`加強 ${bad.length} 個字`,()=>fix(null,bad,where(items)),'go']]:[['再練一次',()=>one(k,items),'go']])])});s.kd=k;open(s)}
  const ONE=[['h','聽一聽','聽單字選圖，再分辨很像的字','listen'],['train','拼一拼','聽單字，用字母列車拼','train'],['swap','換一換','換一個字母，變成新的字','swap'],['write','寫一寫','先看圖寫，熟了只聽音寫','spell'],['nm','聽名字','聽字母的名字，找出字母','listen'],['sd','聽發音','聽字母常見的發音，找出字母','listen'],['first','找字母','聽單字，找出是哪個字母的發音','train']];
  // 換音只有拼讀課有；字母課不拼整個字
  const oneFor=u=>ONE.filter(([k])=>({letters:[...(DATA.snd?['nm','sd']:['nm']),'h','first','write'],phonics:['h','train','swap','write']}[kindOf(u)]||['h','train','write']).includes(k));

@@ -18,7 +18,7 @@ pool=function(){if(multi){const seen=new Set();return selUnits().flatMap(u=>u.it
 const role=r=>BHD.taskRole(r.taskId||r.id)==='extra'?'額外練習':'主教材';
 // 遊戲、考試、字表都要先有圖和聲音
 const ready=f=>async(...a)=>{const h=app.firstElementChild,p=app.dataset.pg,gone=()=>app.firstElementChild!==h||app.dataset.pg!==p;try{await BHP.load([...sel])}catch(e){if(gone())return;return dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`)}if(!gone())return f(...a)};
-if(stu)ex.name=me.name;if(!ex.n)ex.n=50;let retake=false;const _exam=exam;exam=(all,again)=>{retake=!!again;_exam(all,again)};start=ready(start);exam=ready(exam);wordList=ready(wordList);
+if(stu)ex.name=me.name;if(!ex.n)ex.n=50;let retake=false;const _exam=exam;exam=(all,again)=>{retake=!!again;_exam(all,again)};let gt0=0;const _start0=start;start=(m,q)=>{gt0=Date.now();return _start0(m,q)};start=ready(start);exam=ready(exam);wordList=ready(wordList);
 
 /* 任務 */
 let runs=null;
@@ -42,7 +42,7 @@ const drawBar=()=>{const b=$('#tasks');if(!b)return;b.innerHTML=bar();const lo=$
 const bindTasks=b=>{$$('[data-task]',b).forEach(x=>x.onclick=()=>{const r=taskRows()[x.dataset.task];if(r.status==='needsCorrection'){const F=r.X.filter(x=>leftOf(x).length);LES.fix(F.map(x=>x.run),F.flatMap(leftOf),Object.fromEntries(F.flatMap(x=>leftOf(x).map(w=>[w,lesOf(x.run)]))))}else LES.task(r.todo.map(x=>x.run),role(r.run))})};
 const drawPts=()=>{const b=$('#bpt');if(b){const m=RW.mine;b.hidden=false;b.textContent=`${m.confirmed} 點・排名`}};
 let claimed=false;
-const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.clsId),RW.refresh(),BHP.data.myReview(BHP.clsId),EXAMS.load().catch(e=>console.warn(e.message))]).then(async([r,k,,v])=>{runs=r;BHP.skills=k;BHP.review=v;if($('#tasks')){drawBar();drawUnits();drawPts();if(pg!=='grammar')page(pg)}
+const load=()=>Promise.all([C.myTaskRuns(me.id,BHP.clsId),BHP.data.mySkills(BHP.clsId),RW.refresh(),BHP.data.myReview(BHP.clsId),EXAMS.load().catch(e=>console.warn(e.message)),PLOG.flush()]).then(async([r,k,,v])=>{runs=r;BHP.skills=k;BHP.review=v;if($('#tasks')){drawBar();drawUnits();drawPts();if(pg!=='grammar')page(pg)}
   // 上次做完但點數沒記上（例如斷線），再試一次；已經領過的不會重複
   if(!claimed){claimed=true;let n=0;for(const x of r.runs.concat(r.overdue))if(x.status==='done'&&x.run.spec.reward){const c=await BHP.data.rewards.claimTask(BHP.clsId,x.run.id).catch(()=>({}));if(c.ok)n++}if(n){await RW.refresh();if($('#tasks')){drawUnits();drawPts()}}}})
  .catch(e=>{const b=$('#tasks');if(b)b.innerHTML=`<div class="bhp-task late"><b>任務讀不到</b><span>${esc(e.message)}</span></div>`});
@@ -92,7 +92,7 @@ BHP.pane=(pn,no)=>{const w=$('#words');if(w&&!multi)w.remove();const MU=multi?se
  $$('[data-one]',pn).forEach(x=>x.onclick=()=>LES.one(x.dataset.one,pool()));$$('[data-m]',pn).forEach(x=>x.onclick=()=>start(x.dataset.m,pool()))};
 /* 遊戲、考試的對錯記在同一份 */
 const GK={memory:'m',rain:'p',guess:'p',spell:'p'},EK={choose:'r',listen:'h',mean:'m',spell:'p'};
-const _finish=finish;finish=function(m,all,wrong,note){const bad=new Set(wrong.map(i=>i.id));if(GK[m])LES.mark(all.map(i=>[i.id,GK[m],!bad.has(i.id)]),all);_finish(m,all,wrong,note)};
+const _finish=finish;finish=function(m,all,wrong,note){const bad=new Set(wrong.map(i=>i.id));if(GK[m]){LES.mark(all.map(i=>[i.id,GK[m],!bad.has(i.id)]),all);if(all.length)PLOG.add(m,all.map(i=>i.u.key),all.length,Math.round((all.length-bad.size)/all.length*100),[...bad],Math.min(all.length*60,(Date.now()-gt0)/1000))}_finish(m,all,wrong,note)};
 const _result=result;result=function(Q,corr,ans,t0,all){LES.mark(Q.filter(q=>EK[q.t]).map(q=>[q.it.id,EK[q.t],!!corr(q)]),Q.map(q=>q.it));_result(Q,corr,ans,t0,all);if(stu&&!retake)EXAMS.done(Q,corr)};
 history_=()=>{page('review');const c=$('#exc');c&&c.scrollIntoView({behavior:'smooth',block:'start'})};
 

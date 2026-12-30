@@ -21,7 +21,7 @@ const TRIAL_CSP = csp('connect-src https://firestore.googleapis.com/google.fires
 const config = check ? { ...live(), check: true } : trial ? { ...live(), trial } : formal ? { projectId: 'demo-bhcs-platform', apiKey: 'demo-key', authDomain: 'demo-bhcs-platform.firebaseapp.com', emulatorHost: '127.0.0.1', firestorePort: 8086, authPort: 9099 } : null;
 // 切換帳號要整個重來：在 claude.ai 的框裡不能重新整理，所以程式放在 RUN 裡重跑；localStorage 不能用時改放記憶體
 // 正式版的網頁檔不放字表：登入後才讀自己班有開的教材（教材包由 tools/make-packs.cjs 產生、主管放進資料庫）
-const js = [formal ? `const DATA=FORMAL.f.material();\nconst ZH={},IMG={},AUD={i:{},d:"",f:{}},AUD_OK=true,AUD_NOTE="";` : fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('exams.js'), r('cards.js'), r('manage.js'), r('gtopic.js'), r('grammar.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
+const js = [formal ? `const DATA=FORMAL.f.material();\nconst ZH={},IMG={},AUD={i:{},d:"",f:{}},AUD_OK=true,AUD_NOTE="";` : fs.readFileSync(material, 'utf8'), bhd, r('core.js'), r('app.js'), r('lesson.js'), r('quiz.js'), r('exams.js'), r('plog.js'), r('cards.js'), r('manage.js'), r('gtopic.js'), r('grammar.js'), r('staff.js'), r('ui.js')].join('\n').replace(/<\/script/gi, '<\\/script');
 // 檢查版不在那台電腦留東西：localStorage 換成記憶體，關掉就沒有
 const MEM = `{const m=new Map();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},key:i=>[...m.keys()][i]??null,get length(){return m.size}}})}\n`;
 const html = `<!DOCTYPE html>

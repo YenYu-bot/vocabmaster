@@ -9,6 +9,7 @@ import { gradeBooks } from './grade-books.mjs';
 import { createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, readTextFile } from './manage.mjs';
 import { grammarMethods, parseGrammar, pickGrammar, topicSetId, GRAMMAR } from './grammar.mjs';
 import * as GT from './gtopics.mjs';
+import { logMethods } from './practice-log.mjs';
 import { toCsv, detailRows, summaryRows } from './export.mjs';
 import { groupOf, partId, planParts, perDay, busiest, assignParts, MAX_LESSONS, MAX_DAY_WORDS } from './assign-plan.mjs';
 import { QUIZ } from '../features/contract/lesson-quiz.mjs';
@@ -26,6 +27,7 @@ export const pairId = (id, role) => (role === 'extra' ? 'x' : 't') + String(id).
 export { qrSvg } from './qr.mjs';
 export { BATCH, batchSize, nextBatch } from './batch.mjs';
 export { tally, rateOf, practiceByLesson, classByLesson } from './practice-view.mjs';
+export { LOG_KINDS, logRecord } from './practice-log.mjs';
 export { groupOf, partId, planParts, perDay, busiest, assignParts, MAX_LESSONS, MAX_DAY_WORDS, GT, topicSetId, readTextFile, parseGrammar, pickGrammar, GRAMMAR, toCsv, detailRows, summaryRows, dueWords, createManage, toBooks, parseWordLines, wordProblem, cellsToRows, readWordFile, twDate, addDays, dailyWords, dayIndex, runEditable, taskProblems, newTaskId, level, weakSkills, SKILLS, QUIZ, CONDS, MAX_POINTS, gradeBooks, hasHomophone, sameSound };
 
 // accounts：[{id,name,role,classes?|assignedClasses?,isSuper?}]；classes：{班級ID:{name,open:[單元]}}；
@@ -85,6 +87,7 @@ export function createUnifiedData({ storage, accounts, classes, pool, limits, le
       if (!isAdmin(actor)) throw new AccessError('只有主管能轉班', { reason: 'not-admin' }); if (!classes[from] || !classes[to]) throw new AccessError('有不存在的班級', { code: 'invalid-argument', reason: 'unknown-class' });
       return store.tx(async t => { const a = await t.get('vm_word_skills', wordSkillsId(uid, from)), b = await t.get('vm_word_skills', wordSkillsId(uid, to)); if (!a || b) return false; t.set('vm_word_skills', wordSkillsId(uid, to), { ...a, classId: to }); return true; });
     },
+    ...logMethods({ store, getActor: () => actor, requireClass, today: () => twDate(clock()) }),
     // 老師看成果要的，一次讀完（一位學生一份，只算一次讀取）：每個字的作答、複習、每個字最近在哪一課練、最近哪一天練
     async classPractice(classId) { if (!actor) throw new AccessError('還沒登入', { code: 'unauthenticated' }); requireClass(actor, classId); const L = await store.query('vm_word_skills', [['classId', '==', classId]]), by = f => Object.fromEntries(L.map(d => [d.studentId, f(d)]));
       return { skills: by(d => d.words || {}), review: by(reviewOf), src: by(d => d.src || {}), last: by(d => d.rv?.d || '') }; },
