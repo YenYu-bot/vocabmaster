@@ -123,3 +123,8 @@ test('通過一課：整課都考、95% 照題數算；短的考試不算；以�
   assert(examPass(r(10, 8), 40)); assert(!examPass(r(10, 7), 40)); assert(!examPass(r(9, 9), 40)); assert(examPass(r(6, 5), 6)); // 沒有記號＝以前的考試
   assert(examPass(r(38, 37, '整課'), 41)); // 之後多了幾個能出題的字，通過了還是通過
 });
+test('要重考的那幾場：成績留著，不算通過；別人的、重考的不受影響', async () => {
+  const { VOID, voided, examPass } = await load(), r = id => ({ id, range: 'J2-1-0|國二', total: 20, correct: 17 }); assert.equal(VOID.size, 2);
+  for (const v of VOID) { assert.match(v, /^[A-Za-z0-9-]{16}$/); assert(voided(r('bhcs99999_' + v))); assert(!examPass(r('bhcs99999_' + v), 30)); assert(!voided(r('bhcs99999_' + v + 'x'))); }
+  assert(examPass(r('bhcs99999_AAAAAAAAAAAAAAAA'), 30)); assert(!voided({}));
+});

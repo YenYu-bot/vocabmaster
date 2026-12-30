@@ -114,8 +114,8 @@ function drawSide(){const us=selUnits(),p=pool(),s=$('#side'),no=!p.length,n=us.
  if(opt.tab==='practice')BHP.pane(pn,no);else{const T=[['choose','看圖選字'],['listen','聽音選圖'],['mean','看英文選中文'],['spell',BHP.audio?'看圖聽音拼字':'看圖拼字'],['beat','數音節拍數']].filter(x=>BHP.examOK(x[0]));ex.types=ex.types.filter(BHP.examOK);
   pn.innerHTML=`<div class="row"><label class="ck">題數 <select id="eq">${[10,20,30,50].map(v=>`<option value="${v}" ${v==ex.n?'selected':''}>${v===50?'全部（最多 50）':v}</option>`).join('')}</select></label><label class="ck">每題限時 <select id="es">${[0,10,20,30,60].map(v=>`<option value="${v}" ${v==ex.sec?'selected':''}>${v?v+' 秒':'不限'}</option>`).join('')}</select></label></div>
   <b>題型</b><div class="row">${T.map(([k,t])=>`<label class="ck"><input type="checkbox" data-y="${k}" ${ex.types.includes(k)?'checked':''}>${t}</label>`).join('')}</div><p class="note">考試中不顯示對錯，交卷後才計分，並列出錯字和來源。成績會存起來，老師看得到。</p><p class="note" id="eqn" role="status"></p><button class="btn go" id="eg" style="width:100%" ${no||!ex.types.length?'disabled':''}>開始考試</button>`;
-  const eqn=()=>{$('#eqn').textContent=no?'':EXAMS.hint(n===1?us[0].key:'',Math.min(ex.n,p.length))};eqn();$('#eq').onchange=e=>{ex.n=+e.target.value;save();eqn()};$('#es').onchange=e=>{ex.sec=+e.target.value;save()};
-  $$('[data-y]',pn).forEach(x=>x.onchange=()=>{ex.types=$$('[data-y]:checked',pn).map(y=>y.dataset.y);save();$('#eg').disabled=no||!ex.types.length});$('#eg').onclick=()=>exam(pool())}}
+  const eqn=()=>{$('#eqn').textContent=no?'':EXAMS.hint(n===1?us[0].key:'',Math.min(ex.n,p.length),ex.types)};eqn();$('#eq').onchange=e=>{ex.n=+e.target.value;save();eqn()};$('#es').onchange=e=>{ex.sec=+e.target.value;save()};
+  $$('[data-y]',pn).forEach(x=>x.onchange=()=>{ex.types=$$('[data-y]:checked',pn).map(y=>y.dataset.y);save();eqn();$('#eg').disabled=no||!ex.types.length});$('#eg').onclick=()=>exam(pool())}}
 /* ===== 對話框 ===== */
 function dialog(html){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;document.body.append(d);const back=document.activeElement;const close=()=>{d.remove();back&&back.focus&&back.focus()};d.close=close;d.onclick=e=>{if(e.target===d||e.target.closest('[data-close]'))close()};($('[data-close]',d)||d).focus();return d}
 const QT='<i class="qt">發音確認中</i>';
@@ -262,9 +262,9 @@ function rain(all){const fit=all.filter(i=>norm(core(i.t)).length<=14),q=shuffle
  ctl={next(){if(!run&&k===0)go();else if(run)test(true)},prev(){},hear(){live[0]&&say(live[0].it.t)},end(){run=false;cancelAnimationFrame(raf);document.removeEventListener('visibilitychange',vis);vv&&vv.removeEventListener('resize',fitKb);removeEventListener('resize',fitKb)}}}
 /* ===== 考試 ===== */
 function exam(all,again,most){leave();const top=most||ex.n;let src=shuffle(all);if(!again&&top){const seen=new Set(),a=[],b=[];for(const i of src){const k=norm(core(i.t));seen.has(k)?b.push(i):(seen.add(k),a.push(i))}src=[...a,...b].slice(0,top)}
- const ty=BHP.examTypes?BHP.examTypes(all,ex.types):ex.types;let z=0;
+ const must=BHP.examTypes?BHP.examTypes(all,EXAMS.TYPES):ex.types,ty=most?must:BHP.examTypes?BHP.examTypes(all,ex.types):ex.types;let z=0;
  const Q=src.map(it=>{let t=ty[z++%ty.length];const bad=t=>t==='listen'&&it.img<0||t==='beat'&&(it.t.includes(' ')&&core(it.t).includes(' ')||varies(it.t));if(bad(t))t=ty.find(x=>!bad(x))||'spell';return{it,t,a:null,os:t==='listen'?BHP.pairs(it,all):t==='choose'||t==='mean'?options(it,all,t==='mean'):null}});
- let i=0,left=0,iv=0,sub=false;const t0=Date.now();stage('考試'+(ex.name?`：${esc(ex.name)}`:''));
+ Q.every4=must.every(t=>ty.includes(t));let i=0,left=0,iv=0,sub=false;const t0=Date.now();stage('考試'+(ex.name?`：${esc(ex.name)}`:''));
  const ask={choose:'看圖，選出正確的單字。',listen:'聽單字，選出正確的圖。',mean:'看英文，選出正確的中文意思。',spell:BHP.audio?'看圖、聽發音，把單字打出來。':'看圖，把單字打出來。',beat:'這個字有幾拍（幾個音節）？'};
  const ans=q=>q.a!==null&&q.a!=='',corr=q=>!ans(q)?false:q.t==='spell'?right(q.it,q.a):q.t==='beat'?q.a===beatsOf(core(q.it.t)):q.os[q.a]===q.it;
  const keep=()=>{const I=$('#inp');if(I)Q[i].a=I.value.trim()};
