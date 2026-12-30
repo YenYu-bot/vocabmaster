@@ -43,7 +43,7 @@ const sel=new Set(store.get('sel',[]).filter(k=>UKEY[k])),off=new Set(store.get(
 /* 沒選的字記成「課|字」，同一個字在別課不受影響 */
 const offK=(u,i)=>u.key+'|'+i.id,isOff=(u,i)=>off.has(offK(u,i));
 const opt=Object.assign({shuffle:false,n:0,rate:.85,first:'pic',beat:'',tab:'practice',zh:'after'},store.get('opt',{}));
-const ex=Object.assign({n:20,sec:0,types:['choose','listen','mean','spell','beat'],name:''},store.get('ex',{}));
+const ex=Object.assign({n:50,sec:0,types:['choose','listen','mean','spell','beat'],name:''},store.get('ex',{}));
 const BK0=(BHP.books[0]||DATA.books[0]||{id:''}).id;let curBook=store.get('book',BK0);if(curBook[0]==='>'?!BHP.shelf.some(b=>b.id===curBook):!BHP.books.some(b=>b.id===curBook))curBook=BK0;let curSrc=store.get('src','');if(!BHP.srcs(BHP.BK[curBook]).includes(curSrc))curSrc='';
 const save=()=>{store.set('sel',[...sel]);store.set('off2',[...off]);store.set('opt',opt);store.set('ex',ex);store.set('book',curBook);store.set('src',curSrc)};
 const selUnits=()=>UNITS.filter(u=>sel.has(u.key));
@@ -112,9 +112,9 @@ function drawSide(){const us=selUnits(),p=pool(),s=$('#side'),no=!p.length,n=us.
  $$('[data-t]',s).forEach(x=>x.onclick=()=>{opt.tab=x.dataset.t;save();drawSide()});
  const pn=$('#pane');
  if(opt.tab==='practice')BHP.pane(pn,no);else{const T=[['choose','看圖選字'],['listen','聽音選圖'],['mean','看英文選中文'],['spell',BHP.audio?'看圖聽音拼字':'看圖拼字'],['beat','數音節拍數']].filter(x=>BHP.examOK(x[0]));ex.types=ex.types.filter(BHP.examOK);
-  pn.innerHTML=`<div class="row"><label class="ck">題數 <select id="eq">${[10,20,30,50].map(v=>`<option value="${v}" ${v==ex.n?'selected':''}>${v||'全部'}</option>`).join('')}</select></label><label class="ck">每題限時 <select id="es">${[0,10,20,30,60].map(v=>`<option value="${v}" ${v==ex.sec?'selected':''}>${v?v+' 秒':'不限'}</option>`).join('')}</select></label></div>
-  <b>題型</b><div class="row">${T.map(([k,t])=>`<label class="ck"><input type="checkbox" data-y="${k}" ${ex.types.includes(k)?'checked':''}>${t}</label>`).join('')}</div><p class="note">考試中不顯示對錯，交卷後才計分，並列出錯字和來源。成績會存起來，老師看得到。</p><button class="btn go" id="eg" style="width:100%" ${no||!ex.types.length?'disabled':''}>開始考試</button>`;
-  $('#eq').onchange=e=>{ex.n=+e.target.value;save()};$('#es').onchange=e=>{ex.sec=+e.target.value;save()};
+  pn.innerHTML=`<div class="row"><label class="ck">題數 <select id="eq">${[10,20,30,50].map(v=>`<option value="${v}" ${v==ex.n?'selected':''}>${v===50?'全部（最多 50）':v}</option>`).join('')}</select></label><label class="ck">每題限時 <select id="es">${[0,10,20,30,60].map(v=>`<option value="${v}" ${v==ex.sec?'selected':''}>${v?v+' 秒':'不限'}</option>`).join('')}</select></label></div>
+  <b>題型</b><div class="row">${T.map(([k,t])=>`<label class="ck"><input type="checkbox" data-y="${k}" ${ex.types.includes(k)?'checked':''}>${t}</label>`).join('')}</div><p class="note">考試中不顯示對錯，交卷後才計分，並列出錯字和來源。成績會存起來，老師看得到。</p><p class="note" id="eqn" role="status"></p><button class="btn go" id="eg" style="width:100%" ${no||!ex.types.length?'disabled':''}>開始考試</button>`;
+  const eqn=()=>{$('#eqn').textContent=no?'':EXAMS.hint(n===1?us[0].key:'',Math.min(ex.n,p.length))};eqn();$('#eq').onchange=e=>{ex.n=+e.target.value;save();eqn()};$('#es').onchange=e=>{ex.sec=+e.target.value;save()};
   $$('[data-y]',pn).forEach(x=>x.onchange=()=>{ex.types=$$('[data-y]:checked',pn).map(y=>y.dataset.y);save();$('#eg').disabled=no||!ex.types.length});$('#eg').onclick=()=>exam(pool())}}
 /* ===== 對話框 ===== */
 function dialog(html){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div role="dialog" aria-modal="true">${html}</div>`;document.body.append(d);const back=document.activeElement;const close=()=>{d.remove();back&&back.focus&&back.focus()};d.close=close;d.onclick=e=>{if(e.target===d||e.target.closest('[data-close]'))close()};($('[data-close]',d)||d).focus();return d}
@@ -261,7 +261,7 @@ function rain(all){const fit=all.filter(i=>norm(core(i.t)).length<=14),q=shuffle
  const vis=()=>document.hidden&&pause(),vv=window.visualViewport,fitKb=()=>{const kb=vv&&vv.scale<1.05&&vv.height<innerHeight-120;st.classList.toggle('kb',!!kb);st.style.height=kb?vv.height+'px':'';if(kb)scrollTo(0,0);size()};document.addEventListener('visibilitychange',vis);vv&&vv.addEventListener('resize',fitKb);addEventListener('resize',fitKb);foot([['開始',go,'go']]);size();
  ctl={next(){if(!run&&k===0)go();else if(run)test(true)},prev(){},hear(){live[0]&&say(live[0].it.t)},end(){run=false;cancelAnimationFrame(raf);document.removeEventListener('visibilitychange',vis);vv&&vv.removeEventListener('resize',fitKb);removeEventListener('resize',fitKb)}}}
 /* ===== 考試 ===== */
-function exam(all,again){leave();let src=shuffle(all);if(!again&&ex.n){const seen=new Set(),a=[],b=[];for(const i of src){const k=norm(core(i.t));seen.has(k)?b.push(i):(seen.add(k),a.push(i))}src=[...a,...b].slice(0,ex.n)}
+function exam(all,again,most){leave();const top=most||ex.n;let src=shuffle(all);if(!again&&top){const seen=new Set(),a=[],b=[];for(const i of src){const k=norm(core(i.t));seen.has(k)?b.push(i):(seen.add(k),a.push(i))}src=[...a,...b].slice(0,top)}
  const ty=BHP.examTypes?BHP.examTypes(all,ex.types):ex.types;let z=0;
  const Q=src.map(it=>{let t=ty[z++%ty.length];const bad=t=>t==='listen'&&it.img<0||t==='beat'&&(it.t.includes(' ')&&core(it.t).includes(' ')||varies(it.t));if(bad(t))t=ty.find(x=>!bad(x))||'spell';return{it,t,a:null,os:t==='listen'?BHP.pairs(it,all):t==='choose'||t==='mean'?options(it,all,t==='mean'):null}});
  let i=0,left=0,iv=0,sub=false;const t0=Date.now();stage('考試'+(ex.name?`：${esc(ex.name)}`:''));
@@ -278,18 +278,18 @@ function exam(all,again){leave();let src=shuffle(all);if(!again&&ex.n){const see
   foot([...(ex.sec?[]:[['上一題',c.prev]]),i<Q.length-1?['下一題',c.next,'go']:['交卷',c.next,'go']]);
   if(ex.sec){left=ex.sec;const s=()=>{$('#tm').textContent=`　剩 ${left} 秒`};s();iv=setInterval(()=>{if(--left<=0){clearInterval(iv);keep();i<Q.length-1?(i++,draw()):submit()}else s()},1000)}};
  const pick=v=>{Q[i].a=v;$$('[data-j]').forEach(b=>b.classList.toggle('sel',+b.dataset.j===v));$$('[data-n]').forEach(b=>{const s=+b.dataset.n===v;b.style.cssText=s?'background:#1c4fa3;color:#fff':'';b.setAttribute('aria-pressed',s)});const g=$(`[data-g="${i}"]`);g&&g.classList.add('a')};
- const submit=()=>{if(sub)return;sub=true;clearInterval(iv);leave();$$('.dlg').forEach(d=>d.remove());result(Q,corr,ans,t0,all)};
+ const submit=()=>{if(sub)return;sub=true;clearInterval(iv);leave();$$('.dlg').forEach(d=>d.remove());result(Q,corr,ans,t0,all,most)};
  const c={next(){if($('.dlg'))return;keep();if(i<Q.length-1){i++;draw()}else{const n=Q.filter(q=>!ans(q)).length;if(ex.sec)return submit();const d=dialog(`<h2>要交卷嗎？</h2><p>${n?`還有 ${n} 題沒有作答，沒作答會算錯。`:'全部都作答了。'}</p><div class="row"><button class="btn" data-close>再檢查一下</button><button class="btn go" id="yes">交卷</button></div>`);$('#yes',d).onclick=submit;$('#yes',d).focus()}},
   prev(){if(ex.sec)return;keep();if(i){i--;draw()}},hear:()=>{if(Q[i].t!=='choose')say(Q[i].it.t)},key(e){if(/^[1-5]$/.test(e.key)&&Q[i].t!=='spell'&&(Q[i].t==='beat'||e.key-1<Q[i].os.length))pick(Q[i].t==='beat'?+e.key:e.key-1)},end(){clearInterval(iv)}};ctl=c;
  $('#quit').onclick=()=>{const d=dialog('<h2>要離開考試嗎？</h2><p>離開後這次作答不會保留。</p><div class="row"><button class="btn" data-close>繼續考試</button><button class="btn" id="yes">離開</button></div>');$('#yes',d).onclick=()=>{d.remove();home()}};draw()}
-function result(Q,corr,ans,t0,all){const part=u=>Q.some(q=>q.it.u.key===u.key&&(!sel.has(u.key)||isOff(u,q.it)))?'':partOf(u); // 考的不只勾選的字（考這一課）就不寫「幾／幾 字」
+function result(Q,corr,ans,t0,all,most){const part=u=>Q.some(q=>q.it.u.key===u.key&&(!sel.has(u.key)||isOff(u,q.it)))?'':partOf(u); // 考的不只勾選的字（考這一課）就不寫「幾／幾 字」
  const T={choose:'看圖選字',listen:'聽音選圖',mean:'看英文選中文',spell:'拼字',beat:'音節拍數'},ok=Q.filter(corr),bad=Q.filter(q=>!corr(q)),s=Math.round(ok.length/Q.length*100),sec=Math.round((Date.now()-t0)/1000),now=new Date(),d=`${now.getFullYear()}/${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`;
  const us=[...new Map(Q.flatMap(q=>(q.it.srcs||[q.it]).map(x=>[x.u.key,x.u]))).values()],by=(f,n)=>{const m=new Map();Q.forEach(q=>{const k=f(q),r=m.get(k)||[0,0];r[1]++;if(corr(q))r[0]++;m.set(k,r)});return`<div class="tw"><table><tr><th>${n}</th><th>答對</th><th>題數</th></tr>${[...m].map(([k,r])=>`<tr><td>${k}</td><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table></div>`};
  const h=store.get('hist',[]);h.unshift({d,name:ex.name,s,ok:ok.length,n:Q.length,u:us.map(u=>u.book.code+' '+u.short+(part(u)?`（${part(u)}）`:'')).join('、'),w:bad.map(q=>q.it.t).join('、')});store.set('hist',h.slice(0,200));
  const mine=q=>!ans(q)?'沒有作答':q.t==='spell'?q.a:q.t==='beat'?q.a+' 拍':q.t==='mean'?q.os[q.a].zh:q.os[q.a].t,rv=q=>review(q.it,`<div>${T[q.t]}｜你的答案：<b style="color:${corr(q)?'var(--ok)':'var(--bad)'}">${esc(mine(q))}</b>${q.t==='beat'?`｜正確：<b>${beatsOf(core(q.it.t))} 拍</b>`:q.t==='mean'&&opt.zh==='no'?`｜正確：<b>${esc(q.it.zh)}</b>`:''}</div>`,corr(q));
  stage('考試結果');setP(Q.length,Q.length);$('#src').innerHTML=`<b>考試範圍</b> ${us.map(u=>tag(u)+(part(u)?`<span class="pt">${esc(part(u))}</span>`:'')).join(' ')}`;$('#bd').outerHTML=`<main class="res" id="bd"><div class="score">${ring(s,s,'分')}<div class="sc"><b>${esc(ex.name||'未填姓名')}</b><br>答對 ${ok.length} 題，共 ${Q.length} 題<br>用時 ${sec/60|0} 分 ${sec%60} 秒<br><span class="note">${d}</span></div></div>
  ${by(q=>T[q.t],'題型')}${by(q=>tag(q.it.u)+' '+esc(bname(q.it.u.book)+' '+q.it.u.name),'來源單元')}<h2>錯字回顧（${bad.length}）</h2>${bad.length?bad.map(rv).join(''):'<p class="msg ok">全部答對！</p>'}<details><summary class="btn noprint">看答對的 ${ok.length} 題</summary>${ok.map(rv).join('')}</details></main>`;bindSay();
- const wi=bad.map(q=>q.it);foot([['回選單',home],['列印成績',()=>print()],...(wi.length?[['用圖卡練錯字',()=>start('flash',wi)],['重考錯字',()=>exam(wi,true),'go']]:[['再考一次',()=>exam(all),'go']])]);ctl={next(){},prev(){}}}
+ const wi=bad.map(q=>q.it);foot([['回選單',home],['列印成績',()=>print()],...(wi.length?[['用圖卡練錯字',()=>start('flash',wi)],['重考錯字',()=>exam(wi,true),'go']]:[['再考一次',()=>exam(all,false,most),'go']])]);ctl={next(){},prev(){}}}
 /* ===== 鍵盤與簡報筆 ===== */
 addEventListener('keydown',e=>{if(e.key==='Escape'){const p=$('#pen');if(p)return penOff();const d=$$('.dlg').at(-1);if(d)return d.close();return}
  if(!ctl||e.altKey||e.metaKey)return;if($('#pen')&&!/Page/.test(e.key))return;if(e.isComposing)return;

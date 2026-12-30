@@ -15,3 +15,11 @@ export function classByLesson(students) { // students：[{id, lessons: practiceB
   for (const s of students) for (const l of s.lessons) { if (!m.has(l.lesson)) m.set(l.lesson, { lesson: l.lesson, who: [], tries: 0, right: 0, weak: new Map() }); const x = m.get(l.lesson); x.who.push(s.id); x.tries += l.tries; x.right += l.right; for (const w of l.weak) x.weak.set(w, (x.weak.get(w) || 0) + 1); }
   return [...m.values()].map(x => ({ ...x, weak: [...x.weak].sort((a, b) => b[1] - a[1]).map(([w, n]) => ({ w, n })) })).sort((a, b) => b.who.length - a.who.length || b.tries - a.tries);
 }
+/* 通過一課：整課都考（最多 50 題），答對 95%。照題數和答對數算，不看四捨五入後的分數。
+   考試紀錄的 range 最後一段記著那一場是不是整課；沒有記的是 12/30 以前的考試，照舊標準（10 題以上、80%）算，通過了就一直算通過 */
+export const EXAM_PASS = 95, EXAM_MAX = 50, WHOLE = '整課', PART = '部分';
+export const examNeed = words => Math.min(EXAM_MAX, words);
+export const wrongMax = n => Math.floor((n * (100 - EXAM_PASS)) / 100);
+export const examMark = r => String(r.range || '').split('|')[2] || '';
+export const examFull = (r, words) => (examMark(r) ? examMark(r) === WHOLE : r.total >= Math.min(10, words));
+export const examPass = (r, words) => examFull(r, words) && (examMark(r) ? r.correct * 100 >= r.total * EXAM_PASS : Math.round((r.correct / r.total) * 100) >= 80);
