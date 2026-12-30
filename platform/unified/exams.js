@@ -28,11 +28,14 @@ const EXAMS=(()=>{
    box.innerHTML=`<p class="msg bad">成績還沒存好：${esc(e.message)}　成績留在這台裝置，下次打開會再存一次。</p><button class="btn go">現在再存一次</button>`;$('button',box).onclick=go};go()}
  /* 學生看得到的：課程頁的通過條件、書架上的記號、複習頁的考試紀錄 */
  const badge=l=>okd(mine,l).length?'<span class="ptb full">考試通過</span>':'';
- const box=l=>{if(!need(l))return'';const n=need(l),m=items(l).length,P=okd(mine,l),b=best(P.length?P:full(mine,l));return`<section class="exb"><h3>這一課的通過條件</h3><p>${m>n?`考滿 ${n} 題（這一課有 ${m} 個字）`:`整課都考（${n} 題）`}，${kinds(l)}都有，${goal(n)}。</p><p class="${P.length?'msg ok':'note'}">${P.length?`通過了，最高 ${b} 分${P.some(BHD.examMark)?'':'（照之前的標準）'}。`:redo(mine,l)?'之前的通過取消了，請重考整課。成績還留著。':b<0?'還沒考過整課。':`最高 ${b} 分，還沒通過。`}</p><button class="btn ${P.length?'':'go'}" id="exgo">考整課（${n} 題）</button></section>`};
+ const state=l=>{const P=okd(mine,l),b=best(P.length?P:full(mine,l));return[P.length>0,P.length?`通過了，最高 ${b} 分${P.some(BHD.examMark)?'':'（照之前的標準）'}。`:redo(mine,l)?'之前的通過取消了，請重考整課。成績還留著。':b<0?'還沒考過整課。':`最高 ${b} 分，還沒通過。`]};
+ // 課程頁最上面的第 3 步：一點進去就看得到
+ const step=l=>{const n=need(l),[ok,t]=n?state(l):[];return`<div class="st3"><h3><em>3</em>考整課</h3><p class="note">${n?`${goal(n)}就通過這一課。<b class="${ok?'yes':''}">${t}</b>`:'這一課的字發音都還在確認，還不能出題，所以現在不能考。確認好就會打開。'}</p><button class="btn ${n&&!ok?'go':''}" id="exgo" ${n?'':'disabled'}>${n?`考整課（${n} 題）`:'現在還不能考'}</button></div>`};
+ const box=l=>{if(!need(l))return'';const n=need(l),m=items(l).length,[ok,t]=state(l);return`<section class="exb"><h3>這一課的通過條件</h3><p>${m>n?`考滿 ${n} 題（這一課有 ${m} 個字）`:`整課都考（${n} 題）`}，${kinds(l)}都有，${goal(n)}。</p><p class="${ok?'msg ok':'note'}">${t}</p><button class="btn ${ok?'':'go'}" data-exgo>考整課（${n} 題）</button></section>`};
  // 考試分頁：現在選的題數算不算通過
  const hint=(l,n,ty=TYPES)=>!l?'一次考好幾課，不算通過其中一課。要通過，請一課一課考整課。':!need(l)?'':n<need(l)?`只考 ${n} 題，不算通過這一課。要通過，請按「考整課（${need(l)} 題）」。`:BHP.examTypes(items(l),TYPES).some(t=>!ty.includes(t))?`題型沒有全部勾，不算通過這一課。要通過，請按「考整課（${need(l)} 題）」。`:`這樣是考整課，${goal(need(l))}就通過這一課。`;
  const start=l=>BHP.load([l]).then(()=>exam(items(l),false,BHD.EXAM_MAX)).catch(e=>dialog(`<h2>現在打不開</h2><p>${esc(e.message)}</p><div class="row"><button class="btn go" data-close>知道了</button></div>`));
  const word=i=>LES.ITEM[i]?LES.ITEM[i].t:'',table=(L,n=20)=>`<div class="tw"><table class="rtab ext"><tr><th>時間</th><th>範圍</th><th>分數</th><th>錯的字</th></tr>${L.slice(0,n).map(r=>`<tr><td>${when(r)}</td><td>${esc(rangeText(r))}</td><td><b>${score(r)}</b><small>${r.correct} / ${r.total}</small></td><td>${r.wrongIds.length?r.wrongIds.map(w=>`<span class="w">${esc(word(w))}</span>`).join(' '):'全對'}</td></tr>`).join('')}</table></div>${L.length>n?`<p class="note">只列最近 ${n} 次，總共 ${L.length} 次。</p>`:''}`;
  const card=()=>`<section class="stcard" id="exc"><h2>考試紀錄（${mine.length}）</h2>${queue().length?`<p class="msg bad">有 ${queue().length} 次成績還沒存好，連上網路後會自動再存。</p>`:''}${mine.length?table(mine):'<p class="note">還沒考過。在書架點一課，按「考這一課」。成績會存起來，老師也看得到。</p>'}</section>`;
- return{PASS,TYPES,hint,load,flush,done,badge,box,start,card,table,score,passed,rangeText,when,word,get mine(){return mine}}
+ return{PASS,TYPES,hint,load,flush,done,badge,box,step,start,card,table,score,passed,rangeText,when,word,get mine(){return mine}}
 })();

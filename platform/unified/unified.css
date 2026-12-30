@@ -216,3 +216,7 @@ summary::after{content:"＋";margin-left:8px;color:var(--go);font-size:1.2rem}de
 .pv h3{margin:0 0 4px}.pvl{display:block;font-size:.84rem;color:var(--mute)}.tkp{margin:0 0 6px}.tkp b{display:block}.tkp small{color:var(--mute)}.tkp .rl{font-style:normal;background:#1c4fa3;color:#fff;border-radius:7px;padding:1px 8px;font-size:.84rem;margin-right:7px}.tkp .rl.x{background:#8a4b00}.dn{padding-left:1.1em;margin:6px 0 12px}.dn li{margin:4px 0}.dn b{margin-right:6px}.rtab th small{display:block;font-weight:400;max-width:11em}
 /* 單字卡：字、次數、四個標籤放不下就往下一行排，不會超出卡片被隔壁蓋住 */
 .lw li{flex-wrap:wrap;min-width:0}.lw .w{min-width:0;overflow-wrap:anywhere;margin-right:auto}.lw small{white-space:nowrap}.lw .sk4{flex:none}
+/* 課程頁最上面三步：桌機排一排；手機「考整課」自己一列，不用往下滑。字母課沒有編號；手機和比較矮的螢幕放在字母上面 */
+.stp:has(.st3){grid-template-columns:repeat(3,minmax(0,1fr))}.stp.one:has(.st3){grid-template-columns:1fr}.st3 .note b{display:block;color:var(--ink)}.st3 .note b.yes{color:#0f5a34}.st3 .btn{white-space:nowrap}.ltw{display:flex;flex-direction:column}.ltw .st3 h3 em{display:none}
+@media(max-width:760px),(max-height:800px){.ltw .stp{order:-1}}
+@media(max-width:760px){.stp:has(.st3){grid-template-columns:repeat(2,minmax(0,1fr))}.stp .st3{grid-column:1/-1}}
