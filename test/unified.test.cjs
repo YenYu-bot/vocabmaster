@@ -114,3 +114,12 @@ test('每一次練習存一筆：老師一週一週看；重送不會變兩筆�
   clock.t += 7 * DAY; assert.deepEqual(await D.classLogs('ca'), []); assert.equal((await D.classLogs('ca', 1)).length, 2); D.signIn('t2'); await denied(D.classLogs('ca'), 'other-class');
   const { weekOf } = await import('../platform/unified/practice-log.mjs'); assert.deepEqual(['2026-12-28', '2026-12-30', '2027-01-03', '2027-01-04'].map(weekOf), ['2026-12-28', '2026-12-28', '2026-12-28', '2027-01-04']);
 });
+test('通過一課：整課都考、95% 照題數算；短的考試不算；以前通過的照舊標準', async () => {
+  const { examPass, examFull, examNeed, wrongMax } = await load(), r = (total, correct, mark) => ({ range: `PL-1-0|PL 第1課${mark ? '|' + mark : ''}`, total, correct });
+  assert.deepEqual([50, 40, 39, 20, 19, 14, 1].map(wrongMax), [2, 2, 1, 1, 0, 0, 0]); assert.deepEqual([12, 50, 63].map(examNeed), [12, 50, 50]);
+  for (let n = 1; n <= 50; n++) for (let c = 0; c <= n; c++) assert.equal(examPass(r(n, c, '整課'), n), n - c <= wrongMax(n), `${c}/${n}`);
+  assert(examPass(r(50, 48, '整課'), 63)); assert(!examPass(r(19, 18, '整課'), 19)); // 18/19 四捨五入是 95 分，但沒有到 95%
+  assert(!examPass(r(10, 10, '部分'), 40)); assert(!examFull(r(10, 10, '部分'), 40));
+  assert(examPass(r(10, 8), 40)); assert(!examPass(r(10, 7), 40)); assert(!examPass(r(9, 9), 40)); assert(examPass(r(6, 5), 6)); // 沒有記號＝以前的考試
+  assert(examPass(r(38, 37, '整課'), 41)); // 之後多了幾個能出題的字，通過了還是通過
+});
